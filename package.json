@@ -13,6 +13,8 @@
     "server:dev": "tsx watch server/index.ts",
     "server:start": "tsx server/index.ts",
     "ui:add": "npx shadcn@latest add",
+    "aceternity": "npx aceternity-ui@latest",
+    "aceternity:add": "npx aceternity-ui add",
     "test": "vitest run"
   },
   "dependencies": {
