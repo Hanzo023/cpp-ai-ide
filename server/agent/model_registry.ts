@@ -15,7 +15,7 @@ export const ACTIVE_MODEL_REGISTRY: Record<LLMProvider, ModelMetadata[]> = {
     {
       id: 'gemini-3.5-flash-lite',
       name: 'Gemini 3.5 Flash-Lite',
-      badge: '⚡ Ultra-Fast / Free & Paid',
+      badge: '⚡ Ultra-Fast (~300ms) • Free & Paid',
       speed: 'ultra-fast',
       description: 'Sub-second latency (~300ms) with high throughput. Perfect for real-time live code inspection & instant chat.',
       isDefault: true,
@@ -48,71 +48,106 @@ export const ACTIVE_MODEL_REGISTRY: Record<LLMProvider, ModelMetadata[]> = {
   ],
   anthropic: [
     {
-      id: 'claude-3-5-haiku-latest',
-      name: 'Claude 3.5 Haiku',
-      badge: '⚡ Ultra-Fast',
+      id: 'claude-haiku-5-5',
+      name: 'Claude Haiku 5.5',
+      badge: '⚡ Ultra-Fast (~250ms)',
       speed: 'ultra-fast',
-      description: 'Ultra-low latency code generation and snappy responses.',
+      description: 'Latest 2026/2027 ultra-low latency code generation and snappy responses.',
       isDefault: true,
     },
     {
-      id: 'claude-3-5-sonnet-latest',
-      name: 'Claude 3.5 Sonnet',
-      badge: '🚀 Frontier Coding',
+      id: 'claude-sonnet-5-5',
+      name: 'Claude Sonnet 5.5',
+      badge: '🚀 Frontier Coding Flagship',
       speed: 'fast',
       description: 'Top-tier code architecture, introspective refactoring, and deep debugging.',
+    },
+    {
+      id: 'claude-sonnet-4-6',
+      name: 'Claude Sonnet 4.6',
+      badge: '🛡️ Stable Production',
+      speed: 'fast',
+      description: 'High-stability pinned snapshot generation.',
+    },
+    {
+      id: 'claude-opus-5-5',
+      name: 'Claude Opus 5.5',
+      badge: '🧠 Deep System Architecture',
+      speed: 'standard',
+      description: 'Complex multi-step engineering and difficult algorithm design.',
     },
   ],
   openai: [
     {
       id: 'gpt-4o-mini',
       name: 'GPT-4o Mini',
-      badge: '⚡ Ultra-Fast',
+      badge: '⚡ Ultra-Fast (~300ms)',
       speed: 'ultra-fast',
       description: 'Rapid inference and high concurrency for code diagnostics.',
       isDefault: true,
     },
     {
+      id: 'o3-mini',
+      name: 'OpenAI o3-mini',
+      badge: '🧠 High-Speed STEM Reasoning',
+      speed: 'fast',
+      description: 'Specialized reasoning model for C++ algorithms, competitive programming, and math.',
+    },
+    {
       id: 'gpt-4o',
       name: 'GPT-4o',
-      badge: '🚀 Frontier Multimodal',
+      badge: '🚀 Frontier Multimodal Flagship',
       speed: 'fast',
       description: 'Advanced multimodal reasoning and full-spectrum coding.',
+    },
+    {
+      id: 'o1',
+      name: 'OpenAI o1',
+      badge: '🧠 Deep Chain-of-Thought',
+      speed: 'standard',
+      description: 'Full-horizon complex reasoning and advanced debugging.',
     },
   ],
   ollama: [
     {
       id: 'qwen2.5-coder:7b',
       name: 'Qwen 2.5 Coder 7B',
-      badge: '💻 Local C++ Specialist',
+      badge: '💻 #1 Open C++ Specialist',
       speed: 'fast',
-      description: 'Highly capable open-source model specialized in C++ development.',
+      description: 'Top open-source model specialized in C++20, STL, templates, and memory safety.',
       isDefault: true,
+    },
+    {
+      id: 'qwen2.5-coder:14b',
+      name: 'Qwen 2.5 Coder 14B',
+      badge: '🚀 High-Capacity C++ Refactorer',
+      speed: 'fast',
+      description: 'High-parameter model for multi-file C++ codebases and architectural refactoring.',
     },
     {
       id: 'deepseek-r1:7b',
       name: 'DeepSeek R1 7B',
-      badge: '🧠 Local Reasoning',
+      badge: '🧠 Local Reasoning & Concurrency',
       speed: 'standard',
-      description: 'Open reasoning model for algorithmic introspection.',
+      description: 'Open reasoning model for tricky pointer traps, data races, and algorithmic puzzles.',
     },
     {
-      id: 'codellama:7b',
-      name: 'CodeLlama 7B',
-      badge: '🛡️ Local Generalist',
+      id: 'deepseek-r1:14b',
+      name: 'DeepSeek R1 14B',
+      badge: '🧠 Deep Local Reasoning',
       speed: 'standard',
-      description: 'Meta foundational coding model.',
+      description: 'Advanced local chain-of-thought analysis for complex systems.',
     },
   ],
 };
 
-// High-demand and rate-limit silent fallback chains
+// High-demand and rate-limit silent fallback chains + legacy alias auto-routes
 export const SILENT_FALLBACK_CHAINS: Record<string, string> = {
   // Gemini hierarchy
   'gemini-4-argon': 'gemini-3.8-flash',
   'gemini-3.8-flash': 'gemini-3.5-flash-lite',
   'gemini-3.6-flash': 'gemini-3.5-flash-lite',
-  // Deprecated aliases fallback to current generation
+  // Deprecated Gemini aliases fallback to current generation
   'gemini-2.5-pro': 'gemini-3.8-flash',
   'gemini-2.5-flash': 'gemini-3.5-flash-lite',
   'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
@@ -120,12 +155,34 @@ export const SILENT_FALLBACK_CHAINS: Record<string, string> = {
   'gemini-1.5-pro': 'gemini-3.8-flash',
   'gemini-1.5-flash': 'gemini-3.5-flash-lite',
 
-  // Anthropic hierarchy
-  'claude-3-5-sonnet-latest': 'claude-3-5-haiku-latest',
-  'claude-3-7-sonnet': 'claude-3-5-haiku-latest',
+  // Anthropic hierarchy & legacy alias auto-routes
+  'claude-opus-5-5': 'claude-sonnet-5-5',
+  'claude-sonnet-5-5': 'claude-haiku-5-5',
+  'claude-sonnet-4-6': 'claude-haiku-5-5',
+  'claude-3-7-sonnet-20250219': 'claude-sonnet-5-5',
+  'claude-3-7-sonnet': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-latest': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-20241022': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-20240620': 'claude-sonnet-5-5',
+  'claude-3-5-haiku-latest': 'claude-haiku-5-5',
+  'claude-3-5-haiku-20241022': 'claude-haiku-5-5',
+  'claude-3-haiku-20240307': 'claude-haiku-5-5',
+  'claude-3-opus-20240229': 'claude-opus-5-5',
 
-  // OpenAI hierarchy
+  // OpenAI hierarchy & legacy alias auto-routes
+  'o1': 'o3-mini',
+  'o3-mini': 'gpt-4o-mini',
   'gpt-4o': 'gpt-4o-mini',
+  'gpt-4.5-preview': 'gpt-4o',
+  'gpt-4-turbo': 'gpt-4o-mini',
+  'gpt-4': 'gpt-4o-mini',
+  'gpt-3.5-turbo': 'gpt-4o-mini',
+  'o1-mini': 'o3-mini',
+
+  // Ollama deprecated alias auto-routes
+  'codellama:7b': 'qwen2.5-coder:7b',
+  'codellama:13b': 'qwen2.5-coder:14b',
+  'deepseek-coder:6.7b': 'qwen2.5-coder:7b',
 };
 
 export interface ValidateKeyResult {
@@ -239,7 +296,7 @@ export async function validateProviderKey(
       tier: 'paid',
       supportedModels: models.map((m) => m.id),
       disabledModels: [],
-      defaultModel: 'claude-3-5-haiku-latest',
+      defaultModel: 'claude-haiku-5-5',
       error: cleanKey.startsWith('sk-ant-') ? undefined : 'Anthropic keys typically start with sk-ant-',
     };
   }
