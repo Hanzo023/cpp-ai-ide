@@ -18,7 +18,7 @@ import { ExecutionResult, CompilerDiagnostic } from '../src/types';
 dotenv.config();
 
 const app = express();
-const port = parseInt(process.env.PORT || '3000', 10);
+const port = parseInt(process.env.PORT || '3001', 10);
 const host = '0.0.0.0';
 
 app.use(cors());
