@@ -7,36 +7,39 @@ import {
   AlertTriangle,
   Send,
   Wand2,
-  Eye,
+  Copy,
   ShieldAlert,
   Zap,
   Mic,
   MicOff,
   ScreenShare,
-  Image as ImageIcon,
   Paperclip,
   X,
   Bot,
   Radio,
-  Volume2,
-  Terminal,
-  Layers,
+  FileCode,
+  CornerDownLeft,
   ArrowRight,
+  HelpCircle,
+  Code2,
 } from 'lucide-react';
 import {
+  CompilerDiagnostic,
   AIBugReport,
   AgentSettings,
   ChatMessage,
   ChatAttachment,
-  RemoteControlAction,
 } from '../../types';
 
 interface AIAgentPanelProps {
+  diagnostics?: CompilerDiagnostic[];
   bugReports: AIBugReport[];
   isAnalyzing: boolean;
   settings: AgentSettings;
   onOpenSettings: () => void;
   onApplyFix: (report: AIBugReport) => void;
+  onApplyDiagnosticFix?: (diag: CompilerDiagnostic) => void;
+  onApplyCodeToEditor?: (code: string) => void;
   onSelectBugReport: (report: AIBugReport | null) => void;
   selectedBugReportId: string | null;
   onSendMessage: (content: string, attachments?: ChatAttachment[]) => void;
@@ -52,11 +55,14 @@ interface AIAgentPanelProps {
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
-  bugReports,
+  diagnostics = [],
+  bugReports = [],
   isAnalyzing,
   settings,
   onOpenSettings,
   onApplyFix,
+  onApplyDiagnosticFix,
+  onApplyCodeToEditor,
   onSelectBugReport,
   selectedBugReportId,
   onSendMessage,
@@ -70,82 +76,39 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   isLiveVoiceActive,
   onToggleLiveVoice,
 }) => {
-  const [activeTab, setActiveTab] = useState<'spotter' | 'chat'>('spotter');
+  // Default to 'chat' so user immediately sees Copilot space
+  const [activeTab, setActiveTab] = useState<'chat' | 'doctor'>('chat');
   const [inputMessage, setInputMessage] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [interimSpeech, setInterimSpeech] = useState('');
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
-  const [audioWaveform, setAudioWaveform] = useState<number[]>([15, 25, 40, 60, 35, 20, 45, 80, 50, 30, 60, 40]);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [appliedCodeId, setAppliedCodeId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<any>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const waveformAnimRef = useRef<number | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const totalIssues = diagnostics.length + bugReports.length;
 
   // Auto-scroll chat to bottom
   useEffect(() => {
     if (activeTab === 'chat') {
       chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [chatMessages, activeTab]);
+  }, [chatMessages, activeTab, isChatLoading]);
 
-  // Web Audio Visualizer for Gemini Live Voice Session
+  // Adjust textarea height dynamically
   useEffect(() => {
-    if (isLiveVoiceActive) {
-      let isSubscribed = true;
-      navigator.mediaDevices
-        ?.getUserMedia({ audio: true })
-        .then((stream) => {
-          if (!isSubscribed) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          micStreamRef.current = stream;
-          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-          const audioCtx = new AudioContextClass();
-          audioContextRef.current = audioCtx;
-          const source = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 64;
-          source.connect(analyser);
-          analyserRef.current = analyser;
-
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
-          const updateWaveform = () => {
-            if (!analyserRef.current) return;
-            analyserRef.current.getByteFrequencyData(dataArray);
-            const slices = [];
-            for (let i = 0; i < 12; i++) {
-              const val = dataArray[i * 2] || 10;
-              slices.push(Math.max(10, Math.round((val / 255) * 100)));
-            }
-            setAudioWaveform(slices);
-            waveformAnimRef.current = requestAnimationFrame(updateWaveform);
-          };
-          waveformAnimRef.current = requestAnimationFrame(updateWaveform);
-        })
-        .catch(() => {
-          // Fallback animated waveform if mic permission denied
-          const interval = setInterval(() => {
-            setAudioWaveform(Array.from({ length: 12 }, () => Math.floor(Math.random() * 70) + 15));
-          }, 120);
-          return () => clearInterval(interval);
-        });
-
-      return () => {
-        isSubscribed = false;
-        if (waveformAnimRef.current) cancelAnimationFrame(waveformAnimRef.current);
-        if (micStreamRef.current) micStreamRef.current.getTracks().forEach((t) => t.stop());
-        if (audioContextRef.current) audioContextRef.current.close().catch(() => {});
-      };
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 140)}px`;
     }
-  }, [isLiveVoiceActive]);
+  }, [inputMessage]);
 
-  // Voice-to-Text STT (SpeechRecognition)
+  // Web Speech API for voice-to-text dictation
   const toggleSpeechRecognition = () => {
     if (isRecording) {
       recognitionRef.current?.stop();
@@ -205,7 +168,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       recognitionRef.current = recognition;
       recognition.start();
     } catch (err) {
-      console.warn('SpeechRecognition failed to start:', err);
+      console.warn('SpeechRecognition failed:', err);
+      setIsRecording(false);
     }
   };
 
@@ -226,7 +190,6 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       video.srcObject = stream;
       await video.play();
 
-      // Create snapshot canvas
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth || 1280;
       canvas.height = video.videoHeight || 720;
@@ -237,7 +200,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         setAttachments((prev) => [
           ...prev,
           {
-            name: `screen_capture_${Date.now()}.png`,
+            name: `screen_${Date.now()}.png`,
             type: 'image/png',
             dataUrl,
           },
@@ -245,16 +208,15 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         setActiveTab('chat');
       }
 
-      // Stop stream tracks
       stream.getTracks().forEach((t) => t.stop());
     } catch (err) {
-      // User cancelled screen capture dialog
+      // User cancelled
     } finally {
       setIsScreenCapturing(false);
     }
   };
 
-  // Handle Photo & File Uploads
+  // File & Photo Upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -314,7 +276,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               setAttachments((prev) => [
                 ...prev,
                 {
-                  name: `clipboard_paste_${Date.now()}.png`,
+                  name: `screenshot_${Date.now()}.png`,
                   type: file.type,
                   dataUrl: ev.target!.result as string,
                 },
@@ -327,8 +289,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   }, []);
 
-  const handleSendChat = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendChat = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if ((!inputMessage.trim() && attachments.length === 0) || isChatLoading) return;
     onSendMessage(inputMessage.trim(), attachments);
     setInputMessage('');
@@ -340,264 +302,318 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSendChat();
+    }
+  };
+
   const removeAttachment = (index: number) => {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const quickPrompts = [
+  const handleCopyCode = (code: string, id: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedCodeId(id);
+    setTimeout(() => setCopiedCodeId(null), 2000);
+  };
+
+  const handleApplyCode = (code: string, id: string) => {
+    if (onApplyCodeToEditor) {
+      onApplyCodeToEditor(code);
+      setAppliedCodeId(id);
+      setTimeout(() => setAppliedCodeId(null), 2500);
+    }
+  };
+
+  // Dynamic starter chips
+  const starterChips = [
+    diagnostics.length > 0
+      ? {
+          label: `🔍 Fix Line ${diagnostics[0].line}: ${diagnostics[0].message.slice(0, 32)}...`,
+          prompt: `Please examine and fix the compiler diagnostic on Line ${diagnostics[0].line}: "${diagnostics[0].message}". Provide the full corrected C++ code block.`,
+        }
+      : {
+          label: '🔍 Fix bugs on Line 15',
+          prompt: 'Inspect line 15 and surrounding code for uninitialized variables or out-of-bounds array access. Provide the exact fix.',
+        },
     {
-      label: '🌲 Explain AST',
-      text: 'Walk through the Abstract Syntax Tree (AST) structure of this C++ code and explain how each declaration is resolved.',
+      label: '🧠 Explain my C++ code step-by-step',
+      prompt: 'Explain the architecture and execution logic of this C++ file step-by-step, including data structures and control flow.',
     },
     {
-      label: '⚠️ Find Memory Leaks',
-      text: 'Audit this code for dynamic memory leaks, dangling pointers, and missing delete/delete[] statements.',
+      label: '🛡️ Check for memory leaks & pointer traps',
+      prompt: 'Perform an in-depth security and memory safety audit. Spot any missing delete/delete[], buffer overflows, or dangling pointers.',
     },
     {
-      label: '⚡ Optimize Big-O',
-      text: 'Analyze the asymptotic time and space complexity of this program. How can we optimize it?',
-    },
-    {
-      label: '🔬 Dry-Run Step-by-Step',
-      text: 'Perform a step-by-step dry-run of this code trace, showing variable values and stack frames at each line.',
+      label: '⚡ Optimize time & space complexity',
+      prompt: 'Analyze the asymptotic Big-O runtime and space complexity of this program. Suggest modern C++20 optimizations.',
     },
   ];
+
+  // Helper to render markdown message with interactive C++ code blocks
+  const renderMessageContent = (content: string, messageId: string) => {
+    interface TextPart {
+      type: 'text';
+      value: string;
+    }
+    interface CodePart {
+      type: 'code';
+      lang: string;
+      code: string;
+      id: string;
+    }
+    type MessagePart = TextPart | CodePart;
+
+    const parts: MessagePart[] = [];
+    const codeBlockRegex = /```(?:([a-zA-Z0-9_-]+)\n)?([\s\S]*?)```/g;
+    let lastIndex = 0;
+    let match;
+    let blockCount = 0;
+
+    while ((match = codeBlockRegex.exec(content)) !== null) {
+      if (match.index > lastIndex) {
+        parts.push({
+          type: 'text',
+          value: content.slice(lastIndex, match.index),
+        });
+      }
+
+      const lang = match[1] || 'cpp';
+      const code = match[2].trim();
+      const codeBlockId = `${messageId}_code_${blockCount++}`;
+
+      parts.push({
+        type: 'code',
+        lang,
+        code,
+        id: codeBlockId,
+      });
+
+      lastIndex = match.index + match[0].length;
+    }
+
+    if (lastIndex < content.length) {
+      parts.push({
+        type: 'text',
+        value: content.slice(lastIndex),
+      });
+    }
+
+    return (
+      <div className="space-y-2 select-text font-sans">
+        {parts.map((p, idx) => {
+          if (p.type === 'text') {
+            return (
+              <div key={idx} className="whitespace-pre-wrap leading-relaxed text-xs">
+                {p.value}
+              </div>
+            );
+          }
+
+          const codePart = p as CodePart;
+          const isCopied = copiedCodeId === codePart.id;
+          const isApplied = appliedCodeId === codePart.id;
+
+          return (
+            <div
+              key={idx}
+              className="my-2 rounded-xl overflow-hidden border border-cyan-500/30 bg-[#03060c] shadow-lg font-mono text-xs"
+            >
+              {/* Code Block Header */}
+              <div className="flex items-center justify-between px-3 py-1.5 bg-white/[0.04] border-b border-white/[0.08] text-[11px]">
+                <span className="text-cyan-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                  <Code2 size={12} className="text-cyan-400" />
+                  {codePart.lang}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  {/* Copy Button */}
+                  <button
+                    onClick={() => handleCopyCode(codePart.code, codePart.id)}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#cbd5e1] hover:text-white transition text-[10px]"
+                    title="Copy code to clipboard"
+                  >
+                    {isCopied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                    <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                  </button>
+
+                  {/* 1-Click Apply to Editor Button */}
+                  {onApplyCodeToEditor && (
+                    <button
+                      onClick={() => handleApplyCode(codePart.code, codePart.id)}
+                      className={`flex items-center gap-1 px-2.5 py-0.5 rounded-lg font-semibold transition text-[10px] shadow-sm ${
+                        isApplied
+                          ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50'
+                          : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white'
+                      }`}
+                      title="Apply this C++ code directly into Monaco editor"
+                    >
+                      <Zap size={11} className={isApplied ? 'text-emerald-300' : 'text-amber-300'} />
+                      <span>{isApplied ? 'Applied ✓' : '⚡ Apply to Editor'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Code Body */}
+              <pre className="p-3 text-[11px] text-[#e2e8f0] overflow-x-auto leading-relaxed font-mono">
+                {codePart.code}
+              </pre>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div
       onPaste={handlePaste}
-      className="flex flex-col h-full bg-[#060911]/90 border-l border-white/[0.08] select-none text-xs font-sans relative"
+      className="flex flex-col h-full bg-[#080d1a]/95 border-l border-white/[0.08] select-none text-xs font-sans relative overflow-hidden"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08] bg-[#0c121e]/80 backdrop-blur-md">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-lg bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300">
-            <Sparkles size={13} className="animate-pulse-purple" />
-          </div>
-          <span className="font-bold text-xs tracking-tight text-white">
-            Code Doctor
-          </span>
-          {settings.watchMode && (
-            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 font-mono border border-emerald-500/25">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Live
-            </span>
-          )}
-        </div>
-
-        {/* Tab & Mode Switchers */}
-        <div className="flex items-center gap-1">
-          {/* Live Voice Session Button */}
+      {/* 1. TOP HEADER: 2-Tab Segmented Toggle + Compact Utility Cluster */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.08] bg-[#0c121e]/90 backdrop-blur-md flex-shrink-0">
+        {/* Left: 2-Tab Segmented Pill */}
+        <div className="flex items-center p-0.5 rounded-xl bg-black/40 border border-white/[0.08] text-[11px]">
           <button
-            onClick={onToggleLiveVoice}
-            title={isLiveVoiceActive ? 'Disconnect Live Voice Session' : 'Start Gemini Live Voice Session'}
-            className={`px-2 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1 ${
-              isLiveVoiceActive
-                ? 'bg-gradient-to-r from-cyan-500/30 to-purple-500/30 text-cyan-300 border border-cyan-400/50 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
-                : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
+            onClick={() => setActiveTab('chat')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition ${
+              activeTab === 'chat'
+                ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
+                : 'text-[#94a3b8] hover:text-white'
             }`}
           >
-            <Radio size={12} className={isLiveVoiceActive ? 'animate-pulse text-cyan-400' : ''} />
-            <span>Live</span>
+            <MessageSquare size={13} className="text-purple-400" />
+            <span>AI Copilot</span>
           </button>
 
           <button
-            onClick={() => setActiveTab('spotter')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1 ${
-              activeTab === 'spotter'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
+            onClick={() => setActiveTab('doctor')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition ${
+              activeTab === 'doctor'
+                ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
+                : 'text-[#94a3b8] hover:text-white'
             }`}
           >
-            <Zap size={12} />
-            Spotter
-            {bugReports.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold">
-                {bugReports.length}
+            <Sparkles size={13} className="text-cyan-400" />
+            <span>Code Doctor</span>
+            {totalIssues > 0 && (
+              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
+                {totalIssues}
               </span>
             )}
           </button>
+        </div>
 
+        {/* Right: Compact Icon Button Cluster (Never overflows) */}
+        <div className="flex items-center gap-1">
+          {/* Live Voice Toggle */}
           <button
-            onClick={() => setActiveTab('chat')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1 ${
-              activeTab === 'chat'
-                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
+            onClick={onToggleLiveVoice}
+            title={isLiveVoiceActive ? 'Disconnect Gemini Live Voice' : 'Start Gemini Live Voice Session'}
+            className={`p-1.5 rounded-lg transition ${
+              isLiveVoiceActive
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
+                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
             }`}
           >
-            <MessageSquare size={12} />
-            Copilot
+            <Radio size={14} className={isLiveVoiceActive ? 'text-cyan-400 animate-pulse' : ''} />
           </button>
 
+          {/* Screen Share */}
+          <button
+            onClick={handleCaptureScreen}
+            disabled={isScreenCapturing}
+            title="Capture Screenshot for AI Analysis"
+            className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition disabled:opacity-50"
+          >
+            <ScreenShare size={14} />
+          </button>
+
+          {/* Remote Control Toggle */}
+          <button
+            onClick={isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl}
+            title={
+              isRemoteControlGranted
+                ? 'Agent Remote Takeover Granted (Click to Revoke)'
+                : 'Grant AI Autonomous Remote Control'
+            }
+            className={`p-1.5 rounded-lg transition ${
+              isRemoteControlGranted
+                ? 'bg-purple-600/30 text-purple-300 border border-purple-400/50 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
+                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
+            }`}
+          >
+            <Bot size={14} className={isRemoteControlGranted ? 'text-purple-400 animate-pulse' : ''} />
+          </button>
+
+          {/* Settings / Vault */}
           <button
             onClick={onOpenSettings}
-            title="Configure AI API & Encrypted Vault"
-            className="p-1 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition ml-1"
+            title="AI Provider Vault & Settings (AES-256)"
+            className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
           >
             <SettingsIcon size={14} />
           </button>
         </div>
       </div>
 
-      {/* Gemini Live Voice Active Waveform Banner */}
+      {/* Live Voice Active Banner */}
       {isLiveVoiceActive && (
-        <div className="px-4 py-2.5 bg-gradient-to-r from-cyan-950/60 to-purple-950/60 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md">
-          <div className="flex items-center gap-2.5">
-            <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            <div className="flex flex-col">
-              <span className="text-[11px] font-bold text-white tracking-wide flex items-center gap-1">
-                Gemini Live Voice Active
-                <span className="text-[9px] font-mono text-cyan-300 uppercase px-1 rounded bg-cyan-500/20">
-                  16kHz PCM
-                </span>
-              </span>
-              <span className="text-[10px] text-[#94a3b8] truncate max-w-[200px]">
-                Context: {activeFileName}
-              </span>
-            </div>
-          </div>
-
-          {/* Animated Liquid Waveform Visualizer */}
-          <div className="flex items-center gap-0.5 h-6 px-2 py-1 rounded-lg bg-black/40 border border-white/10">
-            {audioWaveform.map((height, i) => (
-              <div
-                key={i}
-                className="w-1 rounded-full bg-gradient-to-t from-cyan-400 to-purple-400 transition-all duration-75"
-                style={{ height: `${height}%` }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Remote Control Consent Banner */}
-      {settings.remoteControlEnabled && !isRemoteControlGranted && (
-        <div className="p-3 bg-purple-950/40 border-b border-purple-500/30 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[11px] text-purple-200">
-            <Bot size={15} className="text-purple-400 flex-shrink-0" />
-            <span>Agent Remote Takeover is enabled in settings. Grant access?</span>
+        <div className="px-3.5 py-2 bg-gradient-to-r from-cyan-950/70 to-purple-950/70 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+            <span className="text-[11px] font-bold text-white tracking-wide">
+              Gemini Live Voice Session Active
+            </span>
           </div>
           <button
-            onClick={onRequestRemoteControl}
-            className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[10px] transition flex-shrink-0 shadow"
+            onClick={onToggleLiveVoice}
+            className="text-[10px] text-cyan-300 hover:text-white font-mono px-2 py-0.5 rounded bg-cyan-500/20"
           >
-            Grant Access
+            End
           </button>
         </div>
       )}
 
-      {/* TAB 1: Code Doctor Spotter Cards */}
-      {activeTab === 'spotter' && (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {isAnalyzing && (
-            <div className="flex items-center justify-center gap-2 py-3 text-cyan-400 text-xs animate-pulse">
-              <Zap size={14} className="animate-spin" />
-              <span>Analyzing AST and dynamic heap pointers...</span>
-            </div>
-          )}
-
-          {bugReports.length === 0 && !isAnalyzing ? (
-            <div className="flex flex-col items-center justify-center h-52 text-center p-4">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3">
-                <Check size={22} />
-              </div>
-              <h3 className="font-semibold text-xs text-white">Clean Introspective Pass</h3>
-              <p className="text-[11px] text-[#94a3b8] mt-1 max-w-xs">
-                No memory leaks, dangling pointers, or out-of-bounds accesses detected in active file.
-              </p>
-            </div>
-          ) : (
-            bugReports.map((report) => {
-              const isSelected = selectedBugReportId === report.id;
-              const isCritical = report.severity === 'critical';
-
-              return (
-                <div
-                  key={report.id}
-                  onClick={() => onSelectBugReport(isSelected ? null : report)}
-                  className={`p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer ${
-                    isSelected
-                      ? 'bg-purple-950/30 border-purple-500/60 shadow-lg shadow-purple-950/40'
-                      : isCritical
-                      ? 'bg-red-950/20 border-red-500/30 hover:border-red-500/50'
-                      : 'bg-white/[0.02] border-white/[0.08] hover:border-white/[0.15]'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2">
-                      {isCritical ? (
-                        <ShieldAlert size={14} className="text-red-400 flex-shrink-0" />
-                      ) : (
-                        <AlertTriangle size={14} className="text-amber-400 flex-shrink-0" />
-                      )}
-                      <span className="font-semibold text-xs text-white leading-tight">
-                        {report.title}
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-[#94a3b8] flex-shrink-0">
-                      L{report.lineStart}
-                      {report.lineEnd !== report.lineStart ? `-L${report.lineEnd}` : ''}
-                    </span>
-                  </div>
-
-                  <p className="text-[11px] text-[#94a3b8] leading-relaxed mb-2.5">
-                    {report.explanation}
-                  </p>
-
-                  {/* Suggestion & 1-Click Apply Fix */}
-                  <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-cyan-300 font-mono truncate">
-                      {report.suggestion}
-                    </span>
-
-                    {report.replacementCode && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onApplyFix(report);
-                        }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[11px] transition shadow-md shadow-purple-900/30 flex-shrink-0 cursor-pointer active:scale-95"
-                      >
-                        <Wand2 size={12} />
-                        <span>Apply Fix</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: AI Copilot Chat with Voice & Multimodal Input */}
+      {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}
       {activeTab === 'chat' && (
-        <div className="flex-1 flex flex-col min-h-0">
-          {/* Quick Prompts */}
-          <div className="p-2 border-b border-white/[0.06] bg-black/20 flex gap-1.5 overflow-x-auto scrollbar-none">
-            {quickPrompts.map((p) => (
-              <button
-                key={p.label}
-                onClick={() => onSendMessage(p.text)}
-                className="px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[10px] text-[#94a3b8] hover:text-white whitespace-nowrap transition border border-white/[0.06]"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Messages Stream */}
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          {/* Scrollable Message Stream */}
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
             {chatMessages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 text-center p-4">
-                <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 mb-2">
-                  <Bot size={20} />
+              <div className="space-y-4 py-4">
+                {/* Welcome Card */}
+                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-2">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-300 mx-auto">
+                    <Bot size={20} />
+                  </div>
+                  <h3 className="font-semibold text-xs text-white">
+                    C++ AI Studio Copilot
+                  </h3>
+                  <p className="text-[11px] text-[#94a3b8] leading-relaxed">
+                    Ask questions, get 1-click editor fixes, upload error screenshots, or dictate using the mic.
+                  </p>
                 </div>
-                <h4 className="text-xs font-semibold text-white">C++ AI Copilot Ready</h4>
-                <p className="text-[11px] text-[#94a3b8] mt-1 max-w-xs">
-                  Ask questions, speak via microphone, upload diagrams or screen-share to inspect compiler anomalies.
-                </p>
+
+                {/* 4 Clickable Starter Chips */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold text-[#64748b] uppercase tracking-wider px-1">
+                    Suggested Quick Actions
+                  </div>
+                  {starterChips.map((chip, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onSendMessage(chip.prompt)}
+                      className="w-full text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.06] hover:border-cyan-400/40 text-xs text-[#cbd5e1] hover:text-white transition flex items-center justify-between group shadow-sm"
+                    >
+                      <span className="truncate pr-2">{chip.label}</span>
+                      <ArrowRight size={12} className="opacity-0 group-hover:opacity-100 text-cyan-400 flex-shrink-0 transition" />
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               chatMessages.map((msg) => {
@@ -608,13 +624,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                   >
                     <div
-                      className={`max-w-[88%] p-3 rounded-2xl text-xs leading-relaxed ${
+                      className={`max-w-[92%] p-3.5 rounded-2xl text-xs leading-relaxed ${
                         isUser
                           ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
-                          : 'bg-white/[0.04] border border-white/[0.08] text-[#e2e8f0]'
+                          : 'bg-white/[0.035] border border-white/[0.08] text-[#e2e8f0] shadow-sm'
                       }`}
                     >
-                      {/* Image attachments thumbnail preview */}
+                      {/* Attached images preview */}
                       {msg.attachments && msg.attachments.length > 0 && (
                         <div className="flex flex-wrap gap-2 mb-2">
                           {msg.attachments.map((att, i) => (
@@ -635,22 +651,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                         </div>
                       )}
 
-                      {/* Tool Action Badge */}
+                      {/* Tool Call Notification */}
                       {msg.toolCall && (
                         <div className="mb-2 p-2 rounded-xl bg-purple-950/60 border border-purple-400/40 text-[11px] font-mono text-purple-200 flex items-center gap-1.5">
-                          <Bot size={13} className="text-cyan-400" />
-                          <span>
-                            Executed: {msg.toolCall.name} (
-                            {JSON.stringify(msg.toolCall.args).slice(0, 45)}...)
-                          </span>
+                          <Bot size={13} className="text-cyan-400 flex-shrink-0" />
+                          <span className="truncate">Action: {msg.toolCall.name}</span>
                         </div>
                       )}
 
-                      <div className="whitespace-pre-wrap select-text font-sans">
-                        {msg.content}
-                      </div>
+                      {/* Message Content with Markdown Code Blocks */}
+                      {renderMessageContent(msg.content, msg.id)}
                     </div>
-                    <span className="text-[9px] text-[#64748b] mt-1 px-1">
+
+                    <span className="text-[9px] text-[#64748b] mt-1 px-1 font-mono">
                       {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
@@ -659,126 +672,346 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             )}
 
             {isChatLoading && (
-              <div className="flex items-center gap-2 text-purple-400 text-xs py-2 px-1">
-                <Sparkles size={14} className="animate-spin" />
-                <span>Thinking and analyzing code context...</span>
+              <div className="flex items-center gap-2 text-purple-300 text-xs py-2 px-1">
+                <Sparkles size={14} className="animate-spin text-purple-400" />
+                <span>AI is thinking & analyzing C++ AST context...</span>
               </div>
             )}
             <div ref={chatBottomRef} />
           </div>
 
-          {/* Staged Attachments Preview Bar */}
-          {attachments.length > 0 && (
-            <div className="px-3 py-2 bg-black/40 border-t border-white/[0.08] flex items-center gap-2 overflow-x-auto">
-              {attachments.map((att, i) => (
-                <div
-                  key={i}
-                  className="relative group rounded-xl border border-cyan-500/40 overflow-hidden flex-shrink-0 bg-white/[0.05]"
-                >
-                  {att.type.startsWith('image/') ? (
-                    <img src={att.dataUrl} alt={att.name} className="w-12 h-12 object-cover" />
-                  ) : (
-                    <div className="w-12 h-12 flex items-center justify-center font-mono text-[9px] text-cyan-300 p-1 text-center">
-                      {att.name.slice(-4)}
-                    </div>
-                  )}
-                  <button
-                    onClick={() => removeAttachment(i)}
-                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center opacity-80 hover:opacity-100 transition"
+          {/* 3. PINNED BOTTOM PROMPT COMPOSER */}
+          <div className="shrink-0 border-t border-white/[0.1] p-3 bg-[#0c121e]/90 backdrop-blur-xl space-y-2">
+            {/* Context Pill Bar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none text-[10px] font-mono">
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.04] text-[#94a3b8] border border-white/[0.06] flex-shrink-0">
+                <FileCode size={11} className="text-cyan-400" />
+                {activeFileName || 'No file open'}
+              </span>
+
+              {diagnostics.length > 0 && (
+                <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/15 text-red-300 border border-red-500/30 flex-shrink-0">
+                  <AlertTriangle size={11} />
+                  {diagnostics.length} Diagnostic{diagnostics.length > 1 ? 's' : ''} Attached
+                </span>
+              )}
+
+              {isRemoteControlGranted && (
+                <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 flex-shrink-0">
+                  <Bot size={11} />
+                  Takeover Active
+                </span>
+              )}
+            </div>
+
+            {/* Staged Attachments Thumbnails */}
+            {attachments.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto py-1">
+                {attachments.map((att, i) => (
+                  <div
+                    key={i}
+                    className="relative group rounded-xl border border-cyan-500/40 overflow-hidden flex-shrink-0 bg-black/60"
                   >
-                    <X size={10} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    {att.type.startsWith('image/') ? (
+                      <img src={att.dataUrl} alt={att.name} className="w-12 h-12 object-cover" />
+                    ) : (
+                      <div className="w-12 h-12 flex items-center justify-center font-mono text-[9px] text-cyan-300 p-1 text-center truncate">
+                        {att.name.slice(-4)}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => removeAttachment(i)}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center opacity-80 hover:opacity-100 transition"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
-          {/* Interim Speech Preview */}
-          {interimSpeech && (
-            <div className="px-3 py-1.5 bg-cyan-950/40 border-t border-cyan-500/30 text-[11px] text-cyan-200 italic flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-              <span>Transcribing: "{interimSpeech}"</span>
-            </div>
-          )}
+            {/* Interim Speech Preview */}
+            {interimSpeech && (
+              <div className="px-2.5 py-1 bg-cyan-950/40 border border-cyan-500/30 rounded-lg text-[11px] text-cyan-200 italic flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+                <span>Transcribing: "{interimSpeech}"</span>
+              </div>
+            )}
 
-          {/* Input & Action Bar */}
-          <form
-            onSubmit={handleSendChat}
-            className="p-2.5 border-t border-white/[0.08] bg-[#0c121e]/80 flex flex-col gap-2"
-          >
-            <div className="flex items-center gap-1.5">
+            {/* Multimodal Action Toolbar + Textarea */}
+            <div className="relative rounded-2xl bg-[#050811] border border-white/[0.12] focus-within:border-cyan-400/60 transition shadow-inner">
               {/* Hidden file input */}
               <input
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,.cpp,.h,.txt"
+                accept="image/*,.cpp,.h,.hpp,.txt"
                 onChange={handleFileUpload}
                 className="hidden"
               />
 
-              {/* Upload image / file button */}
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Attach Photo or C++ File"
-                className="p-2 rounded-xl text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition"
-              >
-                <Paperclip size={15} />
-              </button>
-
-              {/* Screen capture button */}
-              <button
-                type="button"
-                onClick={handleCaptureScreen}
-                disabled={isScreenCapturing}
-                title="Share Screen / Capture Bug"
-                className={`p-2 rounded-xl transition ${
-                  isScreenCapturing
-                    ? 'text-cyan-400 bg-cyan-500/20'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                <ScreenShare size={15} />
-              </button>
-
-              {/* Voice-to-Text Mic Dictation Button */}
-              <button
-                type="button"
-                onClick={toggleSpeechRecognition}
-                title={isRecording ? 'Stop Recording' : 'Speak to Transcribe'}
-                className={`p-2 rounded-xl transition ${
-                  isRecording
-                    ? 'text-red-400 bg-red-500/20 animate-pulse border border-red-500/40'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                {isRecording ? <MicOff size={15} /> : <Mic size={15} />}
-              </button>
-
-              {/* Text Input Area */}
-              <input
-                type="text"
+              <textarea
+                ref={textareaRef}
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={2}
                 placeholder={
                   isRecording
-                    ? 'Listening...'
-                    : 'Ask Code Doctor or paste screenshot (Ctrl+V)...'
+                    ? 'Listening to microphone...'
+                    : 'Ask AI anything about your C++ code, compiler errors, or upload a screenshot... (Enter to send, Shift+Enter for newline)'
                 }
-                className="flex-1 px-3 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white placeholder-[#64748b] focus:outline-none focus:border-purple-400/60"
+                className="w-full px-3 py-2 bg-transparent text-xs text-white placeholder-[#64748b] focus:outline-none resize-none font-sans"
               />
 
-              {/* Send Button */}
-              <button
-                type="submit"
-                disabled={(!inputMessage.trim() && attachments.length === 0) || isChatLoading}
-                className="p-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white disabled:opacity-40 disabled:cursor-not-allowed transition shadow-md"
-              >
-                <Send size={14} />
-              </button>
+              {/* Bottom bar inside composer */}
+              <div className="flex items-center justify-between px-2.5 py-1.5 border-t border-white/[0.06] bg-black/20">
+                <div className="flex items-center gap-1">
+                  {/* Upload photo / file */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Upload screenshot or C++ file (Ctrl+V supported)"
+                    className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition"
+                  >
+                    <Paperclip size={14} />
+                  </button>
+
+                  {/* Screen capture */}
+                  <button
+                    type="button"
+                    onClick={handleCaptureScreen}
+                    disabled={isScreenCapturing}
+                    title="Capture Screen to ask AI"
+                    className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition"
+                  >
+                    <ScreenShare size={14} />
+                  </button>
+
+                  {/* Voice dictation */}
+                  <button
+                    type="button"
+                    onClick={toggleSpeechRecognition}
+                    title={isRecording ? 'Stop Recording' : 'Speak to Transcribe into Prompt'}
+                    className={`p-1.5 rounded-lg transition ${
+                      isRecording
+                        ? 'text-red-400 bg-red-500/20 animate-pulse border border-red-500/40'
+                        : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {isRecording ? <MicOff size={14} /> : <Mic size={14} />}
+                  </button>
+
+                  {/* Grant remote control toggle */}
+                  <button
+                    type="button"
+                    onClick={isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl}
+                    title="Grant/Revoke AI Remote Takeover"
+                    className={`p-1.5 rounded-lg text-[10px] font-mono flex items-center gap-1 transition ${
+                      isRemoteControlGranted
+                        ? 'text-purple-300 bg-purple-500/20'
+                        : 'text-[#64748b] hover:text-[#94a3b8]'
+                    }`}
+                  >
+                    <Bot size={13} />
+                  </button>
+                </div>
+
+                {/* Send Button */}
+                <button
+                  type="button"
+                  onClick={() => handleSendChat()}
+                  disabled={(!inputMessage.trim() && attachments.length === 0) || isChatLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition shadow-md active:scale-95"
+                >
+                  <span>Send</span>
+                  <Send size={12} />
+                </button>
+              </div>
             </div>
-          </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4. TAB 2: CODE DOCTOR (Directly synchronized with compiler diagnostics) */}
+      {activeTab === 'doctor' && (
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          {/* Status Banner */}
+          <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
+            <div>
+              <span className="text-xs font-semibold text-white">Diagnostic Auditor</span>
+              <p className="text-[11px] text-[#94a3b8]">
+                {totalIssues === 0
+                  ? 'All compiler passes clean'
+                  : `${totalIssues} issue${totalIssues > 1 ? 's' : ''} detected in active code`}
+              </p>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                totalIssues === 0
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-red-500/15 text-red-300 border border-red-500/30'
+              }`}
+            >
+              {totalIssues === 0 ? 'CLEAN' : `${totalIssues} ISSUES`}
+            </span>
+          </div>
+
+          {/* Condition A: Clean Introspective Pass ONLY if NO diagnostics and NO bugReports */}
+          {totalIssues === 0 && !isAnalyzing ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center p-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3">
+                <Check size={22} />
+              </div>
+              <h3 className="font-semibold text-xs text-white">Clean Introspective Pass</h3>
+              <p className="text-[11px] text-[#94a3b8] mt-1 max-w-xs leading-relaxed">
+                No syntax errors, uninitialized variables, array bounds violations, or memory leaks detected.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* SECTION A: Direct Compiler / Analyzer Diagnostics */}
+              {diagnostics.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10px] font-semibold text-[#64748b] uppercase tracking-wider px-1">
+                    Compiler Diagnostics ({diagnostics.length})
+                  </div>
+                  {diagnostics.map((diag, i) => {
+                    const isErr = diag.severity === 'error';
+                    return (
+                      <div
+                        key={`diag_${i}`}
+                        className={`p-3.5 rounded-2xl border transition ${
+                          isErr
+                            ? 'bg-red-950/20 border-red-500/30'
+                            : 'bg-amber-950/20 border-amber-500/30'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2">
+                            {isErr ? (
+                              <ShieldAlert size={14} className="text-red-400 flex-shrink-0" />
+                            ) : (
+                              <AlertTriangle size={14} className="text-amber-400 flex-shrink-0" />
+                            )}
+                            <span className="font-semibold text-xs text-white">
+                              {diag.ruleId || (isErr ? 'Error' : 'Warning')}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-[#94a3b8] flex-shrink-0">
+                            Line {diag.line}, Col {diag.column}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed mb-2 font-mono">
+                          {diag.message}
+                        </p>
+
+                        {diag.suggestedFix && (
+                          <div className="mb-2 p-2 rounded-xl bg-cyan-950/30 border border-cyan-500/20 text-[11px] font-mono text-cyan-200">
+                            💡 Fix: {diag.suggestedFix}
+                          </div>
+                        )}
+
+                        {/* Action buttons */}
+                        <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                          <button
+                            onClick={() => {
+                              setActiveTab('chat');
+                              onSendMessage(
+                                `Please explain why Line ${diag.line} produces '${diag.message}' and show me the full corrected C++ code block.`
+                              );
+                            }}
+                            className="text-[11px] text-purple-300 hover:text-white flex items-center gap-1 font-medium transition"
+                          >
+                            <HelpCircle size={12} />
+                            <span>💬 Ask AI Why</span>
+                          </button>
+
+                          {onApplyDiagnosticFix && (
+                            <button
+                              onClick={() => onApplyDiagnosticFix(diag)}
+                              className="flex items-center gap-1 px-3 py-1 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[11px] transition shadow-md shadow-purple-900/30 active:scale-95"
+                            >
+                              <Wand2 size={11} />
+                              <span>✨ 1-Click AI Fix</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* SECTION B: Deep AI Bug Reports */}
+              {bugReports.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <div className="text-[10px] font-semibold text-[#64748b] uppercase tracking-wider px-1">
+                    Introspective Hazards ({bugReports.length})
+                  </div>
+                  {bugReports.map((report) => {
+                    const isSelected = selectedBugReportId === report.id;
+                    const isCritical = report.severity === 'critical';
+
+                    return (
+                      <div
+                        key={report.id}
+                        onClick={() => onSelectBugReport(isSelected ? null : report)}
+                        className={`p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer ${
+                          isSelected
+                            ? 'bg-purple-950/30 border-purple-500/60 shadow-lg shadow-purple-950/40'
+                            : isCritical
+                            ? 'bg-red-950/20 border-red-500/30 hover:border-red-500/50'
+                            : 'bg-white/[0.02] border-white/[0.08] hover:border-white/[0.15]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2">
+                            {isCritical ? (
+                              <ShieldAlert size={14} className="text-red-400 flex-shrink-0" />
+                            ) : (
+                              <AlertTriangle size={14} className="text-amber-400 flex-shrink-0" />
+                            )}
+                            <span className="font-semibold text-xs text-white leading-tight">
+                              {report.title}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-[#94a3b8] flex-shrink-0">
+                            L{report.lineStart}
+                            {report.lineEnd !== report.lineStart ? `-L${report.lineEnd}` : ''}
+                          </span>
+                        </div>
+
+                        <p className="text-[11px] text-[#94a3b8] leading-relaxed mb-2.5">
+                          {report.explanation}
+                        </p>
+
+                        <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-cyan-300 font-mono truncate">
+                            {report.suggestion}
+                          </span>
+
+                          {report.replacementCode && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onApplyFix(report);
+                              }}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[11px] transition shadow-md shadow-purple-900/30 flex-shrink-0 cursor-pointer active:scale-95"
+                            >
+                              <Wand2 size={12} />
+                              <span>Apply Fix</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

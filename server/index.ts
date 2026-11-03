@@ -233,6 +233,11 @@ app.post('/api/workspace/rename', (req, res) => {
   res.json({ success: renamed });
 });
 
+app.post('/api/workspace/clear', (_req, res) => {
+  workspaceService.clearWorkspace();
+  res.json({ success: true, files: [] });
+});
+
 // Bridge Pairing Token Generation
 app.get('/api/bridge/token', (_req, res) => {
   const token = Math.floor(100000 + Math.random() * 900000).toString();

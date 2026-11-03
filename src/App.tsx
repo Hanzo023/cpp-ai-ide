@@ -1193,13 +1193,41 @@ export const App: React.FC = () => {
 
         {/* Right: AI Agent Panel (Code Doctor + Copilot Chat) */}
         {showAgentPanel && (
-          <aside className="w-80 flex-shrink-0 transition-all duration-200 ease-out">
+          <aside className="w-[360px] lg:w-[400px] shrink-0 flex flex-col h-full overflow-hidden transition-all duration-200 ease-out">
             <AIAgentPanel
+              diagnostics={diagnostics}
               bugReports={bugReports}
               isAnalyzing={isAnalyzing}
               settings={agentSettings}
               onOpenSettings={() => setIsSettingsOpen(true)}
               onApplyFix={handleApplyFix}
+              onApplyDiagnosticFix={(diag) => {
+                if (diag.suggestedFix) {
+                  const lines = activeCode.split('\n');
+                  if (diag.line > 0 && diag.line <= lines.length) {
+                    lines[diag.line - 1] = diag.suggestedFix;
+                    const updated = lines.join('\n');
+                    setActiveCode(updated);
+                    setSaveStatus('unsaved');
+                    setTimeout(() => {
+                      handleCompile(updated);
+                      handleAnalyze(updated);
+                    }, 200);
+                    return;
+                  }
+                }
+                handleSendChatMessage(
+                  `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                );
+              }}
+              onApplyCodeToEditor={(newCode) => {
+                setActiveCode(newCode);
+                setSaveStatus('unsaved');
+                setTimeout(() => {
+                  handleCompile(newCode);
+                  handleAnalyze(newCode);
+                }, 200);
+              }}
               onSelectBugReport={setSelectedBugReport}
               selectedBugReportId={selectedBugReport?.id || null}
               onSendMessage={handleSendChatMessage}

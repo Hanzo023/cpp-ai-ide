@@ -373,13 +373,10 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
             </div>
           )}
 
-          <button
-            onClick={() => setShowStdinBox(!showStdinBox)}
-            className="flex items-center gap-1 text-[11px] hover:text-white transition px-2 py-1 rounded-lg hover:bg-white/[0.05]"
-          >
-            <span>Interactive CLI</span>
-            {showStdinBox ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-          </button>
+          <span className="flex items-center gap-1 text-[11px] font-mono text-cyan-400/90 px-2 py-0.5 rounded-lg bg-cyan-500/10 border border-cyan-500/20">
+            <Zap size={11} className="text-cyan-400" />
+            <span>Warp CLI</span>
+          </span>
 
           <button
             onClick={onClear}
@@ -464,7 +461,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       )}
 
       {/* WARP / FIG FLOATING AUTOCOMPLETE PREDICTION POPUP */}
-      {showSuggestions && filteredSuggestions.length > 0 && showStdinBox && (
+      {showSuggestions && filteredSuggestions.length > 0 && (
         <div className="absolute bottom-12 left-4 right-4 z-50 liquid-glass rounded-2xl border border-cyan-400/40 shadow-2xl p-1.5 backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center justify-between px-3 py-1 border-b border-white/[0.08] text-[10px] font-mono text-[#94a3b8]">
             <span className="flex items-center gap-1.5 text-cyan-300">
@@ -528,49 +525,47 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
         </div>
       )}
 
-      {/* INTERACTIVE CLI INPUT BAR WITH GHOST TEXT (Warp / Fig Style) */}
-      {showStdinBox && (
-        <div className="p-2 border-t border-white/[0.08] bg-[#0c121e]/80 relative">
-          <div className="relative flex items-center">
-            <span className="absolute left-3 text-cyan-400 font-mono text-xs select-none">
-              ❯
-            </span>
+      {/* PINNED INTERACTIVE CLI INPUT BAR (Always visible in Console & Problems tabs) */}
+      <div className="p-2 border-t border-white/[0.08] bg-[#0c121e]/90 backdrop-blur-md relative flex-shrink-0">
+        <div className="relative flex items-center">
+          <span className="absolute left-3 text-cyan-400 font-mono text-xs select-none">
+            ❯
+          </span>
 
-            {/* Inline Ghost Text Prediction Overlay */}
-            {topGhostPrediction && topGhostPrediction.length > liveInput.length && (
-              <div
-                className="absolute left-7 right-10 py-1.5 font-mono text-xs pointer-events-none text-white/35 whitespace-pre truncate"
-                aria-hidden="true"
-              >
-                <span className="opacity-0">{liveInput}</span>
-                <span>{topGhostPrediction.slice(liveInput.length)}</span>
-              </div>
-            )}
-
-            {/* Real Interactive Input */}
-            <input
-              ref={inputRef}
-              type="text"
-              value={liveInput}
-              onChange={(e) => setLiveInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onFocus={() => {
-                if (filteredSuggestions.length > 0) setShowSuggestions(true);
-              }}
-              placeholder="Type C++ command, g++ flag, stdin input, or /slash command..."
-              className="w-full pl-7 pr-10 py-1.5 rounded-xl bg-black/40 border border-white/[0.1] text-xs font-mono text-white placeholder-[#64748b] focus:outline-none focus:border-cyan-400/60 shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]"
-            />
-
-            <button
-              onClick={() => executeCommand(liveInput)}
-              className="absolute right-2 p-1 text-[#94a3b8] hover:text-white transition"
-              title="Submit Command (Enter)"
+          {/* Inline Ghost Text Prediction Overlay */}
+          {topGhostPrediction && topGhostPrediction.length > liveInput.length && (
+            <div
+              className="absolute left-7 right-10 py-1.5 font-mono text-xs pointer-events-none text-white/35 whitespace-pre truncate"
+              aria-hidden="true"
             >
-              <Send size={13} />
-            </button>
-          </div>
+              <span className="opacity-0">{liveInput}</span>
+              <span>{topGhostPrediction.slice(liveInput.length)}</span>
+            </div>
+          )}
+
+          {/* Real Interactive Input */}
+          <input
+            ref={inputRef}
+            type="text"
+            value={liveInput}
+            onChange={(e) => setLiveInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onFocus={() => {
+              if (filteredSuggestions.length > 0) setShowSuggestions(true);
+            }}
+            placeholder="> Type a command or /ask..."
+            className="w-full pl-7 pr-10 py-1.5 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white placeholder-[#64748b] focus:outline-none focus:border-cyan-400/60 shadow-[inset_0_1px_1px_rgba(0,0,0,0.4)]"
+          />
+
+          <button
+            onClick={() => executeCommand(liveInput)}
+            className="absolute right-2 p-1 text-[#94a3b8] hover:text-white transition"
+            title="Submit Command (Enter)"
+          >
+            <Send size={13} />
+          </button>
         </div>
-      )}
+      </div>
     </div>
   );
 };

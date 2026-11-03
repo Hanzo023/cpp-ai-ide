@@ -60,4 +60,16 @@ export class WorkspaceService {
     }
     return false;
   }
+
+  public clearWorkspace(): boolean {
+    if (fs.existsSync(this.workspaceDir)) {
+      const files = fs.readdirSync(this.workspaceDir);
+      for (const f of files) {
+        try {
+          fs.unlinkSync(path.join(this.workspaceDir, f));
+        } catch {}
+      }
+    }
+    return true;
+  }
 }
