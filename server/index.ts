@@ -14,6 +14,7 @@ import { VirtualMachine } from './compiler/vm';
 import { NativeRunner } from './compiler/native_runner';
 import { WorkspaceService } from './workspace/workspace_service';
 import { AgentService } from './agent/agent_service';
+import { ACTIVE_MODEL_REGISTRY } from './agent/model_registry';
 import { ExecutionResult, CompilerDiagnostic } from '../src/types';
 
 dotenv.config();
@@ -205,6 +206,17 @@ app.post('/api/agent/chat', async (req, res) => {
     attachments
   );
   res.json({ reply, toolAction });
+});
+
+// Dynamic AI Model Discovery & Validation
+app.post('/api/agent/validate-models', async (req, res) => {
+  const { provider = 'gemini', apiKey, customEndpoint } = req.body;
+  const result = await agentService.validateKey(provider, apiKey, customEndpoint);
+  res.json(result);
+});
+
+app.get('/api/agent/models', (_req, res) => {
+  res.json({ registry: ACTIVE_MODEL_REGISTRY });
 });
 
 // Workspace File Management

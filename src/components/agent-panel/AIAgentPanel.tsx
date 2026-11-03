@@ -578,6 +578,22 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         </div>
       )}
 
+      {/* Sub-Header Context Bar with Active Model & Fallback Pill */}
+      <div className="flex items-center justify-between px-3 py-1 bg-black/40 border-b border-white/[0.04] text-[10px] text-[#94a3b8] flex-shrink-0">
+        <div className="flex items-center gap-1.5 truncate">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          <span className="truncate">File: <strong className="text-white font-mono">{activeFileName}</strong></span>
+        </div>
+        <button
+          onClick={onOpenSettings}
+          className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 font-mono transition"
+          title="Click to view AI models and fallback status in Settings"
+        >
+          <Zap size={10} className="text-amber-400" />
+          <span>{settings.model || 'gemini-3.5-flash-lite'}</span>
+        </button>
+      </div>
+
       {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}
       {activeTab === 'chat' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">

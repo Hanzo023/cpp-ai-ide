@@ -118,23 +118,33 @@ export const App: React.FC = () => {
   const reconnectTimeoutRef = useRef<any>(null);
   const reconnectAttemptsRef = useRef<number>(0);
 
-  // Agent Settings with Encrypted Vault
+  // Agent Settings with Encrypted Vault (Default: Gemini 3.5 Flash-Lite for sub-second speed)
   const [agentSettings, setAgentSettings] = useState<AgentSettings>({
     provider: 'gemini',
-    model: 'gemini-3.8-flash',
+    model: 'gemini-3.5-flash-lite',
     watchMode: true,
-    debounceMs: 700,
+    debounceMs: 600,
     remoteControlEnabled: false,
   });
 
   const debounceTimerRef = useRef<any>(null);
 
-  // Load Saved Settings from localStorage on Mount
+  // Load Saved Settings from localStorage on Mount & clean up deprecated models
   useEffect(() => {
     try {
       const saved = localStorage.getItem('cpp_studio_settings');
       if (saved) {
         const parsed = JSON.parse(saved);
+        // Automatically migrate deprecated or slow models to gemini-3.5-flash-lite
+        if (
+          !parsed.model ||
+          parsed.model.includes('1.5') ||
+          parsed.model.includes('2.0') ||
+          parsed.model.includes('2.5') ||
+          parsed.model === 'gemini-3.8-flash'
+        ) {
+          parsed.model = 'gemini-3.5-flash-lite';
+        }
         setAgentSettings((prev) => ({ ...prev, ...parsed }));
       }
     } catch {

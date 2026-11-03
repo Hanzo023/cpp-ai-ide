@@ -10,12 +10,17 @@ import {
   ChatAttachment,
   RemoteControlAction,
 } from '../../src/types';
+import {
+  ACTIVE_MODEL_REGISTRY,
+  SILENT_FALLBACK_CHAINS,
+  validateProviderKey,
+  ValidateKeyResult,
+} from './model_registry';
 
 // Strict SSRF validation: Disallows internal loopback, private networks, and metadata services
 function isSafeEndpoint(urlStr: string): boolean {
   try {
     const parsed = new URL(urlStr);
-    // In production, force HTTPS
     if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
       return false;
     }
@@ -38,9 +43,18 @@ function isSafeEndpoint(urlStr: string): boolean {
   }
 }
 
+// In-memory analysis cache entry
+interface AnalysisCacheEntry {
+  timestamp: number;
+  reports: AIBugReport[];
+}
+
 export class AgentService {
   private anthropicClient: Anthropic | null = null;
   private geminiClient: GoogleGenerativeAI | null = null;
+  private analysisCache = new Map<string, AnalysisCacheEntry>();
+  private readonly CACHE_TTL_MS = 45000; // 45 seconds TTL
+  private readonly MAX_CACHE_ENTRIES = 100;
 
   constructor() {
     this.initClients();
@@ -52,7 +66,6 @@ export class AgentService {
       try {
         this.anthropicClient = new Anthropic({ apiKey: anthropicKey });
       } catch (err) {
-        // Redacted error log
         console.error('Failed to init Anthropic client');
       }
     }
@@ -62,10 +75,38 @@ export class AgentService {
       try {
         this.geminiClient = new GoogleGenerativeAI(geminiKey);
       } catch (err) {
-        // Redacted error log
         console.error('Failed to init Gemini client');
       }
     }
+  }
+
+  public async validateKey(
+    provider: LLMProvider,
+    apiKey?: string,
+    customEndpoint?: string
+  ): Promise<ValidateKeyResult> {
+    return validateProviderKey(provider, apiKey, customEndpoint);
+  }
+
+  /**
+   * Fast In-Memory Analysis Cache lookup to eliminate redundant slow API calls.
+   */
+  private getCachedAnalysis(cacheKey: string): AIBugReport[] | null {
+    const entry = this.analysisCache.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > this.CACHE_TTL_MS) {
+      this.analysisCache.delete(cacheKey);
+      return null;
+    }
+    return entry.reports;
+  }
+
+  private setCachedAnalysis(cacheKey: string, reports: AIBugReport[]) {
+    if (this.analysisCache.size >= this.MAX_CACHE_ENTRIES) {
+      const oldestKey = this.analysisCache.keys().next().value;
+      if (oldestKey) this.analysisCache.delete(oldestKey);
+    }
+    this.analysisCache.set(cacheKey, { timestamp: Date.now(), reports });
   }
 
   public async analyzeCode(
@@ -77,8 +118,16 @@ export class AgentService {
     const provider = settings?.provider || 'gemini';
     const apiKey = settings?.apiKey;
     const endpoint = settings?.customEndpoint;
+    const model = settings?.model || 'gemini-3.5-flash-lite';
 
-    // Validate custom endpoint against SSRF
+    // 0ms Cache Hit Check
+    const cacheKey = `${provider}:${model}:${code.length}:${diagnostics.map((d) => `${d.line}:${d.message}`).join('|')}:${code.slice(0, 120)}`;
+    const cached = this.getCachedAnalysis(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    // SSRF Check
     if (endpoint && !isSafeEndpoint(endpoint)) {
       console.warn('[SSRF Guard] Blocked unsafe custom endpoint');
       return this.runHeuristicAnalysis(code, diagnostics);
@@ -93,117 +142,186 @@ export class AgentService {
         const client = apiKey
           ? new GoogleGenerativeAI(apiKey)
           : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        return await this.analyzeWithGemini(client, code, diagnostics, astSummary, settings?.model, endpoint);
+        const reports = await this.analyzeWithGeminiWithFallback(client, code, diagnostics, astSummary, model);
+        this.setCachedAnalysis(cacheKey, reports);
+        return reports;
       } else if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
         const client = apiKey
           ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
           : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
-        return await this.analyzeWithClaude(client, code, diagnostics, astSummary, settings?.model);
+        const reports = await this.analyzeWithClaudeWithFallback(client, code, diagnostics, astSummary, model);
+        this.setCachedAnalysis(cacheKey, reports);
+        return reports;
       } else if (provider === 'openai' && (apiKey || endpoint)) {
-        return await this.analyzeWithOpenAI(apiKey || '', endpoint, code, diagnostics, astSummary, settings?.model);
+        const reports = await this.analyzeWithOpenAIWithFallback(apiKey || '', endpoint, code, diagnostics, astSummary, model);
+        this.setCachedAnalysis(cacheKey, reports);
+        return reports;
       }
-    } catch (err) {
-      console.warn('AI provider call failed, falling back to local heuristic inspector');
+    } catch (err: any) {
+      console.warn(`[Agent Analysis Notice] AI call error: ${err.message}. Falling back to instant local heuristic inspector.`);
     }
 
-    // Default Fallback: Local rule-based introspective analyzer
-    return this.runHeuristicAnalysis(code, diagnostics);
+    // Default Fallback: Instant local rule-based introspective analyzer (0ms)
+    const localReports = this.runHeuristicAnalysis(code, diagnostics);
+    this.setCachedAnalysis(cacheKey, localReports);
+    return localReports;
   }
 
-  private async analyzeWithClaude(
-    client: Anthropic,
-    code: string,
-    diagnostics: CompilerDiagnostic[],
-    astSummary: string,
-    model: string = 'claude-3-5-sonnet-latest'
-  ): Promise<AIBugReport[]> {
-    const prompt = `Here is the current C++ code:
-\`\`\`cpp
-${code}
-\`\`\`
-
-Compiler Diagnostics:
-${JSON.stringify(diagnostics, null, 2)}
-
-AST Summary:
-${astSummary}
-
-Spot any bugs, memory leaks, undefined behavior, or syntax errors. Return strictly valid JSON as instructed.`;
-
-    const response = await client.messages.create({
-      model: model || 'claude-3-5-sonnet-latest',
-      max_tokens: 1500,
-      system: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    return this.parseJSONBugReports(text, code);
-  }
-
-  private async analyzeWithGemini(
+  /**
+   * Gemini analysis with silent fallback on high demand / rate limits / unsupported tier / timeout
+   */
+  private async analyzeWithGeminiWithFallback(
     client: GoogleGenerativeAI,
     code: string,
     diagnostics: CompilerDiagnostic[],
     astSummary: string,
-    model: string = 'gemini-3.8-flash',
-    customEndpoint?: string
+    requestedModel: string
   ): Promise<AIBugReport[]> {
-    const generativeModel = client.getGenerativeModel({
-      model: model || 'gemini-3.8-flash',
-      systemInstruction: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER,
-      generationConfig: { responseMimeType: 'application/json' },
-    });
+    const attempt = async (targetModel: string): Promise<AIBugReport[]> => {
+      const generativeModel = client.getGenerativeModel({
+        model: targetModel,
+        systemInstruction: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 800,
+        },
+      });
 
-    const prompt = `Code:
-${code}
-
+      const prompt = `Code:
+\`\`\`cpp
+${code.slice(0, 4000)}
+\`\`\`
 Compiler Diagnostics:
-${JSON.stringify(diagnostics)}
-
+${JSON.stringify(diagnostics.slice(0, 10))}
 AST Summary:
-${astSummary}`;
+${astSummary.slice(0, 500)}`;
 
-    const res = await generativeModel.generateContent(prompt);
-    const text = res.response.text();
-    return this.parseJSONBugReports(text, code);
+      // 6-second timeout to prevent stalling
+      const generatePromise = generativeModel.generateContent(prompt);
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Model timeout after 6000ms')), 6000)
+      );
+
+      const res: any = await Promise.race([generatePromise, timeoutPromise]);
+      const text = res.response.text();
+      return this.parseJSONBugReports(text, code);
+    };
+
+    try {
+      return await attempt(requestedModel);
+    } catch (err: any) {
+      const isHighDemandOrQuota =
+        err.message?.includes('429') ||
+        err.message?.includes('503') ||
+        err.message?.includes('403') ||
+        err.message?.includes('404') ||
+        err.message?.includes('timeout') ||
+        err.message?.includes('ResourceExhausted') ||
+        err.message?.includes('overloaded');
+
+      const fallbackModel = SILENT_FALLBACK_CHAINS[requestedModel] || 'gemini-3.5-flash-lite';
+
+      if (isHighDemandOrQuota && fallbackModel !== requestedModel) {
+        console.log(`[Silent Fallback] Switching from ${requestedModel} to lighter model: ${fallbackModel}`);
+        try {
+          return await attempt(fallbackModel);
+        } catch (fallbackErr: any) {
+          console.warn(`[Silent Fallback Error] Secondary model ${fallbackModel} failed. Falling back to local AST inspector.`);
+        }
+      }
+
+      // If requestedModel was not flash-lite and failed, attempt gemini-3.5-flash-lite as final cloud fallback
+      if (requestedModel !== 'gemini-3.5-flash-lite') {
+        try {
+          return await attempt('gemini-3.5-flash-lite');
+        } catch {}
+      }
+
+      return this.runHeuristicAnalysis(code, diagnostics);
+    }
   }
 
-  private async analyzeWithOpenAI(
+  private async analyzeWithClaudeWithFallback(
+    client: Anthropic,
+    code: string,
+    diagnostics: CompilerDiagnostic[],
+    astSummary: string,
+    model: string
+  ): Promise<AIBugReport[]> {
+    const attempt = async (targetModel: string): Promise<AIBugReport[]> => {
+      const response = await client.messages.create({
+        model: targetModel,
+        max_tokens: 1000,
+        system: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER,
+        messages: [
+          {
+            role: 'user',
+            content: `C++ Code:\n\`\`\`cpp\n${code}\n\`\`\`\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}`,
+          },
+        ],
+      });
+      const text = response.content[0].type === 'text' ? response.content[0].text : '';
+      return this.parseJSONBugReports(text, code);
+    };
+
+    try {
+      return await attempt(model || 'claude-3-5-haiku-latest');
+    } catch (err: any) {
+      const fallback = SILENT_FALLBACK_CHAINS[model] || 'claude-3-5-haiku-latest';
+      if (fallback !== model) {
+        console.log(`[Silent Fallback] Claude falling back from ${model} to ${fallback}`);
+        try {
+          return await attempt(fallback);
+        } catch {}
+      }
+      return this.runHeuristicAnalysis(code, diagnostics);
+    }
+  }
+
+  private async analyzeWithOpenAIWithFallback(
     apiKey: string,
     customEndpoint: string | undefined,
     code: string,
     diagnostics: CompilerDiagnostic[],
     astSummary: string,
-    model: string = 'gpt-4o-mini'
+    model: string
   ): Promise<AIBugReport[]> {
     const baseUrl = customEndpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: model || 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER },
-          {
-            role: 'user',
-            content: `C++ Code:\n${code}\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}`,
-          },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    });
 
-    if (!res.ok) {
-      throw new Error(`OpenAI API returned status ${res.status}`);
+    const attempt = async (targetModel: string) => {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER },
+            { role: 'user', content: `C++ Code:\n${code}\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}` },
+          ],
+          response_format: { type: 'json_object' },
+        }),
+      });
+      if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
+      const data: any = await res.json();
+      const text = data.choices?.[0]?.message?.content || '{}';
+      return this.parseJSONBugReports(text, code);
+    };
+
+    try {
+      return await attempt(model || 'gpt-4o-mini');
+    } catch (err: any) {
+      const fallback = SILENT_FALLBACK_CHAINS[model] || 'gpt-4o-mini';
+      if (fallback !== model) {
+        console.log(`[Silent Fallback] OpenAI falling back from ${model} to ${fallback}`);
+        try {
+          return await attempt(fallback);
+        } catch {}
+      }
+      return this.runHeuristicAnalysis(code, diagnostics);
     }
-
-    const data: any = await res.json();
-    const text = data.choices?.[0]?.message?.content || '{}';
-    return this.parseJSONBugReports(text, code);
   }
 
   public async chat(
@@ -212,10 +330,11 @@ ${astSummary}`;
     diagnostics: CompilerDiagnostic[] = [],
     settings?: Partial<AgentSettings>,
     attachments?: ChatAttachment[]
-  ): Promise<{ reply: string; toolAction?: RemoteControlAction }> {
+  ): Promise<{ reply: string; toolAction?: RemoteControlAction; fallbackNotice?: string }> {
     const provider = settings?.provider || 'gemini';
     const apiKey = settings?.apiKey;
     const endpoint = settings?.customEndpoint;
+    const model = settings?.model || 'gemini-3.5-flash-lite';
     const remoteAllowed = settings?.remoteControlEnabled ?? false;
 
     // Validate endpoint
@@ -252,13 +371,15 @@ or
 }
 `;
 
-    try {
-      if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
-        const client = apiKey
-          ? new GoogleGenerativeAI(apiKey)
-          : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    // 1. Gemini Chat Execution with Silent Fallback
+    if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
+      const client = apiKey
+        ? new GoogleGenerativeAI(apiKey)
+        : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+
+      const attemptChat = async (targetModel: string) => {
         const generativeModel = client.getGenerativeModel({
-          model: settings?.model || 'gemini-3.8-flash',
+          model: targetModel,
           systemInstruction: systemContext,
         });
 
@@ -289,7 +410,6 @@ or
           });
         }
 
-        // Add any latest attachments to the prompt
         if (attachments && attachments.length > 0) {
           const lastTurn = contents[contents.length - 1];
           if (lastTurn && lastTurn.role === 'user') {
@@ -310,20 +430,45 @@ or
         const result = await generativeModel.generateContent({ contents });
         const rawText = result.response.text();
         return this.extractReplyAndToolAction(rawText);
+      };
+
+      try {
+        return await attemptChat(model);
+      } catch (err: any) {
+        const fallbackModel = SILENT_FALLBACK_CHAINS[model] || 'gemini-3.5-flash-lite';
+        if (fallbackModel !== model) {
+          console.log(`[Chat Silent Fallback] Model ${model} unavailable (${err.message}). Retrying with ${fallbackModel}...`);
+          try {
+            const fallbackRes = await attemptChat(fallbackModel);
+            return {
+              ...fallbackRes,
+              fallbackNotice: `Switched silently to ${fallbackModel} due to high traffic on ${model}.`,
+            };
+          } catch (err2: any) {
+            console.error(`[Chat Fallback Failed]: ${err2.message}`);
+          }
+        }
+
+        return {
+          reply: `Notice: The requested model (${model}) is currently experiencing high demand or rate limits. Please try again in a few seconds or switch to **Gemini 3.5 Flash-Lite** in Settings.`,
+        };
       }
+    }
 
-      if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
-        const client = apiKey
-          ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
-          : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+    // 2. Anthropic Chat
+    if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
+      const client = apiKey
+        ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
+        : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
 
+      const attemptClaude = async (targetModel: string) => {
         const claudeMessages: any[] = messages.map((m) => ({
           role: m.role === 'assistant' ? 'assistant' : 'user',
           content: m.content,
         }));
 
         const res = await client.messages.create({
-          model: settings?.model || 'claude-3-5-sonnet-latest',
+          model: targetModel,
           max_tokens: 2000,
           system: systemContext,
           messages: claudeMessages,
@@ -331,10 +476,25 @@ or
 
         const rawText = res.content[0].type === 'text' ? res.content[0].text : '';
         return this.extractReplyAndToolAction(rawText);
-      }
+      };
 
-      if (provider === 'openai' && (apiKey || endpoint)) {
-        const baseUrl = endpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
+      try {
+        return await attemptClaude(model || 'claude-3-5-haiku-latest');
+      } catch (err: any) {
+        const fallback = SILENT_FALLBACK_CHAINS[model] || 'claude-3-5-haiku-latest';
+        if (fallback !== model) {
+          try {
+            return await attemptClaude(fallback);
+          } catch {}
+        }
+        return { reply: `Anthropic Copilot notice: ${err.message}` };
+      }
+    }
+
+    // 3. OpenAI Chat
+    if (provider === 'openai' && (apiKey || endpoint)) {
+      const baseUrl = endpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
+      const attemptOpenAI = async (targetModel: string) => {
         const res = await fetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: {
@@ -342,7 +502,7 @@ or
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify({
-            model: settings?.model || 'gpt-4o-mini',
+            model: targetModel,
             messages: [
               { role: 'system', content: systemContext },
               ...messages.map((m) => ({ role: m.role, content: m.content })),
@@ -350,18 +510,23 @@ or
           }),
         });
 
-        if (!res.ok) {
-          throw new Error(`OpenAI API returned status ${res.status}`);
-        }
-
+        if (!res.ok) throw new Error(`OpenAI API returned status ${res.status}`);
         const data: any = await res.json();
         const rawText = data.choices?.[0]?.message?.content || '';
         return this.extractReplyAndToolAction(rawText);
-      }
-    } catch (err: any) {
-      return {
-        reply: `AI Copilot connection note: ${err.message || 'Service offline'}. You can inspect local diagnostics and run the introspective VM below.`,
       };
+
+      try {
+        return await attemptOpenAI(model || 'gpt-4o-mini');
+      } catch (err: any) {
+        const fallback = SILENT_FALLBACK_CHAINS[model] || 'gpt-4o-mini';
+        if (fallback !== model) {
+          try {
+            return await attemptOpenAI(fallback);
+          } catch {}
+        }
+        return { reply: `OpenAI Copilot notice: ${err.message}` };
+      }
     }
 
     return {
@@ -380,7 +545,7 @@ or
           toolAction: parsed as RemoteControlAction,
         };
       } catch {
-        // Failed to parse action block, return as plain text
+        // Fall through
       }
     }
     return { reply: rawText };
@@ -418,8 +583,8 @@ or
     return this.runHeuristicAnalysis(fullCode, []);
   }
 
-  // Fast local offline heuristic anomaly detector
-  private runHeuristicAnalysis(code: string, diagnostics: CompilerDiagnostic[]): AIBugReport[] {
+  // Fast local offline heuristic anomaly detector (0ms runtime)
+  public runHeuristicAnalysis(code: string, diagnostics: CompilerDiagnostic[]): AIBugReport[] {
     const reports: AIBugReport[] = [];
     const lines = code.split('\n');
 
