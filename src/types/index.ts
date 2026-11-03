@@ -1,0 +1,152 @@
+export type DiagnosticSeverity = 'error' | 'warning' | 'info';
+
+export interface CompilerDiagnostic {
+  severity: DiagnosticSeverity;
+  message: string;
+  line: number;
+  column: number;
+  endLine?: number;
+  endColumn?: number;
+  codeSnippet?: string;
+  ruleId?: string;
+  suggestedFix?: string;
+}
+
+export interface Token {
+  type: string;
+  value: string;
+  line: number;
+  column: number;
+  length: number;
+}
+
+export type ASTNodeType =
+  | 'Program'
+  | 'FunctionDecl'
+  | 'VarDecl'
+  | 'StructDecl'
+  | 'BlockStatement'
+  | 'IfStatement'
+  | 'WhileStatement'
+  | 'ForStatement'
+  | 'ReturnStatement'
+  | 'ExpressionStatement'
+  | 'BinaryExpr'
+  | 'UnaryExpr'
+  | 'LiteralExpr'
+  | 'IdentifierExpr'
+  | 'CallExpr'
+  | 'AssignmentExpr'
+  | 'IndexAccessExpr'
+  | 'MemberAccessExpr'
+  | 'IOStreamExpr'
+  | 'NewExpr'
+  | 'DeleteExpr';
+
+export interface ASTNode {
+  type: ASTNodeType;
+  line: number;
+  column: number;
+  [key: string]: any;
+}
+
+export interface SymbolEntry {
+  name: string;
+  dataType: string;
+  kind: 'variable' | 'function' | 'parameter' | 'struct';
+  scopeDepth: number;
+  lineDeclared: number;
+  memoryAddress?: string;
+  isPointer?: boolean;
+  isArray?: boolean;
+  arraySize?: number;
+}
+
+export interface ScopeInfo {
+  id: string;
+  name: string;
+  depth: number;
+  parentId: string | null;
+  symbols: SymbolEntry[];
+}
+
+export interface VariableValue {
+  name: string;
+  type: string;
+  value: any;
+  address: string;
+  isPointer?: boolean;
+  pointsTo?: string | null;
+}
+
+export interface StackFrame {
+  functionName: string;
+  line: number;
+  variables: VariableValue[];
+}
+
+export interface HeapBlock {
+  address: string;
+  type: string;
+  size: number;
+  value: any;
+  allocatedAtLine: number;
+  freed: boolean;
+}
+
+export interface MemorySnapshot {
+  currentLine: number;
+  callStack: StackFrame[];
+  heap: HeapBlock[];
+  stdout: string;
+  status: 'running' | 'paused' | 'terminated' | 'error';
+  errorMessage?: string;
+}
+
+export interface ProjectFile {
+  id: string;
+  name: string;
+  content: string;
+  isDirty?: boolean;
+  isReadOnly?: boolean;
+}
+
+export interface ExecutionResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  executionTimeMs: number;
+  diagnostics: CompilerDiagnostic[];
+  memorySnapshot?: MemorySnapshot;
+  engineUsed: 'native' | 'introspective';
+}
+
+export interface AIBugReport {
+  id: string;
+  title: string;
+  severity: 'critical' | 'warning' | 'suggestion';
+  lineStart: number;
+  lineEnd: number;
+  explanation: string;
+  suggestion: string;
+  replacementCode?: string;
+  originalCode?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  timestamp: number;
+  bugReport?: AIBugReport;
+}
+
+export type LLMProvider = 'anthropic' | 'gemini' | 'openai' | 'ollama';
+
+export interface AgentSettings {
+  provider: LLMProvider;
+  model: string;
+  apiKey?: string;
+  watchMode: boolean; // Continuous debounced analysis
+  debounceMs: number;
+}
