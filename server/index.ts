@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 
 import { Lexer } from './compiler/lexer';
 import { Parser } from './compiler/parser';
@@ -25,7 +26,38 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+
+// Dual WebSocket Servers: one for compiler watch, one for reverse local machine bridge
+const wssWatch = new WebSocketServer({ noServer: true });
+const wssBridge = new WebSocketServer({ noServer: true });
+
+// Bridge Session Management: token -> { browserWs, daemonWs, dirName, createdAt }
+interface BridgeSession {
+  token: string;
+  createdAt: number;
+  browserWs?: WebSocket;
+  daemonWs?: WebSocket;
+  dirName?: string;
+}
+const bridgeSessions = new Map<string, BridgeSession>();
+
+// Dispatch upgrade requests to appropriate WebSocket server
+server.on('upgrade', (request, socket, head) => {
+  const reqUrl = new URL(request.url || '', `http://${request.headers.host || 'localhost'}`);
+  const pathname = reqUrl.pathname;
+
+  if (pathname === '/ws') {
+    wssWatch.handleUpgrade(request, socket, head, (ws) => {
+      wssWatch.emit('connection', ws, request);
+    });
+  } else if (pathname === '/ws/bridge') {
+    wssBridge.handleUpgrade(request, socket, head, (ws) => {
+      wssBridge.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy();
+  }
+});
 
 const workspaceService = new WorkspaceService();
 const agentService = new AgentService();
@@ -201,8 +233,30 @@ app.post('/api/workspace/rename', (req, res) => {
   res.json({ success: renamed });
 });
 
-// WebSocket Server for Live Real-Time Agent Watcher
-wss.on('connection', (ws: WebSocket) => {
+// Bridge Pairing Token Generation
+app.get('/api/bridge/token', (_req, res) => {
+  const token = Math.floor(100000 + Math.random() * 900000).toString();
+  bridgeSessions.set(token, {
+    token,
+    createdAt: Date.now(),
+  });
+  res.json({ token });
+});
+
+// Download Local Machine Bridge Node Script
+app.get('/api/bridge/download', (_req, res) => {
+  const scriptPath = path.resolve(process.cwd(), 'local-cpp-bridge.mjs');
+  if (fs.existsSync(scriptPath)) {
+    res.setHeader('Content-Disposition', 'attachment; filename="local-cpp-bridge.mjs"');
+    res.setHeader('Content-Type', 'text/javascript');
+    fs.createReadStream(scriptPath).pipe(res);
+  } else {
+    res.status(404).json({ error: 'local-cpp-bridge.mjs not found' });
+  }
+});
+
+// WebSocket Server for Live Real-Time Agent Watcher (/ws)
+wssWatch.on('connection', (ws: WebSocket) => {
   ws.on('message', async (data: string) => {
     try {
       const msg = JSON.parse(data.toString());
@@ -241,6 +295,102 @@ wss.on('connection', (ws: WebSocket) => {
       console.error('WS Error:', err);
     }
   });
+});
+
+// WebSocket Server for Reverse Local Machine Bridge (/ws/bridge)
+wssBridge.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
+  const reqUrl = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+  const token = reqUrl.searchParams.get('token');
+  const type = reqUrl.searchParams.get('type') || 'browser'; // 'browser' | 'daemon'
+  const dirName = reqUrl.searchParams.get('dirName') || 'Local Folder';
+
+  if (!token) {
+    ws.close(4001, 'Token required');
+    return;
+  }
+
+  let session = bridgeSessions.get(token);
+  if (!session) {
+    session = { token, createdAt: Date.now() };
+    bridgeSessions.set(token, session);
+  }
+
+  if (type === 'daemon') {
+    session.daemonWs = ws;
+    session.dirName = dirName;
+    console.log(`[Bridge] Local machine daemon connected for token ${token} (dir: ${dirName})`);
+
+    // Notify paired browser
+    if (session.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
+      session.browserWs.send(
+        JSON.stringify({
+          action: 'bridge:status',
+          connected: true,
+          dirName: session.dirName,
+        })
+      );
+    }
+
+    // Forward daemon messages to browser
+    ws.on('message', (data) => {
+      if (session?.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
+        session.browserWs.send(data.toString());
+      }
+    });
+
+    ws.on('close', () => {
+      if (session) {
+        session.daemonWs = undefined;
+        if (session.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
+          session.browserWs.send(
+            JSON.stringify({
+              action: 'bridge:status',
+              connected: false,
+            })
+          );
+        }
+      }
+    });
+  } else {
+    // Browser client
+    session.browserWs = ws;
+
+    // Send immediate initial status
+    const isDaemonReady = Boolean(session.daemonWs && session.daemonWs.readyState === WebSocket.OPEN);
+    ws.send(
+      JSON.stringify({
+        action: 'bridge:status',
+        connected: isDaemonReady,
+        dirName: session.dirName,
+      })
+    );
+
+    // Forward browser commands to daemon
+    ws.on('message', (data) => {
+      if (session?.daemonWs && session.daemonWs.readyState === WebSocket.OPEN) {
+        session.daemonWs.send(data.toString());
+      } else {
+        try {
+          const parsed = JSON.parse(data.toString());
+          ws.send(
+            JSON.stringify({
+              id: parsed.id,
+              success: false,
+              error: 'Local machine bridge daemon is not connected. Run local-cpp-bridge.mjs on your computer.',
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      if (session) {
+        session.browserWs = undefined;
+      }
+    });
+  }
 });
 
 // Serve frontend static build in production

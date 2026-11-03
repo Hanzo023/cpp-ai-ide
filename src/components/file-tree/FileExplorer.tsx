@@ -6,10 +6,12 @@ import {
   Edit2,
   Download,
   Folder,
-  ChevronDown,
-  ChevronRight,
-  BookOpen,
-  Sparkles,
+  FolderOpen,
+  Radio,
+  HardDrive,
+  Cloud,
+  Plus,
+  CheckCircle2,
 } from 'lucide-react';
 import { ProjectFile } from '../../types';
 
@@ -21,7 +23,10 @@ interface FileExplorerProps {
   onDeleteFile: (fileName: string) => void;
   onRenameFile: (oldName: string, newName: string) => void;
   onExport: () => void;
-  onLoadSample: (name: string, content: string) => void;
+  onOpenLocalFolder?: () => void;
+  onOpenBridgeModal?: () => void;
+  storageMode?: 'cloud' | 'local_fs' | 'bridge';
+  bridgeConnected?: boolean;
 }
 
 export const FileExplorer: React.FC<FileExplorerProps> = ({
@@ -32,133 +37,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onDeleteFile,
   onRenameFile,
   onExport,
-  onLoadSample,
+  onOpenLocalFolder,
+  onOpenBridgeModal,
+  storageMode = 'cloud',
+  bridgeConnected = false,
 }) => {
   const [isCreating, setIsCreating] = useState(false);
   const [newFileName, setNewFileName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [showSamples, setShowSamples] = useState(true);
-
-  const samples = [
-    {
-      name: 'main.cpp',
-      label: '1. Hello World & I/O',
-      content: `#include <iostream>
-using namespace std;
-
-int main() {
-    cout << "Hello, World from C++ AI Studio!" << endl;
-    
-    int a = 10;
-    int b = 20;
-    cout << "Sum: " << (a + b) << endl;
-    
-    return 0;
-}
-`,
-    },
-    {
-      name: 'memory_leak_demo.cpp',
-      label: '2. Memory Leak Spotter',
-      content: `#include <iostream>
-using namespace std;
-
-int main() {
-    cout << "Allocating dynamic array..." << endl;
-    
-    // Trap: dynamic array allocated with 'new' but missing 'delete[]'
-    int* data = new int[5];
-    for (int i = 0; i < 5; i++) {
-        data[i] = i * 10;
-    }
-    
-    cout << "data[0] = " << data[0] << endl;
-    
-    // The AI Doctor will immediately spot this missing delete[] before return!
-    return 0;
-}
-`,
-    },
-    {
-      name: 'pointer_bugs.cpp',
-      label: '3. Buffer Overflow & Pointers',
-      content: `#include <iostream>
-using namespace std;
-
-int main() {
-    int arr[5];
-    arr[0] = 100;
-    arr[1] = 200;
-    
-    // Out of bounds bug: array size is 5, index 8 is invalid!
-    arr[8] = 999;
-    
-    int* ptr = &arr[0];
-    cout << "Pointer dereference: " << *ptr << endl;
-    
-    return 0;
-}
-`,
-    },
-    {
-      name: 'binary_search.cpp',
-      label: '4. Binary Search Algorithm',
-      content: `#include <iostream>
-using namespace std;
-
-int search(int arr[], int size, int target) {
-    int left = 0;
-    int right = size - 1;
-    while (left <= right) {
-        int mid = left + (right - left) / 2;
-        if (arr[mid] == target) return mid;
-        if (arr[mid] < target) left = mid + 1;
-        else right = mid - 1;
-    }
-    return -1;
-}
-
-int main() {
-    int nums[6];
-    nums[0] = 2; nums[1] = 5; nums[2] = 8;
-    nums[3] = 12; nums[4] = 16; nums[5] = 23;
-    
-    int found = search(nums, 6, 12);
-    cout << "Element 12 at index: " << found << endl;
-    return 0;
-}
-`,
-    },
-    {
-      name: 'structs_and_classes.cpp',
-      label: '5. Structs & Classes',
-      content: `#include <iostream>
-using namespace std;
-
-struct Player {
-    int id;
-    int score;
-    int level;
-};
-
-int main() {
-    Player p1;
-    p1.id = 101;
-    p1.score = 550;
-    p1.level = 4;
-    
-    cout << "Player ID: " << p1.id << ", Level: " << p1.level << ", Score: " << p1.score << endl;
-    return 0;
-}
-`,
-    },
-  ];
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFileName.trim()) return;
-    const name = newFileName.endsWith('.cpp') || newFileName.endsWith('.h')
+    const name = newFileName.endsWith('.cpp') || newFileName.endsWith('.h') || newFileName.endsWith('.hpp')
       ? newFileName.trim()
       : `${newFileName.trim()}.cpp`;
     onCreateFile(name);
@@ -174,34 +66,93 @@ int main() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0d131f] border-r border-white/[0.07] select-none text-xs font-sans">
+    <div className="flex flex-col h-full bg-[#080d1a]/90 backdrop-blur-xl border-r border-white/[0.08] select-none text-xs font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.07] bg-[#111726]/80 backdrop-blur-md">
-        <span className="font-bold text-xs tracking-wider uppercase text-[#8b949e] flex items-center gap-1.5">
-          <Folder size={14} className="text-ide-accent" />
-          Workspace
-        </span>
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02]">
+        <div className="flex items-center gap-1.5 overflow-hidden">
+          <Folder size={14} className="text-cyan-400 flex-shrink-0" />
+          <span className="font-bold text-[11px] tracking-wider uppercase text-[#94a3b8] truncate">
+            Workspace
+          </span>
+          {/* Storage Badge */}
+          {storageMode === 'bridge' ? (
+            <span
+              className={`flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md border ${
+                bridgeConnected
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+              }`}
+              title={bridgeConnected ? 'Reverse WebSocket Bridge Active' : 'Bridge Disconnected'}
+            >
+              <Radio size={9} className={bridgeConnected ? 'animate-pulse' : ''} />
+              Bridge
+            </span>
+          ) : storageMode === 'local_fs' ? (
+            <span
+              className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/30"
+              title="Native File System Access API Mounted"
+            >
+              <HardDrive size={9} />
+              Local
+            </span>
+          ) : (
+            <span
+              className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.03] text-[#64748b] border border-white/[0.06]"
+              title="Cloud Workspace"
+            >
+              <Cloud size={9} />
+              Cloud
+            </span>
+          )}
+        </div>
+
         <div className="flex items-center gap-1">
+          {/* New File */}
           <button
             onClick={() => setIsCreating(true)}
-            className="p-1.5 hover:bg-white/[0.06] rounded-lg text-[#8b949e] hover:text-white transition"
-            title="New C++ File"
+            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition"
+            title="Create New C++ File"
           >
-            <FilePlus size={14} />
+            <FilePlus size={13} />
           </button>
+
+          {/* Mount Local Folder */}
+          {onOpenLocalFolder && (
+            <button
+              onClick={onOpenLocalFolder}
+              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
+              title="Open Local Folder (Native File System Access)"
+            >
+              <FolderOpen size={13} />
+            </button>
+          )}
+
+          {/* Pair Reverse Bridge */}
+          {onOpenBridgeModal && (
+            <button
+              onClick={onOpenBridgeModal}
+              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-emerald-300 transition"
+              title="Pair Reverse WebSocket Local Machine Bridge"
+            >
+              <Radio size={13} />
+            </button>
+          )}
+
+          {/* Download Active File */}
           <button
             onClick={onExport}
-            className="p-1.5 hover:bg-white/[0.06] rounded-lg text-[#8b949e] hover:text-white transition"
+            disabled={!activeFileId}
+            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition disabled:opacity-40"
             title="Download Active File"
           >
-            <Download size={14} />
+            <Download size={13} />
           </button>
         </div>
       </div>
 
-      {/* New File Input */}
+      {/* New File Input Form */}
       {isCreating && (
-        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-white/[0.07] bg-[#111726]">
+        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-white/[0.08] bg-black/40">
           <input
             type="text"
             autoFocus
@@ -209,67 +160,93 @@ int main() {
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             onBlur={() => setIsCreating(false)}
-            className="w-full bg-[#090d16] border border-ide-accent text-white px-2.5 py-1.5 rounded-lg text-xs focus:outline-none font-mono"
+            className="w-full bg-[#050811] border border-cyan-500/50 text-white px-2.5 py-1.5 rounded-lg text-xs focus:outline-none font-mono focus:ring-1 focus:ring-cyan-400"
           />
         </form>
       )}
 
       {/* Files List */}
       <div className="flex-1 overflow-y-auto py-2">
-        <div className="px-3.5 py-1 text-[11px] font-semibold text-[#8b949e] uppercase tracking-wider">
-          Source Files ({files.length})
+        <div className="px-3.5 py-1 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider flex items-center justify-between">
+          <span>Source Files ({files.length})</span>
+          {files.length > 0 && (
+            <span className="text-[9px] font-mono text-[#475569]">UTF-8</span>
+          )}
         </div>
-        {files.map((file) => {
-          const isActive = file.id === activeFileId;
-          const isRenaming = renamingId === file.id;
 
-          return (
-            <div
-              key={file.id}
-              onClick={() => onSelectFile(file)}
-              className={`group flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs transition ${
-                isActive
-                  ? 'bg-ide-accent/15 text-ide-accent font-semibold border-l-2 border-ide-accent shadow-sm'
-                  : 'text-[#c9d1d9] hover:bg-white/[0.04]'
-              }`}
-            >
-              <div className="flex items-center gap-2 overflow-hidden flex-1">
-                <FileCode size={14} className={isActive ? 'text-ide-accent' : 'text-[#8b949e]'} />
-                {isRenaming ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    onBlur={() => handleRenameSubmit(file.name)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleRenameSubmit(file.name);
-                      if (e.key === 'Escape') setRenamingId(null);
-                    }}
-                    className="bg-[#090d16] border border-ide-accent text-xs px-1.5 py-0.5 rounded text-white w-full focus:outline-none font-mono"
-                  />
-                ) : (
-                  <span className="truncate font-mono">{file.name}</span>
-                )}
-                {file.isDirty && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-ide-warning flex-shrink-0 animate-pulse" title="Unsaved changes" />
-                )}
-              </div>
+        {files.length === 0 ? (
+          <div className="px-4 py-8 text-center text-[#64748b] space-y-3">
+            <p className="text-xs">No files in workspace.</p>
+            <div className="space-y-1.5">
+              <button
+                onClick={() => onCreateFile('main.cpp')}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-medium transition flex items-center justify-center gap-1.5"
+              >
+                <Plus size={12} />
+                + Create main.cpp
+              </button>
+              {onOpenLocalFolder && (
+                <button
+                  onClick={onOpenLocalFolder}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
+                >
+                  <FolderOpen size={12} />
+                  Open Local Folder
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          files.map((file) => {
+            const isActive = file.id === activeFileId;
+            const isRenaming = renamingId === file.id;
 
-              {!isRenaming && (
-                <div className="hidden group-hover:flex items-center gap-1">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setRenamingId(file.id);
-                      setRenameValue(file.name);
-                    }}
-                    className="p-1 hover:text-ide-accent text-[#8b949e]"
-                    title="Rename"
-                  >
-                    <Edit2 size={12} />
-                  </button>
-                  {files.length > 1 && (
+            return (
+              <div
+                key={file.id}
+                onClick={() => onSelectFile(file)}
+                className={`group flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs transition ${
+                  isActive
+                    ? 'bg-cyan-500/15 text-cyan-200 font-semibold border-l-2 border-cyan-400 shadow-sm'
+                    : 'text-[#cbd5e1] hover:bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
+                  <FileCode size={13} className={isActive ? 'text-cyan-400' : 'text-[#64748b] flex-shrink-0'} />
+                  {isRenaming ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => handleRenameSubmit(file.name)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleRenameSubmit(file.name);
+                        if (e.key === 'Escape') setRenamingId(null);
+                      }}
+                      className="bg-[#050811] border border-cyan-400 text-xs px-1.5 py-0.5 rounded text-white w-full focus:outline-none font-mono"
+                    />
+                  ) : (
+                    <span className="truncate font-mono text-[12px]">{file.name}</span>
+                  )}
+                  {file.isDirty && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 animate-pulse" title="Unsaved changes" />
+                  )}
+                </div>
+
+                {!isRenaming && (
+                  <div className="hidden group-hover:flex items-center gap-1 ml-1 flex-shrink-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenamingId(file.id);
+                        setRenameValue(file.name);
+                      }}
+                      className="p-1 hover:text-cyan-400 text-[#64748b] rounded"
+                      title="Rename"
+                    >
+                      <Edit2 size={11} />
+                    </button>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -277,46 +254,31 @@ int main() {
                           onDeleteFile(file.name);
                         }
                       }}
-                      className="p-1 hover:text-red-400 text-[#8b949e]"
+                      className="p-1 hover:text-red-400 text-[#64748b] rounded"
                       title="Delete"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={11} />
                     </button>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
 
-        {/* Interactive Curated Samples */}
-        <div className="mt-4 border-t border-white/[0.07] pt-2.5">
-          <button
-            onClick={() => setShowSamples(!showSamples)}
-            className="flex items-center justify-between w-full px-3.5 py-1.5 text-xs text-[#8b949e] hover:text-white"
-          >
-            <span className="flex items-center gap-1.5 font-bold text-[11px] uppercase tracking-wider">
-              <BookOpen size={13} className="text-ide-warning" />
-              Interactive Samples
-            </span>
-            {showSamples ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
-
-          {showSamples && (
-            <div className="space-y-0.5 mt-1 px-1">
-              {samples.map((s) => (
-                <button
-                  key={s.name}
-                  onClick={() => onLoadSample(s.name, s.content)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-white/[0.05] rounded-lg text-xs text-[#8b949e] hover:text-white flex items-center justify-between group transition font-medium"
-                >
-                  <span className="truncate">{s.label}</span>
-                  <Sparkles size={11} className="opacity-0 group-hover:opacity-100 text-ide-warning flex-shrink-0" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* Footer Quick Controls */}
+      <div className="p-2 border-t border-white/[0.08] bg-black/20 space-y-1">
+        <button
+          onClick={onOpenBridgeModal}
+          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] text-[11px] text-[#94a3b8] hover:text-white transition flex items-center justify-between group"
+        >
+          <span className="flex items-center gap-1.5">
+            <Radio size={12} className={bridgeConnected ? 'text-emerald-400' : 'text-cyan-400'} />
+            {bridgeConnected ? 'Local Bridge Paired' : 'Pair Local PC'}
+          </span>
+          {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
+        </button>
       </div>
     </div>
   );

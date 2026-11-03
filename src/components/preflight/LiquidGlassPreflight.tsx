@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Sparkles,
 } from 'lucide-react';
+import { GlassReveal21st } from '../loading/GlassReveal21st';
 
 interface PreflightStep {
   id: string;
@@ -215,30 +216,16 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
 
       {/* Main Liquid Glass Diagnostic Container */}
       <div className="relative max-w-lg w-full liquid-glass rounded-3xl p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl">
-        {/* Refractive Liquid Glass C++ / AI Logo */}
+        {/* Refractive Liquid WebGL2 Glass C++ / AI Logo Reveal */}
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="relative w-20 h-20 mb-4 flex items-center justify-center">
-            {/* SVG Specular Filter Definition */}
-            <svg className="absolute w-0 h-0">
-              <filter id="liquid-filter">
-                <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="3" result="noise" />
-                <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="R" yChannelSelector="G" />
-              </filter>
-            </svg>
-
-            {/* Pulsing Liquid Morphing Glass Orb */}
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-[#3b82f6]/30 via-[#a855f7]/30 to-[#06b6d4]/30 animate-liquid-morph blur-[2px] border border-white/30" />
-            <div className="relative w-16 h-16 rounded-2xl liquid-glass flex items-center justify-center border border-white/30 shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)]">
-              <span className="text-2xl font-black bg-gradient-to-br from-cyan-300 via-white to-purple-300 bg-clip-text text-transparent drop-shadow">
-                C++
-              </span>
-            </div>
+          <div className="relative w-36 h-36 mb-2 flex items-center justify-center rounded-3xl overflow-hidden shadow-2xl border border-white/10">
+            <GlassReveal21st tileSize={140} logoScale={0.7} className="w-full h-full" />
           </div>
 
           <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
             Introspective C++ Studio
-            <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-              AI 2.0
+            <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+              Liquid WebGL2
             </span>
           </h2>
           <p className="text-xs text-[#94a3b8] mt-1 max-w-xs">

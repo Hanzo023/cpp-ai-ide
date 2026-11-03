@@ -39,6 +39,9 @@ import { AIAgentPanel } from './components/agent-panel/AIAgentPanel';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { LiquidGlassPreflight } from './components/preflight/LiquidGlassPreflight';
 import { PerspectiveTunnel } from './components/tunnel/PerspectiveTunnel';
+import { EmptyWorkspaceCard } from './components/welcome/EmptyWorkspaceCard';
+import { LocalBridgeModal } from './components/bridge/LocalBridgeModal';
+import { LiquidNavbar, LiquidNavItem, NimbusIcons } from './components/navbar/LiquidNavbar';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
@@ -65,14 +68,19 @@ export const App: React.FC = () => {
   // Performance Monitor & Adaptive FPS Governor (Module 2)
   const { fps, isPerformanceMode } = usePerformanceMonitor(48);
 
-  // Workspace & Files
+  // Workspace & Files (Module 1 Clean-Slate Workspace: zero preloaded files)
   const [files, setFiles] = useState<ProjectFile[]>([]);
-  const [activeFileId, setActiveFileId] = useState<string>('main.cpp');
+  const [activeFileId, setActiveFileId] = useState<string>('');
   const [activeCode, setActiveCode] = useState<string>('');
   const [showFileExplorer, setShowFileExplorer] = useState<boolean>(true);
   const [showAgentPanel, setShowAgentPanel] = useState<boolean>(true);
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // Reverse WebSocket Bridge & Local File System Access state (Module 2)
+  const [isBridgeModalOpen, setIsBridgeModalOpen] = useState<boolean>(false);
+  const [bridgeConnected, setBridgeConnected] = useState<boolean>(false);
+  const [storageMode, setStorageMode] = useState<'cloud' | 'local_fs' | 'bridge'>('cloud');
 
   // Compiler & Runtime
   const [engine, setEngine] = useState<'introspective' | 'native'>('introspective');
@@ -351,10 +359,30 @@ export const App: React.FC = () => {
     }
   };
 
-  // Save File
+  // Save File (Supports direct File System Access API disk save or Cloud backend)
   const handleSaveFile = async () => {
     if (!activeFileId) return;
     setSaveStatus('saving');
+
+    const currentFile = files.find((f) => f.id === activeFileId);
+
+    // If file was opened via Native File System Access API
+    if (currentFile?.fileHandle && 'createWritable' in currentFile.fileHandle) {
+      try {
+        const writable = await currentFile.fileHandle.createWritable();
+        await writable.write(activeCode);
+        await writable.close();
+        setSaveStatus('saved');
+        setFiles((prev) =>
+          prev.map((f) => (f.id === activeFileId ? { ...f, isDirty: false } : f))
+        );
+        return;
+      } catch (err) {
+        console.error('Direct disk write failed:', err);
+      }
+    }
+
+    // Cloud backend save
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -373,9 +401,69 @@ export const App: React.FC = () => {
     }
   };
 
+  // Open Local Folder via Browser File System Access API
+  const handleOpenLocalFolder = async () => {
+    try {
+      if ('showDirectoryPicker' in window) {
+        const dirHandle = await (window as any).showDirectoryPicker();
+        const loaded: ProjectFile[] = [];
+        for await (const [name, handle] of dirHandle.entries()) {
+          if (handle.kind === 'file' && /\.(cpp|h|hpp|c|cc|txt)$/i.test(name)) {
+            const f = await handle.getFile();
+            const text = await f.text();
+            loaded.push({
+              id: name,
+              name: name,
+              content: text,
+              isDirty: false,
+              fileHandle: handle,
+              source: 'local_fs',
+            });
+          }
+        }
+        if (loaded.length > 0) {
+          setFiles(loaded);
+          setActiveFileId(loaded[0].id);
+          setActiveCode(loaded[0].content);
+          setStorageMode('local_fs');
+        } else {
+          // If empty folder, create minimal main.cpp
+          const newFile: ProjectFile = {
+            id: 'main.cpp',
+            name: 'main.cpp',
+            content: '#include <iostream>\n\nint main() {\n    std::cout << "Hello from local workspace!" << std::endl;\n    return 0;\n}\n',
+            isDirty: false,
+            source: 'local_fs',
+          };
+          setFiles([newFile]);
+          setActiveFileId(newFile.id);
+          setActiveCode(newFile.content);
+          setStorageMode('local_fs');
+        }
+      } else {
+        alert('File System Access API is supported in Chromium browsers (Chrome, Edge). You can also use the Reverse Bridge for full cross-browser pairing.');
+      }
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        console.error('Error opening local folder:', err);
+      }
+    }
+  };
+
+  // Receive files from Reverse WebSocket Local Machine Bridge
+  const handleBridgeFilesLoaded = (bridgeFiles: ProjectFile[], targetDir: string) => {
+    if (bridgeFiles.length > 0) {
+      setFiles(bridgeFiles);
+      setActiveFileId(bridgeFiles[0].id);
+      setActiveCode(bridgeFiles[0].content);
+      setStorageMode('bridge');
+      setBridgeConnected(true);
+    }
+  };
+
   // Create File
   const handleCreateFile = async (name: string) => {
-    const template = `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "New file: ${name}" << endl;\n    return 0;\n}\n`;
+    const template = `#include <iostream>\n\nint main() {\n    std::cout << "Hello from ${name}!" << std::endl;\n    return 0;\n}\n`;
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -387,9 +475,28 @@ export const App: React.FC = () => {
         setFiles((prev) => [...prev, data.file]);
         setActiveFileId(data.file.id);
         setActiveCode(data.file.content);
+      } else {
+        const localFile: ProjectFile = {
+          id: name,
+          name,
+          content: template,
+          isDirty: false,
+        };
+        setFiles((prev) => [...prev, localFile]);
+        setActiveFileId(name);
+        setActiveCode(template);
       }
     } catch (err) {
       console.error('Create file failed:', err);
+      const localFile: ProjectFile = {
+        id: name,
+        name,
+        content: template,
+        isDirty: false,
+      };
+      setFiles((prev) => [...prev, localFile]);
+      setActiveFileId(name);
+      setActiveCode(template);
     }
   };
 
@@ -762,12 +869,12 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Center: Compilation & Engine Controls */}
-        <div className="flex items-center gap-2">
+        {/* Center: Compilation & Engine Controls + Liquid Navbar */}
+        <div className="flex items-center gap-2.5">
           {/* Primary glowing Compile & Run Button */}
           <button
             onClick={() => handleRun()}
-            disabled={isRunning}
+            disabled={isRunning || !activeCode}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs transition shadow-lg shadow-blue-900/30 disabled:opacity-50 cursor-pointer active:scale-95"
             title="Compile &amp; Run C++ Program (Ctrl+Enter)"
           >
@@ -782,8 +889,8 @@ export const App: React.FC = () => {
           {/* Step Debug Button */}
           <button
             onClick={handleStepDebug}
-            disabled={isRunning}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white/90 text-xs font-medium transition border border-white/[0.08]"
+            disabled={isRunning || !activeCode}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white/90 text-xs font-medium transition border border-white/[0.08] disabled:opacity-50"
             title="Step Debug into Introspective Virtual Machine"
           >
             <Layers size={13} className="text-purple-400" />
@@ -815,6 +922,22 @@ export const App: React.FC = () => {
               Native g++
             </button>
           </div>
+
+          {/* Nimbus UI Liquid Navbar ("Waterline" WebGL Fluid Physics) */}
+          <LiquidNavbar
+            items={[
+              { label: 'Terminal', id: 'terminal', fx: 'wave', icon: NimbusIcons.home },
+              { label: 'Compiler AST', id: 'compiler', fx: 'glow', icon: NimbusIcons.globe },
+              { label: 'Memory Heap', id: 'memory', fx: 'drop', icon: NimbusIcons.plane },
+            ]}
+            active={bottomTab === 'terminal' ? 0 : bottomTab === 'compiler' ? 1 : 2}
+            onChange={(_idx, item) => {
+              if (item.id) setBottomTab(item.id as any);
+            }}
+            tone="dark"
+            sound={true}
+            className="hidden xl:flex scale-90"
+          />
         </div>
 
         {/* Right: Live Voice, Remote Control Badge, FPS Counter, Settings */}
@@ -931,27 +1054,35 @@ export const App: React.FC = () => {
               onDeleteFile={handleDeleteFile}
               onRenameFile={handleRenameFile}
               onExport={handleExportFile}
-              onLoadSample={(name, content) => {
-                setActiveFileId(name);
-                setActiveCode(content);
-              }}
+              onOpenLocalFolder={handleOpenLocalFolder}
+              onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+              storageMode={storageMode}
+              bridgeConnected={bridgeConnected}
             />
           </aside>
         )}
 
         {/* Center: Monaco Code Editor + Bottom Inspection Dock */}
         <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
-          {/* Top Monaco Editor Pane */}
+          {/* Top Monaco Editor Pane or Empty Workspace Welcome Card */}
           <div className="flex-1 min-h-[35%] relative">
-            <CodeEditor
-              code={activeCode}
-              onChange={handleCodeChange}
-              diagnostics={diagnostics}
-              activeLine={activeStepLine}
-              activeBugReport={selectedBugReport}
-              onSave={handleSaveFile}
-              onRun={() => handleRun()}
-            />
+            {files.length === 0 ? (
+              <EmptyWorkspaceCard
+                onNewFile={() => handleCreateFile('main.cpp')}
+                onOpenLocalFolder={handleOpenLocalFolder}
+                onOpenBridge={() => setIsBridgeModalOpen(true)}
+              />
+            ) : (
+              <CodeEditor
+                code={activeCode}
+                onChange={handleCodeChange}
+                diagnostics={diagnostics}
+                activeLine={activeStepLine}
+                activeBugReport={selectedBugReport}
+                onSave={handleSaveFile}
+                onRun={() => handleRun()}
+              />
+            )}
           </div>
 
           {/* Unified Bottom Inspection Dock */}
@@ -1087,6 +1218,13 @@ export const App: React.FC = () => {
       </div>
 
       {/* 5. MODALS & DIALOGS */}
+      <LocalBridgeModal
+        isOpen={isBridgeModalOpen}
+        onClose={() => setIsBridgeModalOpen(false)}
+        onFilesLoaded={handleBridgeFilesLoaded}
+        onBridgeStatusChange={setBridgeConnected}
+      />
+
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

@@ -109,6 +109,8 @@ export interface ProjectFile {
   content: string;
   isDirty?: boolean;
   isReadOnly?: boolean;
+  fileHandle?: any;
+  source?: 'cloud' | 'local_fs' | 'bridge';
 }
 
 export interface ExecutionResult {
