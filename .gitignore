@@ -14,3 +14,7 @@ Thumbs.db
 credentials.json
 token.json
 .cache
+.bridge.pid
+*.exe
+local_out*
+a_out*
