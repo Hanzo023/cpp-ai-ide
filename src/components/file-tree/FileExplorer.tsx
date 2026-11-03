@@ -42,7 +42,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   const samples = [
     {
-      name: 'hello_world.cpp',
+      name: 'main.cpp',
       label: '1. Hello World & I/O',
       content: `#include <iostream>
 using namespace std;
@@ -65,9 +65,9 @@ int main() {
 using namespace std;
 
 int main() {
-    cout << "Allocating memory..." << endl;
+    cout << "Allocating dynamic array..." << endl;
     
-    // Bug: dynamic array is allocated but never freed with delete[]!
+    // Trap: dynamic array allocated with 'new' but missing 'delete[]'
     int* data = new int[5];
     for (int i = 0; i < 5; i++) {
         data[i] = i * 10;
@@ -75,13 +75,13 @@ int main() {
     
     cout << "data[0] = " << data[0] << endl;
     
-    // The AI Agent will immediately flag this missing delete[] before return!
+    // The AI Doctor will immediately spot this missing delete[] before return!
     return 0;
 }
 `,
     },
     {
-      name: 'pointer_and_bounds.cpp',
+      name: 'pointer_bugs.cpp',
       label: '3. Buffer Overflow & Pointers',
       content: `#include <iostream>
 using namespace std;
@@ -130,6 +130,29 @@ int main() {
 }
 `,
     },
+    {
+      name: 'structs_and_classes.cpp',
+      label: '5. Structs & Classes',
+      content: `#include <iostream>
+using namespace std;
+
+struct Player {
+    int id;
+    int score;
+    int level;
+};
+
+int main() {
+    Player p1;
+    p1.id = 101;
+    p1.score = 550;
+    p1.level = 4;
+    
+    cout << "Player ID: " << p1.id << ", Level: " << p1.level << ", Score: " << p1.score << endl;
+    return 0;
+}
+`,
+    },
   ];
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -151,34 +174,34 @@ int main() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-ide-surface border-r border-ide-border select-none text-sm">
-      {/* Explorer Header */}
-      <div className="flex items-center justify-between px-3 py-2.5 border-b border-ide-border bg-ide-header/60">
-        <span className="font-semibold text-xs tracking-wider uppercase text-ide-muted flex items-center gap-1.5">
+    <div className="flex flex-col h-full bg-[#0d131f] border-r border-white/[0.07] select-none text-xs font-sans">
+      {/* Header */}
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.07] bg-[#111726]/80 backdrop-blur-md">
+        <span className="font-bold text-xs tracking-wider uppercase text-[#8b949e] flex items-center gap-1.5">
           <Folder size={14} className="text-ide-accent" />
           Workspace
         </span>
         <div className="flex items-center gap-1">
           <button
             onClick={() => setIsCreating(true)}
-            className="p-1 hover:bg-ide-hover rounded text-ide-muted hover:text-ide-text transition"
+            className="p-1.5 hover:bg-white/[0.06] rounded-lg text-[#8b949e] hover:text-white transition"
             title="New C++ File"
           >
-            <FilePlus size={15} />
+            <FilePlus size={14} />
           </button>
           <button
             onClick={onExport}
-            className="p-1 hover:bg-ide-hover rounded text-ide-muted hover:text-ide-text transition"
+            className="p-1.5 hover:bg-white/[0.06] rounded-lg text-[#8b949e] hover:text-white transition"
             title="Download Active File"
           >
-            <Download size={15} />
+            <Download size={14} />
           </button>
         </div>
       </div>
 
-      {/* New File Inline Input */}
+      {/* New File Input */}
       {isCreating && (
-        <form onSubmit={handleCreateSubmit} className="p-2 border-b border-ide-border bg-ide-bg/80">
+        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-white/[0.07] bg-[#111726]">
           <input
             type="text"
             autoFocus
@@ -186,15 +209,15 @@ int main() {
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             onBlur={() => setIsCreating(false)}
-            className="w-full bg-ide-surface border border-ide-accent text-ide-text px-2 py-1 rounded text-xs focus:outline-none"
+            className="w-full bg-[#090d16] border border-ide-accent text-white px-2.5 py-1.5 rounded-lg text-xs focus:outline-none font-mono"
           />
         </form>
       )}
 
-      {/* Workspace Files List */}
-      <div className="flex-1 overflow-y-auto py-1">
-        <div className="px-2 py-1 text-[11px] font-semibold text-ide-muted uppercase tracking-wider">
-          Files ({files.length})
+      {/* Files List */}
+      <div className="flex-1 overflow-y-auto py-2">
+        <div className="px-3.5 py-1 text-[11px] font-semibold text-[#8b949e] uppercase tracking-wider">
+          Source Files ({files.length})
         </div>
         {files.map((file) => {
           const isActive = file.id === activeFileId;
@@ -204,14 +227,14 @@ int main() {
             <div
               key={file.id}
               onClick={() => onSelectFile(file)}
-              className={`group flex items-center justify-between px-3 py-1.5 cursor-pointer text-xs transition ${
+              className={`group flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs transition ${
                 isActive
-                  ? 'bg-ide-accent/15 text-ide-accent font-medium border-l-2 border-ide-accent'
-                  : 'text-ide-text hover:bg-ide-hover'
+                  ? 'bg-ide-accent/15 text-ide-accent font-semibold border-l-2 border-ide-accent shadow-sm'
+                  : 'text-[#c9d1d9] hover:bg-white/[0.04]'
               }`}
             >
               <div className="flex items-center gap-2 overflow-hidden flex-1">
-                <FileCode size={14} className={isActive ? 'text-ide-accent' : 'text-ide-muted'} />
+                <FileCode size={14} className={isActive ? 'text-ide-accent' : 'text-[#8b949e]'} />
                 {isRenaming ? (
                   <input
                     type="text"
@@ -223,17 +246,16 @@ int main() {
                       if (e.key === 'Enter') handleRenameSubmit(file.name);
                       if (e.key === 'Escape') setRenamingId(null);
                     }}
-                    className="bg-ide-bg border border-ide-accent text-xs px-1 rounded text-ide-text w-full focus:outline-none"
+                    className="bg-[#090d16] border border-ide-accent text-xs px-1.5 py-0.5 rounded text-white w-full focus:outline-none font-mono"
                   />
                 ) : (
-                  <span className="truncate">{file.name}</span>
+                  <span className="truncate font-mono">{file.name}</span>
                 )}
                 {file.isDirty && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-ide-warning flex-shrink-0" title="Unsaved changes" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-ide-warning flex-shrink-0 animate-pulse" title="Unsaved changes" />
                 )}
               </div>
 
-              {/* Actions on hover */}
               {!isRenaming && (
                 <div className="hidden group-hover:flex items-center gap-1">
                   <button
@@ -242,7 +264,7 @@ int main() {
                       setRenamingId(file.id);
                       setRenameValue(file.name);
                     }}
-                    className="p-1 hover:text-ide-accent text-ide-muted"
+                    className="p-1 hover:text-ide-accent text-[#8b949e]"
                     title="Rename"
                   >
                     <Edit2 size={12} />
@@ -255,7 +277,7 @@ int main() {
                           onDeleteFile(file.name);
                         }
                       }}
-                      className="p-1 hover:text-ide-danger text-ide-muted"
+                      className="p-1 hover:text-red-400 text-[#8b949e]"
                       title="Delete"
                     >
                       <Trash2 size={12} />
@@ -267,13 +289,13 @@ int main() {
           );
         })}
 
-        {/* Curated Interactive Examples */}
-        <div className="mt-4 border-t border-ide-border pt-2">
+        {/* Interactive Curated Samples */}
+        <div className="mt-4 border-t border-white/[0.07] pt-2.5">
           <button
             onClick={() => setShowSamples(!showSamples)}
-            className="flex items-center justify-between w-full px-3 py-1.5 text-xs text-ide-muted hover:text-ide-text"
+            className="flex items-center justify-between w-full px-3.5 py-1.5 text-xs text-[#8b949e] hover:text-white"
           >
-            <span className="flex items-center gap-1.5 font-semibold text-[11px] uppercase tracking-wider">
+            <span className="flex items-center gap-1.5 font-bold text-[11px] uppercase tracking-wider">
               <BookOpen size={13} className="text-ide-warning" />
               Interactive Samples
             </span>
@@ -281,15 +303,15 @@ int main() {
           </button>
 
           {showSamples && (
-            <div className="space-y-0.5 mt-1">
+            <div className="space-y-0.5 mt-1 px-1">
               {samples.map((s) => (
                 <button
                   key={s.name}
                   onClick={() => onLoadSample(s.name, s.content)}
-                  className="w-full text-left px-4 py-1.5 hover:bg-ide-hover text-xs text-ide-muted hover:text-ide-text flex items-center justify-between group transition"
+                  className="w-full text-left px-3 py-1.5 hover:bg-white/[0.05] rounded-lg text-xs text-[#8b949e] hover:text-white flex items-center justify-between group transition font-medium"
                 >
                   <span className="truncate">{s.label}</span>
-                  <Sparkles size={11} className="opacity-0 group-hover:opacity-100 text-ide-warning" />
+                  <Sparkles size={11} className="opacity-0 group-hover:opacity-100 text-ide-warning flex-shrink-0" />
                 </button>
               ))}
             </div>

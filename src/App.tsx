@@ -10,9 +10,14 @@ import {
   Network,
   Bug,
   CheckCircle,
-  AlertCircle,
-  HelpCircle,
   FolderClosed,
+  Settings as SettingsIcon,
+  Maximize2,
+  Minimize2,
+  Wifi,
+  WifiOff,
+  ChevronRight,
+  FileCode,
 } from 'lucide-react';
 
 import { CodeEditor } from './components/editor/CodeEditor';
@@ -21,6 +26,7 @@ import { TerminalConsole } from './components/terminal/TerminalConsole';
 import { CompilerInspector } from './components/compiler-view/CompilerInspector';
 import { MemoryInspector } from './components/debugger/MemoryInspector';
 import { AIAgentPanel } from './components/agent-panel/AIAgentPanel';
+import { SettingsModal } from './components/settings/SettingsModal';
 
 import {
   ProjectFile,
@@ -34,16 +40,19 @@ import {
   AgentSettings,
   ChatMessage,
 } from './types';
+import { decryptApiKey } from './utils/cryptoVault';
 
 export const App: React.FC = () => {
-  // Workspace & Files State
+  // Workspace & Files
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [activeFileId, setActiveFileId] = useState<string>('main.cpp');
   const [activeCode, setActiveCode] = useState<string>('');
   const [showFileExplorer, setShowFileExplorer] = useState<boolean>(true);
   const [showAgentPanel, setShowAgentPanel] = useState<boolean>(true);
+  const [zenMode, setZenMode] = useState<boolean>(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
 
-  // Compiler & Runtime State
+  // Compiler & Runtime
   const [engine, setEngine] = useState<'introspective' | 'native'>('introspective');
   const [diagnostics, setDiagnostics] = useState<CompilerDiagnostic[]>([]);
   const [tokens, setTokens] = useState<Token[]>([]);
@@ -56,10 +65,10 @@ export const App: React.FC = () => {
   const [stdinInput, setStdinInput] = useState<string>('');
   const [activeStepLine, setActiveStepLine] = useState<number | null>(null);
 
-  // Bottom Pane Tab State
+  // Bottom Dock Tab
   const [bottomTab, setBottomTab] = useState<'terminal' | 'compiler' | 'memory'>('terminal');
 
-  // AI Agent State
+  // AI Agent & Reports
   const [bugReports, setBugReports] = useState<AIBugReport[]>([]);
   const [selectedBugReport, setSelectedBugReport] = useState<AIBugReport | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -67,6 +76,13 @@ export const App: React.FC = () => {
   const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
 
+  // WebSocket Connection State
+  const [wsStatus, setWsStatus] = useState<'connected' | 'reconnecting' | 'offline'>('reconnecting');
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectAttemptsRef = useRef<number>(0);
+
+  // Agent Settings with Encrypted Vault
   const [agentSettings, setAgentSettings] = useState<AgentSettings>({
     provider: 'anthropic',
     model: 'claude-3-5-sonnet-latest',
@@ -75,6 +91,76 @@ export const App: React.FC = () => {
   });
 
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Load Saved Settings from localStorage on Mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('cpp_studio_settings');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setAgentSettings((prev) => ({ ...prev, ...parsed }));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Secure WebSocket Connection with Exponential Backoff Auto-Reconnect
+  const connectWebSocket = useCallback(() => {
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsStatus('connected');
+        reconnectAttemptsRef.current = 0;
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'watch_result') {
+            if (msg.diagnostics) setDiagnostics(msg.diagnostics);
+            if (msg.reports) setBugReports(msg.reports);
+            setIsAnalyzing(false);
+          }
+        } catch (err) {
+          console.error('[WS Parse Error]:', err);
+        }
+      };
+
+      ws.onclose = () => {
+        setWsStatus('reconnecting');
+        wsRef.current = null;
+        const delay = Math.min(1000 * Math.pow(1.5, reconnectAttemptsRef.current), 10000);
+        reconnectAttemptsRef.current++;
+        reconnectTimeoutRef.current = setTimeout(connectWebSocket, delay);
+      };
+
+      ws.onerror = () => {
+        setWsStatus('offline');
+        ws.close();
+      };
+    } catch (err) {
+      console.warn('[WS Init Exception]:', err);
+      setWsStatus('offline');
+    }
+  }, []);
+
+  useEffect(() => {
+    connectWebSocket();
+    return () => {
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [connectWebSocket]);
 
   // Load Workspace Files on Mount
   useEffect(() => {
@@ -87,12 +173,44 @@ export const App: React.FC = () => {
           setActiveCode(data.files[0].content);
         }
       })
-      .catch((err) => console.error('Failed to load files:', err));
+      .catch((err) => console.error('Failed to load workspace files:', err));
   }, []);
 
-  // Update activeCode when active file changes
+  // Keyboard shortcut for Zen Mode (Ctrl+\)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        toggleZenMode();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [zenMode]);
+
+  const toggleZenMode = () => {
+    if (zenMode) {
+      setShowFileExplorer(true);
+      setShowAgentPanel(true);
+      setZenMode(false);
+    } else {
+      setShowFileExplorer(false);
+      setShowAgentPanel(false);
+      setZenMode(true);
+    }
+  };
+
+  // Helper to fetch decrypted API key for network calls
+  const getDecryptedKeyForProvider = async (prov: string): Promise<string> => {
+    const enc = localStorage.getItem(`cpp_studio_key_${prov}`);
+    if (enc) {
+      return await decryptApiKey(enc);
+    }
+    return agentSettings.apiKey || '';
+  };
+
+  // Select File
   const handleSelectFile = (file: ProjectFile) => {
-    // If current file has unsaved changes, save first
     if (activeFileId && activeCode) {
       handleSaveFile();
     }
@@ -102,7 +220,7 @@ export const App: React.FC = () => {
     setActiveStepLine(null);
   };
 
-  // Compile Code (Lexer + Parser + Analyzer)
+  // Compile Code
   const handleCompile = useCallback(async (codeToCompile: string = activeCode) => {
     setIsCompiling(true);
     try {
@@ -125,14 +243,36 @@ export const App: React.FC = () => {
     }
   }, [activeCode]);
 
-  // Run AI Anomaly Spotter
+  // AI Anomaly Analysis with Encrypted Vault Key Headers
   const handleAnalyze = useCallback(
     async (codeToAnalyze: string = activeCode, currentDiags: CompilerDiagnostic[] = diagnostics) => {
       setIsAnalyzing(true);
       try {
+        const key = await getDecryptedKeyForProvider(agentSettings.provider);
+
+        // Try WebSocket first if connected
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: 'watch',
+              code: codeToAnalyze,
+              settings: {
+                ...agentSettings,
+                apiKey: key,
+              },
+            })
+          );
+          return;
+        }
+
+        // Fallback to REST
         const res = await fetch('/api/agent/analyze', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-ai-provider': agentSettings.provider,
+            'x-ai-api-key': key,
+          },
           body: JSON.stringify({
             code: codeToAnalyze,
             diagnostics: currentDiags,
@@ -150,12 +290,11 @@ export const App: React.FC = () => {
     [activeCode, diagnostics, agentSettings]
   );
 
-  // Debounced Live Watcher (triggers compile + AI spotter as user types)
+  // Debounced Live Watcher
   const handleCodeChange = (newCode: string) => {
     setActiveCode(newCode);
     setSaveStatus('unsaved');
 
-    // Mark current file dirty
     setFiles((prev) =>
       prev.map((f) => (f.id === activeFileId ? { ...f, content: newCode, isDirty: true } : f))
     );
@@ -171,7 +310,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // Save File to Disk
+  // Save File
   const handleSaveFile = async () => {
     if (!activeFileId) return;
     setSaveStatus('saving');
@@ -193,7 +332,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // Create New File
+  // Create File
   const handleCreateFile = async (name: string) => {
     const template = `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "New file: ${name}" << endl;\n    return 0;\n}\n`;
     try {
@@ -249,16 +388,13 @@ export const App: React.FC = () => {
     }
   };
 
-  // Run Program (Real execution)
+  // Run Program
   const handleRun = async () => {
     setIsRunning(true);
     setBottomTab('terminal');
     setActiveStepLine(null);
 
-    // Save first
     await handleSaveFile();
-
-    // Fast compile pass
     await handleCompile();
 
     try {
@@ -278,7 +414,6 @@ export const App: React.FC = () => {
         setDiagnostics(data.diagnostics);
       }
 
-      // If memory snapshot available, switch to memory tab if user was in debug mode
       if (data.memorySnapshot) {
         setActiveStepLine(data.memorySnapshot.currentLine);
       }
@@ -303,7 +438,7 @@ export const App: React.FC = () => {
     await handleRun();
   };
 
-  // 1-Click Apply Fix from AI Spotter
+  // 1-Click Apply Fix
   const handleApplyFix = (report: AIBugReport) => {
     if (!report.replacementCode) return;
 
@@ -311,7 +446,6 @@ export const App: React.FC = () => {
     if (report.originalCode && updatedCode.includes(report.originalCode)) {
       updatedCode = updatedCode.replace(report.originalCode, report.replacementCode);
     } else {
-      // Fallback: line-based replacement
       const lines = updatedCode.split('\n');
       const startIdx = Math.max(0, report.lineStart - 1);
       const endIdx = Math.min(lines.length, report.lineEnd || report.lineStart);
@@ -322,11 +456,8 @@ export const App: React.FC = () => {
     setActiveCode(updatedCode);
     setSaveStatus('unsaved');
     setSelectedBugReport(null);
-
-    // Remove fixed report
     setBugReports((prev) => prev.filter((r) => r.id !== report.id));
 
-    // Re-compile & re-analyze immediately
     setTimeout(() => {
       handleCompile(updatedCode);
       handleAnalyze(updatedCode);
@@ -346,9 +477,15 @@ export const App: React.FC = () => {
     setIsChatLoading(true);
 
     try {
+      const key = await getDecryptedKeyForProvider(agentSettings.provider);
+
       const res = await fetch('/api/agent/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-ai-provider': agentSettings.provider,
+          'x-ai-api-key': key,
+        },
         body: JSON.stringify({
           messages: [...chatMessages, userMsg].map((m) => ({ role: m.role, content: m.content })),
           code: activeCode,
@@ -380,7 +517,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // Export Active File
+  // Export File
   const handleExportFile = () => {
     const blob = new Blob([activeCode], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -392,34 +529,39 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-ide-bg text-ide-text overflow-hidden">
-      {/* 1. TOP NAVIGATION / TOOLBAR */}
-      <header className="flex items-center justify-between px-3 py-2 bg-ide-surface border-b border-ide-border select-none z-10">
-        {/* Brand & File name */}
+    <div className="flex flex-col h-screen w-screen bg-[#090d16] text-[#c9d1d9] overflow-hidden font-sans">
+      {/* 1. TOP COMMAND BAR */}
+      <header className="flex items-center justify-between px-3.5 py-2 bg-[#0d131f]/95 border-b border-white/[0.07] select-none z-10 backdrop-blur-md">
+        {/* Brand & Breadcrumbs */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <span className="text-xl">⚡</span>
-            <span className="font-bold text-sm tracking-tight text-white">
+            <span className="font-extrabold text-sm tracking-tight text-white flex items-center gap-1.5">
               C++ AI Studio
             </span>
           </div>
 
-          <div className="h-4 w-[1px] bg-ide-border mx-1" />
+          <div className="h-4 w-[1px] bg-white/[0.08] mx-1" />
 
-          {/* Active file & Save Status */}
-          <div className="flex items-center gap-2 text-xs">
+          {/* Breadcrumb */}
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-[#8b949e] flex items-center gap-1 font-mono text-[11px]">
+              <FileCode size={13} />
+              workspace
+            </span>
+            <ChevronRight size={12} className="text-[#8b949e]" />
             <span className="font-mono text-ide-accent font-semibold">{activeFileId}</span>
             {saveStatus === 'saving' && (
-              <span className="text-[10px] text-ide-muted italic">Saving...</span>
+              <span className="text-[10px] text-[#8b949e] italic ml-1">Saving...</span>
             )}
             {saveStatus === 'unsaved' && (
-              <span className="text-[10px] text-ide-warning flex items-center gap-1 font-mono">
+              <span className="text-[10px] text-ide-warning flex items-center gap-1 font-mono ml-1">
                 • Unsaved (Ctrl+S)
               </span>
             )}
             {saveStatus === 'saved' && (
-              <span className="text-[10px] text-ide-success flex items-center gap-1">
-                <CheckCircle size={11} /> Saved
+              <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-mono ml-1">
+                <CheckCircle size={10} /> Saved
               </span>
             )}
           </div>
@@ -427,22 +569,26 @@ export const App: React.FC = () => {
 
         {/* Center: Compilation & Execution Controls */}
         <div className="flex items-center gap-2">
-          {/* Run Button */}
+          {/* Run & Inspect Button */}
           <button
             onClick={handleRun}
             disabled={isRunning}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition shadow-sm disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-ide-accent hover:bg-ide-accent/90 text-white font-semibold text-xs transition shadow-glow disabled:opacity-50"
             title="Run C++ Program (Ctrl+Enter)"
           >
-            <Play size={13} fill="currentColor" />
-            <span>Run</span>
+            {isRunning ? (
+              <span className="w-3 h-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
+            ) : (
+              <Play size={13} fill="currentColor" />
+            )}
+            <span>Run &amp; Inspect</span>
           </button>
 
           {/* Step Debugger Button */}
           <button
             onClick={handleStepDebug}
             disabled={isRunning}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-ide-hover hover:bg-ide-surface text-ide-text border border-ide-border text-xs transition"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111726] hover:bg-[#161e31] text-[#c9d1d9] border border-white/[0.08] text-xs transition font-medium"
             title="Step Debug & Inspect Memory"
           >
             <Bug size={13} className="text-ide-warning" />
@@ -452,65 +598,116 @@ export const App: React.FC = () => {
           {/* Save Button */}
           <button
             onClick={handleSaveFile}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-ide-hover text-ide-muted hover:text-ide-text transition text-xs"
+            className="p-1.5 rounded-lg hover:bg-white/[0.06] text-[#8b949e] hover:text-white transition"
             title="Save File (Ctrl+S)"
           >
             <Save size={14} />
           </button>
 
-          <div className="h-4 w-[1px] bg-ide-border mx-1" />
+          <div className="h-4 w-[1px] bg-white/[0.08] mx-1" />
 
           {/* Engine Selector */}
-          <div className="flex items-center gap-1.5 bg-ide-bg px-2 py-1 rounded border border-ide-border text-xs">
+          <div className="flex items-center gap-1.5 bg-[#090d16] px-2.5 py-1 rounded-xl border border-white/[0.08] text-xs">
             <Cpu size={13} className="text-ide-accent" />
             <select
               value={engine}
               onChange={(e) => setEngine(e.target.value as any)}
-              className="bg-transparent border-none text-[11px] text-ide-text focus:outline-none cursor-pointer"
+              className="bg-transparent border-none text-[11px] text-[#c9d1d9] focus:outline-none cursor-pointer font-medium"
             >
-              <option value="introspective">Introspective Compiler (AST & Memory Debugger)</option>
-              <option value="native">Native C++ Runner (GCC/Clang/MSVC)</option>
+              <option value="introspective" className="bg-[#0d131f] text-white">
+                Introspective VM (Step Debug)
+              </option>
+              <option value="native" className="bg-[#0d131f] text-white">
+                Native g++ Toolchain
+              </option>
             </select>
           </div>
         </div>
 
-        {/* Right Actions: Layout & AI Status */}
+        {/* Right Actions: Zen Mode, Connection Badge, Settings */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowFileExplorer(!showFileExplorer)}
-            className={`p-1.5 rounded transition ${
-              showFileExplorer ? 'text-ide-accent bg-ide-hover' : 'text-ide-muted hover:text-ide-text'
+          {/* WebSocket Status Badge */}
+          <div
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
+              wsStatus === 'connected'
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : wsStatus === 'reconnecting'
+                ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
+                : 'bg-white/[0.05] text-[#8b949e] border-white/[0.08]'
             }`}
-            title="Toggle File Explorer"
+            title={`WebSocket: ${wsStatus}`}
           >
-            <FolderClosed size={15} />
+            {wsStatus === 'connected' ? (
+              <Wifi size={11} className="text-emerald-400" />
+            ) : (
+              <WifiOff size={11} className="text-yellow-400" />
+            )}
+            <span className="capitalize">{wsStatus}</span>
+          </div>
+
+          {/* Zen Mode Toggle */}
+          <button
+            onClick={toggleZenMode}
+            className={`p-1.5 rounded-lg transition ${
+              zenMode
+                ? 'text-ide-accent bg-ide-accent/15 border border-ide-accent/30'
+                : 'text-[#8b949e] hover:text-white hover:bg-white/[0.06]'
+            }`}
+            title="Zen Focus Mode (Ctrl+\)"
+          >
+            {zenMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
 
+          {/* Toggle Explorer */}
+          {!zenMode && (
+            <button
+              onClick={() => setShowFileExplorer(!showFileExplorer)}
+              className={`p-1.5 rounded-lg transition ${
+                showFileExplorer ? 'text-ide-accent bg-white/[0.06]' : 'text-[#8b949e] hover:text-white'
+              }`}
+              title="Toggle File Explorer"
+            >
+              <FolderClosed size={15} />
+            </button>
+          )}
+
+          {/* Toggle AI Panel */}
+          {!zenMode && (
+            <button
+              onClick={() => setShowAgentPanel(!showAgentPanel)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl transition text-xs font-medium ${
+                showAgentPanel
+                  ? 'bg-ide-purple/20 text-ide-purple border border-ide-purple/30'
+                  : 'text-[#8b949e] hover:text-white border border-white/[0.08]'
+              }`}
+              title="Toggle AI Code Doctor"
+            >
+              <Sparkles size={13} />
+              <span>AI Doctor</span>
+              {bugReports.length > 0 && (
+                <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-bold">
+                  {bugReports.length}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Settings Gear */}
           <button
-            onClick={() => setShowAgentPanel(!showAgentPanel)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded transition text-xs ${
-              showAgentPanel
-                ? 'bg-ide-accent/20 text-ide-accent border border-ide-accent/30'
-                : 'text-ide-muted hover:text-ide-text border border-ide-border'
-            }`}
-            title="Toggle AI Code Doctor"
+            onClick={() => setIsSettingsOpen(true)}
+            className="p-1.5 rounded-lg text-[#8b949e] hover:text-white hover:bg-white/[0.06] transition"
+            title="Configure AI & Compiler"
           >
-            <Sparkles size={13} />
-            <span>AI Doctor</span>
-            {bugReports.length > 0 && (
-              <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-bold">
-                {bugReports.length}
-              </span>
-            )}
+            <SettingsIcon size={15} />
           </button>
         </div>
       </header>
 
-      {/* 2. MAIN WORKSPACE BODY (Split Pane Layout) */}
+      {/* 2. MAIN WORKSPACE (Split Pane Layout) */}
       <div className="flex-1 flex overflow-hidden">
-        {/* LEFT PANE: File Explorer */}
-        {showFileExplorer && (
-          <aside className="w-56 flex-shrink-0">
+        {/* LEFT: File Explorer */}
+        {showFileExplorer && !zenMode && (
+          <aside className="w-56 flex-shrink-0 transition-all duration-200 ease-out">
             <FileExplorer
               files={files}
               activeFileId={activeFileId}
@@ -527,9 +724,9 @@ export const App: React.FC = () => {
           </aside>
         )}
 
-        {/* CENTER PANE: Monaco Editor + Bottom Inspector Tabs */}
+        {/* CENTER: Monaco Code Editor + Bottom Inspection Dock */}
         <main className="flex-1 flex flex-col overflow-hidden">
-          {/* Top Half: Code Editor */}
+          {/* Top Half: Monaco Editor */}
           <div className="flex-1 relative overflow-hidden">
             <CodeEditor
               code={activeCode}
@@ -542,21 +739,21 @@ export const App: React.FC = () => {
             />
           </div>
 
-          {/* Bottom Half: Tabbed Console & Inspectors */}
-          <div className="h-64 flex-shrink-0 flex flex-col border-t border-ide-border bg-ide-surface">
-            {/* Inspector Tab Bar */}
-            <div className="flex items-center justify-between px-3 bg-ide-header border-b border-ide-border text-xs">
+          {/* Bottom Half: Unified Inspection Dock */}
+          <div className="h-64 flex-shrink-0 flex flex-col border-t border-white/[0.07] bg-[#0d131f]">
+            {/* Dock Tab Bar */}
+            <div className="flex items-center justify-between px-3 bg-[#111726]/80 backdrop-blur-md border-b border-white/[0.07] text-xs">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setBottomTab('terminal')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
                     bottomTab === 'terminal'
-                      ? 'border-ide-accent text-ide-accent bg-ide-surface'
-                      : 'border-transparent text-ide-muted hover:text-ide-text'
+                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
+                      : 'border-transparent text-[#8b949e] hover:text-white'
                   }`}
                 >
                   <TerminalIcon size={13} />
-                  Terminal & Output
+                  Terminal &amp; Logs
                 </button>
 
                 <button
@@ -566,12 +763,12 @@ export const App: React.FC = () => {
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
                     bottomTab === 'compiler'
-                      ? 'border-ide-accent text-ide-accent bg-ide-surface'
-                      : 'border-transparent text-ide-muted hover:text-ide-text'
+                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
+                      : 'border-transparent text-[#8b949e] hover:text-white'
                   }`}
                 >
                   <Network size={13} />
-                  Compiler Internals (Tokens & AST)
+                  Tokens &amp; AST Visualizer
                   {isCompiling && <span className="w-1.5 h-1.5 rounded-full bg-ide-accent animate-ping" />}
                 </button>
 
@@ -579,17 +776,20 @@ export const App: React.FC = () => {
                   onClick={() => setBottomTab('memory')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
                     bottomTab === 'memory'
-                      ? 'border-ide-accent text-ide-accent bg-ide-surface'
-                      : 'border-transparent text-ide-muted hover:text-ide-text'
+                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
+                      : 'border-transparent text-[#8b949e] hover:text-white'
                   }`}
                 >
                   <Layers size={13} />
-                  Memory & Call Stack Visualizer
+                  Memory &amp; Call Stack
+                  {executionResult?.memorySnapshot && executionResult.memorySnapshot.heap.filter((h) => !h.freed).length > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  )}
                 </button>
               </div>
             </div>
 
-            {/* Tab Contents */}
+            {/* Dock Content */}
             <div className="flex-1 overflow-hidden">
               {bottomTab === 'terminal' && (
                 <TerminalConsole
@@ -609,6 +809,7 @@ export const App: React.FC = () => {
                   ast={ast}
                   scopes={scopes}
                   symbolTable={symbolTable}
+                  onHoverLine={(line) => setActiveStepLine(line)}
                 />
               )}
 
@@ -619,14 +820,14 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        {/* RIGHT PANE: AI Agent Code Doctor & Copilot */}
-        {showAgentPanel && (
-          <aside className="w-84 flex-shrink-0">
+        {/* RIGHT: AI Agent Panel */}
+        {showAgentPanel && !zenMode && (
+          <aside className="w-84 flex-shrink-0 transition-all duration-200 ease-out">
             <AIAgentPanel
               bugReports={bugReports}
               isAnalyzing={isAnalyzing}
               settings={agentSettings}
-              onUpdateSettings={(newSet) => setAgentSettings((prev) => ({ ...prev, ...newSet }))}
+              onOpenSettings={() => setIsSettingsOpen(true)}
               onApplyFix={handleApplyFix}
               onSelectBugReport={(rep) => setSelectedBugReport(rep)}
               selectedBugReportId={selectedBugReport?.id || null}
@@ -637,6 +838,22 @@ export const App: React.FC = () => {
           </aside>
         )}
       </div>
+
+      {/* 3. SETTINGS MODAL */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={agentSettings}
+        onSaveSettings={(newSettings) => {
+          setAgentSettings(newSettings);
+          localStorage.setItem('cpp_studio_settings', JSON.stringify({
+            provider: newSettings.provider,
+            model: newSettings.model,
+            watchMode: newSettings.watchMode,
+            debounceMs: newSettings.debounceMs,
+          }));
+        }}
+      />
     </div>
   );
 };

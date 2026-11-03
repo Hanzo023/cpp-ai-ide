@@ -18,7 +18,8 @@ import { ExecutionResult, CompilerDiagnostic } from '../src/types';
 dotenv.config();
 
 const app = express();
-const port = process.env.PORT || 3001;
+const port = parseInt(process.env.PORT || '3000', 10);
+const host = '0.0.0.0';
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -29,11 +30,13 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const workspaceService = new WorkspaceService();
 const agentService = new AgentService();
 
-// Health Check & Toolchain Info
+// Lightweight Health Check & Toolchain Info for Render / UptimeRobot
 app.get('/api/health', async (_req, res) => {
   const nativeCompiler = await NativeRunner.detectToolchain();
   res.json({
     status: 'ok',
+    uptime: Math.floor(process.uptime()),
+    timestamp: Date.now(),
     nativeCompilerAvailable: Boolean(nativeCompiler),
     compilerName: nativeCompiler || 'Introspective Built-in Engine',
   });
@@ -77,7 +80,7 @@ app.post('/api/run', async (req, res) => {
 
   const startTime = Date.now();
 
-  // If user explicitly requested native engine
+  // If user requested native engine
   if (engine === 'native') {
     const result = await NativeRunner.compileAndRun(code, stdinInput);
     return res.json(result);
@@ -128,17 +131,37 @@ app.post('/api/run', async (req, res) => {
   res.json(result);
 });
 
-// AI Agent Code Anomaly Analysis
+// AI Agent Code Anomaly Analysis (Supports x-ai-provider and x-ai-api-key headers)
 app.post('/api/agent/analyze', async (req, res) => {
-  const { code, diagnostics = [], astSummary = '', settings } = req.body;
-  const reports = await agentService.analyzeCode(code, diagnostics, astSummary, settings);
+  const { code, diagnostics = [], astSummary = '', settings = {} } = req.body;
+
+  const headerProvider = req.headers['x-ai-provider'] as string;
+  const headerApiKey = req.headers['x-ai-api-key'] as string;
+
+  const mergedSettings = {
+    ...settings,
+    provider: headerProvider || settings.provider,
+    apiKey: headerApiKey || settings.apiKey,
+  };
+
+  const reports = await agentService.analyzeCode(code, diagnostics, astSummary, mergedSettings);
   res.json({ reports });
 });
 
-// AI Agent Chat
+// AI Agent Chat (Supports x-ai-provider and x-ai-api-key headers)
 app.post('/api/agent/chat', async (req, res) => {
-  const { messages, code = '', diagnostics = [], settings } = req.body;
-  const reply = await agentService.chat(messages, code, diagnostics, settings);
+  const { messages, code = '', diagnostics = [], settings = {} } = req.body;
+
+  const headerProvider = req.headers['x-ai-provider'] as string;
+  const headerApiKey = req.headers['x-ai-api-key'] as string;
+
+  const mergedSettings = {
+    ...settings,
+    provider: headerProvider || settings.provider,
+    apiKey: headerApiKey || settings.apiKey,
+  };
+
+  const reply = await agentService.chat(messages, code, diagnostics, mergedSettings);
   res.json({ reply });
 });
 
@@ -177,7 +200,7 @@ wss.on('connection', (ws: WebSocket) => {
         const { code, settings } = msg;
 
         // 1. Run local compiler fast-pass
-        const lexer = new Lexer(code);
+        const lexer = new Lexer(code || '');
         const { tokens, diagnostics: lexDiags } = lexer.tokenize();
         const parser = new Parser(tokens);
         const { ast, diagnostics: parseDiags } = parser.parse();
@@ -188,7 +211,7 @@ wss.on('connection', (ws: WebSocket) => {
 
         // 2. Run agent analysis
         const reports = await agentService.analyzeCode(
-          code,
+          code || '',
           diagnostics,
           `Declarations: ${ast.declarations.map((d) => d.type).join(', ')}`,
           settings
@@ -214,13 +237,26 @@ wss.on('connection', (ws: WebSocket) => {
 const distPath = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distPath)) {
   app.use(express.static(distPath));
-  app.get('*', (req, res) => {
-    if (!req.path.startsWith('/api') && !req.path.startsWith('/ws')) {
-      res.sendFile(path.join(distPath, 'index.html'));
-    }
-  });
 }
 
-server.listen(port, () => {
-  console.log(`[C++ AI Studio Backend] Server listening on http://localhost:${port}`);
+// Catch-all SPA fallback route for any non-API request
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+    return res.status(404).json({ error: 'API endpoint not found' });
+  }
+
+  const indexPath = path.join(distPath, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    res.sendFile(indexPath);
+  } else {
+    res.status(503).json({
+      error: 'Frontend build not found. Please run "npm run build" to generate the dist directory.',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
+server.listen(port, host, () => {
+  console.log(`[C++ AI Studio Backend] Server listening on http://${host}:${port}`);
 });

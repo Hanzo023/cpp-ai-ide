@@ -12,7 +12,7 @@ interface CodeEditorProps {
   onRun?: () => void;
   diagnostics: CompilerDiagnostic[];
   activeBugReport?: AIBugReport | null;
-  activeLine?: number | null; // For step debugger highlight
+  activeLine?: number | null; // For step debugger or AST highlight
   readOnly?: boolean;
 }
 
@@ -30,12 +30,12 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const editorRef = useRef<any>(null);
   const decorationsRef = useRef<string[]>([]);
 
-  const handleEditorDidMount = (editor: any, monaco: Monaco) => {
+  const handleEditorDidMount = (editor: any, m: Monaco) => {
     editorRef.current = editor;
-    monacoRef.current = monaco;
+    monacoRef.current = m;
 
-    // Define custom dark theme
-    monaco.editor.defineTheme('cpp-ai-dark', {
+    // Define NBLMimic-style deep obsidian editor theme
+    m.editor.defineTheme('nbl-dark', {
       base: 'vs-dark',
       inherit: true,
       rules: [
@@ -44,29 +44,29 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         { token: 'identifier', foreground: 'd2a8ff' },
         { token: 'string', foreground: 'a5d6ff' },
         { token: 'number', foreground: '79c0ff' },
-        { token: 'comment', foreground: '8b949e', fontStyle: 'italic' },
+        { token: 'comment', foreground: '6e7681', fontStyle: 'italic' },
       ],
       colors: {
-        'editor.background': '#0d1117',
+        'editor.background': '#090d16',
         'editor.foreground': '#c9d1d9',
-        'editor.lineHighlightBackground': '#161b22',
+        'editor.lineHighlightBackground': '#111726',
         'editorCursor.foreground': '#58a6ff',
-        'editorWhitespace.foreground': '#30363d',
-        'editorIndentGuide.background': '#21262d',
+        'editorWhitespace.foreground': '#21262d',
+        'editorIndentGuide.background': '#161e31',
         'editorIndentGuide.activeBackground': '#30363d',
         'editorLineNumber.foreground': '#484f58',
         'editorLineNumber.activeForeground': '#c9d1d9',
       },
     });
 
-    monaco.editor.setTheme('cpp-ai-dark');
+    m.editor.setTheme('nbl-dark');
 
-    // Keybindings: Ctrl+S to save, Ctrl+Enter to run
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+    // Hotkeys: Ctrl+S to save, Ctrl+Enter to run
+    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       if (onSave) onSave();
     });
 
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => {
       if (onRun) onRun();
     });
   };
@@ -75,7 +75,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   useEffect(() => {
     if (!monacoRef.current || !editorRef.current) return;
 
-    const monaco = monacoRef.current;
+    const m = monacoRef.current;
     const model = editorRef.current.getModel();
     if (!model) return;
 
@@ -87,13 +87,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       message: d.message,
       severity:
         d.severity === 'error'
-          ? monaco.MarkerSeverity.Error
+          ? m.MarkerSeverity.Error
           : d.severity === 'warning'
-          ? monaco.MarkerSeverity.Warning
-          : monaco.MarkerSeverity.Info,
+          ? m.MarkerSeverity.Warning
+          : m.MarkerSeverity.Info,
     }));
 
-    monaco.editor.setModelMarkers(model, 'compiler', markers);
+    m.editor.setModelMarkers(model, 'compiler', markers);
   }, [diagnostics]);
 
   // Sync Step Debugger Active Line & Bug Highlights
@@ -101,17 +101,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     if (!editorRef.current || !monacoRef.current) return;
 
     const editor = editorRef.current;
-    const monaco = monacoRef.current;
+    const m = monacoRef.current;
     const newDecorations = [];
 
-    // Debugger step highlight
+    // Debugger / AST step highlight
     if (activeLine && activeLine > 0) {
       newDecorations.push({
-        range: new monaco.Range(activeLine, 1, activeLine, 1),
+        range: new m.Range(activeLine, 1, activeLine, 1),
         options: {
           isWholeLine: true,
           className: 'bg-ide-accent/20 border-l-4 border-ide-accent',
-          glyphMarginClassName: 'text-ide-accent font-bold',
         },
       });
       editor.revealLineInCenter(activeLine);
@@ -120,7 +119,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     // AI Bug Report highlight
     if (activeBugReport) {
       newDecorations.push({
-        range: new monaco.Range(
+        range: new m.Range(
           activeBugReport.lineStart,
           1,
           activeBugReport.lineEnd || activeBugReport.lineStart,
@@ -130,7 +129,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           isWholeLine: true,
           className: 'bg-red-500/15 border-l-4 border-red-500',
           hoverMessage: {
-            value: `**AI Spotter**: ${activeBugReport.title}\n\n${activeBugReport.explanation}`,
+            value: `**AI Doctor**: ${activeBugReport.title}\n\n${activeBugReport.explanation}`,
           },
         },
       });
@@ -141,7 +140,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   }, [activeLine, activeBugReport]);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col">
+    <div className="relative w-full h-full overflow-hidden bg-[#090d16] flex flex-col">
       <Editor
         height="100%"
         defaultLanguage="cpp"
@@ -151,12 +150,12 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         onMount={handleEditorDidMount}
         options={{
           readOnly,
-          minimap: { enabled: true, maxColumn: 80, scale: 0.8 },
+          minimap: { enabled: true, maxColumn: 80, scale: 0.75 },
           fontSize: 14,
-          fontFamily: "'Fira Code', 'Cascadia Code', monospace",
+          fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
           fontLigatures: true,
           lineNumbers: 'on',
-          roundedSelection: false,
+          roundedSelection: true,
           scrollBeyondLastLine: false,
           automaticLayout: true,
           tabSize: 4,
