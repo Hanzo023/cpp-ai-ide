@@ -1,7 +1,42 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { SYSTEM_PROMPTS } from './prompts';
-import { AIBugReport, AgentSettings, CompilerDiagnostic, LLMProvider } from '../../src/types';
+import {
+  AIBugReport,
+  AgentSettings,
+  CompilerDiagnostic,
+  LLMProvider,
+  ChatMessage,
+  ChatAttachment,
+  RemoteControlAction,
+} from '../../src/types';
+
+// Strict SSRF validation: Disallows internal loopback, private networks, and metadata services
+function isSafeEndpoint(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    // In production, force HTTPS
+    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '0.0.0.0' ||
+      hostname === '::1' ||
+      hostname.startsWith('10.') ||
+      hostname.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) ||
+      hostname.startsWith('169.254.')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export class AgentService {
   private anthropicClient: Anthropic | null = null;
@@ -17,7 +52,8 @@ export class AgentService {
       try {
         this.anthropicClient = new Anthropic({ apiKey: anthropicKey });
       } catch (err) {
-        console.error('Failed to init Anthropic client:', err);
+        // Redacted error log
+        console.error('Failed to init Anthropic client');
       }
     }
 
@@ -26,7 +62,8 @@ export class AgentService {
       try {
         this.geminiClient = new GoogleGenerativeAI(geminiKey);
       } catch (err) {
-        console.error('Failed to init Gemini client:', err);
+        // Redacted error log
+        console.error('Failed to init Gemini client');
       }
     }
   }
@@ -37,27 +74,39 @@ export class AgentService {
     astSummary: string = '',
     settings?: Partial<AgentSettings>
   ): Promise<AIBugReport[]> {
-    const provider = settings?.provider || 'anthropic';
+    const provider = settings?.provider || 'gemini';
     const apiKey = settings?.apiKey;
+    const endpoint = settings?.customEndpoint;
+
+    // Validate custom endpoint against SSRF
+    if (endpoint && !isSafeEndpoint(endpoint)) {
+      console.warn('[SSRF Guard] Blocked unsafe custom endpoint');
+      return this.runHeuristicAnalysis(code, diagnostics);
+    }
 
     if (apiKey) {
       this.initClients(apiKey, provider);
     }
 
-    // Try AI model first
     try {
-      if (provider === 'anthropic' && (this.anthropicClient || process.env.ANTHROPIC_API_KEY)) {
-        const client = this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+      if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
+        const client = apiKey
+          ? new GoogleGenerativeAI(apiKey)
+          : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+        return await this.analyzeWithGemini(client, code, diagnostics, astSummary, settings?.model, endpoint);
+      } else if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
+        const client = apiKey
+          ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
+          : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
         return await this.analyzeWithClaude(client, code, diagnostics, astSummary, settings?.model);
-      } else if (provider === 'gemini' && (this.geminiClient || process.env.GEMINI_API_KEY)) {
-        const client = this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        return await this.analyzeWithGemini(client, code, diagnostics, astSummary, settings?.model);
+      } else if (provider === 'openai' && (apiKey || endpoint)) {
+        return await this.analyzeWithOpenAI(apiKey || '', endpoint, code, diagnostics, astSummary, settings?.model);
       }
     } catch (err) {
-      console.warn('AI provider call failed or unavailable, falling back to local heuristic inspector:', err);
+      console.warn('AI provider call failed, falling back to local heuristic inspector');
     }
 
-    // Fallback: Local rule-based introspective analyzer
+    // Default Fallback: Local rule-based introspective analyzer
     return this.runHeuristicAnalysis(code, diagnostics);
   }
 
@@ -97,10 +146,11 @@ Spot any bugs, memory leaks, undefined behavior, or syntax errors. Return strict
     code: string,
     diagnostics: CompilerDiagnostic[],
     astSummary: string,
-    model: string = 'gemini-1.5-flash'
+    model: string = 'gemini-3.8-flash',
+    customEndpoint?: string
   ): Promise<AIBugReport[]> {
     const generativeModel = client.getGenerativeModel({
-      model: model || 'gemini-1.5-flash',
+      model: model || 'gemini-3.8-flash',
       systemInstruction: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER,
       generationConfig: { responseMimeType: 'application/json' },
     });
@@ -119,13 +169,59 @@ ${astSummary}`;
     return this.parseJSONBugReports(text, code);
   }
 
+  private async analyzeWithOpenAI(
+    apiKey: string,
+    customEndpoint: string | undefined,
+    code: string,
+    diagnostics: CompilerDiagnostic[],
+    astSummary: string,
+    model: string = 'gpt-4o-mini'
+  ): Promise<AIBugReport[]> {
+    const baseUrl = customEndpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: model || 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPTS.CODE_DOCTOR_WATCHER },
+          {
+            role: 'user',
+            content: `C++ Code:\n${code}\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}`,
+          },
+        ],
+        response_format: { type: 'json_object' },
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`OpenAI API returned status ${res.status}`);
+    }
+
+    const data: any = await res.json();
+    const text = data.choices?.[0]?.message?.content || '{}';
+    return this.parseJSONBugReports(text, code);
+  }
+
   public async chat(
-    messages: { role: 'user' | 'assistant'; content: string }[],
+    messages: ChatMessage[],
     code: string,
     diagnostics: CompilerDiagnostic[] = [],
-    settings?: Partial<AgentSettings>
-  ): Promise<string> {
-    const provider = settings?.provider || 'anthropic';
+    settings?: Partial<AgentSettings>,
+    attachments?: ChatAttachment[]
+  ): Promise<{ reply: string; toolAction?: RemoteControlAction }> {
+    const provider = settings?.provider || 'gemini';
+    const apiKey = settings?.apiKey;
+    const endpoint = settings?.customEndpoint;
+    const remoteAllowed = settings?.remoteControlEnabled ?? false;
+
+    // Validate endpoint
+    if (endpoint && !isSafeEndpoint(endpoint)) {
+      return { reply: 'Error: The configured Custom Endpoint was rejected by the SSRF security policy.' };
+    }
 
     const systemContext = `${SYSTEM_PROMPTS.COPILOT_CHAT}
 
@@ -136,45 +232,162 @@ ${code}
 
 Current Compiler Diagnostics:
 ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.column}: ${d.message}`).join('\n') || 'None (Clean)'}
+
+Remote Control Permission: ${remoteAllowed ? 'GRANTED (You may propose remote actions via JSON blocks)' : 'DENIED'}
+${
+  remoteAllowed
+    ? `You can trigger IDE actions by including a JSON block in your reply:
+\`\`\`json:action
+{"type": "edit", "fileName": "main.cpp", "startLine": 1, "endLine": 10, "replacementCode": "...", "explanation": "..."}
+\`\`\`
+or
+\`\`\`json:action
+{"type": "compile", "engineMode": "introspective", "stdinInput": ""}
+\`\`\`
+or
+\`\`\`json:action
+{"type": "switch_view", "panelName": "memory"}
+\`\`\``
+    : ''
+}
 `;
 
     try {
-      if (provider === 'anthropic' && (this.anthropicClient || process.env.ANTHROPIC_API_KEY)) {
-        const client = this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+      if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
+        const client = apiKey
+          ? new GoogleGenerativeAI(apiKey)
+          : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+        const generativeModel = client.getGenerativeModel({
+          model: settings?.model || 'gemini-3.8-flash',
+          systemInstruction: systemContext,
+        });
+
+        // Format conversation turns with multimodal attachments
+        const contents: any[] = [];
+        for (const m of messages) {
+          const parts: any[] = [{ text: m.content }];
+
+          if (m.attachments && m.attachments.length > 0) {
+            for (const att of m.attachments) {
+              if (att.type.startsWith('image/')) {
+                const base64Data = att.dataUrl.split(',')[1] || att.dataUrl;
+                parts.push({
+                  inlineData: {
+                    mimeType: att.type,
+                    data: base64Data,
+                  },
+                });
+              } else {
+                parts.push({ text: `\n[Attached File: ${att.name}]\n${att.dataUrl}` });
+              }
+            }
+          }
+
+          contents.push({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts,
+          });
+        }
+
+        // Add any latest attachments to the prompt
+        if (attachments && attachments.length > 0) {
+          const lastTurn = contents[contents.length - 1];
+          if (lastTurn && lastTurn.role === 'user') {
+            for (const att of attachments) {
+              if (att.type.startsWith('image/')) {
+                const base64Data = att.dataUrl.split(',')[1] || att.dataUrl;
+                lastTurn.parts.push({
+                  inlineData: {
+                    mimeType: att.type,
+                    data: base64Data,
+                  },
+                });
+              }
+            }
+          }
+        }
+
+        const result = await generativeModel.generateContent({ contents });
+        const rawText = result.response.text();
+        return this.extractReplyAndToolAction(rawText);
+      }
+
+      if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
+        const client = apiKey
+          ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
+          : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+
+        const claudeMessages: any[] = messages.map((m) => ({
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content: m.content,
+        }));
+
         const res = await client.messages.create({
           model: settings?.model || 'claude-3-5-sonnet-latest',
           max_tokens: 2000,
           system: systemContext,
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          messages: claudeMessages,
         });
-        return res.content[0].type === 'text' ? res.content[0].text : '';
+
+        const rawText = res.content[0].type === 'text' ? res.content[0].text : '';
+        return this.extractReplyAndToolAction(rawText);
       }
 
-      if (provider === 'gemini' && (this.geminiClient || process.env.GEMINI_API_KEY)) {
-        const client = this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        const generativeModel = client.getGenerativeModel({
-          model: settings?.model || 'gemini-1.5-flash',
-          systemInstruction: systemContext,
+      if (provider === 'openai' && (apiKey || endpoint)) {
+        const baseUrl = endpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: settings?.model || 'gpt-4o-mini',
+            messages: [
+              { role: 'system', content: systemContext },
+              ...messages.map((m) => ({ role: m.role, content: m.content })),
+            ],
+          }),
         });
 
-        const contents = messages.map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        }));
+        if (!res.ok) {
+          throw new Error(`OpenAI API returned status ${res.status}`);
+        }
 
-        const result = await generativeModel.generateContent({ contents });
-        return result.response.text();
+        const data: any = await res.json();
+        const rawText = data.choices?.[0]?.message?.content || '';
+        return this.extractReplyAndToolAction(rawText);
       }
     } catch (err: any) {
-      return `AI Copilot response error: ${err.message || String(err)}. You can inspect local diagnostics and AST directly in the inspector tabs below.`;
+      return {
+        reply: `AI Copilot connection note: ${err.message || 'Service offline'}. You can inspect local diagnostics and run the introspective VM below.`,
+      };
     }
 
-    return "No active AI API key found. Set your ANTHROPIC_API_KEY or GEMINI_API_KEY in settings or environment to enable AI Chat.";
+    return {
+      reply: 'AI Chat is running in Offline Mode. Provide your Gemini or Claude API Key in Settings to enable real-time cloud reasoning.',
+    };
+  }
+
+  private extractReplyAndToolAction(rawText: string): { reply: string; toolAction?: RemoteControlAction } {
+    const actionMatch = rawText.match(/```json:action\s*([\s\S]*?)\s*```/);
+    if (actionMatch) {
+      try {
+        const parsed = JSON.parse(actionMatch[1].trim());
+        const cleanedReply = rawText.replace(/```json:action\s*[\s\S]*?\s*```/, '').trim();
+        return {
+          reply: cleanedReply,
+          toolAction: parsed as RemoteControlAction,
+        };
+      } catch {
+        // Failed to parse action block, return as plain text
+      }
+    }
+    return { reply: rawText };
   }
 
   private parseJSONBugReports(rawText: string, fullCode: string): AIBugReport[] {
     try {
-      // Find JSON block if surrounded by markdown code fences
       let jsonStr = rawText.trim();
       if (jsonStr.startsWith('```json')) {
         jsonStr = jsonStr.slice(7);
@@ -200,7 +413,7 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
         }));
       }
     } catch (e) {
-      console.error('Failed to parse AI JSON response:', e, rawText);
+      // Fall through to heuristic analysis
     }
     return this.runHeuristicAnalysis(fullCode, []);
   }
@@ -210,7 +423,7 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
     const reports: AIBugReport[] = [];
     const lines = code.split('\n');
 
-    // 1. Check for compiler diagnostics and turn into actionable reports
+    // 1. Compiler diagnostics to actionable reports
     for (const diag of diagnostics) {
       if (diag.severity === 'error') {
         reports.push({
@@ -227,7 +440,7 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
       }
     }
 
-    // 2. Check for dynamic memory leak: new int[...] without delete[]
+    // 2. Dynamic memory leak detection: new without delete
     const newAllocMatch = code.match(/([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*new\s+([a-zA-Z0-9_]+)(\[.+?\])?/);
     if (newAllocMatch) {
       const varName = newAllocMatch[1];
@@ -235,7 +448,6 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
       const hasDelete = new RegExp(`delete\\s*(${isArray ? '\\[\\]\\s*' : ''})${varName}`).test(code);
 
       if (!hasDelete) {
-        // Find line where new occurs
         let allocLine = 1;
         for (let i = 0; i < lines.length; i++) {
           if (lines[i].includes(`new`) && lines[i].includes(varName)) {
@@ -244,7 +456,6 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
           }
         }
 
-        // Find return 0 line in main
         let returnLine = lines.length;
         for (let i = lines.length - 1; i >= 0; i--) {
           if (lines[i].includes('return')) {
@@ -269,7 +480,7 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
       }
     }
 
-    // 3. Check for out-of-bounds array access: e.g. int arr[5]; ... arr[10] = ...
+    // 3. Out-of-bounds array access check
     const arrayDeclMatch = code.match(/int\s+([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]/);
     if (arrayDeclMatch) {
       const arrName = arrayDeclMatch[1];
@@ -281,7 +492,6 @@ ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.
         const line = lines[i];
         while ((m = accessRegex.exec(line)) !== null) {
           const matchStart = m.index;
-          // Check if this occurrence is preceded by a type declaration keyword
           const prefix = line.substring(Math.max(0, matchStart - 15), matchStart);
           if (/\b(int|float|double|char|bool|auto)\s+$/.test(prefix)) {
             continue;

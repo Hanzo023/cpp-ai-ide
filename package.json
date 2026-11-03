@@ -27,7 +27,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "lucide-react": "^1.16.0",
+    "lucide-react": "^1.66.0",
     "monaco-editor": "^0.52.2",
     "postcss": "^8.5.3",
     "react": "^19.0.0",

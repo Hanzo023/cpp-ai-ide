@@ -18,6 +18,16 @@ import {
   WifiOff,
   ChevronRight,
   FileCode,
+  Radio,
+  Bot,
+  Shield,
+  ShieldAlert,
+  FastForward,
+  Activity,
+  X,
+  Check,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 
 import { CodeEditor } from './components/editor/CodeEditor';
@@ -27,6 +37,9 @@ import { CompilerInspector } from './components/compiler-view/CompilerInspector'
 import { MemoryInspector } from './components/debugger/MemoryInspector';
 import { AIAgentPanel } from './components/agent-panel/AIAgentPanel';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { LiquidGlassPreflight } from './components/preflight/LiquidGlassPreflight';
+import { PerspectiveTunnel } from './components/tunnel/PerspectiveTunnel';
+import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
   ProjectFile,
@@ -39,10 +52,19 @@ import {
   AIBugReport,
   AgentSettings,
   ChatMessage,
+  ChatAttachment,
+  RemoteControlAction,
 } from './types';
-import { decryptApiKey } from './utils/cryptoVault';
+import { decryptSecret } from './utils/cryptoVault';
 
 export const App: React.FC = () => {
+  // Preflight & 3D Perspective Tunnel Hero Lifecycle
+  const [preflightPassed, setPreflightPassed] = useState<boolean>(false);
+  const [tunnelCompleted, setTunnelCompleted] = useState<boolean>(false);
+
+  // Performance Monitor & Adaptive FPS Governor (Module 2)
+  const { fps, isPerformanceMode } = usePerformanceMonitor(48);
+
   // Workspace & Files
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [activeFileId, setActiveFileId] = useState<string>('main.cpp');
@@ -76,21 +98,28 @@ export const App: React.FC = () => {
   const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
 
+  // Gemini Live Voice & Remote Control
+  const [isLiveVoiceActive, setIsLiveVoiceActive] = useState<boolean>(false);
+  const [isRemoteControlGranted, setIsRemoteControlGranted] = useState<boolean>(false);
+  const [showConsentModal, setShowConsentModal] = useState<boolean>(false);
+  const [remoteActionBanner, setRemoteActionBanner] = useState<string | null>(null);
+
   // WebSocket Connection State
   const [wsStatus, setWsStatus] = useState<'connected' | 'reconnecting' | 'offline'>('reconnecting');
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectTimeoutRef = useRef<any>(null);
   const reconnectAttemptsRef = useRef<number>(0);
 
   // Agent Settings with Encrypted Vault
   const [agentSettings, setAgentSettings] = useState<AgentSettings>({
-    provider: 'anthropic',
-    model: 'claude-3-5-sonnet-latest',
+    provider: 'gemini',
+    model: 'gemini-3.8-flash',
     watchMode: true,
     debounceMs: 700,
+    remoteControlEnabled: false,
   });
 
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<any>(null);
 
   // Load Saved Settings from localStorage on Mount
   useEffect(() => {
@@ -176,17 +205,22 @@ export const App: React.FC = () => {
       .catch((err) => console.error('Failed to load workspace files:', err));
   }, []);
 
-  // Keyboard shortcut for Zen Mode (Ctrl+\)
+  // Keyboard shortcut for Zen Mode (Ctrl+\) and Esc to cancel Remote Control
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
         toggleZenMode();
       }
+      if (e.key === 'Escape' && isRemoteControlGranted) {
+        setIsRemoteControlGranted(false);
+        setRemoteActionBanner('Agent Remote Control revoked via Esc');
+        setTimeout(() => setRemoteActionBanner(null), 3000);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [zenMode]);
+  }, [zenMode, isRemoteControlGranted]);
 
   const toggleZenMode = () => {
     if (zenMode) {
@@ -200,13 +234,15 @@ export const App: React.FC = () => {
     }
   };
 
-  // Helper to fetch decrypted API key for network calls
-  const getDecryptedKeyForProvider = async (prov: string): Promise<string> => {
-    const enc = localStorage.getItem(`cpp_studio_key_${prov}`);
-    if (enc) {
-      return await decryptApiKey(enc);
-    }
-    return agentSettings.apiKey || '';
+  // Helper to fetch decrypted API key and custom endpoint for network calls
+  const getCredentialsForProvider = async (prov: string): Promise<{ apiKey: string; customEndpoint?: string }> => {
+    const encKey = localStorage.getItem(`cpp_studio_key_${prov}`);
+    const key = encKey ? await decryptSecret(encKey) : agentSettings.apiKey || '';
+
+    const encEp = localStorage.getItem(`cpp_studio_endpoint_${prov}`);
+    const customEndpoint = encEp ? await decryptSecret(encEp) : agentSettings.customEndpoint || '';
+
+    return { apiKey: key, customEndpoint };
   };
 
   // Select File
@@ -221,34 +257,37 @@ export const App: React.FC = () => {
   };
 
   // Compile Code
-  const handleCompile = useCallback(async (codeToCompile: string = activeCode) => {
-    setIsCompiling(true);
-    try {
-      const res = await fetch('/api/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: codeToCompile }),
-      });
-      const data = await res.json();
-      setTokens(data.tokens || []);
-      setAst(data.ast || null);
-      setScopes(data.scopes || []);
-      setSymbolTable(data.symbolTable || []);
-      setDiagnostics(data.diagnostics || []);
-      return data;
-    } catch (err) {
-      console.error('Compilation request failed:', err);
-    } finally {
-      setIsCompiling(false);
-    }
-  }, [activeCode]);
+  const handleCompile = useCallback(
+    async (codeToCompile: string = activeCode) => {
+      setIsCompiling(true);
+      try {
+        const res = await fetch('/api/compile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeToCompile }),
+        });
+        const data = await res.json();
+        setTokens(data.tokens || []);
+        setAst(data.ast || null);
+        setScopes(data.scopes || []);
+        setSymbolTable(data.symbolTable || []);
+        setDiagnostics(data.diagnostics || []);
+        return data;
+      } catch (err) {
+        console.error('Compilation request failed:', err);
+      } finally {
+        setIsCompiling(false);
+      }
+    },
+    [activeCode]
+  );
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers
   const handleAnalyze = useCallback(
     async (codeToAnalyze: string = activeCode, currentDiags: CompilerDiagnostic[] = diagnostics) => {
       setIsAnalyzing(true);
       try {
-        const key = await getDecryptedKeyForProvider(agentSettings.provider);
+        const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
 
         // Try WebSocket first if connected
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -258,7 +297,8 @@ export const App: React.FC = () => {
               code: codeToAnalyze,
               settings: {
                 ...agentSettings,
-                apiKey: key,
+                apiKey,
+                customEndpoint,
               },
             })
           );
@@ -271,7 +311,8 @@ export const App: React.FC = () => {
           headers: {
             'Content-Type': 'application/json',
             'x-ai-provider': agentSettings.provider,
-            'x-ai-api-key': key,
+            'x-ai-api-key': apiKey,
+            'x-ai-endpoint': customEndpoint || '',
           },
           body: JSON.stringify({
             code: codeToAnalyze,
@@ -389,7 +430,10 @@ export const App: React.FC = () => {
   };
 
   // Run Program
-  const handleRun = async () => {
+  const handleRun = async (overrideEngine?: 'native' | 'introspective', customStdin?: string) => {
+    const runEngine = overrideEngine || engine;
+    const runStdin = customStdin !== undefined ? customStdin : stdinInput;
+
     setIsRunning(true);
     setBottomTab('terminal');
     setActiveStepLine(null);
@@ -403,8 +447,8 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: activeCode,
-          stdinInput,
-          engine,
+          stdinInput: runStdin,
+          engine: runEngine,
         }),
       });
       const data: ExecutionResult = await res.json();
@@ -424,7 +468,7 @@ export const App: React.FC = () => {
         exitCode: 1,
         executionTimeMs: 0,
         diagnostics: [],
-        engineUsed: engine,
+        engineUsed: runEngine,
       });
     } finally {
       setIsRunning(false);
@@ -435,7 +479,7 @@ export const App: React.FC = () => {
   const handleStepDebug = async () => {
     setEngine('introspective');
     setBottomTab('memory');
-    await handleRun();
+    await handleRun('introspective');
   };
 
   // 1-Click Apply Fix
@@ -464,33 +508,77 @@ export const App: React.FC = () => {
     }, 200);
   };
 
-  // AI Copilot Chat Message Handler
-  const handleSendChatMessage = async (content: string) => {
+  // Execute Agent Remote Takeover Action (Module 5)
+  const executeRemoteAction = (action: RemoteControlAction) => {
+    if (!isRemoteControlGranted) {
+      setShowConsentModal(true);
+      return;
+    }
+
+    if (action.type === 'edit') {
+      let updatedCode = activeCode;
+      const lines = updatedCode.split('\n');
+      const startIdx = Math.max(0, action.startLine - 1);
+      const endIdx = Math.min(lines.length, action.endLine);
+      lines.splice(startIdx, endIdx - startIdx, action.replacementCode);
+      updatedCode = lines.join('\n');
+
+      setActiveCode(updatedCode);
+      setSaveStatus('unsaved');
+      setRemoteActionBanner(`AI Remote Control: Edited lines ${action.startLine}-${action.endLine} (${action.explanation})`);
+      setTimeout(() => setRemoteActionBanner(null), 4500);
+
+      setTimeout(() => {
+        handleCompile(updatedCode);
+        handleAnalyze(updatedCode);
+      }, 250);
+    } else if (action.type === 'compile') {
+      setRemoteActionBanner(`AI Remote Control: Executing compilation & run...`);
+      handleRun(action.engineMode || engine, action.stdinInput);
+      setTimeout(() => setRemoteActionBanner(null), 3000);
+    } else if (action.type === 'switch_view') {
+      if (action.panelName === 'memory') setBottomTab('memory');
+      else if (action.panelName === 'ast' || action.panelName === 'tokens') setBottomTab('compiler');
+      else setBottomTab('terminal');
+
+      setRemoteActionBanner(`AI Remote Control: Switched inspection dock to ${action.panelName.toUpperCase()}`);
+      setTimeout(() => setRemoteActionBanner(null), 3000);
+    }
+  };
+
+  // AI Copilot Chat Message Handler with Multimodal & Tool Support
+  const handleSendChatMessage = async (content: string, attachments?: ChatAttachment[]) => {
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       role: 'user',
       content,
       timestamp: Date.now(),
+      attachments,
     };
 
     setChatMessages((prev) => [...prev, userMsg]);
     setIsChatLoading(true);
 
     try {
-      const key = await getDecryptedKeyForProvider(agentSettings.provider);
+      const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
 
       const res = await fetch('/api/agent/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-ai-provider': agentSettings.provider,
-          'x-ai-api-key': key,
+          'x-ai-api-key': apiKey,
+          'x-ai-endpoint': customEndpoint || '',
         },
         body: JSON.stringify({
-          messages: [...chatMessages, userMsg].map((m) => ({ role: m.role, content: m.content })),
+          messages: [...chatMessages, userMsg],
           code: activeCode,
           diagnostics,
-          settings: agentSettings,
+          settings: {
+            ...agentSettings,
+            remoteControlEnabled: isRemoteControlGranted,
+          },
+          attachments,
         }),
       });
       const data = await res.json();
@@ -500,8 +588,23 @@ export const App: React.FC = () => {
         role: 'assistant',
         content: data.reply || 'No response received.',
         timestamp: Date.now(),
+        toolCall: data.toolAction ? { name: data.toolAction.type, args: data.toolAction } : undefined,
       };
       setChatMessages((prev) => [...prev, assistantMsg]);
+
+      // If model returned a tool action and consent is granted, execute it live!
+      if (data.toolAction && isRemoteControlGranted) {
+        executeRemoteAction(data.toolAction);
+      } else if (data.toolAction && !isRemoteControlGranted) {
+        setShowConsentModal(true);
+      }
+
+      // Spoken voice playback if Gemini Live Voice is active
+      if (isLiveVoiceActive && 'speechSynthesis' in window && data.reply) {
+        const utterance = new SpeechSynthesisUtterance(data.reply.slice(0, 180));
+        utterance.rate = 1.05;
+        window.speechSynthesis.speak(utterance);
+      }
     } catch (err: any) {
       setChatMessages((prev) => [
         ...prev,
@@ -528,16 +631,108 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  // Toggle Live Voice Mode
+  const handleToggleLiveVoice = () => {
+    setIsLiveVoiceActive((prev) => !prev);
+  };
+
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#090d16] text-[#c9d1d9] overflow-hidden font-sans">
-      {/* 1. TOP COMMAND BAR */}
-      <header className="flex items-center justify-between px-3.5 py-2 bg-[#0d131f]/95 border-b border-white/[0.07] select-none z-10 backdrop-blur-md">
-        {/* Brand & Breadcrumbs */}
+    <div
+      className={`flex flex-col h-screen w-screen bg-[#060911] text-[#e2e8f0] overflow-hidden font-sans relative ${
+        isPerformanceMode ? 'perf-mode' : ''
+      }`}
+    >
+      {/* 1. SCREEN FLOW: Preflight Diagnostics Screen (Module 1) */}
+      {!preflightPassed && (
+        <LiquidGlassPreflight onComplete={() => setPreflightPassed(true)} />
+      )}
+
+      {/* 2. SCREEN FLOW: 3D Perspective Tunnel Hero Mini-Game (Module 2) */}
+      {/* Zero-Cost Unmounting: As soon as completed, this component is unmounted and RAF cancelled */}
+      {preflightPassed && !tunnelCompleted && (
+        <PerspectiveTunnel
+          onComplete={() => setTunnelCompleted(true)}
+          onSkip={() => setTunnelCompleted(true)}
+        />
+      )}
+
+      {/* Remote Takeover Animated Glowing Boundary */}
+      {isRemoteControlGranted && (
+        <div className="absolute inset-0 pointer-events-none border-2 border-purple-500/60 shadow-[inset_0_0_20px_rgba(163,113,247,0.35)] z-40 transition-all duration-300" />
+      )}
+
+      {/* Remote Action Live Notification Pill */}
+      {remoteActionBanner && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl liquid-glass border border-cyan-400/50 shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
+          <Bot size={16} className="text-cyan-400 animate-pulse" />
+          <span className="text-xs font-mono text-cyan-200">{remoteActionBanner}</span>
+        </div>
+      )}
+
+      {/* Consent Modal for Remote Takeover (Module 5) */}
+      {showConsentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="max-w-md w-full liquid-glass rounded-3xl p-6 border border-purple-500/40 shadow-2xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-2xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300">
+                <Bot size={22} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white tracking-tight">
+                  Grant AI Agent Remote Control?
+                </h3>
+                <p className="text-[11px] text-[#94a3b8]">
+                  Co-pilot workspace takeover consent
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#cbd5e1] leading-relaxed mb-5">
+              Allow C++ AI Agent to remotely control your editor, compiler, and inspector panels?
+              The agent will be able to apply code fixes, execute compiler runs, and navigate
+              memory traces on your behalf.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/[0.08]">
+              <button
+                onClick={() => {
+                  setShowConsentModal(false);
+                  setIsRemoteControlGranted(false);
+                }}
+                className="px-4 py-2 rounded-xl text-xs text-[#94a3b8] hover:text-white transition"
+              >
+                Deny
+              </button>
+              <button
+                onClick={() => {
+                  setShowConsentModal(false);
+                  setIsRemoteControlGranted(true);
+                  setRemoteActionBanner('Agent Remote Takeover granted! Press Esc anytime to stop.');
+                  setTimeout(() => setRemoteActionBanner(null), 4000);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-xs font-semibold text-white shadow-lg shadow-purple-900/40 transition active:scale-95"
+              >
+                <Check size={14} />
+                <span>Grant Remote Control</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. FLOATING LIQUID GLASS NAVBAR (Module 2) */}
+      <header className="flex items-center justify-between px-4 py-2.5 bg-white/[0.035] backdrop-blur-2xl border-b border-white/[0.1] shadow-[inset_0_1px_1px_rgba(255,255,255,0.18)] select-none z-30">
+        {/* Brand & Breadcrumb */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xl">⚡</span>
-            <span className="font-extrabold text-sm tracking-tight text-white flex items-center gap-1.5">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
+              ⚡
+            </div>
+            <span className="font-extrabold text-xs tracking-tight text-white flex items-center gap-1.5">
               C++ AI Studio
+              <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                Liquid
+              </span>
             </span>
           </div>
 
@@ -545,17 +740,17 @@ export const App: React.FC = () => {
 
           {/* Breadcrumb */}
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-[#8b949e] flex items-center gap-1 font-mono text-[11px]">
+            <span className="text-[#94a3b8] flex items-center gap-1 font-mono text-[11px]">
               <FileCode size={13} />
               workspace
             </span>
-            <ChevronRight size={12} className="text-[#8b949e]" />
-            <span className="font-mono text-ide-accent font-semibold">{activeFileId}</span>
+            <ChevronRight size={12} className="text-[#64748b]" />
+            <span className="font-mono text-cyan-300 font-semibold">{activeFileId}</span>
             {saveStatus === 'saving' && (
-              <span className="text-[10px] text-[#8b949e] italic ml-1">Saving...</span>
+              <span className="text-[10px] text-[#94a3b8] italic ml-1">Saving...</span>
             )}
             {saveStatus === 'unsaved' && (
-              <span className="text-[10px] text-ide-warning flex items-center gap-1 font-mono ml-1">
+              <span className="text-[10px] text-amber-400 flex items-center gap-1 font-mono ml-1">
                 • Unsaved (Ctrl+S)
               </span>
             )}
@@ -567,146 +762,166 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Center: Compilation & Execution Controls */}
+        {/* Center: Compilation & Engine Controls */}
         <div className="flex items-center gap-2">
-          {/* Run & Inspect Button */}
+          {/* Primary glowing Compile & Run Button */}
           <button
-            onClick={handleRun}
+            onClick={() => handleRun()}
             disabled={isRunning}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-ide-accent hover:bg-ide-accent/90 text-white font-semibold text-xs transition shadow-glow disabled:opacity-50"
-            title="Run C++ Program (Ctrl+Enter)"
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs transition shadow-lg shadow-blue-900/30 disabled:opacity-50 cursor-pointer active:scale-95"
+            title="Compile &amp; Run C++ Program (Ctrl+Enter)"
           >
             {isRunning ? (
-              <span className="w-3 h-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
             ) : (
               <Play size={13} fill="currentColor" />
             )}
-            <span>Run &amp; Inspect</span>
+            <span>Compile &amp; Run</span>
           </button>
 
-          {/* Step Debugger Button */}
+          {/* Step Debug Button */}
           <button
             onClick={handleStepDebug}
             disabled={isRunning}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111726] hover:bg-[#161e31] text-[#c9d1d9] border border-white/[0.08] text-xs transition font-medium"
-            title="Step Debug & Inspect Memory"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white/90 text-xs font-medium transition border border-white/[0.08]"
+            title="Step Debug into Introspective Virtual Machine"
           >
-            <Bug size={13} className="text-ide-warning" />
+            <Layers size={13} className="text-purple-400" />
             <span>Step Debug</span>
           </button>
 
-          {/* Save Button */}
-          <button
-            onClick={handleSaveFile}
-            className="p-1.5 rounded-lg hover:bg-white/[0.06] text-[#8b949e] hover:text-white transition"
-            title="Save File (Ctrl+S)"
-          >
-            <Save size={14} />
-          </button>
-
-          <div className="h-4 w-[1px] bg-white/[0.08] mx-1" />
-
-          {/* Engine Selector */}
-          <div className="flex items-center gap-1.5 bg-[#090d16] px-2.5 py-1 rounded-xl border border-white/[0.08] text-xs">
-            <Cpu size={13} className="text-ide-accent" />
-            <select
-              value={engine}
-              onChange={(e) => setEngine(e.target.value as any)}
-              className="bg-transparent border-none text-[11px] text-[#c9d1d9] focus:outline-none cursor-pointer font-medium"
+          {/* Engine Mode Toggle */}
+          <div className="flex items-center p-0.5 rounded-xl bg-black/40 border border-white/[0.08] text-[11px]">
+            <button
+              onClick={() => setEngine('introspective')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                engine === 'introspective'
+                  ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title="Introspective Virtual Machine with dynamic heap & pointer tracking"
             >
-              <option value="introspective" className="bg-[#0d131f] text-white">
-                Introspective VM (Step Debug)
-              </option>
-              <option value="native" className="bg-[#0d131f] text-white">
-                Native g++ Toolchain
-              </option>
-            </select>
+              Introspective VM
+            </button>
+            <button
+              onClick={() => setEngine('native')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                engine === 'native'
+                  ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title="Native g++ / clang++ executable runner"
+            >
+              Native g++
+            </button>
           </div>
         </div>
 
-        {/* Right Actions: Zen Mode, Connection Badge, Settings */}
+        {/* Right: Live Voice, Remote Control Badge, FPS Counter, Settings */}
         <div className="flex items-center gap-2">
-          {/* WebSocket Status Badge */}
-          <div
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
-              wsStatus === 'connected'
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                : wsStatus === 'reconnecting'
-                ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
-                : 'bg-white/[0.05] text-[#8b949e] border-white/[0.08]'
+          {/* Gemini Live Voice Status Pill */}
+          <button
+            onClick={handleToggleLiveVoice}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-mono transition border ${
+              isLiveVoiceActive
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
+                : 'bg-white/[0.02] text-[#94a3b8] border-white/[0.06] hover:text-white'
             }`}
-            title={`WebSocket: ${wsStatus}`}
+            title="Toggle Gemini Live Voice Mode"
           >
-            {wsStatus === 'connected' ? (
-              <Wifi size={11} className="text-emerald-400" />
-            ) : (
-              <WifiOff size={11} className="text-yellow-400" />
-            )}
-            <span className="capitalize">{wsStatus}</span>
+            <Radio size={12} className={isLiveVoiceActive ? 'text-cyan-400 animate-pulse' : ''} />
+            <span>{isLiveVoiceActive ? 'Live Voice Active' : 'Live Voice'}</span>
+          </button>
+
+          {/* Remote Control Permission Badge */}
+          {isRemoteControlGranted ? (
+            <button
+              onClick={() => setIsRemoteControlGranted(false)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-mono bg-purple-600/30 text-purple-200 border border-purple-400/50 hover:bg-red-600/30 hover:text-red-200 transition"
+              title="Click or press Esc to Stop Agent Remote Control"
+            >
+              <Bot size={12} className="text-purple-400 animate-pulse" />
+              <span>Takeover On (Esc)</span>
+            </button>
+          ) : (
+            agentSettings.remoteControlEnabled && (
+              <button
+                onClick={() => setShowConsentModal(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-mono bg-white/[0.02] text-[#94a3b8] hover:text-white border border-white/[0.06]"
+                title="Grant Agent Remote Control"
+              >
+                <Bot size={12} />
+                <span>Remote Off</span>
+              </button>
+            )
+          )}
+
+          {/* FPS Counter Badge */}
+          <div
+            className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-mono border ${
+              fps >= 55
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                : fps >= 45
+                ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
+                : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+            }`}
+            title={`Real-time rendering frame rate (${fps} FPS). ${isPerformanceMode ? 'Auto-Performance Mode Active' : ''}`}
+          >
+            <Activity size={11} />
+            <span>{fps} FPS</span>
           </div>
 
-          {/* Zen Mode Toggle */}
+          {/* WebSocket Status Indicator */}
+          <div
+            className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-xl bg-white/[0.02] border border-white/[0.06]"
+            title={`WebSocket Gateway Status: ${wsStatus}`}
+          >
+            {wsStatus === 'connected' ? (
+              <Wifi size={12} className="text-emerald-400" />
+            ) : wsStatus === 'reconnecting' ? (
+              <Wifi size={12} className="text-amber-400 animate-pulse" />
+            ) : (
+              <WifiOff size={12} className="text-red-400" />
+            )}
+          </div>
+
+          {/* Replay 3D Tunnel Button */}
+          <button
+            onClick={() => setTunnelCompleted(false)}
+            title="Replay 3D Perspective Tunnel"
+            className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+          >
+            <FastForward size={14} />
+          </button>
+
+          {/* Zen Focus Mode Toggle */}
           <button
             onClick={toggleZenMode}
-            className={`p-1.5 rounded-lg transition ${
+            title={zenMode ? 'Exit Zen Mode (Ctrl+\\)' : 'Enter Zen Focus Mode (Ctrl+\\)'}
+            className={`p-1.5 rounded-xl transition ${
               zenMode
-                ? 'text-ide-accent bg-ide-accent/15 border border-ide-accent/30'
-                : 'text-[#8b949e] hover:text-white hover:bg-white/[0.06]'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
             }`}
-            title="Zen Focus Mode (Ctrl+\)"
           >
             {zenMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
 
-          {/* Toggle Explorer */}
-          {!zenMode && (
-            <button
-              onClick={() => setShowFileExplorer(!showFileExplorer)}
-              className={`p-1.5 rounded-lg transition ${
-                showFileExplorer ? 'text-ide-accent bg-white/[0.06]' : 'text-[#8b949e] hover:text-white'
-              }`}
-              title="Toggle File Explorer"
-            >
-              <FolderClosed size={15} />
-            </button>
-          )}
-
-          {/* Toggle AI Panel */}
-          {!zenMode && (
-            <button
-              onClick={() => setShowAgentPanel(!showAgentPanel)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl transition text-xs font-medium ${
-                showAgentPanel
-                  ? 'bg-ide-purple/20 text-ide-purple border border-ide-purple/30'
-                  : 'text-[#8b949e] hover:text-white border border-white/[0.08]'
-              }`}
-              title="Toggle AI Code Doctor"
-            >
-              <Sparkles size={13} />
-              <span>AI Doctor</span>
-              {bugReports.length > 0 && (
-                <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-bold">
-                  {bugReports.length}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Settings Gear */}
+          {/* API Vault Settings Button */}
           <button
             onClick={() => setIsSettingsOpen(true)}
-            className="p-1.5 rounded-lg text-[#8b949e] hover:text-white hover:bg-white/[0.06] transition"
-            title="Configure AI & Compiler"
+            title="Open AI Provider Vault &amp; Settings"
+            className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
           >
-            <SettingsIcon size={15} />
+            <SettingsIcon size={14} />
           </button>
         </div>
       </header>
 
-      {/* 2. MAIN WORKSPACE (Split Pane Layout) */}
+      {/* 4. MAIN WORKSPACE VIEWPORT */}
       <div className="flex-1 flex overflow-hidden">
-        {/* LEFT: File Explorer */}
-        {showFileExplorer && !zenMode && (
+        {/* Left: Collapsible File Explorer */}
+        {showFileExplorer && (
           <aside className="w-56 flex-shrink-0 transition-all duration-200 ease-out">
             <FileExplorer
               files={files}
@@ -717,79 +932,103 @@ export const App: React.FC = () => {
               onRenameFile={handleRenameFile}
               onExport={handleExportFile}
               onLoadSample={(name, content) => {
+                setActiveFileId(name);
                 setActiveCode(content);
-                handleSaveFile();
               }}
             />
           </aside>
         )}
 
-        {/* CENTER: Monaco Code Editor + Bottom Inspection Dock */}
-        <main className="flex-1 flex flex-col overflow-hidden">
-          {/* Top Half: Monaco Editor */}
-          <div className="flex-1 relative overflow-hidden">
+        {/* Center: Monaco Code Editor + Bottom Inspection Dock */}
+        <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
+          {/* Top Monaco Editor Pane */}
+          <div className="flex-1 min-h-[35%] relative">
             <CodeEditor
               code={activeCode}
               onChange={handleCodeChange}
-              onSave={handleSaveFile}
-              onRun={handleRun}
               diagnostics={diagnostics}
-              activeBugReport={selectedBugReport}
               activeLine={activeStepLine}
+              activeBugReport={selectedBugReport}
+              onSave={handleSaveFile}
+              onRun={() => handleRun()}
             />
           </div>
 
-          {/* Bottom Half: Unified Inspection Dock */}
-          <div className="h-64 flex-shrink-0 flex flex-col border-t border-white/[0.07] bg-[#0d131f]">
-            {/* Dock Tab Bar */}
-            <div className="flex items-center justify-between px-3 bg-[#111726]/80 backdrop-blur-md border-b border-white/[0.07] text-xs">
-              <div className="flex items-center gap-2">
+          {/* Unified Bottom Inspection Dock */}
+          <div className="h-64 flex-shrink-0 flex flex-col bg-[#0c121e]/90 border-t border-white/[0.08]">
+            {/* Dock Tabs Header */}
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/[0.08] bg-white/[0.02]">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={() => setBottomTab('terminal')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
                     bottomTab === 'terminal'
-                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                      : 'border-transparent text-[#8b949e] hover:text-white'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/30'
+                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   <TerminalIcon size={13} />
-                  Terminal &amp; Logs
+                  <span>Terminal &amp; stdout</span>
+                  {executionResult?.exitCode !== undefined && (
+                    <span
+                      className={`ml-1 text-[9px] font-mono px-1 rounded ${
+                        executionResult.exitCode === 0
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-red-500/20 text-red-300'
+                      }`}
+                    >
+                      {executionResult.exitCode === 0 ? '0' : 'err'}
+                    </span>
+                  )}
                 </button>
 
                 <button
-                  onClick={() => {
-                    setBottomTab('compiler');
-                    handleCompile();
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
+                  onClick={() => setBottomTab('compiler')}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
                     bottomTab === 'compiler'
-                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                      : 'border-transparent text-[#8b949e] hover:text-white'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-400/30'
+                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   <Network size={13} />
-                  Tokens &amp; AST Visualizer
-                  {isCompiling && <span className="w-1.5 h-1.5 rounded-full bg-ide-accent animate-ping" />}
+                  <span>Tokens &amp; AST</span>
+                  {ast && (
+                    <span className="ml-1 text-[9px] font-mono px-1 rounded bg-purple-500/20 text-purple-300">
+                      AST
+                    </span>
+                  )}
                 </button>
 
                 <button
                   onClick={() => setBottomTab('memory')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-medium transition ${
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
                     bottomTab === 'memory'
-                      ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                      : 'border-transparent text-[#8b949e] hover:text-white'
+                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
+                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   <Layers size={13} />
-                  Memory &amp; Call Stack
-                  {executionResult?.memorySnapshot && executionResult.memorySnapshot.heap.filter((h) => !h.freed).length > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  <span>Memory &amp; Stack</span>
+                  {executionResult?.memorySnapshot?.heap?.some((h) => !h.freed) && (
+                    <span className="ml-1 text-[9px] font-mono px-1 rounded bg-red-500/20 text-red-300 animate-pulse">
+                      leak!
+                    </span>
                   )}
                 </button>
               </div>
+
+              {/* Execution Duration Pill */}
+              {executionResult && (
+                <div className="text-[11px] font-mono text-[#94a3b8] flex items-center gap-2">
+                  <span>{executionResult.engineUsed === 'native' ? 'g++' : 'Introspective VM'}</span>
+                  <span className="px-1.5 py-0.2 rounded bg-white/[0.06] text-white">
+                    {executionResult.executionTimeMs}ms
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Dock Content */}
+            {/* Dock Content Body */}
             <div className="flex-1 overflow-hidden">
               {bottomTab === 'terminal' && (
                 <TerminalConsole
@@ -799,7 +1038,6 @@ export const App: React.FC = () => {
                   stdinInput={stdinInput}
                   onStdinChange={setStdinInput}
                   onClear={() => setExecutionResult(null)}
-                  onNavigateToLine={(line) => setActiveStepLine(line)}
                 />
               )}
 
@@ -809,49 +1047,58 @@ export const App: React.FC = () => {
                   ast={ast}
                   scopes={scopes}
                   symbolTable={symbolTable}
-                  onHoverLine={(line) => setActiveStepLine(line)}
+                  onHoverLine={(line: number | null) => setActiveStepLine(line)}
                 />
               )}
 
               {bottomTab === 'memory' && (
-                <MemoryInspector memorySnapshot={executionResult?.memorySnapshot || null} />
+                <MemoryInspector
+                  memorySnapshot={executionResult?.memorySnapshot || null}
+                />
               )}
             </div>
           </div>
         </main>
 
-        {/* RIGHT: AI Agent Panel */}
-        {showAgentPanel && !zenMode && (
-          <aside className="w-84 flex-shrink-0 transition-all duration-200 ease-out">
+        {/* Right: AI Agent Panel (Code Doctor + Copilot Chat) */}
+        {showAgentPanel && (
+          <aside className="w-80 flex-shrink-0 transition-all duration-200 ease-out">
             <AIAgentPanel
               bugReports={bugReports}
               isAnalyzing={isAnalyzing}
               settings={agentSettings}
               onOpenSettings={() => setIsSettingsOpen(true)}
               onApplyFix={handleApplyFix}
-              onSelectBugReport={(rep) => setSelectedBugReport(rep)}
+              onSelectBugReport={setSelectedBugReport}
               selectedBugReportId={selectedBugReport?.id || null}
               onSendMessage={handleSendChatMessage}
               chatMessages={chatMessages}
               isChatLoading={isChatLoading}
+              activeCode={activeCode}
+              activeFileName={activeFileId}
+              isRemoteControlGranted={isRemoteControlGranted}
+              onRequestRemoteControl={() => setShowConsentModal(true)}
+              onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+              isLiveVoiceActive={isLiveVoiceActive}
+              onToggleLiveVoice={handleToggleLiveVoice}
             />
           </aside>
         )}
       </div>
 
-      {/* 3. SETTINGS MODAL */}
+      {/* 5. MODALS & DIALOGS */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={agentSettings}
         onSaveSettings={(newSettings) => {
           setAgentSettings(newSettings);
-          localStorage.setItem('cpp_studio_settings', JSON.stringify({
-            provider: newSettings.provider,
-            model: newSettings.model,
-            watchMode: newSettings.watchMode,
-            debounceMs: newSettings.debounceMs,
-          }));
+          localStorage.setItem('cpp_studio_settings', JSON.stringify(newSettings));
+          if (newSettings.remoteControlEnabled) {
+            setIsRemoteControlGranted(true);
+          } else {
+            setIsRemoteControlGranted(false);
+          }
         }}
       />
     </div>

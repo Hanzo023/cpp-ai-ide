@@ -18,7 +18,7 @@ import { ExecutionResult, CompilerDiagnostic } from '../src/types';
 dotenv.config();
 
 const app = express();
-const port = parseInt(process.env.PORT || '3001', 10);
+const port = parseInt(process.env.PORT || '3000', 10);
 const host = '0.0.0.0';
 
 app.use(cors());
@@ -131,38 +131,48 @@ app.post('/api/run', async (req, res) => {
   res.json(result);
 });
 
-// AI Agent Code Anomaly Analysis (Supports x-ai-provider and x-ai-api-key headers)
+// AI Agent Code Anomaly Analysis (Supports x-ai-provider, x-ai-api-key, and x-ai-endpoint headers)
 app.post('/api/agent/analyze', async (req, res) => {
   const { code, diagnostics = [], astSummary = '', settings = {} } = req.body;
 
   const headerProvider = req.headers['x-ai-provider'] as string;
   const headerApiKey = req.headers['x-ai-api-key'] as string;
+  const headerEndpoint = req.headers['x-ai-endpoint'] as string;
 
   const mergedSettings = {
     ...settings,
     provider: headerProvider || settings.provider,
     apiKey: headerApiKey || settings.apiKey,
+    customEndpoint: headerEndpoint || settings.customEndpoint,
   };
 
   const reports = await agentService.analyzeCode(code, diagnostics, astSummary, mergedSettings);
   res.json({ reports });
 });
 
-// AI Agent Chat (Supports x-ai-provider and x-ai-api-key headers)
+// AI Agent Chat with Multimodal Attachments & Tool Action Support
 app.post('/api/agent/chat', async (req, res) => {
-  const { messages, code = '', diagnostics = [], settings = {} } = req.body;
+  const { messages = [], code = '', diagnostics = [], settings = {}, attachments = [] } = req.body;
 
   const headerProvider = req.headers['x-ai-provider'] as string;
   const headerApiKey = req.headers['x-ai-api-key'] as string;
+  const headerEndpoint = req.headers['x-ai-endpoint'] as string;
 
   const mergedSettings = {
     ...settings,
     provider: headerProvider || settings.provider,
     apiKey: headerApiKey || settings.apiKey,
+    customEndpoint: headerEndpoint || settings.customEndpoint,
   };
 
-  const reply = await agentService.chat(messages, code, diagnostics, mergedSettings);
-  res.json({ reply });
+  const { reply, toolAction } = await agentService.chat(
+    messages,
+    code,
+    diagnostics,
+    mergedSettings,
+    attachments
+  );
+  res.json({ reply, toolAction });
 });
 
 // Workspace File Management

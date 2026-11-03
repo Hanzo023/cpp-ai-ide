@@ -133,20 +133,56 @@ export interface AIBugReport {
   originalCode?: string;
 }
 
+export interface ChatAttachment {
+  name: string;
+  type: string; // 'image/png' | 'text/plain'
+  dataUrl: string; // base64
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: number;
   bugReport?: AIBugReport;
+  attachments?: ChatAttachment[];
+  toolCall?: {
+    name: string;
+    args: any;
+    result?: any;
+  };
 }
 
-export type LLMProvider = 'anthropic' | 'gemini' | 'openai' | 'ollama';
+export type LLMProvider = 'gemini' | 'anthropic' | 'openai' | 'ollama';
 
 export interface AgentSettings {
   provider: LLMProvider;
   model: string;
   apiKey?: string;
+  customEndpoint?: string;
   watchMode: boolean; // Continuous debounced analysis
   debounceMs: number;
+  remoteControlEnabled?: boolean;
 }
+
+export type RemoteControlAction =
+  | {
+      type: 'edit';
+      fileName: string;
+      startLine: number;
+      endLine: number;
+      replacementCode: string;
+      explanation: string;
+    }
+  | {
+      type: 'compile';
+      engineMode?: 'native' | 'introspective';
+      stdinInput?: string;
+    }
+  | {
+      type: 'switch_view';
+      panelName: 'terminal' | 'tokens' | 'ast' | 'memory';
+    }
+  | {
+      type: 'snapshot';
+    };

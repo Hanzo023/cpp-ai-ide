@@ -1,7 +1,7 @@
 /**
- * Client-Side Encrypted AI Key Vault
- * Uses W3C Web Cryptography API (AES-GCM 256-bit) to encrypt user API keys
- * before storing them in browser localStorage.
+ * Client-Side Encrypted AI Key & Endpoint Vault
+ * Uses W3C Web Cryptography API (AES-GCM 256-bit with PBKDF2) to encrypt user API keys
+ * and custom endpoints before storing them in browser localStorage.
  */
 
 const VAULT_SALT = new Uint8Array([78, 66, 76, 77, 105, 109, 105, 99, 67, 112, 112, 73, 68, 69, 50, 48]);
@@ -31,13 +31,13 @@ async function deriveKey(): Promise<CryptoKey> {
   );
 }
 
-export async function encryptApiKey(rawKey: string): Promise<string> {
-  if (!rawKey || !rawKey.trim()) return '';
+export async function encryptSecret(rawSecret: string): Promise<string> {
+  if (!rawSecret || !rawSecret.trim()) return '';
   try {
     const key = await deriveKey();
     const iv = window.crypto.getRandomValues(new Uint8Array(12));
     const enc = new TextEncoder();
-    const encodedData = enc.encode(rawKey.trim());
+    const encodedData = enc.encode(rawSecret.trim());
 
     const ciphertext = await window.crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
@@ -57,11 +57,11 @@ export async function encryptApiKey(rawKey: string): Promise<string> {
     return btoa(binary);
   } catch (err) {
     console.warn('[CryptoVault] Fallback encryption error:', err);
-    return rawKey;
+    return rawSecret;
   }
 }
 
-export async function decryptApiKey(encryptedBase64: string): Promise<string> {
+export async function decryptSecret(encryptedBase64: string): Promise<string> {
   if (!encryptedBase64 || !encryptedBase64.trim()) return '';
   try {
     const binary = atob(encryptedBase64);
@@ -89,3 +89,9 @@ export async function decryptApiKey(encryptedBase64: string): Promise<string> {
     return '';
   }
 }
+
+// Aliases for compatibility
+export const encryptApiKey = encryptSecret;
+export const decryptApiKey = decryptSecret;
+export const encryptEndpoint = encryptSecret;
+export const decryptEndpoint = decryptSecret;
