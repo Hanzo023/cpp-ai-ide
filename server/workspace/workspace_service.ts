@@ -16,7 +16,7 @@ export class WorkspaceService {
     if (!fs.existsSync(this.workspaceDir)) return [];
     const files = fs.readdirSync(this.workspaceDir);
     return files
-      .filter((f) => f.endsWith('.cpp') || f.endsWith('.h') || f.endsWith('.txt') || f.endsWith('.hpp'))
+      .filter((f) => !f.startsWith('.') && fs.statSync(path.join(this.workspaceDir, f)).isFile())
       .map((fileName) => {
         const filePath = path.join(this.workspaceDir, fileName);
         const content = fs.readFileSync(filePath, 'utf8');

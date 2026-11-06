@@ -431,6 +431,8 @@ export const App: React.FC = () => {
           setFiles(data.files);
           setActiveFileId(data.files[0].id);
           setActiveCode(data.files[0].content);
+          const detected = detectLanguageFromFilename(data.files[0].name || data.files[0].id);
+          setLanguage(detected);
         } else {
           // If server returned no files, restore from client universal cache (Brave/Firefox/offline)
           const cached = loadWorkspaceCache();
@@ -438,7 +440,14 @@ export const App: React.FC = () => {
             setFiles(cached);
             setActiveFileId(cached[0].id);
             setActiveCode(cached[0].content);
+            const detected = detectLanguageFromFilename(cached[0].name || cached[0].id);
+            setLanguage(detected);
             setStorageMode('local_fs');
+          } else {
+            // Explicit clean slate: show empty workspace welcome card
+            setFiles([]);
+            setActiveFileId('');
+            setActiveCode('');
           }
         }
       })
@@ -449,7 +458,13 @@ export const App: React.FC = () => {
           setFiles(cached);
           setActiveFileId(cached[0].id);
           setActiveCode(cached[0].content);
+          const detected = detectLanguageFromFilename(cached[0].name || cached[0].id);
+          setLanguage(detected);
           setStorageMode('local_fs');
+        } else {
+          setFiles([]);
+          setActiveFileId('');
+          setActiveCode('');
         }
       });
   }, []);
@@ -873,15 +888,42 @@ export const App: React.FC = () => {
       await fetch(`/api/workspace/files/${encodeURIComponent(name)}`, { method: 'DELETE' });
       setFiles((prev) => {
         const updated = prev.filter((f) => f.name !== name);
-        if (activeFileId === name && updated.length > 0) {
+        saveWorkspaceCache(updated);
+        if (updated.length === 0) {
+          setActiveFileId('');
+          setActiveCode('');
+          setDiagnostics([]);
+          setBugReports([]);
+          setExecutionResult(null);
+        } else if (activeFileId === name) {
           setActiveFileId(updated[0].id);
           setActiveCode(updated[0].content);
+          const detected = detectLanguageFromFilename(updated[0].name || updated[0].id);
+          setLanguage(detected);
         }
         return updated;
       });
     } catch (err) {
       console.error('Delete file failed:', err);
     }
+  };
+
+  // Clear All Files / Clean Workspace
+  const handleClearWorkspace = async () => {
+    try {
+      await fetch('/api/workspace/clear', { method: 'POST' });
+    } catch (err) {
+      console.error('Failed to clear workspace on server:', err);
+    }
+    setFiles([]);
+    saveWorkspaceCache([]);
+    setActiveFileId('');
+    setActiveCode('');
+    setDiagnostics([]);
+    setBugReports([]);
+    setExecutionResult(null);
+    setRemoteActionBanner('Workspace reset to clean slate');
+    setTimeout(() => setRemoteActionBanner(null), 3000);
   };
 
   // Rename File
@@ -1499,6 +1541,7 @@ ${activeCode}
                   setMobileTab('editor');
                 }}
                 onDeleteFile={handleDeleteFile}
+                onClearWorkspace={handleClearWorkspace}
                 onRenameFile={handleRenameFile}
                 onExport={handleExportFile}
                 onOpenFiles={handleOpenFiles}
@@ -1772,6 +1815,7 @@ ${activeCode}
                   }}
                   onCreateFile={handleCreateFile}
                   onDeleteFile={handleDeleteFile}
+                  onClearWorkspace={handleClearWorkspace}
                   onRenameFile={handleRenameFile}
                   onExport={handleExportFile}
                   onOpenFiles={handleOpenFiles}
@@ -1975,6 +2019,7 @@ ${activeCode}
                   onSelectFile={handleSelectFile}
                   onCreateFile={handleCreateFile}
                   onDeleteFile={handleDeleteFile}
+                  onClearWorkspace={handleClearWorkspace}
                   onRenameFile={handleRenameFile}
                   onExport={handleExportFile}
                   onOpenFiles={handleOpenFiles}
@@ -2269,6 +2314,7 @@ ${activeCode}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onNewFile={() => setIsNewFileModalOpen(true)}
+        onClearWorkspace={handleClearWorkspace}
         onOpenFiles={handleOpenFiles}
         onOpenFolder={handleOpenLocalFolder}
         onShare={handleShareCode}

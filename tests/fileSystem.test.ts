@@ -149,6 +149,10 @@ describe('Universal 3-Tier File & Folder System Utility', () => {
     expect(restored![0].name).toBe('main.cpp');
     expect(restored![1].name).toBe('helper.h');
     expect(restored![0].fileHandle).toBeUndefined();
+
+    // Saving empty files clears cache
+    saveWorkspaceCache([]);
+    expect(loadWorkspaceCache()).toBeNull();
   });
 
   it('manages persistent bubble sound effect preference via localStorage', () => {

@@ -12,6 +12,7 @@ import {
   VolumeX,
   Share2,
   Download,
+  Trash2,
   FilePlus,
   FolderOpen,
   Cpu,
@@ -56,6 +57,7 @@ interface CommandPaletteProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onNewFile: () => void;
+  onClearWorkspace?: () => void;
   onOpenFiles: () => void;
   onOpenFolder: () => void;
   onShare: () => void;
@@ -84,6 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   theme,
   onToggleTheme,
   onNewFile,
+  onClearWorkspace,
   onOpenFiles,
   onOpenFolder,
   onShare,
@@ -447,6 +450,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       keywords: 'download save export disk file',
     },
+    ...(onClearWorkspace
+      ? [
+          {
+            id: 'file-clear-workspace',
+            label: 'Clear Workspace (Reset to Clean Slate)',
+            category: 'Files' as const,
+            icon: <Trash2 size={14} className="text-red-400" />,
+            action: () => {
+              onClearWorkspace();
+              onClose();
+            },
+            keywords: 'clear reset empty delete all workspace clean slate',
+          },
+        ]
+      : []),
   ];
 
   // Filter commands

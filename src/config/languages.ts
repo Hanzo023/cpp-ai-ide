@@ -302,15 +302,21 @@ export const SUPPORTED_LANGUAGES: LanguageDefinition[] = [
 
 export const POLYGLOT_STARTERS: Record<SupportedLanguageId, string> = {
   cpp: `#include <iostream>
-#include <vector>
-#include <string>
 
+// C++ AI Studio - Universal Starter Template
 int main() {
-    std::cout << "Hello from C++20!" << std::endl;
-    std::vector<std::string> tools = {"GCC C++20", "Introspective VM", "Multi-File Linking"};
-    for (const auto& tool : tools) {
-        std::cout << "  • " << tool << std::endl;
+    std::cout << "Hello from C++ AI Studio!" << std::endl;
+
+    int a = 10;
+    int b = 25;
+    int total = a + b;
+    std::cout << "Calculating: " << a << " + " << b << " = " << total << std::endl;
+
+    for (int i = 1; i <= 3; i++) {
+        std::cout << "  • Step " << i << " completed" << std::endl;
     }
+
+    std::cout << "Ready for high-performance C++ execution!" << std::endl;
     return 0;
 }
 `,

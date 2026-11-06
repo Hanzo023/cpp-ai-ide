@@ -102,21 +102,20 @@ describe('C++ Virtual Machine', () => {
     expect(pauseSnapshot.status).toBe('waiting_for_input');
     expect(pauseSnapshot.stdout).toBe('Enter a number: ');
 
-    // Resume execution with user live input '21'
-    const finalSnapshot = vm.resumeWithInput('21');
-
-    expect(finalSnapshot.status).toBe('terminated');
-    expect(finalSnapshot.stdout).toContain('Double is 42');
+    // Resume with input: should complete execution
+    const resumeSnapshot = vm.resumeWithInput('21');
+    expect(resumeSnapshot.status).toBe('terminated');
+    expect(resumeSnapshot.stdout).toContain('Double is 42');
   });
 
-  it('records deterministic ExecutionStepSnapshots and tracks variable value mutations', () => {
+  it('records execution steps with variable changes for time-travel debugging', () => {
     const code = `
       int main() {
         int sum = 0;
         for (int i = 1; i <= 3; i++) {
           sum = sum + i;
         }
-        return sum;
+        return 0;
       }
     `;
 
@@ -149,5 +148,38 @@ describe('C++ Virtual Machine', () => {
       s.variableChanges?.some((vc) => vc.name === 'sum')
     );
     expect(sumChange).toBeDefined();
+  });
+
+  it('runs standard C++ starter template cleanly without errors in VM', () => {
+    const code = `
+      #include <iostream>
+
+      int main() {
+        std::cout << "Hello from C++ AI Studio!" << std::endl;
+        int a = 10;
+        int b = 25;
+        int total = a + b;
+        std::cout << "Calculating: " << a << " + " << b << " = " << total << std::endl;
+        for (int i = 1; i <= 3; i++) {
+          std::cout << "  * Step " << i << " completed" << std::endl;
+        }
+        std::cout << "Ready for high-performance C++ execution!" << std::endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast } = parser.parse();
+
+    const vm = new VirtualMachine(ast);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toContain('Hello from C++ AI Studio!');
+    expect(snapshot.stdout).toContain('Calculating: 10 + 25 = 35');
+    expect(snapshot.stdout).toContain('Step 3 completed');
+    expect(snapshot.stdout).toContain('Ready for high-performance C++ execution!');
   });
 });

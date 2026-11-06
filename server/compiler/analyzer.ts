@@ -75,13 +75,32 @@ export class SemanticAnalyzer {
     this.allScopes.push(this.globalScope);
 
     // Register built-in symbols
-    this.globalScope.define({
-      name: 'endl',
-      dataType: 'char',
-      kind: 'variable',
-      scopeDepth: 0,
-      lineDeclared: 0,
-    });
+    const builtins = [
+      'endl',
+      'std',
+      'vector',
+      'string',
+      'cout',
+      'cin',
+      'printf',
+      'scanf',
+      'size_t',
+      'pair',
+      'map',
+      'set',
+      'max',
+      'min',
+      'sort',
+    ];
+    for (const name of builtins) {
+      this.globalScope.define({
+        name,
+        dataType: 'auto',
+        kind: 'variable',
+        scopeDepth: 0,
+        lineDeclared: 0,
+      });
+    }
   }
 
   public analyze(ast: ProgramNode): {

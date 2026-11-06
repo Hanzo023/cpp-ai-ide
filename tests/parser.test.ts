@@ -71,4 +71,57 @@ describe('C++ Parser', () => {
     expect(ast.declarations).toHaveLength(2);
     expect(ast.declarations[0].type).toBe('StructDecl');
   });
+
+  it('parses and validates standard C++ starter template with zero diagnostics', () => {
+    const code = `
+      #include <iostream>
+
+      int main() {
+        std::cout << "Hello from C++ AI Studio!" << std::endl;
+        int a = 10;
+        int b = 25;
+        int total = a + b;
+        std::cout << "Calculating: " << a << " + " << b << " = " << total << std::endl;
+        for (int i = 1; i <= 3; i++) {
+          std::cout << "  * Step " << i << " completed" << std::endl;
+        }
+        std::cout << "Ready for high-performance C++ execution!" << std::endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+    expect(ast.declarations).toHaveLength(1);
+    expect((ast.declarations[0] as FunctionDeclNode).name).toBe('main');
+  });
+
+  it('parses vector and range-for without cascading syntax errors', () => {
+    const code = `
+      #include <iostream>
+      #include <vector>
+      #include <string>
+
+      int main() {
+        std::cout << "Hello from C++20!" << std::endl;
+        std::vector<std::string> tools = {"GCC C++20", "Introspective VM", "Multi-File Linking"};
+        for (const auto& tool : tools) {
+          std::cout << "  * " << tool << std::endl;
+        }
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+    expect(ast.declarations).toHaveLength(1);
+  });
 });

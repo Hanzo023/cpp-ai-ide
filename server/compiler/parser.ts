@@ -314,6 +314,28 @@ export class Parser {
       if (this.isTypeStart()) {
         const typeInfo = this.parseType();
         const nameToken = this.consume(TokenType.IDENTIFIER, 'Expected variable name in for-loop');
+
+        // Check for range-based for: for (const auto& item : items)
+        if (this.match(TokenType.COLON)) {
+          const rangeExpr = this.parseExpression();
+          this.consume(TokenType.RPAREN, "Expected ')' after for range");
+          const body = this.parseStatement()!;
+          return {
+            type: 'ForStatement',
+            line: forToken.line,
+            column: forToken.column,
+            init: {
+              type: 'VarDecl',
+              line: nameToken.line,
+              column: nameToken.column,
+              dataType: typeInfo,
+              name: nameToken.value,
+            } as VarDeclNode,
+            condition: rangeExpr,
+            body,
+          };
+        }
+
         init = this.parseVariableDeclarationRest(typeInfo, nameToken);
       } else {
         init = this.parseExpressionStatement();
@@ -876,6 +898,26 @@ export class Parser {
       return expr;
     }
 
+    // Initializer list support: {"item1", "item2"} or {1, 2, 3}
+    if (this.match(TokenType.LBRACE)) {
+      const lbrace = this.previous();
+      const elements: ASTNode[] = [];
+      if (!this.check(TokenType.RBRACE)) {
+        do {
+          if (this.check(TokenType.RBRACE)) break;
+          elements.push(this.parseExpression());
+        } while (this.match(TokenType.COMMA));
+      }
+      this.consume(TokenType.RBRACE, "Expected '}' after initializer list");
+      return {
+        type: 'LiteralExpr',
+        line: lbrace.line,
+        column: lbrace.column,
+        value: elements.map((e: any) => e.value ?? 0),
+        literalType: 'array',
+      } as any;
+    }
+
     const tok = this.peek();
     this.error(tok, `Expected expression, found '${tok.value}'`);
     this.advance();
@@ -891,7 +933,7 @@ export class Parser {
   // Type Parsing Helpers
   private isTypeStart(): boolean {
     const t = this.peek().type;
-    return (
+    if (
       t === TokenType.INT ||
       t === TokenType.FLOAT ||
       t === TokenType.DOUBLE ||
@@ -899,14 +941,26 @@ export class Parser {
       t === TokenType.BOOL ||
       t === TokenType.VOID ||
       t === TokenType.AUTO ||
-      t === TokenType.CONST ||
-      (t === TokenType.IDENTIFIER && this.isKnownTypeName(this.peek().value))
-    );
+      t === TokenType.CONST
+    ) {
+      return true;
+    }
+    if (t === TokenType.STD && this.peekNext().type === TokenType.SCOPE_RES) {
+      const third = this.tokens[this.current + 2];
+      if (third && (third.type === TokenType.IDENTIFIER || this.isKnownTypeName(third.value))) {
+        return true;
+      }
+      return false;
+    }
+    return t === TokenType.IDENTIFIER && this.isKnownTypeName(this.peek().value);
   }
 
   private isKnownTypeName(name: string): boolean {
     // Treat capitalized identifiers or common type names as types
-    return /^[A-Z]/.test(name) || ['string', 'size_t'].includes(name);
+    return (
+      /^[A-Z]/.test(name) ||
+      ['string', 'size_t', 'vector', 'pair', 'map', 'set', 'auto'].includes(name)
+    );
   }
 
   private parseType(): TypeInfo {
@@ -915,8 +969,28 @@ export class Parser {
       isConst = true;
     }
 
-    const baseToken = this.advance();
-    const baseType = baseToken.value;
+    let baseType = '';
+    if (this.match(TokenType.STD)) {
+      if (this.match(TokenType.SCOPE_RES)) {
+        const typeToken = this.consume(TokenType.IDENTIFIER, 'Expected type identifier after std::');
+        baseType = `std::${typeToken.value}`;
+      } else {
+        baseType = 'std';
+      }
+    } else {
+      const baseToken = this.advance();
+      baseType = baseToken.value;
+    }
+
+    // Skip template argument list if present: <std::string>, <int>, etc.
+    if (this.match(TokenType.LESS)) {
+      let depth = 1;
+      while (depth > 0 && !this.isAtEnd()) {
+        if (this.check(TokenType.LESS)) depth++;
+        else if (this.check(TokenType.GREATER)) depth--;
+        this.advance();
+      }
+    }
 
     let isPointer = false;
     let pointerDepth = 0;
@@ -978,10 +1052,16 @@ export class Parser {
   private consume(type: TokenType, message: string): CompilerToken {
     if (this.check(type)) return this.advance();
     this.error(this.peek(), message);
+    if (!this.isAtEnd()) {
+      return this.advance();
+    }
     return this.peek();
   }
 
   private error(token: CompilerToken, message: string) {
+    if (this.diagnostics.filter((d) => d.severity === 'error').length >= 10) {
+      return; // Cap error cascading like GCC/Clang -fmax-errors=10
+    }
     this.diagnostics.push({
       severity: 'error',
       message,

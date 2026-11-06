@@ -38,6 +38,7 @@ interface FileExplorerProps {
   onOpenLocalFolder?: () => void;
   onFilesLoaded?: (files: ProjectFile[], targetActiveId?: string) => void;
   onOpenBridgeModal?: () => void;
+  onClearWorkspace?: () => void;
   storageMode?: 'cloud' | 'local_fs' | 'bridge';
   bridgeConnected?: boolean;
   onClose?: () => void;
@@ -57,6 +58,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onOpenLocalFolder,
   onFilesLoaded,
   onOpenBridgeModal,
+  onClearWorkspace,
   storageMode = 'cloud',
   bridgeConnected = false,
   onClose,
@@ -68,6 +70,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const [renameValue, setRenameValue] = useState('');
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [fileToDelete, setFileToDelete] = useState<ProjectFile | null>(null);
+  const [showClearModal, setShowClearModal] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -334,6 +337,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <Download size={13} />
           </button>
 
+          {/* Clear Workspace (Clean Slate) */}
+          {onClearWorkspace && files.length > 0 && (
+            <button
+              onClick={() => setShowClearModal(true)}
+              className="p-1.5 hover:bg-red-500/10 rounded-lg text-[#94a3b8] hover:text-red-400 transition"
+              title="Clear Workspace (Reset to Clean Slate)"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
+
           {/* Minimize / Collapse Sidebar */}
           {(onMinimize || onClose) && (
             <button
@@ -554,6 +568,60 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               >
                 <Trash2 size={13} />
                 <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear Workspace Confirmation Modal */}
+      {showClearModal && onClearWorkspace && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-workspace-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+          onClick={() => setShowClearModal(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setShowClearModal(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-ide-surface/95 border border-red-500/40 p-5 shadow-2xl space-y-4 backdrop-blur-xl animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 flex-shrink-0">
+                <Trash2 size={20} className="text-red-400 animate-pulse" />
+              </div>
+              <div className="space-y-1">
+                <h3 id="clear-workspace-title" className="text-sm font-semibold text-white">
+                  Reset Workspace?
+                </h3>
+                <p className="text-xs text-ide-muted leading-relaxed">
+                  Are you sure you want to remove all files from the workspace? You will be returned to the Clean Slate welcome screen.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-ide-border/60">
+              <button
+                type="button"
+                onClick={() => setShowClearModal(false)}
+                className="px-4 py-2 rounded-xl border border-ide-border bg-ide-surface/80 hover:bg-ide-hover text-ide-muted hover:text-ide-text text-xs font-semibold transition active:scale-95 shadow-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearWorkspace();
+                  setShowClearModal(false);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-500 text-white text-xs font-semibold transition shadow-lg shadow-red-950/50 border border-red-400/40 active:scale-95 cursor-pointer"
+              >
+                <Trash2 size={13} />
+                <span>Reset All Files</span>
               </button>
             </div>
           </div>
