@@ -16,12 +16,18 @@ import {
   IdentifierExprNode,
   CallExprNode,
   IndexAccessExprNode,
-  MemberAccessExprNode,
   NewExprNode,
   DeleteExprNode,
   IOStreamExprNode,
 } from './ast';
-import { MemorySnapshot, StackFrame, HeapBlock, VariableValue } from '../../src/types';
+import {
+  MemorySnapshot,
+  StackFrame,
+  HeapBlock,
+  VariableValue,
+  ExecutionStepSnapshot,
+  VariableChange,
+} from '../../src/types';
 
 interface VMStackFrame {
   functionName: string;
@@ -39,17 +45,23 @@ export class VirtualMachine {
   private stdinQueue: string[] = [];
   private heapAddressCounter: number = 0x1000;
   private stackAddressCounter: number = 0x7ffe000;
-  private isTerminated: boolean = false;
   private currentLine: number = 1;
-  private maxExecutionSteps: number = 10000;
+  private maxExecutionSteps: number = 15000;
   private stepCount: number = 0;
   private errorMessage?: string;
+  private status: 'running' | 'waiting_for_input' | 'paused' | 'terminated' | 'error' = 'running';
+
+  // Time-travel step recording
+  private executionSteps: ExecutionStepSnapshot[] = [];
+  private readonly maxRecordedSteps = 500;
+
+  // Interactive generator
+  private executionGenerator: Generator<any, void, any> | null = null;
 
   constructor(ast: ProgramNode, stdinInput: string = '') {
     this.ast = ast;
-    if (stdinInput.trim()) {
-      // Split input by whitespace tokens for cin >>
-      this.stdinQueue = stdinInput.trim().split(/\s+/);
+    if (stdinInput && stdinInput.trim()) {
+      this.stdinQueue = stdinInput.trim().split(/\s+/).filter(Boolean);
     }
     this.init();
   }
@@ -73,23 +85,61 @@ export class VirtualMachine {
     }
   }
 
+  /**
+   * Main entrypoint for execution.
+   * If code pauses on cin waiting for input, returns snapshot with status: 'waiting_for_input'.
+   */
   public run(): MemorySnapshot {
+    this.executionGenerator = this.runGenerator();
+    const result = this.executionGenerator.next();
+
+    if (result.value && result.value.status === 'waiting_for_input') {
+      this.status = 'waiting_for_input';
+      return this.getSnapshot();
+    }
+
+    return this.getSnapshot();
+  }
+
+  /**
+   * Resumes execution after the user types input in the interactive terminal.
+   */
+  public resumeWithInput(input: string): MemorySnapshot {
+    if (!this.executionGenerator || this.status === 'terminated' || this.status === 'error') {
+      return this.run();
+    }
+
+    const tokens = input.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length > 0) {
+      this.stdinQueue.push(...tokens);
+    } else {
+      this.stdinQueue.push('');
+    }
+
+    this.status = 'running';
+    const result = this.executionGenerator.next();
+
+    if (result.value && result.value.status === 'waiting_for_input') {
+      this.status = 'waiting_for_input';
+      return this.getSnapshot();
+    }
+
+    return this.getSnapshot();
+  }
+
+  private *runGenerator(): Generator<any, void, any> {
     const mainFn = this.functions.get('main');
     if (!mainFn || !mainFn.body) {
-      return {
-        currentLine: 1,
-        callStack: [],
-        heap: [],
-        stdout: this.stdout,
-        status: 'error',
-        errorMessage: "Error: No 'main' function found in program",
-      };
+      this.status = 'error';
+      this.errorMessage = "Error: No 'main' function found in program";
+      return;
     }
 
     try {
-      this.executeFunction(mainFn, []);
+      yield* this.executeFunctionGen(mainFn, []);
+      this.status = 'terminated';
     } catch (err: any) {
-      this.isTerminated = true;
+      this.status = 'error';
       this.errorMessage = err.message || String(err);
     }
 
@@ -99,7 +149,8 @@ export class VirtualMachine {
       this.stdout += `\n[Memory Watcher] Warning: Program exited with ${unfreedHeap.length} unfreed heap allocation(s) (Memory Leak).`;
     }
 
-    return this.getSnapshot();
+    // Final snapshot recorded at completion
+    this.recordStep(this.currentLine, 'Program terminated cleanly');
   }
 
   private allocStackAddress(): string {
@@ -112,7 +163,7 @@ export class VirtualMachine {
     return `0x${this.heapAddressCounter.toString(16)}`;
   }
 
-  private executeFunction(fn: FunctionDeclNode, args: any[]): any {
+  private *executeFunctionGen(fn: FunctionDeclNode, args: any[]): Generator<any, any, any> {
     const frame: VMStackFrame = {
       functionName: fn.name,
       line: fn.line,
@@ -132,11 +183,12 @@ export class VirtualMachine {
     }
 
     this.callStack.push(frame);
+    this.recordStep(fn.line, `Entered function ${fn.name}(${args.join(', ')})`);
 
     let returnValue: any = 0;
     try {
       if (fn.body) {
-        returnValue = this.executeBlock(fn.body);
+        returnValue = yield* this.executeBlockGen(fn.body);
       }
     } catch (signal: any) {
       if (signal && signal.__isReturn) {
@@ -151,68 +203,139 @@ export class VirtualMachine {
     return returnValue;
   }
 
-  private executeBlock(block: BlockStatementNode): any {
+  private *executeBlockGen(block: BlockStatementNode): Generator<any, any, any> {
     for (const stmt of block.statements) {
       this.checkStepLimit();
       this.currentLine = stmt.line;
       if (this.callStack.length > 0) {
         this.callStack[this.callStack.length - 1].line = stmt.line;
       }
-      this.executeStatement(stmt);
+      yield* this.executeStatementGen(stmt);
     }
   }
 
-  private executeStatement(stmt: ASTNode) {
+  private *executeStatementGen(stmt: ASTNode): Generator<any, void, any> {
     switch (stmt.type) {
       case 'BlockStatement':
-        this.executeBlock(stmt as BlockStatementNode);
+        yield* this.executeBlockGen(stmt as BlockStatementNode);
         break;
+
       case 'VarDecl':
         this.executeVarDecl(stmt as VarDeclNode);
         break;
+
       case 'IfStatement': {
         const ifStmt = stmt as IfStatementNode;
         const cond = this.evaluateExpression(ifStmt.condition);
+        this.recordStep(ifStmt.line, `Evaluated condition: ${Boolean(cond)}`);
         if (Boolean(cond)) {
-          this.executeStatement(ifStmt.thenBranch);
+          yield* this.executeStatementGen(ifStmt.thenBranch);
         } else if (ifStmt.elseBranch) {
-          this.executeStatement(ifStmt.elseBranch);
+          yield* this.executeStatementGen(ifStmt.elseBranch);
         }
         break;
       }
+
       case 'WhileStatement': {
         const whileStmt = stmt as WhileStatementNode;
         while (Boolean(this.evaluateExpression(whileStmt.condition))) {
           this.checkStepLimit();
-          this.executeStatement(whileStmt.body);
+          yield* this.executeStatementGen(whileStmt.body);
         }
         break;
       }
+
       case 'ForStatement': {
         const forStmt = stmt as ForStatementNode;
-        if (forStmt.init) this.executeStatement(forStmt.init);
+        if (forStmt.init) yield* this.executeStatementGen(forStmt.init);
         while (!forStmt.condition || Boolean(this.evaluateExpression(forStmt.condition))) {
           this.checkStepLimit();
-          this.executeStatement(forStmt.body);
-          if (forStmt.update) this.evaluateExpression(forStmt.update);
+          yield* this.executeStatementGen(forStmt.body);
+          if (forStmt.update) {
+            this.evaluateExpression(forStmt.update);
+          }
         }
         break;
       }
+
       case 'ReturnStatement': {
         const ret = stmt as ReturnStatementNode;
         const val = ret.value ? this.evaluateExpression(ret.value) : 0;
+        this.recordStep(ret.line, `Return value: ${val}`);
         throw { __isReturn: true, value: val };
       }
+
       case 'DeleteExpr': {
         const del = stmt as DeleteExprNode;
         this.executeDelete(del);
         break;
       }
+
       case 'ExpressionStatement': {
-        const expr = stmt as ExpressionStatementNode;
-        this.evaluateExpression(expr.expression);
+        const exprStmt = stmt as ExpressionStatementNode;
+        const expr = exprStmt.expression;
+
+        // Check if expression is an interactive IOStreamExpr (cin / cout)
+        if (expr.type === 'IOStreamExpr') {
+          const io = expr as IOStreamExprNode;
+          if (io.stream === 'cout') {
+            for (const arg of io.args) {
+              const val = this.evaluateExpression(arg);
+              this.stdout += String(val);
+            }
+            this.recordStep(expr.line, `Printed to stdout: "${this.stdout.slice(-40)}"`);
+          } else if (io.stream === 'cin') {
+            for (const arg of io.args) {
+              if (arg.type === 'IdentifierExpr') {
+                const id = (arg as IdentifierExprNode).name;
+                const variable = this.lookupVariable(id);
+
+                // If stdin queue is empty, pause and yield for interactive input
+                while (this.stdinQueue.length === 0) {
+                  this.recordStep(expr.line, `Pausing at std::cin >> ${id} (waiting for input)`);
+                  yield { status: 'waiting_for_input' };
+                }
+
+                const nextInput = this.stdinQueue.shift() || '0';
+                const parsedVal = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+                if (variable) {
+                  const oldVal = variable.value;
+                  variable.value = parsedVal;
+                  this.recordStep(expr.line, `Read input: ${id} = ${parsedVal}`, [
+                    { name: id, oldValue: oldVal, newValue: parsedVal },
+                  ]);
+                }
+              }
+            }
+          }
+        } else if (expr.type === 'CallExpr' && (expr as CallExprNode).callee === 'getline') {
+          // std::getline(std::cin, str)
+          const call = expr as CallExprNode;
+          const targetArg = call.arguments.length > 1 ? call.arguments[1] : call.arguments[0];
+          if (targetArg && targetArg.type === 'IdentifierExpr') {
+            const id = (targetArg as IdentifierExprNode).name;
+            const variable = this.lookupVariable(id);
+
+            while (this.stdinQueue.length === 0) {
+              this.recordStep(expr.line, `Pausing at getline(cin, ${id})`);
+              yield { status: 'waiting_for_input' };
+            }
+
+            const nextInput = this.stdinQueue.shift() || '';
+            if (variable) {
+              const oldVal = variable.value;
+              variable.value = nextInput;
+              this.recordStep(expr.line, `Read line: ${id} = "${nextInput}"`, [
+                { name: id, oldValue: oldVal, newValue: nextInput },
+              ]);
+            }
+          }
+        } else {
+          this.evaluateExpression(expr);
+        }
         break;
       }
+
       default:
         break;
     }
@@ -245,6 +368,10 @@ export class VirtualMachine {
     } else {
       this.globalVars.set(node.name, varVal);
     }
+
+    this.recordStep(node.line, `Declared ${node.name} = ${JSON.stringify(val)}`, [
+      { name: node.name, oldValue: undefined, newValue: val },
+    ]);
   }
 
   private executeDelete(node: DeleteExprNode) {
@@ -267,6 +394,8 @@ export class VirtualMachine {
       heapBlock.freed = true;
       variable.pointsTo = null;
       variable.value = 0;
+
+      this.recordStep(node.line, `Freed heap allocation at ${heapAddr}`);
     }
   }
 
@@ -278,6 +407,7 @@ export class VirtualMachine {
         const lit = expr as LiteralExprNode;
         return lit.value;
       }
+
       case 'IdentifierExpr': {
         const id = (expr as IdentifierExprNode).name;
         const v = this.lookupVariable(id);
@@ -286,6 +416,7 @@ export class VirtualMachine {
         }
         return v.value;
       }
+
       case 'BinaryExpr': {
         const bin = expr as BinaryExprNode;
         const left = this.evaluateExpression(bin.left);
@@ -334,6 +465,7 @@ export class VirtualMachine {
             return 0;
         }
       }
+
       case 'UnaryExpr': {
         const un = expr as UnaryExprNode;
         // Address-of &var
@@ -353,7 +485,6 @@ export class VirtualMachine {
             throw new Error(`Runtime Error (line ${un.line}): Null pointer dereference (segmentation fault)!`);
           }
 
-          // Check if address is in heap
           if (typeof ptrVal === 'string' && this.heap.has(ptrVal)) {
             const block = this.heap.get(ptrVal)!;
             if (block.freed) {
@@ -362,7 +493,6 @@ export class VirtualMachine {
             return Array.isArray(block.value) ? block.value[0] : block.value;
           }
 
-          // Check if address is in stack
           const stackVar = this.findVariableByAddress(ptrVal);
           if (stackVar) {
             return stackVar.value;
@@ -382,6 +512,9 @@ export class VirtualMachine {
             if (v) {
               const oldVal = v.value;
               v.value = un.operator === '++' ? oldVal + 1 : oldVal - 1;
+              this.recordStep(un.line, `${un.operator === '++' ? 'Incremented' : 'Decremented'} ${id}: ${oldVal} → ${v.value}`, [
+                { name: id, oldValue: oldVal, newValue: v.value },
+              ]);
               return un.prefix ? v.value : oldVal;
             }
           }
@@ -389,6 +522,7 @@ export class VirtualMachine {
 
         return this.evaluateExpression(un.argument);
       }
+
       case 'AssignmentExpr': {
         const assign = expr as AssignmentExprNode;
         const val = this.evaluateExpression(assign.value);
@@ -398,6 +532,7 @@ export class VirtualMachine {
           const id = (assign.target as IdentifierExprNode).name;
           const variable = this.lookupVariable(id);
           if (variable) {
+            const oldVal = variable.value;
             switch (assign.operator) {
               case '=':
                 variable.value = val;
@@ -418,6 +553,10 @@ export class VirtualMachine {
             if (variable.isPointer && typeof val === 'string') {
               variable.pointsTo = val;
             }
+
+            this.recordStep(assign.line, `Assigned ${id} = ${variable.value}`, [
+              { name: id, oldValue: oldVal, newValue: variable.value },
+            ]);
             return variable.value;
           }
         }
@@ -434,7 +573,11 @@ export class VirtualMachine {
                 if (index < 0 || index >= variable.value.length) {
                   throw new Error(`Runtime Error (line ${assign.line}): Array index out of bounds: index ${index} on array of size ${variable.value.length}`);
                 }
+                const oldVal = variable.value[index];
                 variable.value[index] = val;
+                this.recordStep(assign.line, `Assigned ${id}[${index}] = ${val}`, [
+                  { name: `${id}[${index}]`, oldValue: oldVal, newValue: val },
+                ]);
                 return val;
               } else if (typeof variable.value === 'string' && this.heap.has(variable.value)) {
                 const block = this.heap.get(variable.value)!;
@@ -442,7 +585,11 @@ export class VirtualMachine {
                   if (index < 0 || index >= block.value.length) {
                     throw new Error(`Runtime Error (line ${assign.line}): Array index out of bounds: index ${index} on heap array of size ${block.value.length}`);
                   }
+                  const oldVal = block.value[index];
                   block.value[index] = val;
+                  this.recordStep(assign.line, `Assigned heap ${id}[${index}] = ${val}`, [
+                    { name: `${id}[${index}]`, oldValue: oldVal, newValue: val },
+                  ]);
                   return val;
                 }
               }
@@ -465,18 +612,24 @@ export class VirtualMachine {
               throw new Error(`Runtime Error (line ${assign.line}): Writing to freed memory at ${ptrAddr}`);
             }
             block.value = val;
+            this.recordStep(assign.line, `Wrote to heap *(${ptrAddr}) = ${val}`);
             return val;
           }
 
           const stackVar = this.findVariableByAddress(ptrAddr);
           if (stackVar) {
+            const oldVal = stackVar.value;
             stackVar.value = val;
+            this.recordStep(assign.line, `Wrote through pointer *(${ptrAddr}) = ${val}`, [
+              { name: stackVar.name, oldValue: oldVal, newValue: val },
+            ]);
             return val;
           }
         }
 
         return val;
       }
+
       case 'IndexAccessExpr': {
         const idxExpr = expr as IndexAccessExprNode;
         const target = this.evaluateExpression(idxExpr.target);
@@ -501,21 +654,22 @@ export class VirtualMachine {
 
         return 0;
       }
+
       case 'CallExpr': {
         const call = expr as CallExprNode;
         const fn = this.functions.get(call.callee);
         const evaluatedArgs = call.arguments.map((a) => this.evaluateExpression(a));
 
-        // Built-in functions
         if (call.callee === 'sqrt') return Math.sqrt(evaluatedArgs[0]);
         if (call.callee === 'pow') return Math.pow(evaluatedArgs[0], evaluatedArgs[1]);
         if (call.callee === 'abs') return Math.abs(evaluatedArgs[0]);
 
         if (fn) {
-          return this.executeFunction(fn, evaluatedArgs);
+          return this.executeFunctionDirect(fn, evaluatedArgs);
         }
         return 0;
       }
+
       case 'IOStreamExpr': {
         const io = expr as IOStreamExprNode;
         if (io.stream === 'cout') {
@@ -537,6 +691,7 @@ export class VirtualMachine {
         }
         return 0;
       }
+
       case 'NewExpr': {
         const n = expr as NewExprNode;
         const heapAddr = this.allocHeapAddress();
@@ -557,10 +712,113 @@ export class VirtualMachine {
           freed: false,
         });
 
+        this.recordStep(n.line, `Allocated ${size} ${n.dataType.baseType} on heap at ${heapAddr}`);
         return heapAddr;
       }
+
       default:
         return 0;
+    }
+  }
+
+  // Direct synchronous helper for sub-calls if not yielded
+  private executeFunctionDirect(fn: FunctionDeclNode, args: any[]): any {
+    const frame: VMStackFrame = {
+      functionName: fn.name,
+      line: fn.line,
+      environment: new Map(),
+    };
+
+    for (let i = 0; i < fn.params.length; i++) {
+      const p = fn.params[i];
+      const val = i < args.length ? args[i] : 0;
+      frame.environment.set(p.name, {
+        name: p.name,
+        type: p.dataType.baseType,
+        value: val,
+        address: this.allocStackAddress(),
+      });
+    }
+
+    this.callStack.push(frame);
+    this.recordStep(fn.line, `Called ${fn.name}(${args.join(', ')})`);
+
+    let returnValue: any = 0;
+    try {
+      if (fn.body) {
+        for (const stmt of fn.body.statements) {
+          this.checkStepLimit();
+          this.currentLine = stmt.line;
+          if (this.callStack.length > 0) {
+            this.callStack[this.callStack.length - 1].line = stmt.line;
+          }
+          this.executeStatementDirect(stmt);
+        }
+      }
+    } catch (signal: any) {
+      if (signal && signal.__isReturn) {
+        returnValue = signal.value;
+      } else {
+        throw signal;
+      }
+    } finally {
+      this.callStack.pop();
+    }
+
+    return returnValue;
+  }
+
+  private executeStatementDirect(stmt: ASTNode) {
+    switch (stmt.type) {
+      case 'BlockStatement':
+        for (const s of (stmt as BlockStatementNode).statements) {
+          this.executeStatementDirect(s);
+        }
+        break;
+      case 'VarDecl':
+        this.executeVarDecl(stmt as VarDeclNode);
+        break;
+      case 'IfStatement': {
+        const ifStmt = stmt as IfStatementNode;
+        const cond = this.evaluateExpression(ifStmt.condition);
+        if (Boolean(cond)) {
+          this.executeStatementDirect(ifStmt.thenBranch);
+        } else if (ifStmt.elseBranch) {
+          this.executeStatementDirect(ifStmt.elseBranch);
+        }
+        break;
+      }
+      case 'WhileStatement': {
+        const whileStmt = stmt as WhileStatementNode;
+        while (Boolean(this.evaluateExpression(whileStmt.condition))) {
+          this.checkStepLimit();
+          this.executeStatementDirect(whileStmt.body);
+        }
+        break;
+      }
+      case 'ForStatement': {
+        const forStmt = stmt as ForStatementNode;
+        if (forStmt.init) this.executeStatementDirect(forStmt.init);
+        while (!forStmt.condition || Boolean(this.evaluateExpression(forStmt.condition))) {
+          this.checkStepLimit();
+          this.executeStatementDirect(forStmt.body);
+          if (forStmt.update) this.evaluateExpression(forStmt.update);
+        }
+        break;
+      }
+      case 'ReturnStatement': {
+        const ret = stmt as ReturnStatementNode;
+        const val = ret.value ? this.evaluateExpression(ret.value) : 0;
+        throw { __isReturn: true, value: val };
+      }
+      case 'DeleteExpr':
+        this.executeDelete(stmt as DeleteExprNode);
+        break;
+      case 'ExpressionStatement':
+        this.evaluateExpression((stmt as ExpressionStatementNode).expression);
+        break;
+      default:
+        break;
     }
   }
 
@@ -598,6 +856,65 @@ export class VirtualMachine {
     }
   }
 
+  private recordStep(line: number, explanation?: string, changes?: VariableChange[]) {
+    if (this.executionSteps.length >= this.maxRecordedSteps) return;
+
+    const stackFrames: StackFrame[] = this.callStack.map((f) => ({
+      functionName: f.functionName,
+      line: f.line,
+      variables: Array.from(f.environment.values()).map((v) => ({
+        ...v,
+        value: Array.isArray(v.value) ? [...v.value] : v.value,
+      })),
+    }));
+
+    if (this.globalVars.size > 0) {
+      stackFrames.unshift({
+        functionName: '<Global Scope>',
+        line: 1,
+        variables: Array.from(this.globalVars.values()).map((v) => ({
+          ...v,
+          value: Array.isArray(v.value) ? [...v.value] : v.value,
+        })),
+      });
+    }
+
+    const activeVars: VariableValue[] = [];
+    const currentF = this.currentFrame();
+    if (currentF) {
+      for (const v of currentF.environment.values()) {
+        activeVars.push({
+          ...v,
+          value: Array.isArray(v.value) ? [...v.value] : v.value,
+        });
+      }
+    }
+    for (const v of this.globalVars.values()) {
+      if (!activeVars.some((av) => av.name === v.name)) {
+        activeVars.push({
+          ...v,
+          value: Array.isArray(v.value) ? [...v.value] : v.value,
+        });
+      }
+    }
+
+    const heapBlocks: HeapBlock[] = Array.from(this.heap.values()).map((h) => ({
+      ...h,
+      value: Array.isArray(h.value) ? [...h.value] : h.value,
+    }));
+
+    this.executionSteps.push({
+      stepIndex: this.executionSteps.length,
+      line,
+      activeScopeVariables: activeVars,
+      callStackFrames: stackFrames,
+      heapAllocations: heapBlocks,
+      stdoutSoFar: this.stdout,
+      explanation: explanation || `Line ${line}`,
+      variableChanges: changes,
+    });
+  }
+
   public getSnapshot(): MemorySnapshot {
     const stackFrames: StackFrame[] = this.callStack.map((f) => ({
       functionName: f.functionName,
@@ -605,7 +922,6 @@ export class VirtualMachine {
       variables: Array.from(f.environment.values()),
     }));
 
-    // If global variables exist, add them as a virtual base frame
     if (this.globalVars.size > 0) {
       stackFrames.unshift({
         functionName: '<Global Scope>',
@@ -619,8 +935,9 @@ export class VirtualMachine {
       callStack: stackFrames,
       heap: Array.from(this.heap.values()),
       stdout: this.stdout,
-      status: this.errorMessage ? 'error' : 'terminated',
+      status: this.errorMessage ? 'error' : this.status,
       errorMessage: this.errorMessage,
+      executionSteps: this.executionSteps,
     };
   }
 }

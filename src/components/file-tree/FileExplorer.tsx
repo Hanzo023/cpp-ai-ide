@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   FileCode,
   FilePlus,
+  FileUp,
   Trash2,
   Edit2,
   Download,
   Folder,
   FolderOpen,
+  FolderDown,
   Radio,
   HardDrive,
   Cloud,
@@ -14,6 +16,12 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { ProjectFile } from '../../types';
+import {
+  openFilesWithUniversalPicker,
+  openFolderWithUniversalPicker,
+  parseDropEvent,
+  SUPPORTED_EXTENSIONS,
+} from '../../utils/fileSystem';
 
 interface FileExplorerProps {
   files: ProjectFile[];
@@ -23,7 +31,9 @@ interface FileExplorerProps {
   onDeleteFile: (fileName: string) => void;
   onRenameFile: (oldName: string, newName: string) => void;
   onExport: () => void;
+  onOpenFiles?: () => void;
   onOpenLocalFolder?: () => void;
+  onFilesLoaded?: (files: ProjectFile[], targetActiveId?: string) => void;
   onOpenBridgeModal?: () => void;
   storageMode?: 'cloud' | 'local_fs' | 'bridge';
   bridgeConnected?: boolean;
@@ -37,7 +47,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onDeleteFile,
   onRenameFile,
   onExport,
+  onOpenFiles,
   onOpenLocalFolder,
+  onFilesLoaded,
   onOpenBridgeModal,
   storageMode = 'cloud',
   bridgeConnected = false,
@@ -46,13 +58,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const [newFileName, setNewFileName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFileName.trim()) return;
-    const name = newFileName.endsWith('.cpp') || newFileName.endsWith('.h') || newFileName.endsWith('.hpp')
-      ? newFileName.trim()
-      : `${newFileName.trim()}.cpp`;
+    const name =
+      newFileName.endsWith('.cpp') || newFileName.endsWith('.h') || newFileName.endsWith('.hpp')
+        ? newFileName.trim()
+        : `${newFileName.trim()}.cpp`;
     onCreateFile(name);
     setNewFileName('');
     setIsCreating(false);
@@ -65,8 +83,156 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
     setRenamingId(null);
   };
 
+  // Universal 3-tier Open File(s)
+  const handleOpenFileClick = async () => {
+    if (onOpenFiles) {
+      onOpenFiles();
+      return;
+    }
+    const loaded = await openFilesWithUniversalPicker(fileInputRef.current);
+    if (loaded.length > 0 && onFilesLoaded) {
+      onFilesLoaded(loaded);
+    }
+  };
+
+  // Universal 3-tier Open Folder
+  const handleOpenFolderClick = async () => {
+    if (onOpenLocalFolder) {
+      onOpenLocalFolder();
+      return;
+    }
+    const loaded = await openFolderWithUniversalPicker(folderInputRef.current);
+    if (loaded.length > 0 && onFilesLoaded) {
+      onFilesLoaded(loaded);
+    }
+  };
+
+  // Drag and Drop OS Files/Folders handlers
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      setIsDraggingOver(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current -= 1;
+    if (dragCounterRef.current <= 0) {
+      setIsDraggingOver(false);
+      dragCounterRef.current = 0;
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDraggingOver) {
+      setIsDraggingOver(true);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    dragCounterRef.current = 0;
+
+    const droppedFiles = await parseDropEvent(e.dataTransfer);
+    if (droppedFiles.length > 0 && onFilesLoaded) {
+      onFilesLoaded(droppedFiles);
+    }
+  };
+
   return (
-    <div className="flex flex-col h-full bg-[#080d1a]/90 backdrop-blur-xl border-r border-white/[0.08] select-none text-xs font-sans">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      className="relative flex flex-col h-full bg-[#080d1a]/90 backdrop-blur-xl border-r border-white/[0.08] select-none text-xs font-sans"
+    >
+      {/* Hidden Universal Fallback Inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept={SUPPORTED_EXTENSIONS.join(',')}
+        className="hidden"
+        onChange={async (e) => {
+          if (e.target.files && e.target.files.length > 0 && onFilesLoaded) {
+            const filesList = Array.from(e.target.files);
+            const loaded: ProjectFile[] = [];
+            for (const f of filesList) {
+              const text = await f.text();
+              loaded.push({
+                id: f.name,
+                name: f.name,
+                content: text,
+                isDirty: false,
+                source: 'local_fs',
+              });
+            }
+            if (loaded.length > 0) {
+              onFilesLoaded(loaded);
+            }
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        {...({ webkitdirectory: '', directory: '' } as any)}
+        multiple
+        className="hidden"
+        onChange={async (e) => {
+          if (e.target.files && e.target.files.length > 0 && onFilesLoaded) {
+            const filesList = Array.from(e.target.files);
+            const loaded: ProjectFile[] = [];
+            for (const f of filesList) {
+              const rel = f.webkitRelativePath || f.name;
+              const parts = rel.replace(/\\/g, '/').split('/');
+              // Skip .git, node_modules, etc.
+              if (parts.some((p) => p === '.git' || p === 'node_modules' || p === 'build' || p === 'dist')) {
+                continue;
+              }
+              const cleanName = parts.length > 1 ? parts.slice(1).join('/') : parts[0];
+              const text = await f.text();
+              loaded.push({
+                id: cleanName,
+                name: cleanName,
+                content: text,
+                isDirty: false,
+                source: 'local_fs',
+              });
+            }
+            if (loaded.length > 0) {
+              onFilesLoaded(loaded);
+            }
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Drag & Drop Glowing Glass Overlay */}
+      {isDraggingOver && (
+        <div className="absolute inset-2 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#090d16]/95 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 text-cyan-200 pointer-events-none shadow-[0_0_40px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.4)] animate-bounce">
+            <FolderDown size={24} />
+          </div>
+          <div className="text-center px-4">
+            <span className="text-xs font-bold text-white block">Drop C/C++ Files or Folder</span>
+            <span className="text-[10px] text-cyan-300/80 font-mono mt-0.5 block">
+              Opens instantly into workspace
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02]">
         <div className="flex items-center gap-1.5 overflow-hidden">
@@ -116,16 +282,23 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <FilePlus size={13} />
           </button>
 
-          {/* Mount Local Folder */}
-          {onOpenLocalFolder && (
-            <button
-              onClick={onOpenLocalFolder}
-              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
-              title="Open Local Folder (Native File System Access)"
-            >
-              <FolderOpen size={13} />
-            </button>
-          )}
+          {/* Open File(s) (Universal Native/Fallback) */}
+          <button
+            onClick={handleOpenFileClick}
+            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
+            title="Open File(s) (Universal Native/Fallback)"
+          >
+            <FileUp size={13} />
+          </button>
+
+          {/* Open Local Folder (Universal Native/Fallback) */}
+          <button
+            onClick={handleOpenFolderClick}
+            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
+            title="Open Local Folder (Universal Native/Fallback)"
+          >
+            <FolderOpen size={13} />
+          </button>
 
           {/* Pair Reverse Bridge */}
           {onOpenBridgeModal && (
@@ -169,9 +342,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       <div className="flex-1 overflow-y-auto py-2">
         <div className="px-3.5 py-1 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider flex items-center justify-between">
           <span>Source Files ({files.length})</span>
-          {files.length > 0 && (
-            <span className="text-[9px] font-mono text-[#475569]">UTF-8</span>
-          )}
+          {files.length > 0 && <span className="text-[9px] font-mono text-[#475569]">UTF-8</span>}
         </div>
 
         {files.length === 0 ? (
@@ -185,15 +356,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 <Plus size={12} />
                 + Create main.cpp
               </button>
-              {onOpenLocalFolder && (
-                <button
-                  onClick={onOpenLocalFolder}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
-                >
-                  <FolderOpen size={12} />
-                  Open Local Folder
-                </button>
-              )}
+              <button
+                onClick={handleOpenFileClick}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
+              >
+                <FileUp size={12} />
+                Open File(s)
+              </button>
+              <button
+                onClick={handleOpenFolderClick}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
+              >
+                <FolderOpen size={12} />
+                Open Local Folder
+              </button>
             </div>
           </div>
         ) : (
@@ -212,7 +388,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
-                  <FileCode size={13} className={isActive ? 'text-cyan-400' : 'text-[#64748b] flex-shrink-0'} />
+                  <FileCode
+                    size={13}
+                    className={isActive ? 'text-cyan-400' : 'text-[#64748b] flex-shrink-0'}
+                  />
                   {isRenaming ? (
                     <input
                       type="text"
@@ -230,7 +409,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     <span className="truncate font-mono text-[12px]">{file.name}</span>
                   )}
                   {file.isDirty && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 animate-pulse" title="Unsaved changes" />
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 animate-pulse"
+                      title="Unsaved changes"
+                    />
                   )}
                 </div>
 

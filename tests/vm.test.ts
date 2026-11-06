@@ -78,4 +78,76 @@ describe('C++ Virtual Machine', () => {
     expect(snapshot.heap).toHaveLength(1);
     expect(snapshot.heap[0].freed).toBe(false);
   });
+
+  it('pauses cleanly in waiting_for_input on std::cin and flushes previous cout', () => {
+    const code = `
+      int main() {
+        int x;
+        cout << "Enter a number: ";
+        cin >> x;
+        cout << "Double is " << (x * 2) << endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast } = parser.parse();
+
+    // Run without stdin: should pause at cin and flush prompt
+    const vm = new VirtualMachine(ast, '');
+    const pauseSnapshot = vm.run();
+
+    expect(pauseSnapshot.status).toBe('waiting_for_input');
+    expect(pauseSnapshot.stdout).toBe('Enter a number: ');
+
+    // Resume execution with user live input '21'
+    const finalSnapshot = vm.resumeWithInput('21');
+
+    expect(finalSnapshot.status).toBe('terminated');
+    expect(finalSnapshot.stdout).toContain('Double is 42');
+  });
+
+  it('records deterministic ExecutionStepSnapshots and tracks variable value mutations', () => {
+    const code = `
+      int main() {
+        int sum = 0;
+        for (int i = 1; i <= 3; i++) {
+          sum = sum + i;
+        }
+        return sum;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast } = parser.parse();
+
+    const vm = new VirtualMachine(ast);
+    const snapshot = vm.run();
+
+    expect(snapshot.executionSteps).toBeDefined();
+    expect(snapshot.executionSteps!.length).toBeGreaterThan(0);
+
+    // Verify step properties
+    const firstStep = snapshot.executionSteps![0];
+    expect(firstStep).toHaveProperty('stepIndex');
+    expect(firstStep).toHaveProperty('line');
+    expect(firstStep).toHaveProperty('activeScopeVariables');
+    expect(firstStep).toHaveProperty('callStackFrames');
+    expect(firstStep).toHaveProperty('explanation');
+
+    // Verify variable change detection
+    const stepsWithChanges = snapshot.executionSteps!.filter(
+      (s) => s.variableChanges && s.variableChanges.length > 0
+    );
+    expect(stepsWithChanges.length).toBeGreaterThan(0);
+
+    const sumChange = stepsWithChanges.find((s) =>
+      s.variableChanges?.some((vc) => vc.name === 'sum')
+    );
+    expect(sumChange).toBeDefined();
+  });
 });

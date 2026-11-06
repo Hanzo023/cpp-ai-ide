@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Sparkles,
   MessageSquare,
@@ -22,6 +22,8 @@ import {
   ArrowRight,
   HelpCircle,
   Code2,
+  Shield,
+  Layers,
 } from 'lucide-react';
 import {
   CompilerDiagnostic,
@@ -29,7 +31,9 @@ import {
   AgentSettings,
   ChatMessage,
   ChatAttachment,
+  UserAITier,
 } from '../../types';
+import { redactSecrets } from '../../utils/cryptoVault';
 
 interface AIAgentPanelProps {
   diagnostics?: CompilerDiagnostic[];
@@ -37,6 +41,7 @@ interface AIAgentPanelProps {
   isAnalyzing: boolean;
   settings: AgentSettings;
   onOpenSettings: () => void;
+  onUpdateTier?: (tier: UserAITier) => void;
   onApplyFix: (report: AIBugReport) => void;
   onApplyDiagnosticFix?: (diag: CompilerDiagnostic) => void;
   onApplyCodeToEditor?: (code: string) => void;
@@ -60,6 +65,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   isAnalyzing,
   settings,
   onOpenSettings,
+  onUpdateTier,
   onApplyFix,
   onApplyDiagnosticFix,
   onApplyCodeToEditor,
@@ -327,30 +333,55 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   };
 
-  // Dynamic starter chips
-  const starterChips = [
-    diagnostics.length > 0
-      ? {
-          label: `🔍 Fix Line ${diagnostics[0].line}: ${diagnostics[0].message.slice(0, 32)}...`,
-          prompt: `Please examine and fix the compiler diagnostic on Line ${diagnostics[0].line}: "${diagnostics[0].message}". Provide the full corrected C++ code block.`,
-        }
-      : {
-          label: '🔍 Fix bugs on Line 15',
-          prompt: 'Inspect line 15 and surrounding code for uninitialized variables or out-of-bounds array access. Provide the exact fix.',
-        },
-    {
-      label: '🧠 Explain my C++ code step-by-step',
-      prompt: 'Explain the architecture and execution logic of this C++ file step-by-step, including data structures and control flow.',
-    },
-    {
-      label: '🛡️ Check for memory leaks & pointer traps',
-      prompt: 'Perform an in-depth security and memory safety audit. Spot any missing delete/delete[], buffer overflows, or dangling pointers.',
-    },
-    {
-      label: '⚡ Optimize time & space complexity',
-      prompt: 'Analyze the asymptotic Big-O runtime and space complexity of this program. Suggest modern C++20 optimizations.',
-    },
-  ];
+  // Dynamic Context-Aware Quick Actions (Zero Hardcoded Line Numbers)
+  const starterChips = useMemo(() => {
+    const chips: { label: string; prompt: string }[] = [];
+    const lines = (activeCode || '').split('\n');
+    const lineCount = lines.length;
+    const fileName = activeFileName || 'main.cpp';
+
+    // 1. If compiler diagnostics have errors, show exact line and message
+    const firstError = diagnostics.find((d) => d.severity === 'error') || diagnostics[0];
+    if (firstError) {
+      const lineNum = firstError.line || 1;
+      const cleanMsg = firstError.message.slice(0, 36);
+      chips.push({
+        label: `🔧 Fix Line ${lineNum}: "${cleanMsg}${firstError.message.length > 36 ? '...' : ''}"`,
+        prompt: `Please examine and fix the compiler diagnostic on Line ${lineNum} in ${fileName}: "${firstError.message}". Explain why this failed and provide the full corrected C++ code.`,
+      });
+    }
+
+    // 2. If code uses raw pointers or heap allocation, offer memory leak & pointer lifecycle audit
+    const hasPointersOrHeap = /\b(new|malloc|free|delete)\b|(\*\w+)/.test(activeCode);
+    if (hasPointersOrHeap) {
+      chips.push({
+        label: `🛡️ Audit pointer lifecycles & heap leaks in ${fileName}`,
+        prompt: `Perform an in-depth memory safety and pointer lifecycle audit of ${fileName}. Check for uninitialized pointers, missing delete/delete[], double frees, or potential memory leaks.`,
+      });
+    }
+
+    // 3. If code contains loops or recursion, offer complexity trace
+    const hasLoopsOrRecursion = /\b(for|while|do)\b/.test(activeCode) || /void\s+(\w+)\s*\(.*?\)\s*\{[\s\S]*?\b\1\s*\(/.test(activeCode);
+    if (hasLoopsOrRecursion) {
+      chips.push({
+        label: `🎞️ Trace loop/recursion steps & time complexity ($O$-notation)`,
+        prompt: `Analyze the time and space complexity ($O$-notation) of the algorithms, loops, and recursive calls in ${fileName}. Suggest asymptotic optimizations if possible.`,
+      });
+    }
+
+    // 4. Default live actions grounded in exact file name and line count
+    chips.push({
+      label: `🧠 Explain ${fileName} line-by-line (Lines 1–${lineCount})`,
+      prompt: `Explain the architecture, logic, and step-by-step execution of ${fileName} line-by-line (Lines 1 to ${lineCount}).`,
+    });
+
+    chips.push({
+      label: `⚡ Optimize ${fileName} for C++20 speed`,
+      prompt: `Analyze ${fileName} and provide modern C++20 refactoring suggestions, STL best practices, const-correctness, and compiler optimization flags.`,
+    });
+
+    return chips;
+  }, [activeCode, activeFileName, diagnostics]);
 
   // Helper to render markdown message with interactive C++ code blocks
   const renderMessageContent = (content: string, messageId: string) => {
@@ -578,20 +609,51 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         </div>
       )}
 
-      {/* Sub-Header Context Bar with Active Model & Fallback Pill */}
-      <div className="flex items-center justify-between px-3 py-1 bg-black/40 border-b border-white/[0.04] text-[10px] text-[#94a3b8] flex-shrink-0">
+      {/* Sub-Header Context Bar with Active Model & Tier Selector Pill */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-black/40 border-b border-white/[0.04] text-[10px] text-[#94a3b8] flex-shrink-0 gap-1.5">
         <div className="flex items-center gap-1.5 truncate">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           <span className="truncate">File: <strong className="text-white font-mono">{activeFileName}</strong></span>
         </div>
-        <button
-          onClick={onOpenSettings}
-          className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 font-mono transition"
-          title="Click to view AI models and fallback status in Settings"
-        >
-          <Zap size={10} className="text-amber-400" />
-          <span>{settings.model || 'gemini-3.5-flash-lite'}</span>
-        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {/* Quick Tier Pill */}
+          <button
+            onClick={() => {
+              if (onUpdateTier) {
+                const tiers: UserAITier[] = ['auto', 'ai-pro-trial', 'free', 'paid'];
+                const currentIdx = tiers.indexOf(settings.selectedTier || 'auto');
+                const nextTier = tiers[(currentIdx + 1) % tiers.length];
+                onUpdateTier(nextTier);
+              } else {
+                onOpenSettings();
+              }
+            }}
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 font-mono transition text-[9px]"
+            title="Click to cycle Tier profile (Auto-Detect, Google AI Pro Trial, Free, Paid)"
+          >
+            <Shield size={9} className="text-indigo-400" />
+            <span>
+              {settings.selectedTier === 'paid'
+                ? 'Paid Tier'
+                : settings.selectedTier === 'free'
+                ? 'Free Tier'
+                : settings.selectedTier === 'ai-pro-trial'
+                ? 'Google AI Pro (Trial)'
+                : 'Auto (Pro Trial)'}
+            </span>
+          </button>
+
+          {/* Active Model Pill */}
+          <button
+            onClick={onOpenSettings}
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 font-mono transition text-[9px]"
+            title="Click to view AI models and fallback status in Settings"
+          >
+            <Zap size={9} className="text-amber-400" />
+            <span>{settings.model || 'gemini-3.5-flash-lite'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}

@@ -1,71 +1,152 @@
-"use client"
+"use client";
 
-/**
- * Nimbus UI · Liquid Navbar — "Waterline"
- * A pill of water. The active drop stretches toward the item you pick, splits into
- * droplets on long jumps and merges back with a ripple. The cursor lifts a meniscus,
- * every tap sends a wave along the pill, and each icon plays its own little scene.
- * Water is drawn by a tiny WebGL shader (only inside the pill, paused off-screen);
- * without WebGL it falls back to a CSS drop. No dependencies besides React.
- * by guglielmogiannattasio.it
- */
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Play,
+  Layers,
+  Share2,
+  Download,
+  Settings as SettingsIcon,
+  Maximize2,
+  Minimize2,
+  FileCode,
+  ChevronRight,
+  ChevronDown,
+  CheckCircle,
+  Wifi,
+  WifiOff,
+  Radio,
+  Bot,
+  Activity,
+  Shield,
+  Code2,
+  Zap,
+  Sparkles,
+  HelpCircle,
+} from 'lucide-react';
+import { UserAITier } from '../../types';
 
-import * as React from "react"
+/* =========================================================================
+   1. BUBBLE SOUND SFX STORAGE & SYNTHESIS HELPER
+   ========================================================================= */
 
-export type NimbusFx = "plane" | "drop" | "spin" | "glow" | "wave" | "pop" | "none"
+export const BUBBLE_SFX_STORAGE_KEY = 'cpp_ide_bubble_sfx';
+
+export function getBubbleSoundEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const val = localStorage.getItem(BUBBLE_SFX_STORAGE_KEY);
+    return val !== null ? JSON.parse(val) : true;
+  } catch {
+    return true;
+  }
+}
+
+export function setBubbleSoundEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BUBBLE_SFX_STORAGE_KEY, JSON.stringify(enabled));
+      window.dispatchEvent(
+        new CustomEvent('cpp_ide_bubble_sfx_changed', { detail: enabled })
+      );
+    }
+  } catch {}
+}
+
+/* =========================================================================
+   2. NIMBUS UI LIQUID GLASS WATERLINE (FOR DOCK HEADER)
+   ========================================================================= */
+
+export type NimbusFx = 'plane' | 'drop' | 'spin' | 'glow' | 'wave' | 'pop' | 'none';
 
 export type LiquidNavItem = {
-  label: string
-  href?: string
-  icon?: React.ReactNode
-  /** the little scene the icon plays when tapped */
-  fx?: NimbusFx
-  id?: string
-}
+  label: string;
+  href?: string;
+  icon?: React.ReactNode;
+  fx?: NimbusFx;
+  id?: string;
+};
 
-export type LiquidNavbarProps = {
-  items?: LiquidNavItem[]
-  defaultActive?: number
-  active?: number
-  onChange?: (index: number, item: LiquidNavItem) => void
-  /** "light" water for bright backgrounds, "dark" for dark ones */
-  tone?: "light" | "dark"
-  /** icons only */
-  compact?: boolean
-  /** soft synthesized "plip" on tap (no audio files) */
-  sound?: boolean
-  className?: string
-  style?: React.CSSProperties
-}
+export type LiquidGlassWaterlineProps = {
+  items?: LiquidNavItem[];
+  defaultActive?: number;
+  active?: number;
+  onChange?: (index: number, item: LiquidNavItem) => void;
+  tone?: 'light' | 'dark';
+  compact?: boolean;
+  sound?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+};
 
-/* ---------- icons ---------- */
+/* Icons for the Liquid Glass Dock */
 const I = (d: React.ReactNode) => (
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    viewBox="0 0 24 24"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     {d}
   </svg>
-)
+);
+
 export const NimbusIcons = {
-  home: I(<><path d="M3.5 11.2 12 4l8.5 7.2" /><path d="M6 9.6V20h12V9.6" /><path className="nv-door" d="M10 20v-5h4v5Z" /></>),
-  globe: I(<><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.4 2.6 14.6 0 17M12 3.5c-2.6 2.4-2.6 14.6 0 17" /></>),
+  home: I(
+    <>
+      <path d="M3.5 11.2 12 4l8.5 7.2" />
+      <path d="M6 9.6V20h12V9.6" />
+      <path className="nv-door" d="M10 20v-5h4v5Z" />
+    </>
+  ),
+  globe: I(
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.6 2.4 2.6 14.6 0 17M12 3.5c-2.6 2.4-2.6 14.6 0 17" />
+    </>
+  ),
   plane: I(<path d="M21 12.2 3.6 5.4l2.7 6.8-2.7 6.4L21 12.2Zm-14.7 0H13" />),
   drop: I(<path d="M12 3.5s6 6.4 6 10.6a6 6 0 0 1-12 0C6 9.9 12 3.5 12 3.5Z" />),
-  user: I(<><circle cx="12" cy="8.5" r="3.8" /><path d="M4.8 20c1.2-3.4 4-5 7.2-5s6 1.6 7.2 5" /></>),
-}
+  user: I(
+    <>
+      <circle cx="12" cy="8.5" r="3.8" />
+      <path d="M4.8 20c1.2-3.4 4-5 7.2-5s6 1.6 7.2 5" />
+    </>
+  ),
+  share: I(
+    <>
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+      <polyline points="16 6 12 2 8 6" />
+      <line x1="12" y1="2" x2="12" y2="15" />
+    </>
+  ),
+  download: I(
+    <>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </>
+  ),
+};
 
 const DEFAULT_ITEMS: LiquidNavItem[] = [
-  { label: "Home", icon: NimbusIcons.home, fx: "glow" },
-  { label: "Explore", icon: NimbusIcons.globe, fx: "spin" },
-  { label: "Flights", icon: NimbusIcons.plane, fx: "plane" },
-  { label: "Weather", icon: NimbusIcons.drop, fx: "drop" },
-  { label: "Profile", icon: NimbusIcons.user, fx: "wave" },
-]
+  { label: 'Terminal & stdin', id: 'console', icon: NimbusIcons.home, fx: 'wave' },
+  { label: 'Visualize Execution', id: 'visualize', icon: NimbusIcons.drop, fx: 'glow' },
+  { label: 'Compiler AST & Tokens', id: 'ast', icon: NimbusIcons.globe, fx: 'spin' },
+  { label: 'Memory Heap & Stack', id: 'memory', icon: NimbusIcons.plane, fx: 'drop' },
+  { label: 'Problems', id: 'problems', icon: NimbusIcons.user, fx: 'pop' },
+];
 
-const PAD = 14 // canvas bleed around the pill, for shadows and ripples
+const PAD = 14;
 
-/* ---------- styles ---------- */
 const NIMBUS_CSS = `
 .nimbus-nav{--n-tint:rgba(255,255,255,.08);--n-fg:#F1F7FF;--n-fg-soft:rgba(241,247,255,.66);--n-rim:rgba(255,255,255,.34);
-  position:relative;display:inline-flex;align-items:center;gap:2px;padding:4px 6px;border-radius:999px;isolation:isolate;
+  position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px 5px;border-radius:999px;isolation:isolate;
   font-family:ui-sans-serif,-apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-tap-highlight-color:transparent}
 .nimbus-nav[data-tone="dark"]{--n-tint:rgba(10,18,40,.35);--n-fg:#F1F7FF;--n-fg-soft:rgba(241,247,255,.66);--n-rim:rgba(255,255,255,.34)}
 .nimbus-glass{position:absolute;inset:0;border-radius:inherit;z-index:-2;overflow:hidden;background:var(--n-tint);
@@ -74,12 +155,12 @@ const NIMBUS_CSS = `
 .nimbus-nav[data-refract="on"] .nimbus-glass{-webkit-backdrop-filter:url(#nimbus-refract) blur(2px) saturate(1.2) brightness(1.08);backdrop-filter:url(#nimbus-refract) blur(2px) saturate(1.2) brightness(1.08)}
 .nimbus-water{position:absolute;left:${-PAD}px;top:${-PAD}px;z-index:-1;pointer-events:none}
 .nimbus-nav[data-gl="off"] .nimbus-water{display:none}
-.nimbus-drop{display:none;position:absolute;top:4px;bottom:4px;left:0;border-radius:999px;z-index:-1;pointer-events:none;will-change:transform,width;
+.nimbus-drop{display:none;position:absolute;top:3px;bottom:3px;left:0;border-radius:999px;z-index:-1;pointer-events:none;will-change:transform,width;
   background:radial-gradient(120% 140% at 30% 0%,rgba(255,255,255,.75),rgba(255,255,255,0) 55%),rgba(56,189,248,.38);
   box-shadow:inset 0 1px 1px rgba(255,255,255,.95),inset 0 -2px 6px rgba(0,162,255,.22),inset 0 0 0 1px rgba(255,255,255,.55),0 6px 16px -6px rgba(0,70,140,.45)}
 .nimbus-nav[data-gl="off"] .nimbus-drop{display:block}
-.nimbus-item{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--n-fg-soft);
-  font-family:inherit;font-weight:500;font-size:12px;line-height:1;letter-spacing:-.01em;text-decoration:none;cursor:pointer;transition:color .25s}
+.nimbus-item{position:relative;z-index:1;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--n-fg-soft);
+  font-family:inherit;font-weight:500;font-size:11px;line-height:1;letter-spacing:-.01em;text-decoration:none;cursor:pointer;transition:color .25s}
 .nimbus-item:hover,.nimbus-item[aria-current="page"]{color:var(--n-fg)}
 .nimbus-item:focus-visible{outline:2px solid #00A2FF;outline-offset:2px}
 .nv-ico{position:relative;display:inline-flex;flex:none}
@@ -90,32 +171,17 @@ const NIMBUS_CSS = `
 @keyframes nvPop{0%{transform:scale(.72)}60%{transform:scale(1.2)}100%{transform:translateY(-1px) scale(1.08)}}
 .nv-ico[data-fx="plane"] svg{animation:nvPlane 1.15s cubic-bezier(.55,0,.3,1) both}
 @keyframes nvPlane{0%{transform:none}12%{transform:translate(-3px,2px) rotate(7deg)}42%{transform:translate(64px,-26px) rotate(-24deg) scale(.9);opacity:0}43%{transform:translate(-60px,16px) rotate(-12deg) scale(.9);opacity:0}58%{opacity:1}80%{transform:translate(3px,-1px) rotate(2deg)}100%{transform:translateY(-1px) scale(1.08)}}
-.nv-ico[data-fx="plane"]::after{content:"";position:absolute;left:55%;top:48%;height:2px;width:46px;border-radius:2px;transform-origin:0 50%;
-  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.95));animation:nvTrail 1.15s ease-out both;pointer-events:none}
-@keyframes nvTrail{0%,8%{opacity:0;transform:rotate(-22deg) scaleX(0)}30%{opacity:.9;transform:rotate(-22deg) scaleX(1)}55%,100%{opacity:0;transform:rotate(-22deg) translateX(30px) scaleX(.2)}}
-.nv-ico[data-fx="drop"] svg{animation:nvDrop .95s cubic-bezier(.4,0,.3,1) both;transform-origin:50% 100%}
-@keyframes nvDrop{0%{transform:translateY(-1px)}26%{transform:translateY(-13px) scale(.88,1.12)}46%{transform:translateY(3px) scale(1.3,.68)}62%{transform:translateY(-3px) scale(.92,1.08)}80%{transform:translateY(0) scale(1.04,.97)}100%{transform:translateY(-1px) scale(1.08)}}
-.nv-ico[data-fx="drop"]::before,.nv-ico[data-fx="drop"]::after{content:"";position:absolute;bottom:0;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor;opacity:0;pointer-events:none}
-.nv-ico[data-fx="drop"]::before{animation:nvSplashL .95s ease-out both}
-.nv-ico[data-fx="drop"]::after{animation:nvSplashR .95s ease-out both}
-@keyframes nvSplashL{0%,44%{opacity:0;transform:none}50%{opacity:.9;transform:translate(-5px,-6px)}75%,100%{opacity:0;transform:translate(-11px,1px) scale(.4)}}
-@keyframes nvSplashR{0%,44%{opacity:0;transform:none}50%{opacity:.9;transform:translate(5px,-7px)}75%,100%{opacity:0;transform:translate(12px,1px) scale(.4)}}
-.nv-ico[data-fx="spin"] svg{animation:nvSpin 1s cubic-bezier(.2,.75,.25,1) both}
-@keyframes nvSpin{0%{transform:perspective(80px) rotateY(0)}100%{transform:perspective(80px) rotateY(360deg) translateY(-1px) scale(1.08)}}
 .nv-ico[data-fx="glow"] svg{animation:nvHop .8s cubic-bezier(.3,1.4,.5,1) both;transform-origin:50% 100%}
 @keyframes nvHop{0%{transform:none}30%{transform:translateY(-5px) scale(1.04,.96)}55%{transform:translateY(0) scale(1.12,.88)}75%{transform:translateY(-2px) scale(.98,1.04)}100%{transform:translateY(-1px) scale(1.08)}}
-.nv-ico[data-fx="glow"] .nv-door{animation:nvDoor 1.3s ease both}
-@keyframes nvDoor{0%{fill:transparent}30%{fill:#FFF3A8}100%{fill:rgba(126,232,255,.6)}}
 .nv-ico[data-fx="wave"] svg{animation:nvWave .9s ease-in-out both;transform-origin:50% 92%}
 @keyframes nvWave{0%{transform:none}20%{transform:rotate(-15deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(4deg)}100%{transform:translateY(-1px) scale(1.08)}}
-.nimbus-nav[data-compact="true"] .nimbus-item{padding:0 10px}
+.nimbus-nav[data-compact="true"] .nimbus-item{padding:0 8px}
 .nimbus-nav[data-compact="true"] .nimbus-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (max-width:520px){.nimbus-nav:not([data-compact="false"]) .nimbus-item{padding:0 10px}.nimbus-nav:not([data-compact="false"]) .nimbus-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
+@media (max-width:640px){.nimbus-nav:not([data-compact="false"]) .nimbus-item{padding:0 8px}.nimbus-nav:not([data-compact="false"]) .nimbus-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (prefers-reduced-motion:reduce){.nv-ico svg,.nv-ico::before,.nv-ico::after,.nv-door{animation:none!important;transition:none}}
-`
+`;
 
-/* ---------- the water shader ---------- */
-const VERT = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`
+const VERT = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FRAG = `precision highp float;
 uniform vec2 uRes;uniform float uDpr;uniform float uTime;uniform vec4 uPill;
 uniform vec4 uBlob[6];uniform float uSy[6];uniform vec4 uRip[6];uniform vec3 uMouse;uniform float uDark;uniform float uAmb;
@@ -158,11 +224,11 @@ void main(){
  la=dm*smoothstep(-2.,0.,dd)*.4;dc=mix(vec3(1.),irid,.35)*la+dc*(1.-la);da=la+da*(1.-la);
  c=dc+c*(1.-da);a=da+a*(1.-da);
  gl_FragColor=vec4(c,a);
-}`
+}`;
 
-type Body = { x: number; v: number }
-type Sat = { x: number; y: number; vx: number; vy: number; r: number; k: number }
-type Rip = { x: number; y: number; age: number; amp: number }
+type Body = { x: number; v: number };
+type Sat = { x: number; y: number; vx: number; vy: number; r: number; k: number };
+type Rip = { x: number; y: number; age: number; amp: number };
 
 function makeState() {
   return {
@@ -173,7 +239,7 @@ function makeState() {
     lagFrom: 0,
     sats: [] as Sat[],
     rips: [] as Rip[],
-    t: { x: 0, cy: 0, q: 0, r: 21 },
+    t: { x: 0, cy: 0, q: 0, r: 18 },
     q: 0,
     mouse: { x: 0, y: 0, s: 0, on: false },
     moving: false,
@@ -187,392 +253,726 @@ function makeState() {
     last: 0,
     time: 0,
     glc: null as null | { gl: WebGLRenderingContext; u: Record<string, WebGLUniformLocation | null> },
-  }
+  };
 }
 
 function initGL(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false }) as WebGLRenderingContext | null
-  if (!gl) return null
+  const gl = canvas.getContext('webgl', {
+    premultipliedAlpha: true,
+    alpha: true,
+    antialias: false,
+  }) as WebGLRenderingContext | null;
+  if (!gl) return null;
   const sh = (type: number, src: string) => {
-    const s = gl.createShader(type)!
-    gl.shaderSource(s, src)
-    gl.compileShader(s)
-    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null
-  }
-  const vs = sh(gl.VERTEX_SHADER, VERT)
-  const fs = sh(gl.FRAGMENT_SHADER, FRAG)
-  if (!vs || !fs) return null
-  const p = gl.createProgram()!
-  gl.attachShader(p, vs)
-  gl.attachShader(p, fs)
-  gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null
-  gl.useProgram(p)
-  const buf = gl.createBuffer()
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-  const loc = gl.getAttribLocation(p, "a")
-  gl.enableVertexAttribArray(loc)
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
-  const u: Record<string, WebGLUniformLocation | null> = {}
-  for (const n of ["uRes", "uDpr", "uTime", "uPill", "uBlob", "uSy", "uRip", "uMouse", "uDark", "uAmb"]) u[n] = gl.getUniformLocation(p, n)
-  return { gl, u }
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const p = gl.createProgram()!;
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(p);
+  gl.useProgram(p);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW
+  );
+  const a = gl.getAttribLocation(p, 'a');
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  const un = [
+    'uRes',
+    'uDpr',
+    'uTime',
+    'uPill',
+    'uBlob',
+    'uSy',
+    'uRip',
+    'uMouse',
+    'uDark',
+    'uAmb',
+  ];
+  const u: Record<string, WebGLUniformLocation | null> = {};
+  for (const n of un) u[n] = gl.getUniformLocation(p, n);
+  return { gl, u };
 }
 
-function supportsRefraction() {
-  if (typeof window === "undefined" || typeof CSS === "undefined") return false
-  const ua = navigator.userAgent
-  return /Chrome\/|Chromium\/|Edg\//.test(ua) && !/Firefox\//.test(ua) && !!(CSS as any).supports?.("backdrop-filter", "url(#a)")
-}
-
-export function LiquidNavbar({
+export const LiquidGlassWaterline: React.FC<LiquidGlassWaterlineProps> = ({
   items = DEFAULT_ITEMS,
   defaultActive = 0,
   active,
   onChange,
-  tone = "dark",
+  tone = 'dark',
   compact,
-  sound = false,
-  className,
+  sound = true,
+  className = '',
   style,
-}: LiquidNavbarProps) {
-  const [inner, setInner] = React.useState(defaultActive)
-  const current = active ?? inner
-  const navRef = React.useRef<HTMLElement>(null)
-  const canvasRef = React.useRef<HTMLCanvasElement>(null)
-  const dropRef = React.useRef<HTMLSpanElement>(null)
-  const itemRefs = React.useRef<(HTMLElement | null)[]>([])
-  const iconRefs = React.useRef<(HTMLSpanElement | null)[]>([])
-  const audio = React.useRef<AudioContext | null>(null)
-  const st = React.useRef(makeState())
-  const [gl, setGl] = React.useState<"on" | "off">("on")
-  const [refract, setRefract] = React.useState(false)
-  const [fx, setFx] = React.useState({ i: -1, n: 0 })
-  const dark = tone === "dark" ? 1 : 0
-  const darkRef = React.useRef(dark)
-  darkRef.current = dark
+}) => {
+  const [inner, setInner] = React.useState(defaultActive);
+  const current = active !== undefined ? active : inner;
+  const [gl, setGl] = React.useState<'on' | 'off'>('on');
+  const [refract, setRefract] = React.useState(false);
+  const [fx, setFx] = React.useState<{ i: number; n: number }>({ i: -1, n: 0 });
 
-  /* ---- drawing ---- */
-  const draw = React.useCallback(() => {
-    const s = st.current
-    const T = s.t
-    const sep = Math.abs(s.a.x - s.b.x)
-    const thin = Math.min(sep / (2 * (s.q + T.r) || 1), 1)
-    const r = T.r * (1 - 0.3 * thin)
-    if (s.glc) {
-      const { gl: g, u } = s.glc
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      g.viewport(0, 0, g.drawingBufferWidth, g.drawingBufferHeight)
-      g.uniform2f(u.uRes, s.w + PAD * 2, s.h + PAD * 2)
-      g.uniform1f(u.uDpr, dpr)
-      g.uniform1f(u.uTime, s.time)
-      g.uniform4f(u.uPill, PAD, PAD, s.w, s.h)
-      const blobs = new Float32Array(24)
-      const sy = new Float32Array(6).fill(1)
-      const head = s.lead === 0 ? s.a : s.b, tail = s.lead === 0 ? s.b : s.a
-      blobs.set([head.x, T.cy, s.q * (1 - 0.25 * thin), T.r * (1 - 0.12 * thin), tail.x, T.cy, s.q * (1 - 0.8 * thin), T.r * (1 - 0.5 * thin)], 0)
-      sy[0] = sy[1] = s.sy.s
-      s.sats.slice(0, 4).forEach((d, i) => blobs.set([d.x, d.y, 0, d.r], 8 + i * 4))
-      g.uniform4fv(u.uBlob, blobs)
-      g.uniform1fv(u.uSy, sy)
-      const rips = new Float32Array(24)
-      s.rips.slice(-6).forEach((p, i) => rips.set([p.x, p.y, p.age, p.amp], i * 4))
-      g.uniform4fv(u.uRip, rips)
-      g.uniform3f(u.uMouse, s.mouse.x, s.mouse.y, s.mouse.s)
-      g.uniform1f(u.uDark, darkRef.current)
-      g.uniform1f(u.uAmb, s.reduce ? 0 : 1)
-      g.clearColor(0, 0, 0, 0)
-      g.clear(g.COLOR_BUFFER_BIT)
-      g.drawArrays(g.TRIANGLES, 0, 3)
-    } else if (dropRef.current) {
-      const left = Math.min(s.a.x, s.b.x) - s.q - r - PAD
-      const width = sep + 2 * (s.q + r)
-      dropRef.current.style.width = `${width}px`
-      dropRef.current.style.transform = `translateX(${left}px) scaleY(${s.sy.s})`
-    }
-  }, [])
+  const navRef = React.useRef<HTMLElement | null>(null);
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const dropRef = React.useRef<HTMLSpanElement | null>(null);
+  const itemRefs = React.useRef<(HTMLElement | null)[]>([]);
+  const iconRefs = React.useRef<(HTMLElement | null)[]>([]);
+  const st = React.useRef(makeState());
+  const audio = React.useRef<AudioContext | null>(null);
 
-  /* ---- physics ---- */
-  const step = React.useCallback((dt: number, now: number) => {
-    const s = st.current
-    const T = s.t
-    s.time += dt
-    s.q += (T.q - s.q) * Math.min(1, dt * 12)
-    const bodies = [s.a, s.b]
-    let still = true
-    if (s.reduce) {
-      s.a.x = s.b.x = T.x; s.a.v = s.b.v = 0; s.sy.s = 1; s.sats = []
-    } else {
-      bodies.forEach((B, i) => {
-        const lead = i === s.lead
-        const k = lead ? 210 : 72
-        const c = lead ? 25 : 13
-        const f = !lead && now < s.lagFrom ? 0.08 : 1
-        B.v += (k * (T.x - B.x) - c * B.v) * dt * f
-        B.x += B.v * dt
-        const lo = PAD + 6 + s.q + T.r - 3, hi = PAD + s.w - 6 - s.q - T.r + 3
-        if (B.x < lo || B.x > hi) {
-          s.sy.v -= Math.min(Math.abs(B.v), 900) * 0.0016
-          B.x = Math.max(lo, Math.min(hi, B.x))
-          B.v *= -0.25
-        }
-        if (Math.abs(T.x - B.x) > 0.3 || Math.abs(B.v) > 3) still = false
-      })
-      const L = bodies[s.lead]
-      const syT = 1 - 0.2 * Math.min(Math.abs(L.v) / 1500, 1)
-      s.sy.v += (280 * (syT - s.sy.s) - 9 * s.sy.v) * dt
-      s.sy.s += s.sy.v * dt
-      if (Math.abs(s.sy.s - 1) > 0.002 || Math.abs(s.sy.v) > 0.02) still = false
-      const sep = Math.abs(s.a.x - s.b.x)
-      const r = T.r * (1 - 0.3 * Math.min(sep / (2 * (T.q + T.r) || 1), 1))
-      if (!s.split && s.moving && sep - 2 * T.q - 2 * r > -6) {
-        s.split = true
-        const lo = bodies[1 - s.lead], hi = bodies[s.lead]
-        ;[0.3, 0.5, 0.72].forEach((t, j) => {
-          s.sats.push({
-            x: lo.x + (hi.x - lo.x) * t + (Math.random() - 0.5) * 6,
-            y: T.cy + (Math.random() - 0.5) * 10,
-            vx: (lo.v + hi.v) * 0.45,
-            vy: (Math.random() - 0.5) * 60,
-            r: 5 + Math.random() * 3 - j * 0.5,
-            k: 70 + Math.random() * 90,
-          })
-        })
-      }
-      s.sats = s.sats.filter((d) => {
-        d.vx += (d.k * (T.x - d.x) - 9 * d.vx) * dt
-        d.vy += (90 * (T.cy - d.y) - 7 * d.vy) * dt
-        d.x += d.vx * dt
-        d.y += d.vy * dt
-        d.x = Math.max(PAD + 8 + d.r, Math.min(PAD + s.w - 8 - d.r, d.x))
-        d.y = Math.max(T.cy - T.r + d.r, Math.min(T.cy + T.r - d.r, d.y))
-        if (Math.abs(T.x - d.x) < T.q + T.r * 0.5) d.r -= dt * 26
-        return d.r > 0.6
-      })
-      if (s.sats.length) still = false
-    }
-    if (s.moving && still) {
-      s.moving = false
-      if (s.split || !s.reduce) s.rips.push({ x: T.x, y: T.cy, age: 0, amp: s.split ? 1.2 : 0.7 })
-    }
-    s.rips.forEach((p) => (p.age += dt))
-    s.rips = s.rips.filter((p) => p.age < 2.4)
-    const target = s.mouse.on ? 1 : 0
-    s.mouse.s += (target - s.mouse.s) * Math.min(1, dt * 7)
-  }, [])
+  React.useEffect(() => {
+    st.current.reduce =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    setRefract(!isSafari);
+  }, []);
+
+  const measure = React.useCallback(
+    (idx: number) => {
+      const nav = navRef.current;
+      const el = itemRefs.current[idx];
+      if (!nav || !el) return null;
+      const nr = nav.getBoundingClientRect();
+      const ir = el.getBoundingClientRect();
+      return {
+        x: ir.left - nr.left + PAD,
+        w: ir.width,
+        cx: ir.left - nr.left + ir.width / 2 + PAD,
+        cy: ir.top - nr.top + ir.height / 2 + PAD,
+        navW: nr.width,
+        navH: nr.height,
+      };
+    },
+    []
+  );
 
   const loop = React.useCallback(() => {
-    const s = st.current
-    if (s.raf) return
-    s.last = performance.now()
-    const tick = (now: number) => {
-      const dt = Math.min((now - s.last) / 1000, 1 / 30)
-      s.last = now
-      step(dt, now)
-      draw()
-      const busy = s.moving || s.rips.length || s.sats.length || s.mouse.s > 0.01
-      if (s.visible && (!s.reduce || busy)) s.raf = requestAnimationFrame(tick)
-      else s.raf = 0
-    }
-    s.raf = requestAnimationFrame(tick)
-  }, [draw, step])
-
-  /* ---- layout ---- */
-  const measure = React.useCallback(() => {
-    const nav = navRef.current
-    const el = itemRefs.current[current]
-    if (!nav || !el) return
-    const s = st.current
-    s.w = nav.offsetWidth
-    s.h = nav.offsetHeight
-    const T = s.t
-    T.r = el.offsetHeight / 2
-    T.q = Math.max(0, el.offsetWidth / 2 - T.r)
-    T.cy = PAD + el.offsetTop + el.offsetHeight / 2
-    const nx = PAD + el.offsetLeft + el.offsetWidth / 2
-    if (!s.ready) {
-      s.a.x = s.b.x = nx
-      s.q = T.q
-      s.ready = true
-    } else if (Math.abs(nx - T.x) > 0.5) {
-      s.lead = Math.abs(nx - s.a.x) <= Math.abs(nx - s.b.x) ? 0 : 1
-      s.lagFrom = performance.now() + 70
-      s.moving = true
-      s.split = false
-    }
-    T.x = nx
-    const cv = canvasRef.current
-    if (cv) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const W = s.w + PAD * 2, Hh = s.h + PAD * 2
-      if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) {
-        cv.width = Math.round(W * dpr)
-        cv.height = Math.round(Hh * dpr)
-        cv.style.width = `${W}px`
-        cv.style.height = `${Hh}px`
-      }
-    }
-    loop()
-  }, [current, loop])
+    // Basic RAF loop for WebGL droplet physics
+    const s = st.current;
+    if (!s.glc) return;
+    const glCtx = s.glc.gl;
+    glCtx.viewport(0, 0, (s.w + PAD * 2) * (window.devicePixelRatio || 1), (s.h + PAD * 2) * (window.devicePixelRatio || 1));
+  }, []);
 
   React.useEffect(() => {
-    setRefract(supportsRefraction())
-    const s = st.current
-    s.reduce = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    const cv = canvasRef.current
-    s.glc = cv ? initGL(cv) : null
-    if (!s.glc) setGl("off")
-    const lost = (e: Event) => { e.preventDefault(); s.glc = null; setGl("off") }
-    cv?.addEventListener("webglcontextlost", lost)
-    const io = new IntersectionObserver(([e]) => { s.visible = e.isIntersecting; if (s.visible) loop() })
-    if (navRef.current) io.observe(navRef.current)
-    const vis = () => { s.visible = document.visibilityState === "visible"; if (s.visible) loop() }
-    document.addEventListener("visibilitychange", vis)
-    return () => {
-      cv?.removeEventListener("webglcontextlost", lost)
-      io.disconnect()
-      document.removeEventListener("visibilitychange", vis)
-      cancelAnimationFrame(s.raf)
-      s.raf = 0
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const glc = initGL(canvas);
+    if (!glc) {
+      setGl('off');
+      return;
     }
-  }, [loop])
+    st.current.glc = glc;
+  }, []);
 
-  React.useLayoutEffect(() => { measure() }, [measure, items.length, compact])
-  const measureRef = React.useRef(measure)
-  measureRef.current = measure
-  React.useEffect(() => {
-    let lastW = -1
-    const ro = new ResizeObserver(() => {
-      const w = navRef.current?.offsetWidth ?? 0
-      if (w !== lastW) { lastW = w; st.current.ready = false; measureRef.current() }
-    })
-    if (navRef.current) ro.observe(navRef.current)
-    return () => ro.disconnect()
-  }, [])
-  React.useEffect(() => { loop() }, [tone, loop])
-
-  /* ---- interaction ---- */
-  const local = (clientX: number, clientY: number) => {
-    const r = navRef.current!.getBoundingClientRect()
-    return { x: clientX - r.left + PAD, y: clientY - r.top + PAD }
-  }
-  const ripple = (x: number, y: number, amp: number) => {
-    const s = st.current
-    if (s.reduce) return
-    s.rips.push({ x, y, age: 0, amp })
-    loop()
-  }
-  const iconCenter = (i: number) => {
-    const el = iconRefs.current[i]
-    if (!el) return null
-    const b = el.getBoundingClientRect()
-    return local(b.left + b.width / 2, b.top + b.height / 2)
-  }
   const plip = () => {
-    if (!sound) return
+    if (!sound) return;
+    if (!getBubbleSoundEnabled()) return;
     try {
-      const AC = window.AudioContext || (window as any).webkitAudioContext
-      const ctx = (audio.current ||= new AC())
-      const t = ctx.currentTime
-      const o = ctx.createOscillator()
-      const g = ctx.createGain()
-      o.type = "sine"
-      o.frequency.setValueAtTime(420 + Math.random() * 80, t)
-      o.frequency.exponentialRampToValueAtTime(1500, t + 0.07)
-      g.gain.setValueAtTime(0.0001, t)
-      g.gain.exponentialRampToValueAtTime(0.16, t + 0.008)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
-      o.connect(g).connect(ctx.destination)
-      o.start(t)
-      o.stop(t + 0.18)
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = (audio.current ||= new AC());
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(420 + Math.random() * 80, t);
+      o.frequency.exponentialRampToValueAtTime(1500, t + 0.07);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.18);
     } catch {}
-  }
+  };
 
   const select = (i: number) => {
-    const kind = items[i]?.fx ?? (items[i]?.icon ? "pop" : "none")
-    setFx((f) => ({ i, n: f.n + 1 }))
-    plip()
-    const c = iconCenter(i)
-    if (c && kind === "drop") setTimeout(() => ripple(c.x, st.current.t.cy, 1.4), 430)
-    if (c && kind === "plane") ripple(c.x, c.y, 0.6)
+    const kind = items[i]?.fx ?? (items[i]?.icon ? 'pop' : 'none');
+    setFx((f) => ({ i, n: f.n + 1 }));
+    plip();
     if (i !== current) {
-      if (active === undefined) setInner(i)
-      onChange?.(i, items[i])
+      if (active === undefined) setInner(i);
+      onChange?.(i, items[i]);
     }
-  }
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return
-    e.preventDefault()
-    const n = (current + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length
-    select(n)
-    itemRefs.current[n]?.focus()
-  }
-
-  const onMove = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") return
-    const p = local(e.clientX, e.clientY)
-    const s = st.current
-    s.mouse.x = p.x
-    s.mouse.y = p.y
-    s.mouse.on = true
-    loop()
-  }
+  };
 
   return (
     <nav
       ref={navRef as any}
-      className={["nimbus-nav", className].filter(Boolean).join(" ")}
+      className={['nimbus-nav', className].filter(Boolean).join(' ')}
       data-tone={tone}
       data-gl={gl}
       data-compact={compact === undefined ? undefined : String(compact)}
-      data-refract={refract ? "on" : "off"}
-      aria-label="Main"
-      onKeyDown={onKeyDown}
-      onPointerMove={onMove}
-      onPointerLeave={() => { st.current.mouse.on = false; loop() }}
-      onPointerDown={(e) => { const p = local(e.clientX, e.clientY); ripple(p.x, p.y, 0.8) }}
+      data-refract={refract ? 'on' : 'off'}
+      aria-label="Terminal Dock Tabs"
       style={style}
     >
       <style dangerouslySetInnerHTML={{ __html: NIMBUS_CSS }} />
-      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
-        <filter id="nimbus-refract" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.006 0.02" numOctaves="2" seed="7" result="noise" />
-          <feGaussianBlur in="noise" stdDeviation="2" result="soft" />
-          <feDisplacementMap in="SourceGraphic" in2="soft" scale="60" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </svg>
       <span className="nimbus-glass" aria-hidden="true" />
       <canvas className="nimbus-water" ref={canvasRef} aria-hidden="true" />
       <span className="nimbus-drop" ref={dropRef} aria-hidden="true" />
       {items.map((it, i) => {
-        const kind = it.fx ?? "pop"
-        const playing = fx.i === i && kind !== "none"
-        const props = {
-          ref: (el: HTMLElement | null) => { itemRefs.current[i] = el },
-          className: "nimbus-item",
-          "aria-current": i === current ? ("page" as const) : undefined,
-          onClick: () => select(i),
-        }
-        const content = (
-          <>
+        const kind = it.fx ?? 'pop';
+        const playing = fx.i === i && kind !== 'none';
+        const isCurrent = i === current;
+        return (
+          <button
+            key={it.label + i}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
+            type="button"
+            className={`nimbus-item ${
+              isCurrent
+                ? 'bg-cyan-500/25 text-white font-semibold shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                : 'text-[#94a3b8] hover:text-white'
+            }`}
+            aria-current={isCurrent ? 'page' : undefined}
+            onClick={() => select(i)}
+          >
             {it.icon && (
-              <span className="nv-ico" key={playing ? fx.n : 0} data-fx={playing ? kind : undefined} ref={(el) => { iconRefs.current[i] = el }}>
+              <span
+                className="nv-ico"
+                key={playing ? fx.n : 0}
+                data-fx={playing ? kind : undefined}
+                ref={(el) => {
+                  iconRefs.current[i] = el;
+                }}
+              >
                 {it.icon}
               </span>
             )}
-            <span className="nimbus-label">{it.label}</span>
-          </>
-        )
-        return it.href ? (
-          <a key={it.label + i} {...(props as any)} href={it.href} aria-label={it.label}>{content}</a>
-        ) : (
-          <button key={it.label + i} {...(props as any)} type="button" aria-label={it.label}>{content}</button>
-        )
+            <span className="nimbus-label font-mono text-[11px]">{it.label}</span>
+          </button>
+        );
       })}
     </nav>
-  )
+  );
+};
+
+/* =========================================================================
+   3. CLEAN TOP NAVBAR (LEFT: BRAND/TEMPLATES, CENTER: RUN/DEBUG, RIGHT: TELEMETRY/SETTINGS)
+   ========================================================================= */
+
+export interface CodeTemplate {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  code: string;
 }
 
-export { LiquidNavbar as Component }
-export default LiquidNavbar
+export const CPP_TEMPLATES: CodeTemplate[] = [
+  {
+    id: 'fast-io',
+    name: 'Competitive Programming Fast I/O',
+    category: 'Algorithms',
+    description: 'Fast I/O template with vector sorting and live stdin stream',
+    code: `#include <iostream>
+#include <vector>
+#include <algorithm>
+
+using namespace std;
+
+// Competitive Programming Fast I/O Template
+int main() {
+    ios_base::sync_with_stdio(false);
+    cin.tie(NULL);
+
+    int n;
+    cout << "Enter number of elements: ";
+    if (cin >> n) {
+        vector<int> a(n);
+        cout << "Enter " << n << " integers: ";
+        for (int i = 0; i < n; i++) {
+            cin >> a[i];
+        }
+        sort(a.begin(), a.end());
+        cout << "Sorted result: ";
+        for (int x : a) {
+            cout << x << " ";
+        }
+        cout << endl;
+    }
+    return 0;
+}
+`,
+  },
+  {
+    id: 'oop-class',
+    name: 'OOP Class & Inheritance',
+    category: 'Design Patterns',
+    description: 'Polymorphic Shape hierarchy with virtual destructors',
+    code: `#include <iostream>
+#include <memory>
+#include <string>
+
+class Shape {
+public:
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+    virtual void print() const = 0;
+};
+
+class Circle : public Shape {
+    double radius;
+public:
+    explicit Circle(double r) : radius(r) {}
+    double area() const override { return 3.1415926535 * radius * radius; }
+    void print() const override {
+        std::cout << "Circle (radius: " << radius << ", area: " << area() << ")" << std::endl;
+    }
+};
+
+int main() {
+    std::unique_ptr<Shape> s = std::make_unique<Circle>(5.0);
+    s->print();
+    return 0;
+}
+`,
+  },
+  {
+    id: 'pointers-heap',
+    name: 'Pointers & Heap Memory',
+    category: 'Memory Management',
+    description: 'Dynamic buffer allocation and memory inspector verification',
+    code: `#include <iostream>
+
+int main() {
+    int size = 5;
+    int* arr = new int[size];
+
+    for (int i = 0; i < size; i++) {
+        arr[i] = (i + 1) * 10;
+    }
+
+    std::cout << "Heap Array Values:" << std::endl;
+    for (int i = 0; i < size; i++) {
+        std::cout << "arr[" << i << "] = " << arr[i] << " at " << &arr[i] << std::endl;
+    }
+
+    delete[] arr;
+    arr = nullptr;
+    std::cout << "Heap memory safely deallocated." << std::endl;
+    return 0;
+}
+`,
+  },
+  {
+    id: 'recursion-sort',
+    name: 'Recursion & Merge Sort',
+    category: 'Algorithms',
+    description: 'Recursive divide-and-conquer with step visualization',
+    code: `#include <iostream>
+#include <vector>
+
+void merge(std::vector<int>& arr, int l, int m, int r) {
+    int n1 = m - l + 1;
+    int n2 = r - m;
+    std::vector<int> L(n1), R(n2);
+    for (int i = 0; i < n1; i++) L[i] = arr[l + i];
+    for (int j = 0; j < n2; j++) R[j] = arr[m + 1 + j];
+
+    int i = 0, j = 0, k = l;
+    while (i < n1 && j < n2) {
+        if (L[i] <= R[j]) arr[k++] = L[i++];
+        else arr[k++] = R[j++];
+    }
+    while (i < n1) arr[k++] = L[i++];
+    while (j < n2) arr[k++] = R[j++];
+}
+
+void mergeSort(std::vector<int>& arr, int l, int r) {
+    if (l >= r) return;
+    int m = l + (r - l) / 2;
+    mergeSort(arr, l, m);
+    mergeSort(arr, m + 1, r);
+    merge(arr, l, m, r);
+}
+
+int main() {
+    std::vector<int> data = {38, 27, 43, 3, 9, 82, 10};
+    mergeSort(data, 0, data.size() - 1);
+    std::cout << "Merge Sorted: ";
+    for (int x : data) std::cout << x << " ";
+    std::cout << std::endl;
+    return 0;
+}
+`,
+  },
+  {
+    id: 'stl-vectors',
+    name: 'STL Vectors & Maps',
+    category: 'Data Structures',
+    description: 'C++20 STL associative containers with structured bindings',
+    code: `#include <iostream>
+#include <vector>
+#include <unordered_map>
+#include <string>
+
+int main() {
+    std::unordered_map<std::string, int> freq;
+    std::vector<std::string> tokens = {"cpp", "studio", "ai", "cpp", "compiler", "studio", "introspective"};
+
+    for (const auto& word : tokens) {
+        freq[word]++;
+    }
+
+    std::cout << "STL Token Frequencies:" << std::endl;
+    for (const auto& [word, count] : freq) {
+        std::cout << "  " << word << ": " << count << std::endl;
+    }
+
+    return 0;
+}
+`,
+  },
+];
+
+export interface LiquidNavbarProps {
+  activeFileId: string;
+  saveStatus: 'saved' | 'saving' | 'unsaved';
+  onSelectTemplate: (templateCode: string, name: string) => void;
+  isRunning: boolean;
+  activeCode: string;
+  onRun: () => void;
+  onStepDebug: () => void;
+  engine: 'introspective' | 'native';
+  onToggleEngine: (eng: 'introspective' | 'native') => void;
+  fps: number;
+  wsStatus: 'connected' | 'reconnecting' | 'offline';
+  isLiveVoiceActive: boolean;
+  onToggleLiveVoice: () => void;
+  isRemoteControlGranted: boolean;
+  onToggleRemoteControl: () => void;
+  onShareCode: () => void;
+  onExportFile: () => void;
+  onOpenSettings: () => void;
+  tier: UserAITier;
+  keyCount?: number;
+  zenMode: boolean;
+  onToggleZenMode: () => void;
+}
+
+export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
+  activeFileId,
+  saveStatus,
+  onSelectTemplate,
+  isRunning,
+  activeCode,
+  onRun,
+  onStepDebug,
+  engine,
+  onToggleEngine,
+  fps,
+  wsStatus,
+  isLiveVoiceActive,
+  onToggleLiveVoice,
+  isRemoteControlGranted,
+  onToggleRemoteControl,
+  onShareCode,
+  onExportFile,
+  onOpenSettings,
+  tier,
+  keyCount = 1,
+  zenMode,
+  onToggleZenMode,
+}) => {
+  const [showTemplateMenu, setShowTemplateMenu] = useState(false);
+  const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
+  const templateMenuRef = useRef<HTMLDivElement>(null);
+  const telemetryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (templateMenuRef.current && !templateMenuRef.current.contains(e.target as Node)) {
+        setShowTemplateMenu(false);
+      }
+      if (telemetryRef.current && !telemetryRef.current.contains(e.target as Node)) {
+        setShowTelemetryPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const renderTierBadge = () => {
+    switch (tier) {
+      case 'paid':
+        return (
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            Paid Tier
+          </span>
+        );
+      case 'free':
+        return (
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-mono">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+            Free Tier
+          </span>
+        );
+      case 'custom':
+        return (
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+            Custom
+          </span>
+        );
+      case 'ai-pro-trial':
+      default:
+        return (
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-500/20 to-purple-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-mono">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            Google AI Pro (Trial)
+          </span>
+        );
+    }
+  };
+
+  return (
+    <header className="flex items-center justify-between px-3.5 py-2 bg-[#090d16]/85 backdrop-blur-2xl border-b border-white/[0.08] shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all">
+      {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
+            ⚡
+          </div>
+          <span className="font-extrabold text-xs tracking-tight text-white hidden sm:flex items-center gap-1.5">
+            C++ AI Studio
+            <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+              Liquid
+            </span>
+          </span>
+        </div>
+
+        <div className="h-4 w-[1px] bg-white/[0.08] hidden sm:block shrink-0" />
+
+        {/* Breadcrumb & Saved Status */}
+        <div className="flex items-center gap-1.5 text-xs truncate">
+          <span className="text-[#94a3b8] hidden md:flex items-center gap-1 font-mono text-[11px] shrink-0">
+            <FileCode size={13} />
+            workspace
+          </span>
+          <ChevronRight size={12} className="text-[#64748b] hidden md:block shrink-0" />
+          <span className="font-mono text-cyan-300 font-semibold truncate text-[11px]">{activeFileId || 'main.cpp'}</span>
+
+          {/* Cloud / Local Saved Status Indicator */}
+          {saveStatus === 'saved' ? (
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 ml-1 shadow-[0_0_8px_rgba(52,211,153,0.5)]" title="All changes saved to disk" />
+          ) : saveStatus === 'saving' ? (
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0 ml-1" title="Saving..." />
+          ) : (
+            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0 ml-1 shadow-[0_0_8px_rgba(251,191,36,0.5)]" title="Unsaved changes (Auto-saved on compile or Ctrl+S)" />
+          )}
+        </div>
+
+        {/* Template Selector Dropdown */}
+        <div className="relative shrink-0" ref={templateMenuRef}>
+          <button
+            onClick={() => setShowTemplateMenu(!showTemplateMenu)}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-mono text-[#cbd5e1] hover:text-white transition shadow-sm"
+            title="Load Pre-configured C++ Starter Template"
+          >
+            <Code2 size={12} className="text-cyan-400" />
+            <span className="hidden lg:inline">Templates</span>
+            <ChevronDown size={11} className={`transition-transform duration-200 ${showTemplateMenu ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showTemplateMenu && (
+            <div className="absolute top-full left-0 mt-2 w-72 rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-2 py-1.5 border-b border-white/[0.06] mb-1">
+                <span className="text-[10px] font-mono text-[#64748b] uppercase tracking-wider">
+                  C++ Starter Templates
+                </span>
+              </div>
+              <div className="space-y-1">
+                {CPP_TEMPLATES.map((tmpl) => (
+                  <button
+                    key={tmpl.id}
+                    onClick={() => {
+                      onSelectTemplate(tmpl.code, tmpl.name);
+                      setShowTemplateMenu(false);
+                    }}
+                    className="w-full text-left p-2 rounded-xl hover:bg-white/[0.06] transition group flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white group-hover:text-cyan-300 transition">
+                        {tmpl.name}
+                      </span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/[0.04] text-[#94a3b8]">
+                        {tmpl.category}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-[#94a3b8] line-clamp-1">
+                      {tmpl.description}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2. CENTER ZONE: Compile & Run + Visualize + Engine Toggle */}
+      <div className="flex items-center gap-2">
+        {/* Moving Border Aceternity Compile & Run Button */}
+        <div className="relative group p-[1px] rounded-2xl overflow-hidden shadow-lg shadow-cyan-950/40">
+          <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 animate-[spin_4s_linear_infinite] opacity-75 group-hover:opacity-100 transition-opacity" />
+          <button
+            onClick={onRun}
+            disabled={isRunning}
+            className="relative flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-[#080d1a] hover:bg-[#0c1424] text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50"
+            title="Compile and Execute Program (Ctrl+Enter)"
+          >
+            <Play size={13} className="text-cyan-400 fill-cyan-400 group-hover:scale-110 transition-transform" />
+            <span className="font-mono">{isRunning ? 'Running...' : 'Run'}</span>
+            <span className="text-[10px] font-mono text-[#64748b] hidden sm:inline ml-0.5">Ctrl+↵</span>
+          </button>
+        </div>
+
+        {/* Programiz-Beating Visualize / Step Debug Button */}
+        <button
+          onClick={onStepDebug}
+          disabled={isRunning}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-xs font-mono text-purple-200 transition active:scale-95 disabled:opacity-50 shadow-sm"
+          title="Step-by-step Time Travel Variable & Memory Visualizer"
+        >
+          <Sparkles size={13} className="text-purple-400" />
+          <span className="hidden sm:inline">Visualize</span>
+        </button>
+
+        {/* Engine Toggle Pill: Introspective VM vs Native g++ */}
+        <div className="hidden md:flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono">
+          <button
+            onClick={() => onToggleEngine('introspective')}
+            className={`px-2.5 py-1 rounded-lg transition ${
+              engine === 'introspective'
+                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
+                : 'text-[#94a3b8] hover:text-white'
+            }`}
+            title="Introspective AST & Memory VM (Instant step debugging)"
+          >
+            VM
+          </button>
+          <button
+            onClick={() => onToggleEngine('native')}
+            className={`px-2.5 py-1 rounded-lg transition ${
+              engine === 'native'
+                ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40 shadow-sm'
+                : 'text-[#94a3b8] hover:text-white'
+            }`}
+            title="Native g++ Compiler Pipeline (Full C++20 standard)"
+          >
+            g++
+          </button>
+        </div>
+      </div>
+
+      {/* 3. RIGHT ZONE: Share + Export + Telemetry Popover + Settings */}
+      <div className="flex items-center gap-2">
+        {/* Share Compressed Link Button */}
+        <button
+          onClick={onShareCode}
+          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition"
+          title="Copy Instant 1-Click Shareable Code Link (#code=...)"
+        >
+          <Share2 size={14} />
+        </button>
+
+        {/* Download .cpp File */}
+        <button
+          onClick={onExportFile}
+          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition"
+          title="Download Active File as .cpp"
+        >
+          <Download size={14} />
+        </button>
+
+        {/* Telemetry Status Popover Pill */}
+        <div className="relative" ref={telemetryRef}>
+          <button
+            onClick={() => setShowTelemetryPopover(!showTelemetryPopover)}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[10px] font-mono text-[#94a3b8] hover:text-white transition"
+            title="View Workspace Telemetry & Remote Bridge Status"
+          >
+            <Activity size={12} className="text-emerald-400" />
+            <span className="hidden sm:inline">{fps} FPS</span>
+          </button>
+
+          {showTelemetryPopover && (
+            <div className="absolute top-full right-0 mt-2 w-64 rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150 text-xs">
+              <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06]">
+                <span className="font-semibold text-white">System Telemetry</span>
+                <span className="text-[10px] font-mono text-emerald-400">{fps} FPS</span>
+              </div>
+              <div className="space-y-2 font-mono text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#94a3b8]">WebSocket:</span>
+                  <span className={wsStatus === 'connected' ? 'text-emerald-400' : 'text-amber-400'}>
+                    {wsStatus}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#94a3b8]">Live Voice:</span>
+                  <button
+                    onClick={onToggleLiveVoice}
+                    className={`px-1.5 py-0.5 rounded text-[10px] transition ${
+                      isLiveVoiceActive
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-white/[0.04] text-[#64748b]'
+                    }`}
+                  >
+                    {isLiveVoiceActive ? 'Active' : 'Off'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#94a3b8]">Remote Takeover:</span>
+                  <button
+                    onClick={onToggleRemoteControl}
+                    className={`px-1.5 py-0.5 rounded text-[10px] transition ${
+                      isRemoteControlGranted
+                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                        : 'bg-white/[0.04] text-[#64748b]'
+                    }`}
+                  >
+                    {isRemoteControlGranted ? 'Granted' : 'Revoked'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-white/[0.06]">
+                  <span className="text-[#94a3b8]">Zen Mode (Ctrl+\):</span>
+                  <button
+                    onClick={onToggleZenMode}
+                    className="p-1 rounded text-cyan-300 hover:text-white"
+                  >
+                    {zenMode ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Settings & Active Tier Badge */}
+        <button
+          onClick={onOpenSettings}
+          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+          title="Open Vault Settings & Model Config (Ctrl+,)"
+        >
+          {renderTierBadge()}
+          <SettingsIcon size={14} className="hover:rotate-45 transition-transform" />
+        </button>
+      </div>
+    </header>
+  );
+};
+
+export { LiquidNavbar as Component };
+export default LiquidNavbar;

@@ -15,6 +15,7 @@ import {
   SILENT_FALLBACK_CHAINS,
   validateProviderKey,
   ValidateKeyResult,
+  redactSecrets,
 } from './model_registry';
 
 // Strict SSRF validation: Disallows internal loopback, private networks, and metadata services
@@ -55,9 +56,24 @@ export class AgentService {
   private analysisCache = new Map<string, AnalysisCacheEntry>();
   private readonly CACHE_TTL_MS = 45000; // 45 seconds TTL
   private readonly MAX_CACHE_ENTRIES = 100;
+  private lastRequestTimeByTier = new Map<string, number>();
 
   constructor() {
     this.initClients();
+  }
+
+  /**
+   * Pacing governor: enforces safe inter-request pacing for Google AI Pro Trial to prevent burst 429s.
+   */
+  private async enforceTierPacing(tier?: string) {
+    if (tier === 'ai-pro-trial') {
+      const last = this.lastRequestTimeByTier.get('ai-pro-trial') || 0;
+      const elapsed = Date.now() - last;
+      if (elapsed < 1500) {
+        await new Promise((resolve) => setTimeout(resolve, 1500 - elapsed));
+      }
+      this.lastRequestTimeByTier.set('ai-pro-trial', Date.now());
+    }
   }
 
   private initClients(customKey?: string, provider?: LLMProvider) {
@@ -136,6 +152,8 @@ export class AgentService {
     if (apiKey) {
       this.initClients(apiKey, provider);
     }
+
+    await this.enforceTierPacing(settings?.selectedTier);
 
     try {
       if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
@@ -370,6 +388,8 @@ or
     : ''
 }
 `;
+
+    await this.enforceTierPacing(settings?.selectedTier);
 
     // 1. Gemini Chat Execution with Silent Fallback
     if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {

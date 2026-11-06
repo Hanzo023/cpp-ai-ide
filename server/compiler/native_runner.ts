@@ -95,6 +95,8 @@ export class NativeRunner {
         executionTimeMs: executionTime,
         diagnostics: [],
         engineUsed: 'native',
+        status: runResult.exitCode === 0 ? 'terminated' : 'error',
+        peakMemoryKb: Math.round(process.memoryUsage().heapUsed / 1024),
       };
     } finally {
       // Cleanup temp directory

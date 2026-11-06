@@ -14,7 +14,7 @@ import { VirtualMachine } from './compiler/vm';
 import { NativeRunner } from './compiler/native_runner';
 import { WorkspaceService } from './workspace/workspace_service';
 import { AgentService } from './agent/agent_service';
-import { ACTIVE_MODEL_REGISTRY } from './agent/model_registry';
+import { ACTIVE_MODEL_REGISTRY, redactSecrets } from './agent/model_registry';
 import { ExecutionResult, CompilerDiagnostic } from '../src/types';
 
 dotenv.config();
@@ -27,6 +27,25 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 const server = http.createServer(app);
+
+// Interactive VM Session Management for std::cin step execution
+interface VmSession {
+  vm: VirtualMachine;
+  startTime: number;
+  diagnostics: CompilerDiagnostic[];
+  lastActive: number;
+}
+const vmSessions = new Map<string, VmSession>();
+
+// Auto-clean stale VM sessions every 60s
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, session] of vmSessions.entries()) {
+    if (now - session.lastActive > 300000) {
+      vmSessions.delete(id);
+    }
+  }
+}, 60000);
 
 // Dual WebSocket Servers: one for compiler watch, one for reverse local machine bridge
 const wssWatch = new WebSocketServer({ noServer: true });
@@ -150,36 +169,106 @@ app.post('/api/run', async (req, res) => {
 
   const vm = new VirtualMachine(ast, stdinInput);
   const memorySnapshot = vm.run();
+  const peakMemoryKb = Math.round(process.memoryUsage().heapUsed / 1024);
+
+  // If VM is waiting for live stdin input (std::cin or getline)
+  if (memorySnapshot.status === 'waiting_for_input') {
+    const sessionId = crypto.randomUUID();
+    vmSessions.set(sessionId, {
+      vm,
+      startTime,
+      diagnostics: allDiagnostics,
+      lastActive: Date.now(),
+    });
+
+    return res.json({
+      stdout: memorySnapshot.stdout,
+      stderr: '',
+      exitCode: 0,
+      executionTimeMs: Date.now() - startTime,
+      diagnostics: allDiagnostics,
+      memorySnapshot,
+      engineUsed: 'introspective',
+      sessionId,
+      status: 'waiting_for_input',
+      executionSteps: memorySnapshot.executionSteps,
+      peakMemoryKb,
+    } as ExecutionResult);
+  }
 
   const result: ExecutionResult = {
     stdout: memorySnapshot.stdout,
-    stderr: memorySnapshot.errorMessage ? `Runtime Error: ${memorySnapshot.errorMessage}` : '',
+    stderr: memorySnapshot.errorMessage ? `Runtime Error: ${redactSecrets(memorySnapshot.errorMessage)}` : '',
     exitCode: memorySnapshot.errorMessage ? 1 : 0,
     executionTimeMs: Date.now() - startTime,
     diagnostics: allDiagnostics,
     memorySnapshot,
     engineUsed: 'introspective',
+    status: memorySnapshot.status,
+    executionSteps: memorySnapshot.executionSteps,
+    peakMemoryKb,
   };
 
   res.json(result);
 });
 
-// AI Agent Code Anomaly Analysis (Supports x-ai-provider, x-ai-api-key, and x-ai-endpoint headers)
+// Interactive Live std::cin Input Feed Endpoint
+app.post('/api/run/input', async (req, res) => {
+  const { sessionId, input = '' } = req.body;
+  if (!sessionId || !vmSessions.has(sessionId)) {
+    return res.status(404).json({ error: 'Interactive execution session expired or not found' });
+  }
+
+  const session = vmSessions.get(sessionId)!;
+  session.lastActive = Date.now();
+  const memorySnapshot = session.vm.resumeWithInput(input);
+  const peakMemoryKb = Math.round(process.memoryUsage().heapUsed / 1024);
+
+  const isDone = memorySnapshot.status === 'terminated' || memorySnapshot.status === 'error';
+  if (isDone) {
+    vmSessions.delete(sessionId);
+  }
+
+  const result: ExecutionResult = {
+    stdout: memorySnapshot.stdout,
+    stderr: memorySnapshot.errorMessage ? `Runtime Error: ${redactSecrets(memorySnapshot.errorMessage)}` : '',
+    exitCode: memorySnapshot.errorMessage ? 1 : 0,
+    executionTimeMs: Date.now() - session.startTime,
+    diagnostics: session.diagnostics,
+    memorySnapshot,
+    engineUsed: 'introspective',
+    sessionId: isDone ? undefined : sessionId,
+    status: memorySnapshot.status,
+    executionSteps: memorySnapshot.executionSteps,
+    peakMemoryKb,
+  };
+
+  res.json(result);
+});
+
+// AI Agent Code Anomaly Analysis (Supports x-user-api-key, x-user-endpoint, x-user-tier-override)
 app.post('/api/agent/analyze', async (req, res) => {
   const { code, diagnostics = [], astSummary = '', settings = {} } = req.body;
 
-  const headerProvider = req.headers['x-ai-provider'] as string;
-  const headerApiKey = req.headers['x-ai-api-key'] as string;
-  const headerEndpoint = req.headers['x-ai-endpoint'] as string;
+  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
+  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
+  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
+  const headerTierOverride = req.headers['x-user-tier-override'] as any;
 
   const mergedSettings = {
     ...settings,
     provider: headerProvider || settings.provider,
     apiKey: headerApiKey || settings.apiKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
+    selectedTier: headerTierOverride || settings.selectedTier,
   };
 
-  const reports = await agentService.analyzeCode(code, diagnostics, astSummary, mergedSettings);
+  const rawReports = await agentService.analyzeCode(code, diagnostics, astSummary, mergedSettings);
+  const reports = rawReports.map((r) => ({
+    ...r,
+    explanation: redactSecrets(r.explanation),
+    suggestion: redactSecrets(r.suggestion),
+  }));
   res.json({ reports });
 });
 
@@ -187,15 +276,17 @@ app.post('/api/agent/analyze', async (req, res) => {
 app.post('/api/agent/chat', async (req, res) => {
   const { messages = [], code = '', diagnostics = [], settings = {}, attachments = [] } = req.body;
 
-  const headerProvider = req.headers['x-ai-provider'] as string;
-  const headerApiKey = req.headers['x-ai-api-key'] as string;
-  const headerEndpoint = req.headers['x-ai-endpoint'] as string;
+  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
+  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
+  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
+  const headerTierOverride = req.headers['x-user-tier-override'] as any;
 
   const mergedSettings = {
     ...settings,
     provider: headerProvider || settings.provider,
     apiKey: headerApiKey || settings.apiKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
+    selectedTier: headerTierOverride || settings.selectedTier,
   };
 
   const { reply, toolAction } = await agentService.chat(
@@ -205,7 +296,7 @@ app.post('/api/agent/chat', async (req, res) => {
     mergedSettings,
     attachments
   );
-  res.json({ reply, toolAction });
+  res.json({ reply: redactSecrets(reply), toolAction });
 });
 
 // Dynamic AI Model Discovery & Validation

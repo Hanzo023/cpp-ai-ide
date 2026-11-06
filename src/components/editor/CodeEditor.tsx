@@ -1,7 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Editor, { Monaco, loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
-import { CompilerDiagnostic, AIBugReport } from '../../types';
+import { Sparkles, Zap, AlertTriangle, FolderDown } from 'lucide-react';
+import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
+import { parseDropEvent } from '../../utils/fileSystem';
 
 loader.config({ monaco });
 
@@ -10,9 +12,13 @@ interface CodeEditorProps {
   onChange: (value: string) => void;
   onSave?: () => void;
   onRun?: () => void;
+  onFilesDropped?: (files: ProjectFile[]) => void;
   diagnostics: CompilerDiagnostic[];
   activeBugReport?: AIBugReport | null;
   activeLine?: number | null; // For step debugger or AST highlight
+  activeVariableChanges?: VariableChange[];
+  activeExplanation?: string;
+  onExplainWithAI?: (errorText: string, line?: number) => void;
   readOnly?: boolean;
 }
 
@@ -21,14 +27,22 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   onChange,
   onSave,
   onRun,
+  onFilesDropped,
   diagnostics,
   activeBugReport,
   activeLine,
+  activeVariableChanges,
+  activeExplanation,
+  onExplainWithAI,
   readOnly = false,
 }) => {
   const monacoRef = useRef<Monaco | null>(null);
   const editorRef = useRef<any>(null);
   const decorationsRef = useRef<string[]>([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const dragCounterRef = useRef(0);
+
+  const firstError = diagnostics.find((d) => d.severity === 'error');
 
   const handleEditorDidMount = (editor: any, m: Monaco) => {
     editorRef.current = editor;
@@ -110,7 +124,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         range: new m.Range(activeLine, 1, activeLine, 1),
         options: {
           isWholeLine: true,
-          className: 'bg-ide-accent/20 border-l-4 border-ide-accent',
+          className: 'bg-cyan-500/25 border-l-4 border-cyan-400',
         },
       });
       editor.revealLineInCenter(activeLine);
@@ -139,8 +153,108 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     decorationsRef.current = editor.deltaDecorations(decorationsRef.current, newDecorations);
   }, [activeLine, activeBugReport]);
 
+  // Drag and drop handlers for code editor
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      setIsDraggingOver(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current -= 1;
+    if (dragCounterRef.current <= 0) {
+      setIsDraggingOver(false);
+      dragCounterRef.current = 0;
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDraggingOver) {
+      setIsDraggingOver(true);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    dragCounterRef.current = 0;
+
+    if (onFilesDropped) {
+      const droppedFiles = await parseDropEvent(e.dataTransfer);
+      if (droppedFiles.length > 0) {
+        onFilesDropped(droppedFiles);
+      }
+    }
+  };
+
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#090d16] flex flex-col">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      className="relative w-full h-full overflow-hidden bg-[#090d16] flex flex-col"
+    >
+      {/* Drag & Drop Glowing Glass Overlay */}
+      {isDraggingOver && (
+        <div className="absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#090d16]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-[0_0_50px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-14 h-14 rounded-2xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.4)] animate-bounce">
+            <FolderDown size={28} />
+          </div>
+          <div className="text-center px-4">
+            <span className="text-sm font-bold text-white block">Drop C/C++ Files or Folder to Open</span>
+            <span className="text-xs text-cyan-300/80 font-mono mt-1 block">
+              Supports .cpp, .h, .hpp, .c, .txt, .json
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Live Variable Change Floating Badge during Step Debugging */}
+      {activeLine && activeVariableChanges && activeVariableChanges.length > 0 && (
+        <div className="absolute top-3 right-5 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#090d16]/90 border border-cyan-400/50 backdrop-blur-xl shadow-2xl animate-in fade-in">
+          <Zap size={13} className="text-cyan-400 animate-pulse" />
+          <span className="text-xs font-mono font-bold text-cyan-200">
+            L{activeLine}:{' '}
+            {activeVariableChanges
+              .map((c) => `${c.name}: ${String(c.oldValue ?? 'init')} → ${String(c.newValue)}`)
+              .join(' | ')}
+          </span>
+          {activeExplanation && (
+            <span className="text-[11px] font-sans text-[#94a3b8] border-l border-white/[0.1] pl-2 ml-1 hidden md:inline">
+              {activeExplanation}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Inline 1-Click "Explain & Fix with AI" on Compiler Diagnostic Error */}
+      {firstError && onExplainWithAI && !activeLine && (
+        <div className="absolute bottom-3 right-5 z-20 flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-red-950/90 border border-red-500/50 backdrop-blur-xl shadow-2xl animate-in slide-in-from-bottom-2">
+          <div className="flex items-center gap-1.5 text-xs text-red-200 font-mono truncate max-w-sm">
+            <AlertTriangle size={13} className="text-red-400 flex-shrink-0" />
+            <span className="truncate">
+              Line {firstError.line}: {firstError.message}
+            </span>
+          </div>
+          <button
+            onClick={() => onExplainWithAI(firstError.message, firstError.line)}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-md shadow-purple-950/40 active:scale-95 flex-shrink-0"
+          >
+            <Sparkles size={12} className="text-cyan-300" />
+            <span>Explain &amp; Fix with AI</span>
+          </button>
+        </div>
+      )}
+
       <Editor
         height="100%"
         defaultLanguage="cpp"
@@ -150,7 +264,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         onMount={handleEditorDidMount}
         options={{
           readOnly,
-          minimap: { enabled: true, maxColumn: 80, scale: 0.75 },
+          minimap: { enabled: false },
           fontSize: 14,
           fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
           fontLigatures: true,

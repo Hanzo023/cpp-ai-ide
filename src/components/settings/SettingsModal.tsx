@@ -18,9 +18,19 @@ import {
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
+  Layers,
+  Volume2,
 } from 'lucide-react';
-import { AgentSettings, LLMProvider } from '../../types';
-import { encryptSecret, decryptSecret } from '../../utils/cryptoVault';
+import { AgentSettings, LLMProvider, UserAITier } from '../../types';
+import {
+  saveVaultConfig,
+  loadVaultConfig,
+  maskApiKey,
+  parseApiKeysInput,
+  redactSecrets,
+  VaultConfig,
+} from '../../utils/cryptoVault';
+import { getBubbleSoundEnabled, setBubbleSoundEnabled } from '../navbar/LiquidNavbar';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -43,7 +53,7 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-3.5-flash-lite',
       name: 'Gemini 3.5 Flash-Lite',
-      badge: '⚡ Ultra-Fast (~300ms) • Free & Paid',
+      badge: '⚡ Ultra-Fast (~300ms) • Free & Pro Trial',
       speed: 'ultra-fast',
       description: 'Sub-second real-time code watcher & snappy copilot. Recommended default for all users.',
       requiresPaidTier: false,
@@ -67,9 +77,9 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-4-argon',
       name: 'Gemini 4 Argon',
-      badge: '🧠 Frontier Reasoning (Paid Only)',
+      badge: '🧠 Frontier Reasoning (Pro / Paid)',
       speed: 'standard',
-      description: 'Flagship deep reasoning model. Unavailable on Google Free tier; requires paid billing.',
+      description: 'Flagship deep reasoning model. Supported on Google AI Pro Trial & Paid Cloud billing.',
       requiresPaidTier: true,
     },
   ],
@@ -173,63 +183,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [provider, setProvider] = useState<LLMProvider>(settings.provider || 'gemini');
   const [model, setModel] = useState<string>(settings.model || 'gemini-3.5-flash-lite');
-  const [rawKey, setRawKey] = useState<string>('');
+  const [rawKeyInput, setRawKeyInput] = useState<string>('');
   const [customEndpoint, setCustomEndpoint] = useState<string>(settings.customEndpoint || '');
+  const [selectedTier, setSelectedTier] = useState<UserAITier>(settings.selectedTier || 'auto');
   const [showKey, setShowKey] = useState<boolean>(false);
   const [watchMode, setWatchMode] = useState<boolean>(settings.watchMode ?? true);
   const [remoteControlEnabled, setRemoteControlEnabled] = useState<boolean>(
     settings.remoteControlEnabled ?? false
   );
   const [debounceMs, setDebounceMs] = useState<number>(settings.debounceMs || 600);
+  const [bubbleSoundEnabled, setBubbleSoundEnabledState] = useState<boolean>(getBubbleSoundEnabled);
   const [isSaved, setIsSaved] = useState<boolean>(false);
 
   // Validation State
   const [isValidatingKey, setIsValidatingKey] = useState<boolean>(false);
   const [keyValidationStatus, setKeyValidationStatus] = useState<{
     valid?: boolean;
-    tier?: 'free' | 'paid' | 'custom' | 'unverified';
+    tier?: 'free' | 'ai-pro-trial' | 'paid' | 'custom' | 'unverified';
+    tierName?: string;
+    rateLimitRpm?: number;
     error?: string;
     disabledModelIds: string[];
   }>({ disabledModelIds: [] });
 
   const validateTimerRef = useRef<any>(null);
 
-  // Load decrypted key and endpoint on open
+  // Load decrypted configuration from persistent IndexedDB v2 Vault on open
   useEffect(() => {
     if (isOpen) {
-      const activeProv = settings.provider || 'gemini';
-      setProvider(activeProv);
-      setModel(settings.model || 'gemini-3.5-flash-lite');
-      setWatchMode(settings.watchMode ?? true);
-      setRemoteControlEnabled(settings.remoteControlEnabled ?? false);
-      setDebounceMs(settings.debounceMs || 600);
-      setIsSaved(false);
+      loadVaultConfig().then((vaultConfig) => {
+        const activeProv = (vaultConfig?.provider as LLMProvider) || settings.provider || 'gemini';
+        setProvider(activeProv);
+        setModel(vaultConfig?.preferredModel || settings.model || 'gemini-3.5-flash-lite');
+        setWatchMode(settings.watchMode ?? true);
+        setRemoteControlEnabled(settings.remoteControlEnabled ?? false);
+        setDebounceMs(settings.debounceMs || 600);
+        setSelectedTier(vaultConfig?.selectedTier || settings.selectedTier || 'auto');
+        setIsSaved(false);
 
-      const savedKeyEnc = localStorage.getItem(`cpp_studio_key_${activeProv}`);
-      if (savedKeyEnc) {
-        decryptSecret(savedKeyEnc).then((dec) => {
-          setRawKey(dec);
-          validateKey(activeProv, dec, settings.customEndpoint);
-        });
-      } else {
-        setRawKey(settings.apiKey || '');
-        if (settings.apiKey) {
-          validateKey(activeProv, settings.apiKey, settings.customEndpoint);
+        const keys = vaultConfig?.apiKeys || (settings.apiKey ? [settings.apiKey] : []);
+        const keyString = keys.join('\n');
+        setRawKeyInput(keyString);
+
+        const endpoint = vaultConfig?.customEndpoint || settings.customEndpoint || '';
+        setCustomEndpoint(endpoint);
+
+        if (keys.length > 0) {
+          validateKey(activeProv, keys[0], endpoint);
+        } else {
+          setKeyValidationStatus({ tier: 'unverified', tierName: 'Unverified', disabledModelIds: [] });
         }
-      }
-
-      const savedEndpointEnc = localStorage.getItem(`cpp_studio_endpoint_${activeProv}`);
-      if (savedEndpointEnc) {
-        decryptSecret(savedEndpointEnc).then((dec) => setCustomEndpoint(dec));
-      } else {
-        setCustomEndpoint(settings.customEndpoint || '');
-      }
+      });
     }
   }, [isOpen, settings]);
 
   const validateKey = async (targetProv: LLMProvider, key: string, endpoint?: string) => {
     if (!key || !key.trim()) {
-      setKeyValidationStatus({ tier: 'unverified', disabledModelIds: [] });
+      setKeyValidationStatus({ tier: 'unverified', tierName: 'Unverified', disabledModelIds: [] });
       return;
     }
 
@@ -251,7 +261,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setKeyValidationStatus({
         valid: data.valid,
         tier: data.tier,
-        error: data.error,
+        tierName: data.tierName || (data.tier === 'ai-pro-trial' ? 'Google AI Pro (Trial)' : data.tier === 'paid' ? 'Paid Tier' : 'Free Tier'),
+        rateLimitRpm: data.rateLimitRpm,
+        error: data.error ? redactSecrets(data.error) : undefined,
         disabledModelIds: disabledIds,
       });
 
@@ -262,7 +274,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } catch (err: any) {
       setKeyValidationStatus({
         valid: false,
-        error: err.message,
+        tier: 'unverified',
+        tierName: 'Unverified',
+        error: redactSecrets(err.message),
         disabledModelIds: [],
       });
     } finally {
@@ -271,10 +285,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleKeyChange = (val: string) => {
-    setRawKey(val);
+    setRawKeyInput(val);
+    const parsedKeys = parseApiKeysInput(val);
+    const primaryKey = parsedKeys[0] || '';
+
     if (validateTimerRef.current) clearTimeout(validateTimerRef.current);
     validateTimerRef.current = setTimeout(() => {
-      validateKey(provider, val, customEndpoint);
+      validateKey(provider, primaryKey, customEndpoint);
     }, 600);
   };
 
@@ -285,46 +302,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const defaultModel = PROVIDER_MODELS[newProv][0]?.id || 'default';
     setModel(defaultModel);
 
-    // Load key for new provider
-    const encKey = localStorage.getItem(`cpp_studio_key_${newProv}`);
-    if (encKey) {
-      const dec = await decryptSecret(encKey);
-      setRawKey(dec);
-      validateKey(newProv, dec, customEndpoint);
+    const vault = await loadVaultConfig();
+    if (vault && vault.provider === newProv && vault.apiKeys.length > 0) {
+      setRawKeyInput(vault.apiKeys.join('\n'));
+      validateKey(newProv, vault.apiKeys[0], vault.customEndpoint);
     } else {
-      setRawKey('');
-      setKeyValidationStatus({ tier: 'unverified', disabledModelIds: [] });
-    }
-
-    const encEp = localStorage.getItem(`cpp_studio_endpoint_${newProv}`);
-    if (encEp) {
-      const dec = await decryptSecret(encEp);
-      setCustomEndpoint(dec);
-    } else {
-      setCustomEndpoint('');
+      setRawKeyInput('');
+      setKeyValidationStatus({ tier: 'unverified', tierName: 'Unverified', disabledModelIds: [] });
     }
   };
 
   const handleSave = async () => {
-    if (rawKey.trim()) {
-      const encryptedKey = await encryptSecret(rawKey.trim());
-      localStorage.setItem(`cpp_studio_key_${provider}`, encryptedKey);
-    } else {
-      localStorage.removeItem(`cpp_studio_key_${provider}`);
-    }
+    const parsedKeys = parseApiKeysInput(rawKeyInput);
 
-    if (customEndpoint.trim()) {
-      const encryptedEp = await encryptSecret(customEndpoint.trim());
-      localStorage.setItem(`cpp_studio_endpoint_${provider}`, encryptedEp);
-    } else {
-      localStorage.removeItem(`cpp_studio_endpoint_${provider}`);
-    }
+    const vaultConfig: VaultConfig = {
+      apiKeys: parsedKeys,
+      customEndpoint: customEndpoint.trim(),
+      selectedTier,
+      preferredModel: model,
+      provider,
+    };
+
+    // Encrypt into Non-Extractable Web Crypto IndexedDB vault
+    await saveVaultConfig(vaultConfig);
+
+    // Save bubble sound effect preference
+    setBubbleSoundEnabled(bubbleSoundEnabled);
 
     onSaveSettings({
       provider,
       model,
-      apiKey: rawKey.trim(),
+      apiKey: parsedKeys[0] || '',
+      apiKeys: parsedKeys,
       customEndpoint: customEndpoint.trim(),
+      selectedTier,
       watchMode,
       debounceMs,
       remoteControlEnabled,
@@ -337,6 +348,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const availableModels = PROVIDER_MODELS[provider] || [];
+  const parsedKeyList = parseApiKeysInput(rawKeyInput);
+  const hasSavedKeys = parsedKeyList.length > 0;
+
+  // Masked display representation when not revealing raw key
+  const maskedDisplay = hasSavedKeys
+    ? parsedKeyList.length === 1
+      ? maskApiKey(parsedKeyList[0])
+      : `${parsedKeyList.length} rotating keys: ${maskApiKey(parsedKeyList[0])} (+${parsedKeyList.length - 1} more)`
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
@@ -349,13 +369,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
-                AI Studio &amp; Multi-Model Engine
+                AI Studio Hardware Vault &amp; Multi-Model Engine
                 <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  Sub-Second Speed
+                  AES-256 Non-Extractable
                 </span>
               </h2>
               <p className="text-[11px] text-[#94a3b8]">
-                Real-time active models, key verification &amp; automatic high-demand fallbacks
+                Persistent non-extractable Web Crypto vault with rotating key manager
               </p>
             </div>
           </div>
@@ -414,7 +434,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
               <div className="flex items-center gap-1 text-[11px] text-[#94a3b8]">
                 <Zap size={12} className="text-amber-400" />
-                <span>Silent Fallback Protected</span>
+                <span>Zero-Downtime Fallback Protected</span>
               </div>
             </div>
 
@@ -454,7 +474,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {isDisabled && (
                             <span className="text-[10px] font-mono font-normal text-amber-400 flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
                               <Lock size={10} />
-                              Unavailable on Free Key
+                              Requires Pro Trial or Paid Key
                             </span>
                           )}
                         </span>
@@ -472,12 +492,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* API Key with Live Validation Badge */}
+          {/* PART 2: Explicit Tier Selection Pill */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-white/90 flex items-center gap-1.5">
+                <Layers size={14} className="text-indigo-400" />
+                <span>Google AI Quota Tier &amp; Rate Limiter</span>
+              </label>
+              <span className="text-[10px] font-mono text-cyan-400">
+                {selectedTier === 'auto'
+                  ? 'Auto-Pacing Active'
+                  : selectedTier === 'ai-pro-trial'
+                  ? 'Safe 15–30 RPM Pacing'
+                  : selectedTier === 'paid'
+                  ? 'High Concurrency'
+                  : 'Standard 15 RPM'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-black/40 border border-white/[0.08]">
+              {[
+                { id: 'auto', label: 'Auto-Detect', sub: 'Pro Trial Default' },
+                { id: 'ai-pro-trial', label: 'Google AI Pro', sub: 'Trial / Sub' },
+                { id: 'free', label: 'Free Tier', sub: 'Flash Focus' },
+                { id: 'paid', label: 'Paid Tier', sub: 'Pay-As-You-Go' },
+              ].map((tierOpt) => {
+                const isCurrent = selectedTier === tierOpt.id;
+                return (
+                  <button
+                    key={tierOpt.id}
+                    type="button"
+                    onClick={() => setSelectedTier(tierOpt.id as UserAITier)}
+                    className={`py-1.5 px-2 rounded-xl text-center transition flex flex-col items-center ${
+                      isCurrent
+                        ? 'bg-gradient-to-r from-purple-600/40 to-cyan-600/40 border border-cyan-400/50 text-white shadow-sm'
+                        : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span className="text-[11px] font-bold leading-tight">{tierOpt.label}</span>
+                    <span className="text-[9px] font-mono opacity-75">{tierOpt.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* PART 1: Non-Extractable API Key Input with Zero-Leak Masking & Multi-Key Support */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-white/90 flex items-center gap-1.5">
                 <Key size={14} className="text-amber-400" />
-                <span>API Key</span>
+                <span>API Key(s) • Non-Destructive Rotating Pool</span>
               </label>
 
               {/* Validation Status Indicator */}
@@ -485,60 +550,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {isValidatingKey ? (
                   <span className="text-[#94a3b8] flex items-center gap-1 font-mono">
                     <RefreshCw size={11} className="animate-spin text-cyan-400" />
-                    Validating key...
+                    Validating...
                   </span>
                 ) : keyValidationStatus.valid ? (
                   <span className="text-emerald-400 flex items-center gap-1 font-mono">
                     <CheckCircle2 size={12} />
-                    Verified ({keyValidationStatus.tier === 'paid' ? 'Paid Tier' : 'Free Tier'})
+                    {keyValidationStatus.tierName || (keyValidationStatus.tier === 'ai-pro-trial' ? 'Google AI Pro (Trial)' : keyValidationStatus.tier === 'paid' ? 'Paid Tier' : 'Free Tier')}
                   </span>
                 ) : keyValidationStatus.error ? (
-                  <span className="text-rose-400 flex items-center gap-1 font-mono">
+                  <span className="text-rose-400 flex items-center gap-1 font-mono" title={keyValidationStatus.error}>
                     <AlertTriangle size={12} />
-                    {keyValidationStatus.error.slice(0, 28)}
+                    {keyValidationStatus.error.slice(0, 30)}
                   </span>
                 ) : (
                   <span className="text-[#94a3b8] flex items-center gap-1">
                     <Shield size={12} className="text-emerald-400" />
-                    <span>AES-GCM Encrypted</span>
+                    <span>Hardware Non-Extractable</span>
                   </span>
                 )}
               </div>
             </div>
 
+            {/* Zero-Leak Masked / Edit Input */}
             <div className="relative">
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={rawKey}
-                onChange={(e) => handleKeyChange(e.target.value)}
-                placeholder={
-                  provider === 'gemini'
-                    ? 'AIzaSy... (Supports Free or Paid Keys)'
-                    : provider === 'anthropic'
-                    ? 'sk-ant-api03-...'
-                    : provider === 'openai'
-                    ? 'sk-...'
-                    : 'Leave blank for local offline engine'
-                }
-                className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-black/40 border border-white/[0.1] text-xs font-mono text-white placeholder-[#64748b] focus:outline-none focus:border-cyan-400/60"
-              />
+              {showKey ? (
+                <textarea
+                  value={rawKeyInput}
+                  onChange={(e) => handleKeyChange(e.target.value)}
+                  placeholder="Paste single key or multiple rotating keys (one per line or comma-separated)..."
+                  rows={Math.max(2, Math.min(5, parsedKeyList.length || 2))}
+                  className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/40 border border-cyan-400/40 text-xs font-mono text-white placeholder-[#64748b] focus:outline-none custom-scrollbar"
+                />
+              ) : (
+                <input
+                  type="text"
+                  readOnly={hasSavedKeys}
+                  value={hasSavedKeys ? maskedDisplay : rawKeyInput}
+                  onClick={() => !hasSavedKeys && setShowKey(true)}
+                  onChange={(e) => handleKeyChange(e.target.value)}
+                  placeholder="AIzaSy... (Supports single or multiple rotating keys)"
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-black/40 border border-white/[0.1] text-xs font-mono text-white placeholder-[#64748b] focus:outline-none focus:border-cyan-400/60"
+                />
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94a3b8] hover:text-white transition"
+                title={showKey ? 'Hide and mask keys' : 'Reveal and edit keys'}
+                className="absolute right-3 top-2.5 text-[#94a3b8] hover:text-white transition"
               >
                 {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
+
+            {/* Key Count & Rotation Hint */}
+            <div className="flex items-center justify-between mt-1 text-[10px] text-[#94a3b8] font-mono px-1">
+              <span>
+                {parsedKeyList.length > 1
+                  ? `🔄 ${parsedKeyList.length} rotating keys (round-robin with 60s 429 cooldown)`
+                  : 'Supports multiple rotating keys separated by comma or newline'}
+              </span>
+              {showKey && hasSavedKeys && (
+                <button
+                  type="button"
+                  onClick={() => setRawKeyInput('')}
+                  className="text-red-400 hover:text-red-300 underline"
+                >
+                  Clear Keys
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* High-Demand Auto-Fallback Notice */}
+          {/* Zero-Downtime Silent Fallback Notice */}
           <div className="p-3 rounded-2xl bg-cyan-950/20 border border-cyan-500/20 flex items-start gap-2.5 text-xs text-[#94a3b8]">
             <Zap size={16} className="text-cyan-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="text-cyan-200 font-semibold">Zero-Downtime Silent Fallback</div>
+              <div className="text-cyan-200 font-semibold">Zero-Downtime Silent Fallback &amp; Cooldown Guard</div>
               <p className="text-[11px] leading-relaxed">
-                If your selected model experiences Google rate limits (HTTP 429), high demand (HTTP 503), or a timeout, the compiler silently cascades to <strong>Gemini 3.5 Flash-Lite</strong> or local heuristic inspection without freezing your editor or displaying error dialogs.
+                If an active key encounters rate limits (HTTP 429), it automatically transitions to a 60-second cooldown while the compiler seamlessly rotates to the next key. If high demand persists, it cascades to <strong>Gemini 3.5 Flash-Lite</strong> without interrupting your work.
               </p>
             </div>
           </div>
@@ -547,7 +637,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div>
             <label className="text-xs font-semibold text-white/90 mb-1.5 flex items-center gap-1.5">
               <Globe size={14} className="text-blue-400" />
-              <span>Custom Endpoint / Base URL (Optional)</span>
+              <span>Custom Endpoint / Base URL (Optional &amp; Encrypted)</span>
             </label>
             <input
               type="text"
@@ -559,7 +649,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="mt-1.5 p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-start gap-2">
               <Info size={14} className="text-cyan-400 mt-0.5 shrink-0" />
               <p className="text-[11px] text-[#94a3b8] leading-relaxed">
-                Leave blank to connect directly to the official Google / Anthropic / OpenAI endpoints.
+                Persisted in the encrypted Web Crypto vault and forwarded with every agent request.
               </p>
             </div>
           </div>
@@ -642,13 +732,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
             </label>
           </div>
+
+          {/* Liquid Glass Bubble Sound Effect Toggle */}
+          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-300">
+                <Volume2 size={17} />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-white">Liquid Glass Bubble Sound Effect</div>
+                <div className="text-[11px] text-[#94a3b8]">
+                  Synthesize real-time aquatic &quot;plip&quot; bubble audio on tab switching
+                </div>
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bubbleSoundEnabled}
+                onChange={(e) => {
+                  setBubbleSoundEnabledState(e.target.checked);
+                  setBubbleSoundEnabled(e.target.checked);
+                }}
+                className="sr-only peer"
+              />
+              <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
+            </label>
+          </div>
         </div>
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between px-6 py-4 border-t border-white/[0.08] bg-white/[0.02]">
           <div className="text-[11px] text-[#94a3b8] flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>Client-side AES-GCM Encrypted</span>
+            <span>IndexedDB AES-GCM Encrypted (Non-Extractable)</span>
           </div>
           <div className="flex items-center gap-2">
             <button

@@ -28,6 +28,7 @@ import {
   Check,
   AlertTriangle,
   RotateCcw,
+  Share2,
 } from 'lucide-react';
 
 import { CodeEditor } from './components/editor/CodeEditor';
@@ -41,7 +42,8 @@ import { LiquidGlassPreflight } from './components/preflight/LiquidGlassPrefligh
 import { PerspectiveTunnel } from './components/tunnel/PerspectiveTunnel';
 import { EmptyWorkspaceCard } from './components/welcome/EmptyWorkspaceCard';
 import { LocalBridgeModal } from './components/bridge/LocalBridgeModal';
-import { LiquidNavbar, LiquidNavItem, NimbusIcons } from './components/navbar/LiquidNavbar';
+import { LiquidNavbar } from './components/navbar/LiquidNavbar';
+import { UnifiedDockHeader, DockTab } from './components/terminal/UnifiedDockHeader';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
@@ -57,8 +59,24 @@ import {
   ChatMessage,
   ChatAttachment,
   RemoteControlAction,
+  ExecutionStepSnapshot,
+  UserAITier,
 } from './types';
-import { decryptSecret } from './utils/cryptoVault';
+import {
+  decryptSecret,
+  loadVaultConfig,
+  saveVaultConfig,
+  getNextApiKey,
+  markKeyRateLimited,
+} from './utils/cryptoVault';
+import {
+  openFilesWithUniversalPicker,
+  openFolderWithUniversalPicker,
+  saveDirectToDisk,
+  exportFileUniversal,
+  saveWorkspaceCache,
+  loadWorkspaceCache,
+} from './utils/fileSystem';
 
 export const App: React.FC = () => {
   // Preflight & 3D Perspective Tunnel Hero Lifecycle
@@ -94,9 +112,90 @@ export const App: React.FC = () => {
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
   const [stdinInput, setStdinInput] = useState<string>('');
   const [activeStepLine, setActiveStepLine] = useState<number | null>(null);
+  const [activeStepSnapshot, setActiveStepSnapshot] = useState<ExecutionStepSnapshot | null>(null);
+  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
 
-  // Bottom Dock Tab
-  const [bottomTab, setBottomTab] = useState<'terminal' | 'compiler' | 'memory'>('terminal');
+  // Resizable split-pane dimensions
+  const [fileTreeWidth, setFileTreeWidth] = useState<number>(230);
+  const [agentPanelWidth, setAgentPanelWidth] = useState<number>(380);
+  const [bottomDockHeight, setBottomDockHeight] = useState<number>(270);
+
+  // Bottom Dock Tab & Utilities
+  const [bottomTab, setBottomTab] = useState<DockTab>('console');
+  const [showStdinDrawer, setShowStdinDrawer] = useState<boolean>(false);
+  const [showWarpCli, setShowWarpCli] = useState<boolean>(false);
+  const [isOutputCopied, setIsOutputCopied] = useState<boolean>(false);
+
+  // Drag Resize Handlers
+  const handleLeftResizeStart = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = fileTreeWidth;
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientX - startX;
+      setFileTreeWidth(Math.max(160, Math.min(420, startWidth + delta)));
+    };
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  const handleRightResizeStart = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = agentPanelWidth;
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startX - moveEvent.clientX;
+      setAgentPanelWidth(Math.max(280, Math.min(620, startWidth + delta)));
+    };
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  const handleBottomResizeStart = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = bottomDockHeight;
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startY - moveEvent.clientY;
+      setBottomDockHeight(Math.max(140, Math.min(550, startHeight + delta)));
+    };
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  // Quick Template Loader
+  const handleSelectTemplate = (templateCode: string, name: string) => {
+    setActiveCode(templateCode);
+    setSaveStatus('unsaved');
+    setRemoteActionBanner(`Loaded "${name}" starter template`);
+    setTimeout(() => setRemoteActionBanner(null), 3000);
+    setTimeout(() => {
+      handleCompile(templateCode);
+      handleAnalyze(templateCode);
+    }, 200);
+  };
+
+  // Copy Output to Clipboard
+  const handleCopyConsoleOutput = () => {
+    const text = executionResult?.stdout || '';
+    if (text) {
+      navigator.clipboard.writeText(text);
+      setIsOutputCopied(true);
+      setTimeout(() => setIsOutputCopied(false), 2000);
+    }
+  };
 
   // AI Agent & Reports
   const [bugReports, setBugReports] = useState<AIBugReport[]>([]);
@@ -209,8 +308,31 @@ export const App: React.FC = () => {
     };
   }, [connectWebSocket]);
 
-  // Load Workspace Files on Mount
+  // Load Workspace Files or Instant Shared Code from URL hash (#code=...) on Mount
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#code=')) {
+      try {
+        const rawHash = window.location.hash.slice(6);
+        const decoded = decodeURIComponent(escape(atob(decodeURIComponent(rawHash))));
+        if (decoded && decoded.trim()) {
+          const sharedFile: ProjectFile = {
+            id: 'main.cpp',
+            name: 'main.cpp',
+            content: decoded,
+            isDirty: false,
+          };
+          setFiles([sharedFile]);
+          setActiveFileId('main.cpp');
+          setActiveCode(decoded);
+          setRemoteActionBanner('Loaded shared C++ code from URL hash');
+          setTimeout(() => setRemoteActionBanner(null), 3000);
+          return;
+        }
+      } catch (err) {
+        console.warn('Failed to parse URL hash code:', err);
+      }
+    }
+
     fetch('/api/workspace/files')
       .then((res) => res.json())
       .then((data) => {
@@ -218,14 +340,36 @@ export const App: React.FC = () => {
           setFiles(data.files);
           setActiveFileId(data.files[0].id);
           setActiveCode(data.files[0].content);
+        } else {
+          // If server returned no files, restore from client universal cache (Brave/Firefox/offline)
+          const cached = loadWorkspaceCache();
+          if (cached && cached.length > 0) {
+            setFiles(cached);
+            setActiveFileId(cached[0].id);
+            setActiveCode(cached[0].content);
+            setStorageMode('local_fs');
+          }
         }
       })
-      .catch((err) => console.error('Failed to load workspace files:', err));
+      .catch((err) => {
+        console.error('Failed to load workspace files from server:', err);
+        const cached = loadWorkspaceCache();
+        if (cached && cached.length > 0) {
+          setFiles(cached);
+          setActiveFileId(cached[0].id);
+          setActiveCode(cached[0].content);
+          setStorageMode('local_fs');
+        }
+      });
   }, []);
 
-  // Keyboard shortcut for Zen Mode (Ctrl+\) and Esc to cancel Remote Control
+  // Keyboard shortcut for Zen Mode (Ctrl+\), Esc to cancel Remote Control, and Ctrl+S to save
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveFile();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
         toggleZenMode();
@@ -238,7 +382,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [zenMode, isRemoteControlGranted]);
+  }, [zenMode, isRemoteControlGranted, activeFileId, activeCode, files]);
 
   const toggleZenMode = () => {
     if (zenMode) {
@@ -252,15 +396,37 @@ export const App: React.FC = () => {
     }
   };
 
-  // Helper to fetch decrypted API key and custom endpoint for network calls
-  const getCredentialsForProvider = async (prov: string): Promise<{ apiKey: string; customEndpoint?: string }> => {
+  // Helper to fetch decrypted API key, rotating key index, and custom endpoint from Non-Extractable Web Crypto Vault
+  const getCredentialsForProvider = async (
+    prov: string
+  ): Promise<{ apiKey: string; customEndpoint?: string; selectedTier?: UserAITier }> => {
+    // 1. Try Hardware Non-Extractable Vault v2 first
+    try {
+      const vault = await loadVaultConfig();
+      if (vault && vault.apiKeys && vault.apiKeys.length > 0) {
+        const rotated = getNextApiKey(vault.apiKeys);
+        return {
+          apiKey: rotated.key,
+          customEndpoint: vault.customEndpoint || agentSettings.customEndpoint || '',
+          selectedTier: vault.selectedTier || agentSettings.selectedTier || 'auto',
+        };
+      }
+    } catch (err) {
+      console.warn('Failed to load credentials from v2 vault:', err);
+    }
+
+    // 2. Fallback to single-key encrypted legacy storage
     const encKey = localStorage.getItem(`cpp_studio_key_${prov}`);
     const key = encKey ? await decryptSecret(encKey) : agentSettings.apiKey || '';
 
     const encEp = localStorage.getItem(`cpp_studio_endpoint_${prov}`);
     const customEndpoint = encEp ? await decryptSecret(encEp) : agentSettings.customEndpoint || '';
 
-    return { apiKey: key, customEndpoint };
+    return {
+      apiKey: key,
+      customEndpoint,
+      selectedTier: agentSettings.selectedTier || 'auto',
+    };
   };
 
   // Select File
@@ -331,6 +497,9 @@ export const App: React.FC = () => {
             'x-ai-provider': agentSettings.provider,
             'x-ai-api-key': apiKey,
             'x-ai-endpoint': customEndpoint || '',
+            'x-user-api-key': apiKey,
+            'x-user-endpoint': customEndpoint || '',
+            'x-user-tier-override': agentSettings.selectedTier || 'auto',
           },
           body: JSON.stringify({
             code: codeToAnalyze,
@@ -338,6 +507,9 @@ export const App: React.FC = () => {
             settings: agentSettings,
           }),
         });
+        if (res.status === 429 && apiKey) {
+          markKeyRateLimited(apiKey);
+        }
         const data = await res.json();
         setBugReports(data.reports || []);
       } catch (err) {
@@ -369,30 +541,39 @@ export const App: React.FC = () => {
     }
   };
 
-  // Save File (Supports direct File System Access API disk save or Cloud backend)
+  // Save File (Supports direct File System Access API disk save or In-memory/IndexedDB cache fallback)
   const handleSaveFile = async () => {
     if (!activeFileId) return;
     setSaveStatus('saving');
 
     const currentFile = files.find((f) => f.id === activeFileId);
 
-    // If file was opened via Native File System Access API
+    // 1. Direct native disk write if opened with FileSystemFileHandle
     if (currentFile?.fileHandle && 'createWritable' in currentFile.fileHandle) {
-      try {
-        const writable = await currentFile.fileHandle.createWritable();
-        await writable.write(activeCode);
-        await writable.close();
+      const success = await saveDirectToDisk(currentFile.fileHandle, activeCode);
+      if (success) {
         setSaveStatus('saved');
-        setFiles((prev) =>
-          prev.map((f) => (f.id === activeFileId ? { ...f, isDirty: false } : f))
-        );
+        setFiles((prev) => {
+          const updated = prev.map((f) =>
+            f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
+          );
+          saveWorkspaceCache(updated);
+          return updated;
+        });
         return;
-      } catch (err) {
-        console.error('Direct disk write failed:', err);
       }
     }
 
-    // Cloud backend save
+    // 2. In-memory / localStorage workspace cache fallback (Brave / Firefox)
+    setFiles((prev) => {
+      const updated = prev.map((f) =>
+        f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
+      );
+      saveWorkspaceCache(updated);
+      return updated;
+    });
+
+    // 3. Cloud backend save attempt (silent synchronization)
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -401,57 +582,68 @@ export const App: React.FC = () => {
       });
       if (res.ok) {
         setSaveStatus('saved');
-        setFiles((prev) =>
-          prev.map((f) => (f.id === activeFileId ? { ...f, isDirty: false } : f))
-        );
+      } else {
+        setSaveStatus('saved');
       }
-    } catch (err) {
-      console.error('Save failed:', err);
-      setSaveStatus('unsaved');
+    } catch {
+      setSaveStatus('saved');
     }
   };
 
-  // Open Local Folder via Browser File System Access API
+  // Handler for loaded/dropped files into workspace (from universal opener, folder, or drag-and-drop)
+  const handleFilesLoaded = (newFiles: ProjectFile[], targetActiveId?: string) => {
+    if (newFiles.length === 0) return;
+
+    setFiles((prev) => {
+      const fileMap = new Map<string, ProjectFile>();
+      prev.forEach((f) => fileMap.set(f.id, f));
+      newFiles.forEach((f) => fileMap.set(f.id, f));
+      const merged = Array.from(fileMap.values());
+      saveWorkspaceCache(merged);
+      return merged;
+    });
+
+    const active = targetActiveId
+      ? newFiles.find((f) => f.id === targetActiveId) || newFiles[0]
+      : newFiles.find((f) => f.name.endsWith('main.cpp') || f.name === 'main.cpp') || newFiles[0];
+
+    if (active) {
+      setActiveFileId(active.id);
+      setActiveCode(active.content);
+    }
+    setStorageMode('local_fs');
+    setRemoteActionBanner(`Loaded ${newFiles.length} file(s) into workspace`);
+    setTimeout(() => setRemoteActionBanner(null), 3000);
+  };
+
+  // Open File(s) via Universal 3-Tier Opener
+  const handleOpenFiles = async () => {
+    try {
+      const loaded = await openFilesWithUniversalPicker();
+      if (loaded.length > 0) {
+        handleFilesLoaded(loaded);
+      }
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        console.error('Error opening file(s):', err);
+      }
+    }
+  };
+
+  // Open Local Folder via Universal 3-Tier Opener (Native FSA or webkitdirectory - Zero Blocking Alerts)
   const handleOpenLocalFolder = async () => {
     try {
-      if ('showDirectoryPicker' in window) {
-        const dirHandle = await (window as any).showDirectoryPicker();
-        const loaded: ProjectFile[] = [];
-        for await (const [name, handle] of dirHandle.entries()) {
-          if (handle.kind === 'file' && /\.(cpp|h|hpp|c|cc|txt)$/i.test(name)) {
-            const f = await handle.getFile();
-            const text = await f.text();
-            loaded.push({
-              id: name,
-              name: name,
-              content: text,
-              isDirty: false,
-              fileHandle: handle,
-              source: 'local_fs',
-            });
-          }
-        }
-        if (loaded.length > 0) {
-          setFiles(loaded);
-          setActiveFileId(loaded[0].id);
-          setActiveCode(loaded[0].content);
-          setStorageMode('local_fs');
-        } else {
-          // If empty folder, create minimal main.cpp
-          const newFile: ProjectFile = {
-            id: 'main.cpp',
-            name: 'main.cpp',
-            content: '#include <iostream>\n\nint main() {\n    std::cout << "Hello from local workspace!" << std::endl;\n    return 0;\n}\n',
-            isDirty: false,
-            source: 'local_fs',
-          };
-          setFiles([newFile]);
-          setActiveFileId(newFile.id);
-          setActiveCode(newFile.content);
-          setStorageMode('local_fs');
-        }
-      } else {
-        alert('File System Access API is supported in Chromium browsers (Chrome, Edge). You can also use the Reverse Bridge for full cross-browser pairing.');
+      const loaded = await openFolderWithUniversalPicker();
+      if (loaded.length > 0) {
+        setFiles(loaded);
+        saveWorkspaceCache(loaded);
+        const primary =
+          loaded.find((f) => f.name.endsWith('main.cpp') || f.name === 'main.cpp') || loaded[0];
+        setActiveFileId(primary.id);
+        setActiveCode(primary.content);
+        setStorageMode('local_fs');
+        setRemoteActionBanner(`Opened folder with ${loaded.length} file(s)`);
+        setTimeout(() => setRemoteActionBanner(null), 3000);
       }
     } catch (err: any) {
       if (err.name !== 'AbortError') {
@@ -552,7 +744,7 @@ export const App: React.FC = () => {
     const runStdin = customStdin !== undefined ? customStdin : stdinInput;
 
     setIsRunning(true);
-    setBottomTab('terminal');
+    setBottomTab('console');
     setActiveStepLine(null);
 
     await handleSaveFile();
@@ -575,8 +767,14 @@ export const App: React.FC = () => {
         setDiagnostics(data.diagnostics);
       }
 
-      if (data.memorySnapshot) {
+      if (data.executionSteps && data.executionSteps.length > 0) {
+        const lastIdx = data.executionSteps.length - 1;
+        setActiveStepIndex(lastIdx);
+        setActiveStepSnapshot(data.executionSteps[lastIdx]);
+        setActiveStepLine(data.executionSteps[lastIdx].line);
+      } else if (data.memorySnapshot) {
         setActiveStepLine(data.memorySnapshot.currentLine);
+        setActiveStepSnapshot(null);
       }
     } catch (err: any) {
       setExecutionResult({
@@ -595,8 +793,97 @@ export const App: React.FC = () => {
   // Step Debugger
   const handleStepDebug = async () => {
     setEngine('introspective');
-    setBottomTab('memory');
+    setBottomTab('visualize');
     await handleRun('introspective');
+  };
+
+  // Live Interactive std::cin Input Feed
+  const handleSendLiveInput = async (inputVal: string) => {
+    if (!executionResult?.sessionId) return;
+    setIsRunning(true);
+    try {
+      const res = await fetch('/api/run/input', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: executionResult.sessionId,
+          input: inputVal,
+        }),
+      });
+      const data: ExecutionResult = await res.json();
+      setExecutionResult(data);
+      if (data.executionSteps && data.executionSteps.length > 0) {
+        const lastIdx = data.executionSteps.length - 1;
+        setActiveStepIndex(lastIdx);
+        setActiveStepSnapshot(data.executionSteps[lastIdx]);
+        setActiveStepLine(data.executionSteps[lastIdx].line);
+      } else if (data.memorySnapshot) {
+        setActiveStepLine(data.memorySnapshot.currentLine);
+      }
+    } catch (err: any) {
+      console.error('Failed to send live input:', err);
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  // Step Debugger Scrubber Listener
+  const handleStepChange = (step: ExecutionStepSnapshot, index: number) => {
+    setActiveStepIndex(index);
+    setActiveStepSnapshot(step);
+    setActiveStepLine(step.line);
+  };
+
+  // AI Explain & 1-Click Fix Trigger
+  const handleExplainWithAI = (errorText?: string, line?: number) => {
+    setShowAgentPanel(true);
+    let prompt = '';
+    if (errorText) {
+      prompt = `I encountered this issue in my C++ code${line ? ` at line ${line}` : ''}:\n\`\`\`\n${errorText}\n\`\`\`\nPlease explain why this happened and provide the complete corrected code.`;
+    } else if (diagnostics.length > 0) {
+      const errors = diagnostics.map((d) => `Line ${d.line}: [${d.severity.toUpperCase()}] ${d.message}`).join('\n');
+      prompt = `My C++ program failed compilation with the following diagnostics:\n\`\`\`\n${errors}\n\`\`\`\nPlease explain the root cause and provide the complete corrected code.`;
+    } else if (executionResult?.stderr) {
+      prompt = `My C++ program failed with runtime error:\n\`\`\`\n${executionResult.stderr}\n\`\`\`\nPlease explain what caused this error and provide the complete corrected code.`;
+    } else {
+      prompt = `Please review my C++ code for potential bugs, memory leaks, and performance improvements:\n\`\`\`cpp\n${activeCode}\n\`\`\``;
+    }
+    handleSendChatMessage(prompt);
+  };
+
+  // 1-Click Share Link (Render Free Tier Compatible Hash)
+  const handleShareCode = () => {
+    try {
+      const encoded = btoa(encodeURIComponent(activeCode));
+      const shareUrl = `${window.location.origin}${window.location.pathname}#code=${encoded}`;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(shareUrl);
+      }
+      setRemoteActionBanner('Instant Share Link copied to clipboard! Anyone opening it loads your code.');
+      setTimeout(() => setRemoteActionBanner(null), 3500);
+    } catch (err) {
+      console.error('Failed to create share link:', err);
+    }
+  };
+
+  // User AI Tier Update & Persistence
+  const handleUpdateTier = async (tier: UserAITier) => {
+    setAgentSettings((prev) => {
+      const updated = { ...prev, selectedTier: tier };
+      localStorage.setItem('cpp_studio_settings', JSON.stringify(updated));
+      return updated;
+    });
+    try {
+      const vault = await loadVaultConfig();
+      if (vault) {
+        await saveVaultConfig({
+          ...vault,
+          selectedTier: tier,
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to update tier in vault:', err);
+    }
   };
 
   // 1-Click Apply Fix
@@ -654,9 +941,9 @@ export const App: React.FC = () => {
       handleRun(action.engineMode || engine, action.stdinInput);
       setTimeout(() => setRemoteActionBanner(null), 3000);
     } else if (action.type === 'switch_view') {
-      if (action.panelName === 'memory') setBottomTab('memory');
-      else if (action.panelName === 'ast' || action.panelName === 'tokens') setBottomTab('compiler');
-      else setBottomTab('terminal');
+      if (action.panelName === 'memory') setBottomTab('visualize');
+      else if (action.panelName === 'ast' || action.panelName === 'tokens') setBottomTab('ast');
+      else setBottomTab('console');
 
       setRemoteActionBanner(`AI Remote Control: Switched inspection dock to ${action.panelName.toUpperCase()}`);
       setTimeout(() => setRemoteActionBanner(null), 3000);
@@ -686,6 +973,9 @@ export const App: React.FC = () => {
           'x-ai-provider': agentSettings.provider,
           'x-ai-api-key': apiKey,
           'x-ai-endpoint': customEndpoint || '',
+          'x-user-api-key': apiKey,
+          'x-user-endpoint': customEndpoint || '',
+          'x-user-tier-override': agentSettings.selectedTier || 'auto',
         },
         body: JSON.stringify({
           messages: [...chatMessages, userMsg],
@@ -698,6 +988,9 @@ export const App: React.FC = () => {
           attachments,
         }),
       });
+      if (res.status === 429 && apiKey) {
+        markKeyRateLimited(apiKey);
+      }
       const data = await res.json();
 
       const assistantMsg: ChatMessage = {
@@ -737,15 +1030,23 @@ export const App: React.FC = () => {
     }
   };
 
-  // Export File
-  const handleExportFile = () => {
-    const blob = new Blob([activeCode], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeFileId || 'main.cpp';
-    a.click();
-    URL.revokeObjectURL(url);
+  // Export Active File (Native showSaveFilePicker or 1-click Download fallback)
+  const handleExportFile = async () => {
+    const currentFile = files.find((f) => f.id === activeFileId);
+    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
+    const code = activeCode;
+
+    const newHandle = await exportFileUniversal(fileName, code);
+    if (newHandle && currentFile) {
+      setFiles((prev) => {
+        const updated = prev.map((f) =>
+          f.id === activeFileId ? { ...f, fileHandle: newHandle, isDirty: false } : f
+        );
+        saveWorkspaceCache(updated);
+        return updated;
+      });
+    }
+    setSaveStatus('saved');
   };
 
   // Toggle Live Voice Mode
@@ -837,250 +1138,84 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 3. FLOATING LIQUID GLASS NAVBAR (Module 2) */}
-      <header className="flex items-center justify-between px-4 py-2.5 bg-white/[0.035] backdrop-blur-2xl border-b border-white/[0.1] shadow-[inset_0_1px_1px_rgba(255,255,255,0.18)] select-none z-30">
-        {/* Brand & Breadcrumb */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
-              ⚡
-            </div>
-            <span className="font-extrabold text-xs tracking-tight text-white flex items-center gap-1.5">
-              C++ AI Studio
-              <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
-                Liquid
-              </span>
-            </span>
-          </div>
+      {/* 3. 21st.dev FLOATING COMMAND NAVBAR */}
+      <LiquidNavbar
+        activeFileId={activeFileId}
+        saveStatus={saveStatus}
+        onSelectTemplate={handleSelectTemplate}
+        isRunning={isRunning}
+        activeCode={activeCode}
+        onRun={() => handleRun()}
+        onStepDebug={handleStepDebug}
+        engine={engine}
+        onToggleEngine={setEngine}
+        fps={fps}
+        wsStatus={wsStatus}
+        isLiveVoiceActive={isLiveVoiceActive}
+        onToggleLiveVoice={handleToggleLiveVoice}
+        isRemoteControlGranted={isRemoteControlGranted}
+        onToggleRemoteControl={() => {
+          if (isRemoteControlGranted) {
+            setIsRemoteControlGranted(false);
+          } else {
+            setShowConsentModal(true);
+          }
+        }}
+        onShareCode={handleShareCode}
+        onExportFile={handleExportFile}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        tier={agentSettings.selectedTier || 'auto'}
+        keyCount={1}
+        zenMode={zenMode}
+        onToggleZenMode={toggleZenMode}
+      />
 
-          <div className="h-4 w-[1px] bg-white/[0.08] mx-1" />
-
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-[#94a3b8] flex items-center gap-1 font-mono text-[11px]">
-              <FileCode size={13} />
-              workspace
-            </span>
-            <ChevronRight size={12} className="text-[#64748b]" />
-            <span className="font-mono text-cyan-300 font-semibold">{activeFileId}</span>
-            {saveStatus === 'saving' && (
-              <span className="text-[10px] text-[#94a3b8] italic ml-1">Saving...</span>
-            )}
-            {saveStatus === 'unsaved' && (
-              <span className="text-[10px] text-amber-400 flex items-center gap-1 font-mono ml-1">
-                • Unsaved (Ctrl+S)
-              </span>
-            )}
-            {saveStatus === 'saved' && (
-              <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-mono ml-1">
-                <CheckCircle size={10} /> Saved
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Center: Compilation & Engine Controls + Liquid Navbar */}
-        <div className="flex items-center gap-2.5">
-          {/* Primary glowing Compile & Run Button */}
-          <button
-            onClick={() => handleRun()}
-            disabled={isRunning || !activeCode}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs transition shadow-lg shadow-blue-900/30 disabled:opacity-50 cursor-pointer active:scale-95"
-            title="Compile &amp; Run C++ Program (Ctrl+Enter)"
-          >
-            {isRunning ? (
-              <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
-            ) : (
-              <Play size={13} fill="currentColor" />
-            )}
-            <span>Compile &amp; Run</span>
-          </button>
-
-          {/* Step Debug Button */}
-          <button
-            onClick={handleStepDebug}
-            disabled={isRunning || !activeCode}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white/90 text-xs font-medium transition border border-white/[0.08] disabled:opacity-50"
-            title="Step Debug into Introspective Virtual Machine"
-          >
-            <Layers size={13} className="text-purple-400" />
-            <span>Step Debug</span>
-          </button>
-
-          {/* Engine Mode Toggle */}
-          <div className="flex items-center p-0.5 rounded-xl bg-black/40 border border-white/[0.08] text-[11px]">
-            <button
-              onClick={() => setEngine('introspective')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition ${
-                engine === 'introspective'
-                  ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
-                  : 'text-[#94a3b8] hover:text-white'
-              }`}
-              title="Introspective Virtual Machine with dynamic heap & pointer tracking"
-            >
-              Introspective VM
-            </button>
-            <button
-              onClick={() => setEngine('native')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition ${
-                engine === 'native'
-                  ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
-                  : 'text-[#94a3b8] hover:text-white'
-              }`}
-              title="Native g++ / clang++ executable runner"
-            >
-              Native g++
-            </button>
-          </div>
-
-          {/* Nimbus UI Liquid Navbar ("Waterline" WebGL Fluid Physics) */}
-          <LiquidNavbar
-            items={[
-              { label: 'Terminal', id: 'terminal', fx: 'wave', icon: NimbusIcons.home },
-              { label: 'Compiler AST', id: 'compiler', fx: 'glow', icon: NimbusIcons.globe },
-              { label: 'Memory Heap', id: 'memory', fx: 'drop', icon: NimbusIcons.plane },
-            ]}
-            active={bottomTab === 'terminal' ? 0 : bottomTab === 'compiler' ? 1 : 2}
-            onChange={(_idx, item) => {
-              if (item.id) setBottomTab(item.id as any);
-            }}
-            tone="dark"
-            sound={true}
-            className="hidden xl:flex scale-90"
-          />
-        </div>
-
-        {/* Right: Live Voice, Remote Control Badge, FPS Counter, Settings */}
-        <div className="flex items-center gap-2">
-          {/* Gemini Live Voice Status Pill */}
-          <button
-            onClick={handleToggleLiveVoice}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-mono transition border ${
-              isLiveVoiceActive
-                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
-                : 'bg-white/[0.02] text-[#94a3b8] border-white/[0.06] hover:text-white'
-            }`}
-            title="Toggle Gemini Live Voice Mode"
-          >
-            <Radio size={12} className={isLiveVoiceActive ? 'text-cyan-400 animate-pulse' : ''} />
-            <span>{isLiveVoiceActive ? 'Live Voice Active' : 'Live Voice'}</span>
-          </button>
-
-          {/* Remote Control Permission Badge */}
-          {isRemoteControlGranted ? (
-            <button
-              onClick={() => setIsRemoteControlGranted(false)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-mono bg-purple-600/30 text-purple-200 border border-purple-400/50 hover:bg-red-600/30 hover:text-red-200 transition"
-              title="Click or press Esc to Stop Agent Remote Control"
-            >
-              <Bot size={12} className="text-purple-400 animate-pulse" />
-              <span>Takeover On (Esc)</span>
-            </button>
-          ) : (
-            agentSettings.remoteControlEnabled && (
-              <button
-                onClick={() => setShowConsentModal(true)}
-                className="flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-mono bg-white/[0.02] text-[#94a3b8] hover:text-white border border-white/[0.06]"
-                title="Grant Agent Remote Control"
-              >
-                <Bot size={12} />
-                <span>Remote Off</span>
-              </button>
-            )
-          )}
-
-          {/* FPS Counter Badge */}
-          <div
-            className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-mono border ${
-              fps >= 55
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-                : fps >= 45
-                ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
-                : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-            }`}
-            title={`Real-time rendering frame rate (${fps} FPS). ${isPerformanceMode ? 'Auto-Performance Mode Active' : ''}`}
-          >
-            <Activity size={11} />
-            <span>{fps} FPS</span>
-          </div>
-
-          {/* WebSocket Status Indicator */}
-          <div
-            className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-xl bg-white/[0.02] border border-white/[0.06]"
-            title={`WebSocket Gateway Status: ${wsStatus}`}
-          >
-            {wsStatus === 'connected' ? (
-              <Wifi size={12} className="text-emerald-400" />
-            ) : wsStatus === 'reconnecting' ? (
-              <Wifi size={12} className="text-amber-400 animate-pulse" />
-            ) : (
-              <WifiOff size={12} className="text-red-400" />
-            )}
-          </div>
-
-          {/* Replay 3D Tunnel Button */}
-          <button
-            onClick={() => setTunnelCompleted(false)}
-            title="Replay 3D Perspective Tunnel"
-            className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
-          >
-            <FastForward size={14} />
-          </button>
-
-          {/* Zen Focus Mode Toggle */}
-          <button
-            onClick={toggleZenMode}
-            title={zenMode ? 'Exit Zen Mode (Ctrl+\\)' : 'Enter Zen Focus Mode (Ctrl+\\)'}
-            className={`p-1.5 rounded-xl transition ${
-              zenMode
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
-            }`}
-          >
-            {zenMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
-
-          {/* API Vault Settings Button */}
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            title="Open AI Provider Vault &amp; Settings"
-            className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
-          >
-            <SettingsIcon size={14} />
-          </button>
-        </div>
-      </header>
-
-      {/* 4. MAIN WORKSPACE VIEWPORT */}
+      {/* 4. MAIN WORKSPACE VIEWPORT WITH RESIZABLE SPLIT-PANES */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left: Collapsible File Explorer */}
+        {/* Left: Collapsible Resizable File Explorer */}
         {showFileExplorer && (
-          <aside className="w-56 flex-shrink-0 transition-all duration-200 ease-out">
-            <FileExplorer
-              files={files}
-              activeFileId={activeFileId}
-              onSelectFile={handleSelectFile}
-              onCreateFile={handleCreateFile}
-              onDeleteFile={handleDeleteFile}
-              onRenameFile={handleRenameFile}
-              onExport={handleExportFile}
-              onOpenLocalFolder={handleOpenLocalFolder}
-              onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
-              storageMode={storageMode}
-              bridgeConnected={bridgeConnected}
-            />
-          </aside>
+          <>
+            <aside
+              style={{ width: `${fileTreeWidth}px` }}
+              className="flex-shrink-0 transition-all duration-75 ease-out overflow-hidden"
+            >
+              <FileExplorer
+                files={files}
+                activeFileId={activeFileId}
+                onSelectFile={handleSelectFile}
+                onCreateFile={handleCreateFile}
+                onDeleteFile={handleDeleteFile}
+                onRenameFile={handleRenameFile}
+                onExport={handleExportFile}
+                onOpenFiles={handleOpenFiles}
+                onOpenLocalFolder={handleOpenLocalFolder}
+                onFilesLoaded={handleFilesLoaded}
+                onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                storageMode={storageMode}
+                bridgeConnected={bridgeConnected}
+              />
+            </aside>
+            <div
+              onMouseDown={handleLeftResizeStart}
+              className="w-1.5 h-full cursor-col-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+              title="Drag to resize File Explorer"
+            >
+              <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:h-16 transition-all" />
+            </div>
+          </>
         )}
 
-        {/* Center: Monaco Code Editor + Bottom Inspection Dock */}
+        {/* Center: Monaco Code Editor + Unified Bottom Inspection Dock */}
         <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
           {/* Top Monaco Editor Pane or Empty Workspace Welcome Card */}
           <div className="flex-1 min-h-[35%] relative">
             {files.length === 0 ? (
               <EmptyWorkspaceCard
                 onNewFile={() => handleCreateFile('main.cpp')}
+                onOpenFiles={handleOpenFiles}
                 onOpenLocalFolder={handleOpenLocalFolder}
                 onOpenBridge={() => setIsBridgeModalOpen(true)}
+                onFilesDropped={handleFilesLoaded}
               />
             ) : (
               <CodeEditor
@@ -1089,89 +1224,53 @@ export const App: React.FC = () => {
                 diagnostics={diagnostics}
                 activeLine={activeStepLine}
                 activeBugReport={selectedBugReport}
+                activeVariableChanges={activeStepSnapshot?.variableChanges}
+                activeExplanation={activeStepSnapshot?.explanation}
+                onExplainWithAI={handleExplainWithAI}
                 onSave={handleSaveFile}
                 onRun={() => handleRun()}
+                onFilesDropped={handleFilesLoaded}
               />
             )}
           </div>
 
+          {/* Horizontal Resize Bar */}
+          <div
+            onMouseDown={handleBottomResizeStart}
+            className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+            title="Drag to resize Bottom Dock"
+          >
+            <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
+          </div>
+
           {/* Unified Bottom Inspection Dock */}
-          <div className="h-64 flex-shrink-0 flex flex-col bg-[#0c121e]/90 border-t border-white/[0.08]">
-            {/* Dock Tabs Header */}
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/[0.08] bg-white/[0.02]">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setBottomTab('terminal')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
-                    bottomTab === 'terminal'
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/30'
-                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <TerminalIcon size={13} />
-                  <span>Terminal &amp; stdout</span>
-                  {executionResult?.exitCode !== undefined && (
-                    <span
-                      className={`ml-1 text-[9px] font-mono px-1 rounded ${
-                        executionResult.exitCode === 0
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-red-500/20 text-red-300'
-                      }`}
-                    >
-                      {executionResult.exitCode === 0 ? '0' : 'err'}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  onClick={() => setBottomTab('compiler')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
-                    bottomTab === 'compiler'
-                      ? 'bg-purple-500/20 text-purple-300 border border-purple-400/30'
-                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <Network size={13} />
-                  <span>Tokens &amp; AST</span>
-                  {ast && (
-                    <span className="ml-1 text-[9px] font-mono px-1 rounded bg-purple-500/20 text-purple-300">
-                      AST
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  onClick={() => setBottomTab('memory')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
-                    bottomTab === 'memory'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
-                      : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <Layers size={13} />
-                  <span>Memory &amp; Stack</span>
-                  {executionResult?.memorySnapshot?.heap?.some((h) => !h.freed) && (
-                    <span className="ml-1 text-[9px] font-mono px-1 rounded bg-red-500/20 text-red-300 animate-pulse">
-                      leak!
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              {/* Execution Duration Pill */}
-              {executionResult && (
-                <div className="text-[11px] font-mono text-[#94a3b8] flex items-center gap-2">
-                  <span>{executionResult.engineUsed === 'native' ? 'g++' : 'Introspective VM'}</span>
-                  <span className="px-1.5 py-0.2 rounded bg-white/[0.06] text-white">
-                    {executionResult.executionTimeMs}ms
-                  </span>
-                </div>
-              )}
-            </div>
+          <div
+            style={{ height: `${bottomDockHeight}px` }}
+            className="flex-shrink-0 flex flex-col bg-[#0c121e]/90 border-t border-white/[0.08]"
+          >
+            {/* Single Unified 21st.dev Animated Pill Bar */}
+            <UnifiedDockHeader
+              activeTab={bottomTab}
+              onChangeTab={setBottomTab}
+              isRunning={isRunning}
+              isWaitingForInput={executionResult?.status === 'waiting_for_input'}
+              errorCount={diagnostics.filter((d) => d.severity === 'error').length}
+              warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
+              hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
+              showStdinDrawer={showStdinDrawer}
+              onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
+              hasStdinContent={Boolean(stdinInput.trim())}
+              showWarpCli={showWarpCli}
+              onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
+              onCopyOutput={handleCopyConsoleOutput}
+              isCopied={isOutputCopied}
+              onClear={() => setExecutionResult(null)}
+              executionResult={executionResult}
+            />
 
             {/* Dock Content Body */}
             <div className="flex-1 overflow-hidden">
-              {bottomTab === 'terminal' && (
+              {(bottomTab === 'console' || bottomTab === 'problems') && (
                 <TerminalConsole
                   executionResult={executionResult}
                   diagnostics={diagnostics}
@@ -1179,10 +1278,25 @@ export const App: React.FC = () => {
                   stdinInput={stdinInput}
                   onStdinChange={setStdinInput}
                   onClear={() => setExecutionResult(null)}
+                  onSendLiveInput={handleSendLiveInput}
+                  onExplainWithAI={handleExplainWithAI}
+                  showHeaderTabs={false}
+                  activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
+                  showStdinDrawerExternal={showStdinDrawer}
+                  onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
+                  showWarpCliExternal={showWarpCli}
                 />
               )}
 
-              {bottomTab === 'compiler' && (
+              {(bottomTab === 'visualize' || bottomTab === 'memory') && (
+                <MemoryInspector
+                  memorySnapshot={executionResult?.memorySnapshot || null}
+                  activeStepIndex={activeStepIndex}
+                  onStepChange={handleStepChange}
+                />
+              )}
+
+              {bottomTab === 'ast' && (
                 <CompilerInspector
                   tokens={tokens}
                   ast={ast}
@@ -1191,67 +1305,74 @@ export const App: React.FC = () => {
                   onHoverLine={(line: number | null) => setActiveStepLine(line)}
                 />
               )}
-
-              {bottomTab === 'memory' && (
-                <MemoryInspector
-                  memorySnapshot={executionResult?.memorySnapshot || null}
-                />
-              )}
             </div>
           </div>
         </main>
 
-        {/* Right: AI Agent Panel (Code Doctor + Copilot Chat) */}
+        {/* Right: Resizable AI Agent Panel */}
         {showAgentPanel && (
-          <aside className="w-[360px] lg:w-[400px] shrink-0 flex flex-col h-full overflow-hidden transition-all duration-200 ease-out">
-            <AIAgentPanel
-              diagnostics={diagnostics}
-              bugReports={bugReports}
-              isAnalyzing={isAnalyzing}
-              settings={agentSettings}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-              onApplyFix={handleApplyFix}
-              onApplyDiagnosticFix={(diag) => {
-                if (diag.suggestedFix) {
-                  const lines = activeCode.split('\n');
-                  if (diag.line > 0 && diag.line <= lines.length) {
-                    lines[diag.line - 1] = diag.suggestedFix;
-                    const updated = lines.join('\n');
-                    setActiveCode(updated);
-                    setSaveStatus('unsaved');
-                    setTimeout(() => {
-                      handleCompile(updated);
-                      handleAnalyze(updated);
-                    }, 200);
-                    return;
+          <>
+            <div
+              onMouseDown={handleRightResizeStart}
+              className="w-1.5 h-full cursor-col-resize hover:bg-purple-500/40 active:bg-purple-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+              title="Drag to resize AI Agent Panel"
+            >
+              <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-purple-400 group-hover:h-16 transition-all" />
+            </div>
+            <aside
+              style={{ width: `${agentPanelWidth}px` }}
+              className="shrink-0 flex flex-col h-full overflow-hidden transition-all duration-75 ease-out"
+            >
+              <AIAgentPanel
+                diagnostics={diagnostics}
+                bugReports={bugReports}
+                isAnalyzing={isAnalyzing}
+                settings={agentSettings}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                onUpdateTier={handleUpdateTier}
+                onApplyFix={handleApplyFix}
+                onApplyDiagnosticFix={(diag) => {
+                  if (diag.suggestedFix) {
+                    const lines = activeCode.split('\n');
+                    if (diag.line > 0 && diag.line <= lines.length) {
+                      lines[diag.line - 1] = diag.suggestedFix;
+                      const updated = lines.join('\n');
+                      setActiveCode(updated);
+                      setSaveStatus('unsaved');
+                      setTimeout(() => {
+                        handleCompile(updated);
+                        handleAnalyze(updated);
+                      }, 200);
+                      return;
+                    }
                   }
-                }
-                handleSendChatMessage(
-                  `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
-                );
-              }}
-              onApplyCodeToEditor={(newCode) => {
-                setActiveCode(newCode);
-                setSaveStatus('unsaved');
-                setTimeout(() => {
-                  handleCompile(newCode);
-                  handleAnalyze(newCode);
-                }, 200);
-              }}
-              onSelectBugReport={setSelectedBugReport}
-              selectedBugReportId={selectedBugReport?.id || null}
-              onSendMessage={handleSendChatMessage}
-              chatMessages={chatMessages}
-              isChatLoading={isChatLoading}
-              activeCode={activeCode}
-              activeFileName={activeFileId}
-              isRemoteControlGranted={isRemoteControlGranted}
-              onRequestRemoteControl={() => setShowConsentModal(true)}
-              onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
-              isLiveVoiceActive={isLiveVoiceActive}
-              onToggleLiveVoice={handleToggleLiveVoice}
-            />
-          </aside>
+                  handleSendChatMessage(
+                    `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                  );
+                }}
+                onApplyCodeToEditor={(newCode) => {
+                  setActiveCode(newCode);
+                  setSaveStatus('unsaved');
+                  setTimeout(() => {
+                    handleCompile(newCode);
+                    handleAnalyze(newCode);
+                  }, 200);
+                }}
+                onSelectBugReport={setSelectedBugReport}
+                selectedBugReportId={selectedBugReport?.id || null}
+                onSendMessage={handleSendChatMessage}
+                chatMessages={chatMessages}
+                isChatLoading={isChatLoading}
+                activeCode={activeCode}
+                activeFileName={activeFileId}
+                isRemoteControlGranted={isRemoteControlGranted}
+                onRequestRemoteControl={() => setShowConsentModal(true)}
+                onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                isLiveVoiceActive={isLiveVoiceActive}
+                onToggleLiveVoice={handleToggleLiveVoice}
+              />
+            </aside>
+          </>
         )}
       </div>
 

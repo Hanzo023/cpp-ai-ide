@@ -185,14 +185,28 @@ export const SILENT_FALLBACK_CHAINS: Record<string, string> = {
   'deepseek-coder:6.7b': 'qwen2.5-coder:7b',
 };
 
+export type DetectedTier = 'free' | 'ai-pro-trial' | 'paid' | 'custom' | 'unverified';
+
 export interface ValidateKeyResult {
   valid: boolean;
   provider: LLMProvider;
-  tier: 'free' | 'paid' | 'custom' | 'unverified';
+  tier: DetectedTier;
+  tierName: string;
   supportedModels: string[];
   disabledModels: { id: string; reason: string }[];
   defaultModel: string;
+  rateLimitRpm?: number;
   error?: string;
+}
+
+// Redact any sensitive API key patterns from diagnostics, logs, or error responses
+export function redactSecrets(text: string): string {
+  if (!text || typeof text !== 'string') return text;
+  return text
+    .replace(/AIza[0-9A-Za-z-_]{20,}/g, 'AIza[REDACTED]')
+    .replace(/sk-ant-[0-9a-zA-Z_-]{20,}/g, 'sk-ant-[REDACTED]')
+    .replace(/sk-[0-9a-zA-Z_-]{20,}/g, 'sk-[REDACTED]')
+    .replace(/Bearer\s+[0-9a-zA-Z._-]+/gi, 'Bearer [REDACTED]');
 }
 
 /**
@@ -211,6 +225,7 @@ export async function validateProviderKey(
       valid: false,
       provider,
       tier: 'unverified',
+      tierName: 'Unverified',
       supportedModels: [],
       disabledModels: models.map((m) => ({ id: m.id, reason: 'No API key provided' })),
       defaultModel,
@@ -223,19 +238,22 @@ export async function validateProviderKey(
   // 1. Google Gemini Validation
   if (provider === 'gemini') {
     try {
-      const endpoint = customEndpoint
-        ? `${customEndpoint.replace(/\/+$/, '')}/v1beta/models?key=${cleanKey}`
+      const isCustom = Boolean(customEndpoint && customEndpoint.trim());
+      const endpoint = isCustom
+        ? `${customEndpoint!.trim().replace(/\/+$/, '')}/v1beta/models?key=${cleanKey}`
         : `https://generativelanguage.googleapis.com/v1beta/models?key=${cleanKey}`;
 
       const res = await fetch(endpoint, { method: 'GET', signal: AbortSignal.timeout(6000) });
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        const errMsg = errorData?.error?.message || `HTTP ${res.status} authentication failure`;
+        const rawErrMsg = errorData?.error?.message || `HTTP ${res.status} authentication failure`;
+        const errMsg = redactSecrets(rawErrMsg);
         return {
           valid: false,
           provider: 'gemini',
           tier: 'unverified',
+          tierName: 'Unverified',
           supportedModels: [],
           disabledModels: models.map((m) => ({ id: m.id, reason: errMsg })),
           defaultModel,
@@ -249,9 +267,50 @@ export async function validateProviderKey(
         rawModelList.map((m) => (m.name || '').replace(/^models\//, ''))
       );
 
-      // Check if key has access to paid frontier models like gemini-4-argon
+      // Rate limit headers inspection
+      const rateLimitHeader =
+        res.headers.get('x-ratelimit-limit-requests') ||
+        res.headers.get('x-goog-ratelimit-limit-requests');
+      const rateLimitVal = rateLimitHeader ? parseInt(rateLimitHeader, 10) : undefined;
+
       const hasArgon = remoteModelIds.has('gemini-4-argon');
-      const tier: 'free' | 'paid' = hasArgon ? 'paid' : 'free';
+      const hasPro = Array.from(remoteModelIds).some((m) => m.includes('pro') || m.includes('argon'));
+
+      let tier: DetectedTier = 'free';
+      let tierName = 'Free Tier';
+      let rateLimitRpm = 15;
+
+      if (isCustom) {
+        tier = 'custom';
+        tierName = 'Custom Endpoint';
+        rateLimitRpm = 60;
+      } else if (rateLimitVal !== undefined) {
+        if (rateLimitVal > 60) {
+          tier = 'paid';
+          tierName = 'Paid Tier (Pay-As-You-Go)';
+          rateLimitRpm = rateLimitVal;
+        } else if (hasPro || hasArgon) {
+          // Google AI Pro Trial quota pacing
+          tier = 'ai-pro-trial';
+          tierName = 'Google AI Pro (Trial / Sub)';
+          rateLimitRpm = Math.max(15, Math.min(rateLimitVal, 30));
+        } else {
+          tier = 'free';
+          tierName = 'Free Tier';
+          rateLimitRpm = 15;
+        }
+      } else {
+        // Without high-concurrency billing confirmation headers, default keys that have Pro access to Google AI Pro (Trial)
+        if (hasPro || hasArgon) {
+          tier = 'ai-pro-trial';
+          tierName = 'Google AI Pro (Trial / Sub)';
+          rateLimitRpm = 30;
+        } else {
+          tier = 'free';
+          tierName = 'Free Tier';
+          rateLimitRpm = 15;
+        }
+      }
 
       const supportedModels: string[] = [];
       const disabledModels: { id: string; reason: string }[] = [];
@@ -260,7 +319,7 @@ export async function validateProviderKey(
         if (m.requiresPaidTier && tier === 'free') {
           disabledModels.push({
             id: m.id,
-            reason: 'Requires paid billing tier on Google Cloud / AI Studio. Unavailable on Free tier.',
+            reason: 'Requires Google AI Pro Trial or Paid Billing. Unavailable on Free tier.',
           });
         } else {
           supportedModels.push(m.id);
@@ -271,6 +330,8 @@ export async function validateProviderKey(
         valid: true,
         provider: 'gemini',
         tier,
+        tierName,
+        rateLimitRpm,
         supportedModels,
         disabledModels,
         defaultModel: 'gemini-3.5-flash-lite',
@@ -280,20 +341,24 @@ export async function validateProviderKey(
         valid: false,
         provider: 'gemini',
         tier: 'unverified',
+        tierName: 'Unverified',
         supportedModels: ['gemini-3.5-flash-lite'],
         disabledModels: [],
         defaultModel: 'gemini-3.5-flash-lite',
-        error: `Network check failed: ${err.message || 'Timeout contacting Gemini API'}`,
+        error: `Network check failed: ${redactSecrets(err.message || 'Timeout contacting Gemini API')}`,
       };
     }
   }
 
   // 2. Anthropic Validation
   if (provider === 'anthropic') {
+    const isCustom = Boolean(customEndpoint && customEndpoint.trim());
     return {
       valid: cleanKey.startsWith('sk-ant-'),
       provider: 'anthropic',
-      tier: 'paid',
+      tier: isCustom ? 'custom' : 'paid',
+      tierName: isCustom ? 'Custom Endpoint' : 'Paid Tier (Anthropic)',
+      rateLimitRpm: 60,
       supportedModels: models.map((m) => m.id),
       disabledModels: [],
       defaultModel: 'claude-haiku-5-5',
@@ -303,10 +368,13 @@ export async function validateProviderKey(
 
   // 3. OpenAI Validation
   if (provider === 'openai') {
+    const isCustom = Boolean(customEndpoint && customEndpoint.trim());
     return {
       valid: cleanKey.startsWith('sk-'),
       provider: 'openai',
-      tier: 'paid',
+      tier: isCustom ? 'custom' : 'paid',
+      tierName: isCustom ? 'Custom Endpoint' : 'Paid Tier (OpenAI)',
+      rateLimitRpm: 60,
       supportedModels: models.map((m) => m.id),
       disabledModels: [],
       defaultModel: 'gpt-4o-mini',
@@ -319,8 +387,12 @@ export async function validateProviderKey(
     valid: true,
     provider: 'ollama',
     tier: 'custom',
+    tierName: 'Ollama Local / Custom',
+    rateLimitRpm: 120,
     supportedModels: models.map((m) => m.id),
     disabledModels: [],
     defaultModel: 'qwen2.5-coder:7b',
   };
 }
+
+export const validateAndDetectTier = validateProviderKey;

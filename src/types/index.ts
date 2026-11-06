@@ -94,13 +94,32 @@ export interface HeapBlock {
   freed: boolean;
 }
 
+export interface VariableChange {
+  name: string;
+  oldValue: any;
+  newValue: any;
+}
+
+export interface ExecutionStepSnapshot {
+  stepIndex: number;
+  line: number;
+  activeScopeVariables: VariableValue[];
+  callStackFrames: StackFrame[];
+  heapAllocations: HeapBlock[];
+  stdoutSoFar: string;
+  explanation?: string;
+  variableChanges?: VariableChange[];
+}
+
 export interface MemorySnapshot {
   currentLine: number;
   callStack: StackFrame[];
   heap: HeapBlock[];
   stdout: string;
-  status: 'running' | 'paused' | 'terminated' | 'error';
+  status: 'running' | 'waiting_for_input' | 'paused' | 'terminated' | 'error';
   errorMessage?: string;
+  executionSteps?: ExecutionStepSnapshot[];
+  pendingInputPrompt?: string;
 }
 
 export interface ProjectFile {
@@ -121,6 +140,10 @@ export interface ExecutionResult {
   diagnostics: CompilerDiagnostic[];
   memorySnapshot?: MemorySnapshot;
   engineUsed: 'native' | 'introspective';
+  sessionId?: string;
+  status?: 'running' | 'waiting_for_input' | 'paused' | 'terminated' | 'error';
+  executionSteps?: ExecutionStepSnapshot[];
+  peakMemoryKb?: number;
 }
 
 export interface AIBugReport {
@@ -157,11 +180,15 @@ export interface ChatMessage {
 
 export type LLMProvider = 'gemini' | 'anthropic' | 'openai' | 'ollama';
 
+export type UserAITier = 'auto' | 'free' | 'ai-pro-trial' | 'paid' | 'custom';
+
 export interface AgentSettings {
   provider: LLMProvider;
   model: string;
   apiKey?: string;
+  apiKeys?: string[];
   customEndpoint?: string;
+  selectedTier?: UserAITier;
   watchMode: boolean; // Continuous debounced analysis
   debounceMs: number;
   remoteControlEnabled?: boolean;
