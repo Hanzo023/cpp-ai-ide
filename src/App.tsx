@@ -44,6 +44,8 @@ import { EmptyWorkspaceCard } from './components/welcome/EmptyWorkspaceCard';
 import { LocalBridgeModal } from './components/bridge/LocalBridgeModal';
 import { LiquidNavbar } from './components/navbar/LiquidNavbar';
 import { UnifiedDockHeader, DockTab } from './components/terminal/UnifiedDockHeader';
+import { CommandPalette } from './components/common/CommandPalette';
+import { ResizableSplitter } from './components/common/ResizableSplitter';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
@@ -61,7 +63,14 @@ import {
   RemoteControlAction,
   ExecutionStepSnapshot,
   UserAITier,
+  SupportedLanguageId,
+  PseudocodeDialectId,
 } from './types';
+import {
+  detectLanguageFromFilename,
+  getLanguageDefinition,
+  POLYGLOT_STARTERS,
+} from './config/languages';
 import {
   decryptSecret,
   loadVaultConfig,
@@ -140,6 +149,24 @@ export const App: React.FC = () => {
   const [isBridgeModalOpen, setIsBridgeModalOpen] = useState<boolean>(false);
   const [bridgeConnected, setBridgeConnected] = useState<boolean>(false);
   const [storageMode, setStorageMode] = useState<'cloud' | 'local_fs' | 'bridge'>('cloud');
+
+  // Polyglot Language & Compiler State
+  const [language, setLanguage] = useState<SupportedLanguageId>('cpp');
+  const [dialect, setDialect] = useState<PseudocodeDialectId>('universal');
+  const [autoOutput, setAutoOutput] = useState<boolean>(true);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+
+  // Global Command Palette Hotkey (Ctrl+Shift+P / Ctrl+K)
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || (e.shiftKey && e.key.toLowerCase() === 'p'))) {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   // Compiler & Runtime
   const [engine, setEngine] = useState<'introspective' | 'native'>('introspective');
@@ -470,7 +497,7 @@ export const App: React.FC = () => {
     };
   };
 
-  // Select File
+  // Select File with Language Auto-Detection
   const handleSelectFile = (file: ProjectFile) => {
     if (activeFileId && activeCode) {
       handleSaveFile();
@@ -479,17 +506,29 @@ export const App: React.FC = () => {
     setActiveCode(file.content);
     setExecutionResult(null);
     setActiveStepLine(null);
+
+    // Auto-detect and switch compiler/language based on extension
+    const detected = detectLanguageFromFilename(file.name || file.id);
+    setLanguage(detected);
   };
 
-  // Compile Code
+  // Compile Code with Multi-File Linking
   const handleCompile = useCallback(
     async (codeToCompile: string = activeCode) => {
       setIsCompiling(true);
       try {
+        const payloadFiles = files.map((f) => ({
+          name: f.name,
+          content: f.id === activeFileId ? codeToCompile : f.content,
+        }));
         const res = await fetch('/api/compile', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: codeToCompile }),
+          body: JSON.stringify({
+            code: codeToCompile,
+            files: payloadFiles,
+            language,
+          }),
         });
         const data = await res.json();
         setTokens(data.tokens || []);
@@ -504,7 +543,7 @@ export const App: React.FC = () => {
         setIsCompiling(false);
       }
     },
-    [activeCode]
+    [activeCode, activeFileId, files, language]
   );
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers
@@ -651,6 +690,8 @@ export const App: React.FC = () => {
     if (active) {
       setActiveFileId(active.id);
       setActiveCode(active.content);
+      const detected = detectLanguageFromFilename(active.name || active.id);
+      setLanguage(detected);
     }
     setStorageMode('local_fs');
     setRemoteActionBanner(`Loaded ${newFiles.length} file(s) into workspace`);
@@ -682,6 +723,8 @@ export const App: React.FC = () => {
           loaded.find((f) => f.name.endsWith('main.cpp') || f.name === 'main.cpp') || loaded[0];
         setActiveFileId(primary.id);
         setActiveCode(primary.content);
+        const detected = detectLanguageFromFilename(primary.name || primary.id);
+        setLanguage(detected);
         setStorageMode('local_fs');
         setRemoteActionBanner(`Opened folder with ${loaded.length} file(s)`);
         setTimeout(() => setRemoteActionBanner(null), 3000);
@@ -699,6 +742,8 @@ export const App: React.FC = () => {
       setFiles(bridgeFiles);
       setActiveFileId(bridgeFiles[0].id);
       setActiveCode(bridgeFiles[0].content);
+      const detected = detectLanguageFromFilename(bridgeFiles[0].name || bridgeFiles[0].id);
+      setLanguage(detected);
       setStorageMode('bridge');
       setBridgeConnected(true);
     }
@@ -706,7 +751,11 @@ export const App: React.FC = () => {
 
   // Create File
   const handleCreateFile = async (name: string) => {
-    const template = `#include <iostream>\n\nint main() {\n    std::cout << "Hello from ${name}!" << std::endl;\n    return 0;\n}\n`;
+    const detected = detectLanguageFromFilename(name);
+    setLanguage(detected);
+    const template =
+      POLYGLOT_STARTERS[detected] ||
+      `#include <iostream>\n\nint main() {\n    std::cout << "Hello from ${name}!" << std::endl;\n    return 0;\n}\n`;
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -795,13 +844,22 @@ export const App: React.FC = () => {
     await handleCompile();
 
     try {
+      const payloadFiles = files.map((f) => ({
+        name: f.name,
+        content: f.id === activeFileId ? activeCode : f.content,
+      }));
+
       const res = await fetch('/api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: activeCode,
+          files: payloadFiles,
           stdinInput: runStdin,
           engine: runEngine,
+          language,
+          dialect,
+          autoOutput,
         }),
       });
       const data: ExecutionResult = await res.json();
@@ -1225,6 +1283,13 @@ export const App: React.FC = () => {
         onToggleFileExplorer={() => setShowFileExplorer(!showFileExplorer)}
         showAgentPanel={showAgentPanel}
         onToggleAgentPanel={() => setShowAgentPanel(!showAgentPanel)}
+        language={language}
+        onSelectLanguage={setLanguage}
+        dialect={dialect}
+        onSelectDialect={setDialect}
+        autoOutput={autoOutput}
+        onToggleAutoOutput={() => setAutoOutput((prev) => !prev)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
       />
 
       {/* 4. MAIN WORKSPACE VIEWPORT */}
@@ -1286,6 +1351,9 @@ export const App: React.FC = () => {
                     setMobileTab('output');
                   }}
                   onFilesDropped={handleFilesLoaded}
+                  files={files}
+                  language={getLanguageDefinition(language).monacoLang}
+                  onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
             </div>
@@ -1519,6 +1587,7 @@ export const App: React.FC = () => {
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
                   onClose={() => setShowFileExplorer(false)}
+                  onMinimize={() => setShowFileExplorer(false)}
                 />
               </aside>
             </div>
@@ -1548,18 +1617,23 @@ export const App: React.FC = () => {
                   onSave={handleSaveFile}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
+                  files={files}
+                  language={getLanguageDefinition(language).monacoLang}
+                  onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
             </div>
 
-            {/* Horizontal Resize Bar */}
-            <div
-              onMouseDown={handleBottomResizeStart}
-              className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-              title="Drag to resize Bottom Dock"
-            >
-              <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
-            </div>
+            {/* Horizontal Pointer-Event Resizable Splitter (Tablet) */}
+            <ResizableSplitter
+              direction="horizontal"
+              themeColor="cyan"
+              onResize={(delta) =>
+                setBottomDockHeight((prev) => Math.max(140, Math.min(550, prev - delta)))
+              }
+              onReset={() => setBottomDockHeight(270)}
+              title="Drag to resize Bottom Dock (Double-tap to reset)"
+            />
 
             {/* Bottom Dock */}
             <div
@@ -1680,6 +1754,7 @@ export const App: React.FC = () => {
                   onToggleLiveVoice={handleToggleLiveVoice}
                   fileCount={files.length}
                   onClose={() => setShowAgentPanel(false)}
+                  onMinimize={() => setShowAgentPanel(false)}
                 />
               </aside>
             </div>
@@ -1688,8 +1763,8 @@ export const App: React.FC = () => {
       ) : (
         /* DESKTOP VIEWPORT (>=1024px): Full 3-Column IDE Workspace with resizable splitters */
         <div className="flex-1 flex overflow-hidden">
-          {/* Left: Collapsible Resizable File Explorer */}
-          {showFileExplorer && (
+          {/* Left: Collapsible Resizable File Explorer or Slim Collapsed Icon Rail */}
+          {showFileExplorer ? (
             <>
               <aside
                 style={{ width: `${fileTreeWidth}px` }}
@@ -1709,16 +1784,48 @@ export const App: React.FC = () => {
                   onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
+                  onClose={() => setShowFileExplorer(false)}
+                  onMinimize={() => setShowFileExplorer(false)}
                 />
               </aside>
-              <div
-                onMouseDown={handleLeftResizeStart}
-                className="w-1.5 h-full cursor-col-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-                title="Drag to resize File Explorer"
-              >
-                <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:h-16 transition-all" />
-              </div>
+              <ResizableSplitter
+                direction="vertical"
+                themeColor="cyan"
+                onResize={(delta) =>
+                  setFileTreeWidth((prev) => Math.max(160, Math.min(420, prev + delta)))
+                }
+                onReset={() => setFileTreeWidth(230)}
+                title="Drag to resize File Explorer (Double-tap to reset)"
+              />
             </>
+          ) : (
+            <div
+              onClick={() => setShowFileExplorer(true)}
+              className="w-10 h-full border-r border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
+              title="Expand File Explorer"
+            >
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowFileExplorer(true);
+                }}
+                className="p-1.5 rounded-lg text-ide-muted group-hover:text-cyan-400 group-hover:bg-cyan-500/10 transition mb-3"
+                title="Expand File Explorer"
+              >
+                <FolderClosed size={16} />
+              </button>
+              <div
+                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
+              >
+                <span>Files</span>
+                {files.length > 0 && (
+                  <span className="px-1 py-0.5 rounded text-[9px] bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 font-mono">
+                    {files.length}
+                  </span>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Center: Monaco Code Editor + Unified Bottom Inspection Dock */}
@@ -1746,18 +1853,23 @@ export const App: React.FC = () => {
                   onSave={handleSaveFile}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
+                  files={files}
+                  language={getLanguageDefinition(language).monacoLang}
+                  onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
             </div>
 
-            {/* Horizontal Resize Bar */}
-            <div
-              onMouseDown={handleBottomResizeStart}
-              className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-              title="Drag to resize Bottom Dock"
-            >
-              <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
-            </div>
+            {/* Horizontal Pointer-Event Resizable Splitter (Tablet) */}
+            <ResizableSplitter
+              direction="horizontal"
+              themeColor="cyan"
+              onResize={(delta) =>
+                setBottomDockHeight((prev) => Math.max(140, Math.min(550, prev - delta)))
+              }
+              onReset={() => setBottomDockHeight(270)}
+              title="Drag to resize Bottom Dock (Double-tap to reset)"
+            />
 
             {/* Unified Bottom Inspection Dock */}
             <div
@@ -1826,16 +1938,18 @@ export const App: React.FC = () => {
             </div>
           </main>
 
-          {/* Right: Resizable AI Agent Panel */}
-          {showAgentPanel && (
+          {/* Right: Resizable AI Agent Panel or Slim Collapsed Icon Rail */}
+          {showAgentPanel ? (
             <>
-              <div
-                onMouseDown={handleRightResizeStart}
-                className="w-1.5 h-full cursor-col-resize hover:bg-purple-500/40 active:bg-purple-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-                title="Drag to resize AI Agent Panel"
-              >
-                <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-purple-400 group-hover:h-16 transition-all" />
-              </div>
+              <ResizableSplitter
+                direction="vertical"
+                themeColor="purple"
+                onResize={(delta) =>
+                  setAgentPanelWidth((prev) => Math.max(280, Math.min(620, prev - delta)))
+                }
+                onReset={() => setAgentPanelWidth(380)}
+                title="Drag to resize AI Agent Panel (Double-tap to reset)"
+              />
               <aside
                 style={{ width: `${agentPanelWidth}px` }}
                 className="shrink-0 flex flex-col h-full overflow-hidden transition-all duration-75 ease-out"
@@ -1888,14 +2002,75 @@ export const App: React.FC = () => {
                   isLiveVoiceActive={isLiveVoiceActive}
                   onToggleLiveVoice={handleToggleLiveVoice}
                   fileCount={files.length}
+                  onClose={() => setShowAgentPanel(false)}
+                  onMinimize={() => setShowAgentPanel(false)}
                 />
               </aside>
             </>
+          ) : (
+            <div
+              onClick={() => setShowAgentPanel(true)}
+              className="w-10 h-full border-l border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
+              title="Expand AI Copilot"
+            >
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowAgentPanel(true);
+                }}
+                className="p-1.5 rounded-lg text-ide-muted group-hover:text-purple-400 group-hover:bg-purple-500/10 transition mb-3 relative"
+                title="Expand AI Copilot"
+              >
+                <Bot size={16} />
+                {(diagnostics.length > 0 || bugReports.length > 0) && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-red-500" />
+                )}
+              </button>
+              <div
+                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
+              >
+                <span>AI Copilot</span>
+                {(diagnostics.length > 0 || bugReports.length > 0) && (
+                  <span className="px-1 py-0.5 rounded text-[9px] bg-red-500/20 text-red-400 border border-red-400/30 font-mono">
+                    {diagnostics.length + bugReports.length}
+                  </span>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
 
       {/* 5. MODALS & DIALOGS */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        activeLanguage={language}
+        onSelectLanguage={setLanguage}
+        activeDialect={dialect}
+        onSelectDialect={setDialect}
+        autoOutput={autoOutput}
+        onToggleAutoOutput={() => setAutoOutput((prev) => !prev)}
+        onRun={() => handleRun()}
+        onStepDebug={handleStepDebug}
+        engine={engine}
+        onToggleEngine={setEngine}
+        showFileExplorer={showFileExplorer}
+        onToggleFileExplorer={() => setShowFileExplorer((prev) => !prev)}
+        showAgentPanel={showAgentPanel}
+        onToggleAgentPanel={() => setShowAgentPanel((prev) => !prev)}
+        zenMode={zenMode}
+        onToggleZenMode={toggleZenMode}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onNewFile={() => handleCreateFile('main.cpp')}
+        onOpenFiles={handleOpenFiles}
+        onOpenFolder={handleOpenLocalFolder}
+        onShare={handleShareCode}
+        onExport={handleExportFile}
+      />
+
       <LocalBridgeModal
         isOpen={isBridgeModalOpen}
         onClose={() => setIsBridgeModalOpen(false)}

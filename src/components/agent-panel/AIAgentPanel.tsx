@@ -24,6 +24,7 @@ import {
   Code2,
   Shield,
   Layers,
+  PanelRightClose,
 } from 'lucide-react';
 import {
   CompilerDiagnostic,
@@ -59,6 +60,7 @@ interface AIAgentPanelProps {
   onToggleLiveVoice: () => void;
   fileCount?: number;
   onClose?: () => void;
+  onMinimize?: () => void;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -85,6 +87,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   onToggleLiveVoice,
   fileCount = 0,
   onClose,
+  onMinimize,
 }) => {
   // Default to 'chat' so user immediately sees Copilot space
   const [activeTab, setActiveTab] = useState<'chat' | 'doctor'>('chat');
@@ -811,14 +814,15 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             <SettingsIcon size={14} />
           </button>
 
-          {/* Close Sidebar (Mobile/Tablet drawer) */}
-          {onClose && (
+          {/* Minimize / Collapse Panel */}
+          {(onMinimize || onClose) && (
             <button
-              onClick={onClose}
-              title="Close AI Panel"
-              className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+              onClick={onMinimize || onClose}
+              title="Collapse AI Copilot Panel (100% width to editor)"
+              className="p-1.5 rounded-lg hover:bg-white/[0.08] text-purple-400 hover:text-white transition ml-0.5"
+              aria-label="Collapse AI Copilot"
             >
-              <X size={14} />
+              <PanelRightClose size={14} />
             </button>
           )}
         </div>

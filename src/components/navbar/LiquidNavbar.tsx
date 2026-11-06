@@ -26,8 +26,19 @@ import {
   HelpCircle,
   Sun,
   Moon,
+  Search,
+  Check,
+  Sliders,
+  Terminal,
 } from 'lucide-react';
-import { UserAITier } from '../../types';
+import { UserAITier, SupportedLanguageId, PseudocodeDialectId } from '../../types';
+import {
+  SUPPORTED_LANGUAGES,
+  PSEUDOCODE_DIALECTS,
+  POLYGLOT_STARTERS,
+  LANGUAGE_CATEGORIES,
+  getLanguageDefinition,
+} from '../../config/languages';
 
 /* =========================================================================
    1. BUBBLE SOUND SFX STORAGE & SYNTHESIS HELPER
@@ -721,6 +732,13 @@ export interface LiquidNavbarProps {
   onToggleFileExplorer?: () => void;
   showAgentPanel?: boolean;
   onToggleAgentPanel?: () => void;
+  language?: SupportedLanguageId;
+  onSelectLanguage?: (lang: SupportedLanguageId) => void;
+  dialect?: PseudocodeDialectId;
+  onSelectDialect?: (d: PseudocodeDialectId) => void;
+  autoOutput?: boolean;
+  onToggleAutoOutput?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -753,14 +771,53 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onToggleFileExplorer,
   showAgentPanel,
   onToggleAgentPanel,
+  language = 'cpp',
+  onSelectLanguage,
+  dialect = 'universal',
+  onSelectDialect,
+  autoOutput = true,
+  onToggleAutoOutput,
+  onOpenCommandPalette,
 }) => {
+  const [showLanguageMenu, setShowLanguageMenu] = useState(false);
+  const [langSearch, setLangSearch] = useState('');
+  const [selectedLangCategory, setSelectedLangCategory] = useState<string>('all');
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
+  const languageMenuRef = useRef<HTMLDivElement>(null);
+  const langSearchInputRef = useRef<HTMLInputElement>(null);
   const templateMenuRef = useRef<HTMLDivElement>(null);
   const telemetryRef = useRef<HTMLDivElement>(null);
 
+  const currentLangDef = getLanguageDefinition(language);
+
+  // Global hotkeys: Ctrl+Shift+L for language menu, Ctrl+K for command palette
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setShowLanguageMenu((prev) => {
+          const next = !prev;
+          if (next) {
+            setTimeout(() => langSearchInputRef.current?.focus(), 50);
+          }
+          return next;
+        });
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (onOpenCommandPalette) onOpenCommandPalette();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onOpenCommandPalette]);
+
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
+      if (languageMenuRef.current && !languageMenuRef.current.contains(e.target as Node)) {
+        setShowLanguageMenu(false);
+      }
       if (templateMenuRef.current && !templateMenuRef.current.contains(e.target as Node)) {
         setShowTemplateMenu(false);
       }
@@ -771,6 +828,17 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
+
+  // Filter languages for dropdown
+  const filteredLanguages = SUPPORTED_LANGUAGES.filter((l) => {
+    const matchesCategory = selectedLangCategory === 'all' || l.category === selectedLangCategory;
+    const matchesSearch =
+      !langSearch.trim() ||
+      l.name.toLowerCase().includes(langSearch.toLowerCase()) ||
+      l.runtime.toLowerCase().includes(langSearch.toLowerCase()) ||
+      l.id.toLowerCase().includes(langSearch.toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
 
   const renderTierBadge = () => {
     switch (tier) {
@@ -861,12 +929,189 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           )}
         </div>
 
+        {/* Dedicated Compiler / Language Dropdown Tab (Ctrl+Shift+L) */}
+        <div className="relative shrink-0" ref={languageMenuRef}>
+          <button
+            onClick={() => {
+              setShowLanguageMenu(!showLanguageMenu);
+              if (!showLanguageMenu) {
+                setLangSearch('');
+                setTimeout(() => langSearchInputRef.current?.focus(), 50);
+              }
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-[11px] font-mono text-cyan-600 dark:text-cyan-300 transition shadow-sm min-h-[34px] group"
+            title="Switch Compiler / Language (Ctrl+Shift+L)"
+            aria-label="Language Selector"
+          >
+            <span className="w-2 h-2 rounded-full bg-cyan-400 group-hover:scale-125 transition-transform" />
+            <span className="font-bold">{currentLangDef.name}</span>
+            <span className="text-[9px] px-1.5 py-0.2 rounded bg-ide-surface/80 text-ide-muted border border-ide-border hidden sm:inline">
+              {currentLangDef.id === 'cpp'
+                ? engine === 'native'
+                  ? 'g++20'
+                  : 'VM'
+                : currentLangDef.id === 'pseudocode'
+                ? dialect.toUpperCase()
+                : currentLangDef.runtime.split(' ')[0]}
+            </span>
+            <ChevronDown
+              size={11}
+              className={`transition-transform duration-200 text-ide-muted ${showLanguageMenu ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {/* Searchable Categorized Language Dropdown Menu */}
+          {showLanguageMenu && (
+            <div className="absolute top-full left-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-24px)] rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2.5 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[80vh] flex flex-col">
+              {/* Header */}
+              <div className="flex items-center justify-between pb-2 mb-2 border-b border-ide-border">
+                <span className="text-xs font-bold text-ide-text flex items-center gap-1.5">
+                  <Terminal size={13} className="text-cyan-400" />
+                  Compiler &amp; Runtimes
+                </span>
+                <kbd className="text-[9px] font-mono text-ide-muted bg-ide-surface px-1.5 py-0.5 rounded border border-ide-border">
+                  Ctrl+Shift+L
+                </kbd>
+              </div>
+
+              {/* Search Bar */}
+              <div className="relative mb-2">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ide-muted" />
+                <input
+                  ref={langSearchInputRef}
+                  type="text"
+                  value={langSearch}
+                  onChange={(e) => setLangSearch(e.target.value)}
+                  placeholder="Search languages (e.g. C++, Python, Rust)..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-ide-surface/80 border border-ide-border text-xs text-ide-text placeholder:text-ide-muted focus:outline-none focus:border-cyan-500/50"
+                />
+              </div>
+
+              {/* Category Filter Pills */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-1.5 mb-2 no-scrollbar border-b border-ide-border">
+                {[{ id: 'all', title: 'All' }, ...LANGUAGE_CATEGORIES].map((cat) => (
+                  <button
+                    key={cat.id}
+                    onClick={() => setSelectedLangCategory(cat.id)}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-mono whitespace-nowrap transition ${
+                      selectedLangCategory === cat.id
+                        ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 font-bold border border-cyan-500/40'
+                        : 'text-ide-muted hover:text-ide-text'
+                    }`}
+                  >
+                    {cat.title}
+                  </button>
+                ))}
+              </div>
+
+              {/* Dialect Sub-selector & Auto-Output if Pseudocode is selected */}
+              {language === 'pseudocode' && (
+                <div className="p-2 mb-2 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-amber-600 dark:text-amber-300 flex items-center gap-1">
+                      <Sliders size={12} />
+                      Dialect Mode:
+                    </span>
+                    {onToggleAutoOutput && (
+                      <button
+                        onClick={onToggleAutoOutput}
+                        className={`text-[9px] font-mono px-2 py-0.5 rounded-md border transition ${
+                          autoOutput
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold'
+                            : 'bg-ide-surface text-ide-muted border-ide-border'
+                        }`}
+                      >
+                        Auto-Output: {autoOutput ? 'ON' : 'OFF'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {PSEUDOCODE_DIALECTS.map((d) => (
+                      <button
+                        key={d.id}
+                        onClick={() => {
+                          if (onSelectDialect) onSelectDialect(d.id);
+                        }}
+                        className={`p-1.5 rounded-lg text-left text-[10px] font-mono transition ${
+                          dialect === d.id
+                            ? 'bg-amber-500/25 text-amber-700 dark:text-amber-200 border border-amber-500/40 font-bold'
+                            : 'hover:bg-ide-hover text-ide-muted'
+                        }`}
+                      >
+                        <div className="truncate">{d.name}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Language List */}
+              <div className="overflow-y-auto space-y-1 custom-scrollbar flex-1 max-h-60 pr-1">
+                {filteredLanguages.map((lang) => {
+                  const isCurrent = lang.id === language;
+                  return (
+                    <div
+                      key={lang.id}
+                      className={`flex items-center justify-between p-2 rounded-xl border transition group ${
+                        isCurrent
+                          ? 'bg-cyan-500/15 border-cyan-500/30'
+                          : 'hover:bg-ide-hover border-transparent'
+                      }`}
+                    >
+                      <button
+                        onClick={() => {
+                          if (onSelectLanguage) onSelectLanguage(lang.id);
+                          setShowLanguageMenu(false);
+                        }}
+                        className="flex-1 text-left flex items-center gap-2 min-w-0"
+                      >
+                        <div
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isCurrent ? 'bg-cyan-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-white/20'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-ide-text">
+                              {lang.name}
+                            </span>
+                            {isCurrent && <Check size={12} className="text-cyan-400" />}
+                          </div>
+                          <span className="text-[10px] font-mono text-ide-muted block truncate">
+                            {lang.runtime}
+                          </span>
+                        </div>
+                      </button>
+
+                      {/* Quick Load Starter Button */}
+                      <button
+                        onClick={() => {
+                          if (onSelectLanguage) onSelectLanguage(lang.id);
+                          const starter = POLYGLOT_STARTERS[lang.id];
+                          if (starter) {
+                            onSelectTemplate(starter, `${lang.name} Starter`);
+                          }
+                          setShowLanguageMenu(false);
+                        }}
+                        className="text-[10px] font-mono px-2 py-1 rounded-lg bg-ide-surface hover:bg-cyan-500/20 text-ide-muted hover:text-cyan-300 border border-ide-border shrink-0 ml-2 transition opacity-80 group-hover:opacity-100"
+                        title={`Switch and load ${lang.name} starter template`}
+                      >
+                        Starter
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Template Selector Dropdown */}
-        <div className="relative shrink-0" ref={templateMenuRef}>
+        <div className="relative shrink-0 hidden sm:block" ref={templateMenuRef}>
           <button
             onClick={() => setShowTemplateMenu(!showTemplateMenu)}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-text transition shadow-sm min-h-[34px] sm:min-h-0"
-            title="Load Pre-configured C++ Starter Template"
+            title="Load Pre-configured Starter Template"
           >
             <Code2 size={12} className="text-cyan-500 dark:text-cyan-400" />
             <span className="hidden lg:inline">Templates</span>
@@ -909,16 +1154,16 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
       </div>
 
-      {/* 2. CENTER ZONE: Compile & Run + Visualize + Engine Toggle */}
-      <div className="flex items-center gap-2">
+      {/* 2. CENTER ZONE: Compile & Run + Visualize + Engine Toggle + Auto-Output Toggle */}
+      <div className="flex items-center gap-1.5 sm:gap-2">
         {/* Moving Border Aceternity Compile & Run Button */}
         <div className="relative group p-[1px] rounded-2xl overflow-hidden shadow-lg shadow-cyan-950/40">
           <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 animate-[spin_4s_linear_infinite] opacity-75 group-hover:opacity-100 transition-opacity" />
           <button
             onClick={onRun}
             disabled={isRunning}
-            className="relative flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-[#080d1a] hover:bg-[#0c1424] text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50"
-            title="Compile and Execute Program (Ctrl+Enter)"
+            className="relative flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-2xl bg-[#080d1a] hover:bg-[#0c1424] text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50 min-h-[34px]"
+            title="Compile and Execute Workspace (Ctrl+Enter)"
           >
             <Play size={13} className="text-cyan-400 fill-cyan-400 group-hover:scale-110 transition-transform" />
             <span className="font-mono">{isRunning ? 'Running...' : 'Run'}</span>
@@ -926,46 +1171,75 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </button>
         </div>
 
-        {/* Programiz-Beating Visualize / Step Debug Button */}
+        {/* Visualize / Step Debug Button */}
         <button
           onClick={onStepDebug}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-xs font-mono text-purple-200 transition active:scale-95 disabled:opacity-50 shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-xs font-mono text-purple-200 transition active:scale-95 disabled:opacity-50 shadow-sm min-h-[34px]"
           title="Step-by-step Time Travel Variable & Memory Visualizer"
         >
           <Sparkles size={13} className="text-purple-400" />
           <span className="hidden sm:inline">Visualize</span>
         </button>
 
-        {/* Engine Toggle Pill: Introspective VM vs Native g++ */}
-        <div className="hidden md:flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono">
+        {/* Pseudocode Live Auto-Output Toggle Pill in Center Bar */}
+        {language === 'pseudocode' && onToggleAutoOutput && (
           <button
-            onClick={() => onToggleEngine('introspective')}
-            className={`px-2.5 py-1 rounded-lg transition ${
-              engine === 'introspective'
-                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
-                : 'text-[#94a3b8] hover:text-white'
+            onClick={onToggleAutoOutput}
+            className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-mono transition min-h-[34px] ${
+              autoOutput
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-300 shadow-sm'
+                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
             }`}
-            title="Introspective AST & Memory VM (Instant step debugging)"
+            title="Auto-output input variables for textbook/IGCSE prompts"
           >
-            VM
+            <span>Auto-Echo:</span>
+            <span className="font-bold">{autoOutput ? 'ON' : 'OFF'}</span>
           </button>
-          <button
-            onClick={() => onToggleEngine('native')}
-            className={`px-2.5 py-1 rounded-lg transition ${
-              engine === 'native'
-                ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40 shadow-sm'
-                : 'text-[#94a3b8] hover:text-white'
-            }`}
-            title="Native g++ Compiler Pipeline (Full C++20 standard)"
-          >
-            g++
-          </button>
-        </div>
+        )}
+
+        {/* Engine Toggle Pill: Introspective VM vs Native g++ (Only for C/C++) */}
+        {(language === 'cpp' || language === 'c') && (
+          <div className="hidden md:flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono min-h-[34px]">
+            <button
+              onClick={() => onToggleEngine('introspective')}
+              className={`px-2.5 py-1 rounded-lg transition ${
+                engine === 'introspective'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title="Introspective AST & Memory VM (Instant step debugging)"
+            >
+              VM
+            </button>
+            <button
+              onClick={() => onToggleEngine('native')}
+              className={`px-2.5 py-1 rounded-lg transition ${
+                engine === 'native'
+                  ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title="Native g++ Compiler Pipeline (Full C++20 standard)"
+            >
+              g++
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 3. RIGHT ZONE: Share + Export + Telemetry Popover + AI Toggle + Settings */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* 3. RIGHT ZONE: Command Palette + Share + Export + Telemetry Popover + AI Toggle + Settings */}
+      <div className="flex items-center gap-1 sm:gap-1.5">
+        {/* Command Palette Button (Ctrl+K) */}
+        {onOpenCommandPalette && (
+          <button
+            onClick={onOpenCommandPalette}
+            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-muted hover:text-ide-text transition min-h-[34px]"
+            title="Open Command Palette (Ctrl+Shift+P / Ctrl+K)"
+          >
+            <Search size={13} className="text-cyan-400" />
+            <span className="text-[10px] hidden md:inline">Ctrl+K</span>
+          </button>
+        )}
         {/* Share Compressed Link Button */}
         <button
           onClick={onShareCode}

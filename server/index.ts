@@ -12,10 +12,13 @@ import { Parser } from './compiler/parser';
 import { SemanticAnalyzer } from './compiler/analyzer';
 import { VirtualMachine } from './compiler/vm';
 import { NativeRunner } from './compiler/native_runner';
+import { PolyglotRunner } from './compiler/polyglot_runner';
+import { PseudocodeRunner } from './compiler/pseudocode_runner';
+import { MultiFilePreprocessor } from './compiler/multi_file_preprocessor';
 import { WorkspaceService } from './workspace/workspace_service';
 import { AgentService } from './agent/agent_service';
 import { ACTIVE_MODEL_REGISTRY, redactSecrets } from './agent/model_registry';
-import { ExecutionResult, CompilerDiagnostic } from '../src/types';
+import { ExecutionResult, CompilerDiagnostic, SupportedLanguageId, PseudocodeDialectId } from '../src/types';
 
 dotenv.config();
 
@@ -94,14 +97,41 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
-// Compile Endpoint (Lexer -> Parser -> Semantic Analyzer)
+// Compile Endpoint (Lexer -> Parser -> Semantic Analyzer + Multi-File Header Linking)
 app.post('/api/compile', (req, res) => {
-  const { code } = req.body;
+  const { code, files = [], language = 'cpp' } = req.body;
   if (typeof code !== 'string') {
     return res.status(400).json({ error: 'Source code string is required' });
   }
 
-  const lexer = new Lexer(code);
+  // Pseudocode syntax check
+  if (language === 'pseudocode') {
+    return res.json({
+      tokens: [],
+      ast: null,
+      scopes: [],
+      symbolTable: [],
+      diagnostics: [],
+      success: true,
+    });
+  }
+
+  // Non-C/C++ languages
+  if (language !== 'cpp' && language !== 'c') {
+    return res.json({
+      tokens: [],
+      ast: null,
+      scopes: [],
+      symbolTable: [],
+      diagnostics: [],
+      success: true,
+    });
+  }
+
+  // Multi-File Preprocessing for C/C++: inlines headers & companion implementation files
+  const combinedCode = MultiFilePreprocessor.preprocess(code, files, 'main.cpp');
+
+  const lexer = new Lexer(combinedCode);
   const { tokens, diagnostics: lexerDiags } = lexer.tokenize();
 
   const parser = new Parser(tokens);
@@ -122,9 +152,17 @@ app.post('/api/compile', (req, res) => {
   });
 });
 
-// Run Endpoint
+// Run Endpoint with Multi-File & Polyglot Engine Dispatch
 app.post('/api/run', async (req, res) => {
-  const { code, stdinInput = '', engine = 'introspective' } = req.body;
+  const {
+    code,
+    files = [],
+    stdinInput = '',
+    engine = 'introspective',
+    language = 'cpp',
+    dialect = 'universal',
+    autoOutput = true,
+  } = req.body;
 
   if (typeof code !== 'string') {
     return res.status(400).json({ error: 'Code is required' });
@@ -132,14 +170,31 @@ app.post('/api/run', async (req, res) => {
 
   const startTime = Date.now();
 
-  // If user requested native engine
-  if (engine === 'native') {
-    const result = await NativeRunner.compileAndRun(code, stdinInput);
+  // 1. Pseudocode Omni-Dialect Interpreter & Visualizer
+  if (language === 'pseudocode') {
+    const runner = new PseudocodeRunner(code, {
+      dialect: dialect as PseudocodeDialectId,
+      autoOutputOnInput: Boolean(autoOutput),
+    });
+    const result = await runner.execute(stdinInput);
     return res.json(result);
   }
 
-  // Introspective Built-in Engine & VM execution
-  const lexer = new Lexer(code);
+  // 2. Polyglot Cloud / Local Fallback for non-C/C++ languages
+  if (language !== 'cpp' && language !== 'c') {
+    const result = await PolyglotRunner.run(language as SupportedLanguageId, code, files, stdinInput);
+    return res.json(result);
+  }
+
+  // 3. C/C++ Multi-File Native Compiler (GCC/Clang)
+  if (engine === 'native') {
+    const result = await NativeRunner.compileAndRun(code, stdinInput, files);
+    return res.json(result);
+  }
+
+  // 4. Introspective Built-in Engine & VM execution with Multi-File Linking
+  const combinedCode = MultiFilePreprocessor.preprocess(code, files, 'main.cpp');
+  const lexer = new Lexer(combinedCode);
   const { tokens, diagnostics: lexerDiags } = lexer.tokenize();
 
   const parser = new Parser(tokens);
@@ -212,10 +267,26 @@ app.post('/api/run', async (req, res) => {
   res.json(result);
 });
 
-// Interactive Live std::cin Input Feed Endpoint
+// Interactive Live std::cin & Pseudocode Input Feed Endpoint
 app.post('/api/run/input', async (req, res) => {
   const { sessionId, input = '' } = req.body;
-  if (!sessionId || !vmSessions.has(sessionId)) {
+  if (!sessionId) {
+    return res.status(400).json({ error: 'Session ID is required' });
+  }
+
+  // Handle Pseudocode Interactive Session
+  if (sessionId.startsWith('pseudo_')) {
+    const pseudoSession = PseudocodeRunner.getSession(sessionId);
+    if (!pseudoSession) {
+      return res.status(404).json({ error: 'Pseudocode execution session expired or not found' });
+    }
+    pseudoSession.lastActive = Date.now();
+    const result = await pseudoSession.interpreter.resumeWithInput(input);
+    return res.json(result);
+  }
+
+  // Handle C++ VM Interactive Session
+  if (!vmSessions.has(sessionId)) {
     return res.status(404).json({ error: 'Interactive execution session expired or not found' });
   }
 

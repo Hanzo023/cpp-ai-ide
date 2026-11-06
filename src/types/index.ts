@@ -1,6 +1,7 @@
 export type DiagnosticSeverity = 'error' | 'warning' | 'info';
 
 export interface CompilerDiagnostic {
+  fileName?: string;
   severity: DiagnosticSeverity;
   message: string;
   line: number;
@@ -139,11 +140,12 @@ export interface ExecutionResult {
   executionTimeMs: number;
   diagnostics: CompilerDiagnostic[];
   memorySnapshot?: MemorySnapshot;
-  engineUsed: 'native' | 'introspective';
+  engineUsed: 'native' | 'introspective' | 'polyglot' | 'pseudocode' | 'cloud' | string;
   sessionId?: string;
   status?: 'running' | 'waiting_for_input' | 'paused' | 'terminated' | 'error';
   executionSteps?: ExecutionStepSnapshot[];
   peakMemoryKb?: number;
+  language?: string;
 }
 
 export interface AIBugReport {
@@ -215,3 +217,41 @@ export type RemoteControlAction =
   | {
       type: 'snapshot';
     };
+
+export type SupportedLanguageId =
+  | 'cpp'
+  | 'c'
+  | 'rust'
+  | 'go'
+  | 'pseudocode'
+  | 'python'
+  | 'javascript'
+  | 'typescript'
+  | 'sql'
+  | 'r'
+  | 'bash'
+  | 'php'
+  | 'ruby'
+  | 'java'
+  | 'csharp'
+  | 'kotlin'
+  | 'swift';
+
+export type PseudocodeDialectId =
+  | 'universal'
+  | 'textbook'
+  | 'cambridge'
+  | 'french'
+  | 'ib_ap';
+
+export interface LanguageDefinition {
+  id: SupportedLanguageId;
+  name: string;
+  runtime: string;
+  category: 'core' | 'algorithms' | 'scripting' | 'enterprise';
+  extensions: string[];
+  defaultFileName: string;
+  monacoLang: string;
+  dialect?: PseudocodeDialectId;
+}
+

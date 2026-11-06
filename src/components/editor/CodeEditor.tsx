@@ -4,6 +4,10 @@ import * as monaco from 'monaco-editor';
 import { Sparkles, Zap, AlertTriangle, FolderDown } from 'lucide-react';
 import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
 import { parseDropEvent } from '../../utils/fileSystem';
+import {
+  registerPseudocodeLanguage,
+  registerCrossFileIntelliSense,
+} from './intellisense';
 
 loader.config({ monaco });
 
@@ -20,6 +24,9 @@ interface CodeEditorProps {
   activeExplanation?: string;
   onExplainWithAI?: (errorText: string, line?: number) => void;
   readOnly?: boolean;
+  files?: ProjectFile[];
+  language?: string;
+  onOpenCommandPalette?: () => void;
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
@@ -35,11 +42,18 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   activeExplanation,
   onExplainWithAI,
   readOnly = false,
+  files = [],
+  language = 'cpp',
+  onOpenCommandPalette,
 }) => {
   const monacoRef = useRef<Monaco | null>(null);
   const editorRef = useRef<any>(null);
   const decorationsRef = useRef<string[]>([]);
+  const filesRef = useRef<ProjectFile[]>(files);
+  filesRef.current = files;
+
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [isEditorReady, setIsEditorReady] = useState(false);
   const dragCounterRef = useRef(0);
 
   const firstError = diagnostics.find((d) => d.severity === 'error');
@@ -47,6 +61,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const handleEditorDidMount = (editor: any, m: Monaco) => {
     editorRef.current = editor;
     monacoRef.current = m;
+    setIsEditorReady(true);
+
+    // Register Custom Pseudocode Language & Cross-File IntelliSense
+    registerPseudocodeLanguage(m);
+    registerCrossFileIntelliSense(m, () => filesRef.current);
 
     // Define NBLMimic-style deep obsidian editor theme
     m.editor.defineTheme('nbl-dark', {
@@ -59,14 +78,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         { token: 'string', foreground: 'a5d6ff' },
         { token: 'number', foreground: '79c0ff' },
         { token: 'comment', foreground: '6e7681', fontStyle: 'italic' },
+        { token: 'variable.interpolated', foreground: 'f0883e', fontStyle: 'bold' },
       ],
       colors: {
-        'editor.background': '#090d16',
+        'editor.background': '#060910',
         'editor.foreground': '#c9d1d9',
-        'editor.lineHighlightBackground': '#111726',
-        'editorCursor.foreground': '#58a6ff',
+        'editor.lineHighlightBackground': '#0e1526',
+        'editorCursor.foreground': '#38bdf8',
         'editorWhitespace.foreground': '#21262d',
-        'editorIndentGuide.background': '#161e31',
+        'editorIndentGuide.background': '#131b2e',
         'editorIndentGuide.activeBackground': '#30363d',
         'editorLineNumber.foreground': '#484f58',
         'editorLineNumber.activeForeground': '#c9d1d9',
@@ -84,6 +104,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         { token: 'string', foreground: '0a3069' },
         { token: 'number', foreground: '0550ae' },
         { token: 'comment', foreground: '6e7781', fontStyle: 'italic' },
+        { token: 'variable.interpolated', foreground: 'd97706', fontStyle: 'bold' },
       ],
       colors: {
         'editor.background': '#ffffff',
@@ -104,7 +125,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         !document.documentElement.classList.contains('dark'));
     m.editor.setTheme(isLight ? 'nbl-light' : 'nbl-dark');
 
-    // Hotkeys: Ctrl+S to save, Ctrl+Enter to run
+    // Hotkeys: Ctrl+S to save, Ctrl+Enter to run, Ctrl+Shift+P for Command Palette
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
       if (onSave) onSave();
     });
@@ -112,7 +133,22 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => {
       if (onRun) onRun();
     });
+
+    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyMod.Shift | m.KeyCode.KeyP, () => {
+      if (onOpenCommandPalette) onOpenCommandPalette();
+    });
+
+    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyK, () => {
+      if (onOpenCommandPalette) onOpenCommandPalette();
+    });
   };
+
+  // Re-register cross-file symbols whenever workspace files change
+  useEffect(() => {
+    if (monacoRef.current) {
+      registerCrossFileIntelliSense(monacoRef.current, () => filesRef.current);
+    }
+  }, [files]);
 
   // Sync Monaco Theme with App Theme (Light / Dark)
   useEffect(() => {
@@ -133,7 +169,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         editorRef.current.layout();
         const isMobile = window.innerWidth < 768;
         editorRef.current.updateOptions({
-          fontSize: isMobile ? 16 : 14,
+          fontSize: isMobile ? 15 : 14,
         });
       }
     };
@@ -154,9 +190,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     if (!model) return;
 
     const markers = diagnostics.map((d) => ({
-      startLineNumber: d.line,
+      startLineNumber: d.line || 1,
       startColumn: d.column || 1,
-      endLineNumber: d.endLine || d.line,
+      endLineNumber: d.endLine || d.line || 1,
       endColumn: d.endColumn || (d.column ? d.column + 5 : 100),
       message: d.message,
       severity:
@@ -263,16 +299,44 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       onDrop={handleDrop}
       className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
     >
+      {/* Zero-Flash Loading Skeleton */}
+      {!isEditorReady && (
+        <div className="absolute inset-0 bg-[#060910] flex flex-col p-4 animate-pulse z-10">
+          <div className="flex items-center gap-2 mb-4 border-b border-white/[0.06] pb-2">
+            <div className="w-16 h-3 rounded bg-white/[0.08]" />
+            <div className="w-24 h-3 rounded bg-white/[0.05]" />
+          </div>
+          <div className="space-y-2.5 font-mono text-xs text-white/[0.2]">
+            <div className="flex gap-4">
+              <span className="w-6 text-right">1</span>
+              <div className="w-48 h-3 rounded bg-cyan-500/20" />
+            </div>
+            <div className="flex gap-4">
+              <span className="w-6 text-right">2</span>
+              <div className="w-64 h-3 rounded bg-white/[0.08]" />
+            </div>
+            <div className="flex gap-4">
+              <span className="w-6 text-right">3</span>
+              <div className="w-32 h-3 rounded bg-purple-500/20" />
+            </div>
+            <div className="flex gap-4">
+              <span className="w-6 text-right">4</span>
+              <div className="w-80 h-3 rounded bg-white/[0.05]" />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#090d16]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-[0_0_50px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#060910]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-[0_0_50px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
           <div className="w-14 h-14 rounded-2xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.4)] animate-bounce">
             <FolderDown size={28} />
           </div>
           <div className="text-center px-4">
-            <span className="text-sm font-bold text-white block">Drop C/C++ Files or Folder to Open</span>
+            <span className="text-sm font-bold text-white block">Drop Files or Folder to Open</span>
             <span className="text-xs text-cyan-300/80 font-mono mt-1 block">
-              Supports .cpp, .h, .hpp, .c, .txt, .json
+              Supports C/C++, Pseudocode, Python, Java, Rust, Go, TypeScript &amp; more
             </span>
           </div>
         </div>
@@ -302,7 +366,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           <div className="flex items-center gap-1.5 text-xs text-red-200 font-mono truncate min-w-0 max-w-full sm:max-w-sm">
             <AlertTriangle size={13} className="text-red-400 flex-shrink-0" />
             <span className="truncate">
-              Line {firstError.line}: {firstError.message}
+              {firstError.fileName ? `${firstError.fileName}:` : ''}Line {firstError.line}: {firstError.message}
             </span>
           </div>
           <button
@@ -317,15 +381,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
       <Editor
         height="100%"
-        defaultLanguage="cpp"
-        language="cpp"
+        language={language}
         value={code}
         onChange={(val) => onChange(val || '')}
         onMount={handleEditorDidMount}
         options={{
           readOnly,
           minimap: { enabled: false },
-          fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 16 : 14,
+          fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 15 : 14,
           fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
           fontLigatures: true,
           lineNumbers: 'on',
@@ -337,7 +400,21 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           wordWrap: 'on',
           cursorBlinking: 'smooth',
           cursorSmoothCaretAnimation: 'on',
+          smoothScrolling: true,
           renderWhitespace: 'selection',
+          bracketPairColorization: { enabled: true },
+          guides: { bracketPairs: true, indentation: true },
+          parameterHints: { enabled: true },
+          suggest: {
+            showWords: true,
+            showSnippets: true,
+            showClasses: true,
+            showFunctions: true,
+            showVariables: true,
+          },
+          multiCursorModifier: 'alt',
+          folding: true,
+          formatOnPaste: true,
           padding: { top: 12, bottom: 12 },
         }}
       />

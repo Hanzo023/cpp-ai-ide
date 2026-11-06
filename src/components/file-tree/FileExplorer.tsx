@@ -15,6 +15,7 @@ import {
   Plus,
   CheckCircle2,
   X,
+  PanelLeftClose,
 } from 'lucide-react';
 import { ProjectFile } from '../../types';
 import {
@@ -39,6 +40,7 @@ interface FileExplorerProps {
   storageMode?: 'cloud' | 'local_fs' | 'bridge';
   bridgeConnected?: boolean;
   onClose?: () => void;
+  onMinimize?: () => void;
 }
 
 export const FileExplorer: React.FC<FileExplorerProps> = ({
@@ -56,6 +58,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   storageMode = 'cloud',
   bridgeConnected = false,
   onClose,
+  onMinimize,
 }) => {
   const [isCreating, setIsCreating] = useState(false);
   const [newFileName, setNewFileName] = useState('');
@@ -325,14 +328,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <Download size={13} />
           </button>
 
-          {/* Close Sidebar (Mobile/Tablet drawer) */}
-          {onClose && (
+          {/* Minimize / Collapse Sidebar */}
+          {(onMinimize || onClose) && (
             <button
-              onClick={onClose}
-              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition"
-              title="Close File Explorer"
+              onClick={onMinimize || onClose}
+              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-cyan-400 hover:text-white transition ml-0.5"
+              title="Collapse File Explorer (Ctrl+B / 100% width)"
+              aria-label="Collapse File Explorer"
             >
-              <X size={13} />
+              <PanelLeftClose size={13} />
             </button>
           )}
         </div>

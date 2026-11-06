@@ -34,7 +34,8 @@ export class NativeRunner {
 
   public static async compileAndRun(
     sourceCode: string,
-    stdinInput: string = ''
+    stdinInput: string = '',
+    files: Array<{ name: string; content: string }> = []
   ): Promise<ExecutionResult> {
     const compiler = await this.detectToolchain();
 
@@ -59,16 +60,48 @@ export class NativeRunner {
     const tmpDir = path.join(os.tmpdir(), `cpp_ide_${Date.now()}_${Math.random().toString(36).substring(7)}`);
     fs.mkdirSync(tmpDir, { recursive: true });
 
+    // Write all project files into temp directory
+    const writtenFiles = new Set<string>();
+    for (const f of files) {
+      if (!f.name) continue;
+      const targetPath = path.join(tmpDir, f.name);
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, f.content, 'utf8');
+      writtenFiles.add(f.name);
+    }
+
+    // Ensure main entry file exists with sourceCode
     const srcFile = path.join(tmpDir, 'main.cpp');
+    if (!writtenFiles.has('main.cpp')) {
+      fs.writeFileSync(srcFile, sourceCode, 'utf8');
+      writtenFiles.add('main.cpp');
+    }
+
+    // Collect all C/C++ translation units (.cpp, .cc, .cxx, .c)
+    const translationUnits: string[] = [];
+    for (const fileName of writtenFiles) {
+      const lower = fileName.toLowerCase();
+      if (
+        lower.endsWith('.cpp') ||
+        lower.endsWith('.cc') ||
+        lower.endsWith('.cxx') ||
+        lower.endsWith('.c')
+      ) {
+        translationUnits.push(`"${path.join(tmpDir, fileName)}"`);
+      }
+    }
+
+    // If somehow empty, fallback to main.cpp
+    if (translationUnits.length === 0) {
+      translationUnits.push(`"${srcFile}"`);
+    }
+
     const exeFile = path.join(tmpDir, process.platform === 'win32' ? 'main.exe' : 'main');
-
-    fs.writeFileSync(srcFile, sourceCode, 'utf8');
-
     const startTime = Date.now();
 
     try {
-      // 1. Compile
-      const compileCmd = `${compiler} -std=c++20 "${srcFile}" -o "${exeFile}"`;
+      // 1. Multi-File Compile & Link with Include Path -I.
+      const compileCmd = `${compiler} -std=c++20 -O2 -Wall -I"${tmpDir}" ${translationUnits.join(' ')} -o "${exeFile}"`;
       try {
         await execAsync(compileCmd, { timeout: 15000 });
       } catch (compileErr: any) {
@@ -173,9 +206,10 @@ export class NativeRunner {
     for (const line of lines) {
       const match = line.match(errorPattern);
       if (match) {
-        const [, , lineStr, colStr, severityStr, message] = match;
+        const [, rawFileName, lineStr, colStr, severityStr, message] = match;
         const severity = severityStr === 'error' ? 'error' : severityStr === 'warning' ? 'warning' : 'info';
         diagnostics.push({
+          fileName: path.basename(rawFileName),
           severity,
           message: message.trim(),
           line: parseInt(lineStr, 10),
