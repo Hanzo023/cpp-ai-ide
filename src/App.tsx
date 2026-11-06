@@ -168,6 +168,11 @@ export const App: React.FC = () => {
     return detectCodeLanguage(activeCode, activeFileId, language);
   }, [activeCode, activeFileId, language]);
 
+  const languageRef = useRef<SupportedLanguageId>(effectiveLanguage);
+  useEffect(() => {
+    languageRef.current = effectiveLanguage;
+  }, [effectiveLanguage]);
+
   // Global Command Palette Hotkey (Ctrl+Shift+P / Ctrl+K)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -353,6 +358,10 @@ export const App: React.FC = () => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'watch_result') {
+            // Guard against stale response from previous language
+            if (msg.language && msg.language !== languageRef.current) {
+              return;
+            }
             if (msg.diagnostics) setDiagnostics(msg.diagnostics);
             if (msg.reports) setBugReports(msg.reports);
             setIsAnalyzing(false);
@@ -518,10 +527,28 @@ export const App: React.FC = () => {
     setActiveCode(file.content);
     setExecutionResult(null);
     setActiveStepLine(null);
+    setDiagnostics([]); // Immediately clear diagnostics from previous file
+    setBugReports([]);
 
     // Auto-detect and switch compiler/language based on extension
     const detected = detectLanguageFromFilename(file.name || file.id);
     setLanguage(detected);
+
+    setTimeout(() => {
+      handleCompile(file.content);
+      handleAnalyze(file.content, []);
+    }, 50);
+  };
+
+  // Switch Language directly (from Dropdown or Command Palette)
+  const handleLanguageChange = (newLang: SupportedLanguageId) => {
+    setLanguage(newLang);
+    setDiagnostics([]); // Immediately clear diagnostics from previous language
+    setBugReports([]);
+    setTimeout(() => {
+      handleCompile(activeCode);
+      handleAnalyze(activeCode, []);
+    }, 50);
   };
 
   // Compile Code with Multi-File Linking
@@ -539,7 +566,8 @@ export const App: React.FC = () => {
           body: JSON.stringify({
             code: codeToCompile,
             files: payloadFiles,
-            language,
+            language: effectiveLanguage,
+            fileName: activeFileId || 'main.cpp',
           }),
         });
         const data = await res.json();
@@ -555,7 +583,7 @@ export const App: React.FC = () => {
         setIsCompiling(false);
       }
     },
-    [activeCode, activeFileId, files, language]
+    [activeCode, activeFileId, files, effectiveLanguage]
   );
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers
@@ -571,6 +599,9 @@ export const App: React.FC = () => {
             JSON.stringify({
               type: 'watch',
               code: codeToAnalyze,
+              language: effectiveLanguage,
+              fileName: activeFileId || 'main.cpp',
+              dialect,
               settings: {
                 ...agentSettings,
                 apiKey,
@@ -597,6 +628,7 @@ export const App: React.FC = () => {
             code: codeToAnalyze,
             diagnostics: currentDiags,
             settings: agentSettings,
+            language: effectiveLanguage,
             activeLanguage: effectiveLanguage,
             fileName: activeFileId || 'main.cpp',
             pseudocodeDialect: dialect,
@@ -613,7 +645,7 @@ export const App: React.FC = () => {
         setIsAnalyzing(false);
       }
     },
-    [activeCode, diagnostics, agentSettings]
+    [activeCode, activeFileId, diagnostics, agentSettings, effectiveLanguage, dialect]
   );
 
   // Debounced Live Watcher
@@ -960,16 +992,49 @@ export const App: React.FC = () => {
     if (windowWidth < 768) {
       setMobileTab('ai');
     }
+    const currentLangDef = getLanguageDefinition(effectiveLanguage);
+    const langName = currentLangDef ? currentLangDef.name : effectiveLanguage.toUpperCase();
+    const currentFile = files.find((f) => f.id === activeFileId);
+    const fileName = currentFile ? currentFile.name : (activeFileId || `main.${currentLangDef?.monacoLang || 'txt'}`);
+
     let prompt = '';
     if (errorText) {
-      prompt = `I encountered this issue in my C++ code${line ? ` at line ${line}` : ''}:\n\`\`\`\n${errorText}\n\`\`\`\nPlease explain why this happened and provide the complete corrected code.`;
+      prompt = `I encountered an issue in my ${langName} file (\`${fileName}\`)${line ? ` at Line ${line}` : ''}:
+> ⚠️ **Error:** ${errorText}
+
+Here is my current ${langName} source code:
+\`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
+${activeCode}
+\`\`\`
+
+Please explain what caused this issue and provide the complete corrected code.`;
     } else if (diagnostics.length > 0) {
-      const errors = diagnostics.map((d) => `Line ${d.line}: [${d.severity.toUpperCase()}] ${d.message}`).join('\n');
-      prompt = `My C++ program failed compilation with the following diagnostics:\n\`\`\`\n${errors}\n\`\`\`\nPlease explain the root cause and provide the complete corrected code.`;
+      const errors = diagnostics.map((d) => `> ⚠️ **Line ${d.line} [${d.severity.toUpperCase()}]:** ${d.message}`).join('\n');
+      prompt = `My ${langName} file (\`${fileName}\`) reported diagnostics:
+${errors}
+
+Here is my current ${langName} source code:
+\`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
+${activeCode}
+\`\`\`
+
+Please explain the root cause and provide the complete corrected code.`;
     } else if (executionResult?.stderr) {
-      prompt = `My C++ program failed with runtime error:\n\`\`\`\n${executionResult.stderr}\n\`\`\`\nPlease explain what caused this error and provide the complete corrected code.`;
+      prompt = `My ${langName} file (\`${fileName}\`) failed with runtime error:
+> ⚠️ **Runtime Error:**
+> ${executionResult.stderr.split('\n').join('\n> ')}
+
+Here is my current ${langName} source code:
+\`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
+${activeCode}
+\`\`\`
+
+Please explain what caused this error and provide the complete corrected code.`;
     } else {
-      prompt = `Please review my C++ code for potential bugs, memory leaks, and performance improvements:\n\`\`\`cpp\n${activeCode}\n\`\`\``;
+      prompt = `Please review my ${langName} code in \`${fileName}\` for potential bugs, syntax issues, and performance improvements:
+\`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
+${activeCode}
+\`\`\``;
     }
     handleSendChatMessage(prompt);
   };
@@ -1379,7 +1444,7 @@ export const App: React.FC = () => {
         showAgentPanel={showAgentPanel}
         onToggleAgentPanel={() => setShowAgentPanel(!showAgentPanel)}
         language={language}
-        onSelectLanguage={setLanguage}
+        onSelectLanguage={handleLanguageChange}
         dialect={dialect}
         onSelectDialect={setDialect}
         autoOutput={autoOutput}
@@ -1475,6 +1540,7 @@ export const App: React.FC = () => {
                 onClear={() => setExecutionResult(null)}
                 executionResult={executionResult}
                 theme={theme}
+                language={language}
               />
               <div className="flex-1 overflow-hidden">
                 {(bottomTab === 'console' || bottomTab === 'problems') && (
@@ -1492,6 +1558,7 @@ export const App: React.FC = () => {
                     showStdinDrawerExternal={showStdinDrawer}
                     onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
                     showWarpCliExternal={showWarpCli}
+                    language={language}
                   />
                 )}
                 {(bottomTab === 'visualize' || bottomTab === 'memory') && (
@@ -1540,7 +1607,7 @@ export const App: React.FC = () => {
                     }
                   }
                   handleSendChatMessage(
-                    `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                    `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected ${getLanguageDefinition(language)?.name || 'program'} code.`
                   );
                 }}
                 onApplyCodeToEditor={(newCode, targetLang) => {
@@ -1756,6 +1823,7 @@ export const App: React.FC = () => {
                 onClear={() => setExecutionResult(null)}
                 executionResult={executionResult}
                 theme={theme}
+                language={language}
               />
               <div className="flex-1 overflow-hidden">
                 {(bottomTab === 'console' || bottomTab === 'problems') && (
@@ -1773,6 +1841,7 @@ export const App: React.FC = () => {
                     showStdinDrawerExternal={showStdinDrawer}
                     onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
                     showWarpCliExternal={showWarpCli}
+                    language={language}
                   />
                 )}
                 {(bottomTab === 'visualize' || bottomTab === 'memory') && (
@@ -1827,7 +1896,7 @@ export const App: React.FC = () => {
                       }
                     }
                     handleSendChatMessage(
-                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected ${getLanguageDefinition(language)?.name || 'program'} code.`
                     );
                   }}
                   onApplyCodeToEditor={(newCode, targetLang) => {
@@ -1995,6 +2064,7 @@ export const App: React.FC = () => {
                 onClear={() => setExecutionResult(null)}
                 executionResult={executionResult}
                 theme={theme}
+                language={language}
               />
 
               {/* Dock Content Body */}
@@ -2014,6 +2084,7 @@ export const App: React.FC = () => {
                     showStdinDrawerExternal={showStdinDrawer}
                     onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
                     showWarpCliExternal={showWarpCli}
+                    language={language}
                   />
                 )}
 
@@ -2078,7 +2149,7 @@ export const App: React.FC = () => {
                       }
                     }
                     handleSendChatMessage(
-                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected ${getLanguageDefinition(language)?.name || 'program'} code.`
                     );
                   }}
                   onApplyCodeToEditor={(newCode, targetLang) => {
@@ -2149,7 +2220,7 @@ export const App: React.FC = () => {
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
         activeLanguage={language}
-        onSelectLanguage={setLanguage}
+        onSelectLanguage={handleLanguageChange}
         activeDialect={dialect}
         onSelectDialect={setDialect}
         autoOutput={autoOutput}

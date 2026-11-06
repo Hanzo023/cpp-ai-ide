@@ -592,7 +592,7 @@ export function detectCodeLanguage(
 
     // Strong Pseudocode cues: BEGIN/END, ACCEPT, DISPLAY, INPUT, OUTPUT, DECLARE, <-, LIRE, AFFICHER
     const hasPseudoBlocks = /\b(BEGIN|START|DEBUT|ALGORITHME)\b/i.test(trimmed) && /\b(END|STOP|FIN)\b/i.test(trimmed);
-    const hasPseudoIO = /\b(ACCEPT|DISPLAY|LIRE|AFFICHER)\b/i.test(trimmed);
+    const hasPseudoIO = /\b(ACCEPT|INPUT|DISPLAY|OUTPUT|READ|GET|LIRE|AFFICHER|ECRIRE)\b/i.test(trimmed) || /^(DISPLAY|OUTPUT|PRINT|WRITE|SHOW|PUT|AFFICHER|ECRIRE)["']/i.test(trimmed);
     const hasPseudoDeclare = /\bDECLARE\s+\w+\s*:\s*(INTEGER|REAL|STRING|BOOLEAN)/i.test(trimmed);
     const hasPseudoArrow = /<-/.test(trimmed);
     if (hasPseudoBlocks || hasPseudoIO || hasPseudoDeclare || hasPseudoArrow) {

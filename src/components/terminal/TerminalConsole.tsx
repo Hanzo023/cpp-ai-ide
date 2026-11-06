@@ -20,7 +20,8 @@ import {
   HardDrive,
   FileText,
 } from 'lucide-react';
-import { CompilerDiagnostic, ExecutionResult } from '../../types';
+import { CompilerDiagnostic, ExecutionResult, SupportedLanguageId } from '../../types';
+import { getLanguageDefinition } from '../../config/languages';
 
 interface CommandSuggestion {
   text: string;
@@ -48,6 +49,7 @@ interface TerminalConsoleProps {
   showStdinDrawerExternal?: boolean;
   onToggleStdinDrawerExternal?: () => void;
   showWarpCliExternal?: boolean;
+  language?: SupportedLanguageId | string;
 }
 
 export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
@@ -68,6 +70,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   showStdinDrawerExternal,
   onToggleStdinDrawerExternal,
   showWarpCliExternal,
+  language,
 }) => {
   const [internalTab, setInternalTab] = useState<'console' | 'problems'>('console');
   const activeTab = activeTabOverride !== undefined ? activeTabOverride : internalTab;
@@ -111,6 +114,13 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
     }
   }, [executionResult?.stdout, executionResult?.stderr, isWaitingForInput]);
 
+  const currentLangDef = useMemo(() => {
+    const langId = language || executionResult?.language;
+    return langId ? getLanguageDefinition(langId as any) : null;
+  }, [language, executionResult?.language]);
+
+  const activeLanguageName = currentLangDef ? currentLangDef.name : 'C++';
+
   // Load Command History from localStorage
   useEffect(() => {
     try {
@@ -139,23 +149,9 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   const baseSuggestions: CommandSuggestion[] = useMemo(() => {
     const list: CommandSuggestion[] = [
       {
-        text: 'g++ -std=c++20 main.cpp -o main',
-        syntax: 'g++ -std=c++20 <file> -o <bin>',
-        description: 'Compile C++20 with standard flags and native optimizations',
-        category: 'Compiler',
-        icon: Cpu,
-      },
-      {
-        text: 'g++ -O3 -Wall -Wextra main.cpp',
-        syntax: 'g++ -O3 -Wall ...',
-        description: 'Maximum optimization with all compiler warnings enabled',
-        category: 'Compiler',
-        icon: Cpu,
-      },
-      {
         text: 'run',
         syntax: 'run [introspective|native]',
-        description: 'Execute active C++ program in VM or Native toolchain',
+        description: `Execute active ${activeLanguageName} program in toolchain`,
         category: 'Debugger',
         icon: Play,
       },
@@ -190,24 +186,67 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       {
         text: '/explain',
         syntax: '/explain',
-        description: 'AI Copilot: Explain AST structure, pointers, and memory layout',
+        description: `AI Copilot: Explain ${activeLanguageName} structure and memory layout`,
         category: 'AI Agent',
         icon: Sparkles,
       },
     ];
 
+    if (language === 'cpp' || !language) {
+      list.unshift(
+        {
+          text: 'g++ -std=c++20 main.cpp -o main',
+          syntax: 'g++ -std=c++20 <file> -o <bin>',
+          description: 'Compile C++20 with standard flags and native optimizations',
+          category: 'Compiler',
+          icon: Cpu,
+        },
+        {
+          text: 'g++ -O3 -Wall -Wextra main.cpp',
+          syntax: 'g++ -O3 -Wall ...',
+          description: 'Maximum optimization with all compiler warnings enabled',
+          category: 'Compiler',
+          icon: Cpu,
+        }
+      );
+    } else if (language === 'python') {
+      list.unshift({
+        text: 'python3 main.py',
+        syntax: 'python3 <file>',
+        description: 'Execute Python 3 script',
+        category: 'Compiler',
+        icon: Cpu,
+      });
+    } else if (language === 'pseudocode') {
+      list.unshift({
+        text: 'run pseudocode',
+        syntax: 'run [universal|cambridge|french]',
+        description: 'Interpret Omni-Dialect Pseudocode program',
+        category: 'Compiler',
+        icon: Cpu,
+      });
+    } else if (language === 'rust') {
+      list.unshift({
+        text: 'cargo run',
+        syntax: 'cargo run',
+        description: 'Compile and run Rust cargo binary',
+        category: 'Compiler',
+        icon: Cpu,
+      });
+    }
+
     for (const f of openFiles) {
       list.push({
-        text: `g++ -std=c++20 ${f} -o ${f.replace(/\.[^/.]+$/, '')}`,
-        syntax: `g++ ${f}`,
-        description: `Compile open workspace file ${f}`,
+        text: `run ${f}`,
+        syntax: `run ${f}`,
+        description: `Execute open workspace file ${f}`,
         category: 'Compiler',
         icon: Cpu,
       });
     }
 
     return list;
-  }, [openFiles]);
+  }, [openFiles, activeLanguageName, language]);
 
   // Filter and Rank Predictions based on current user typing
   const filteredSuggestions = useMemo(() => {
@@ -419,7 +458,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
               Pre-filled Batch stdin (Competitive Programming Test Cases)
             </span>
             <span className="text-ide-muted font-mono text-[10px]">
-              Fed automatically to std::cin before prompting
+              Fed automatically to {activeLanguageName === 'Pseudocode' ? 'INPUT / ACCEPT' : activeLanguageName === 'C++' ? 'std::cin' : 'stdin'} before prompting
             </span>
           </div>
           <textarea
@@ -441,13 +480,28 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
           {isRunning && !isWaitingForInput && (
             <div className="flex items-center gap-2 text-cyan-500 dark:text-cyan-400 py-1">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
-              <span>Executing C++ program...</span>
+              <span>
+                {activeLanguageName === 'Pseudocode'
+                  ? 'Interpreting Pseudocode...'
+                  : executionResult?.engineUsed === 'cloud'
+                  ? `Executing ${activeLanguageName} (Cloud Sandbox)...`
+                  : `Executing ${activeLanguageName} program...`}
+              </span>
             </div>
           )}
 
           {!executionResult && !isRunning && (
             <div className="text-ide-muted italic py-2">
-              Terminal ready. Press "Compile &amp; Run (Ctrl+Enter)" or type below. Supports live interactive <code className="text-cyan-600 dark:text-cyan-400 font-mono">std::cin</code>.
+              Terminal ready. Press &quot;Compile &amp; Run (Ctrl+Enter)&quot; or type below. Supports live interactive{' '}
+              <code className="text-cyan-600 dark:text-cyan-400 font-mono">
+                {activeLanguageName === 'Pseudocode'
+                  ? 'INPUT / ACCEPT'
+                  : activeLanguageName === 'C++' || activeLanguageName === 'C'
+                  ? 'std::cin / scanf'
+                  : activeLanguageName === 'Python 3'
+                  ? 'input()'
+                  : 'stdin'}
+              </code>.
             </div>
           )}
 

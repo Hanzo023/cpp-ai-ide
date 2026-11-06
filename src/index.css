@@ -116,6 +116,15 @@ button, a, [role="button"], input, textarea, select {
   background: var(--ide-muted);
 }
 
+/* Hide scrollbar for Chrome, Safari, and touch-screen devices */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* NBLMimic Liquid Glass Design Primitives */
 .liquid-glass {
   background: var(--liquid-glass-bg);

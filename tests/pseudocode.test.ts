@@ -82,4 +82,32 @@ END
     expect(resumed.status).toBe('terminated');
     expect(resumed.stdout).toContain('Hello Alice');
   });
+
+  it('validates pseudocode with zero false errors for BEGIN/DISPLAY/END and zero-space quotes', () => {
+    const valid1 = `BEGIN\nDISPLAY "Hello"\nEND`;
+    const diags1 = PseudocodeRunner.validate(valid1);
+    expect(diags1).toEqual([]);
+
+    const valid2 = `Display"Hello"\nAccept num\ndisplay {num}`;
+    const diags2 = PseudocodeRunner.validate(valid2);
+    expect(diags2).toEqual([]);
+
+    const runner = new PseudocodeRunner('Display"Hello"');
+    return runner.execute().then((res) => {
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.trim()).toBe('Hello');
+    });
+  });
+
+  it('detects real syntax errors such as unclosed quotes or missing ENDIF', () => {
+    const unclosedQuote = `DISPLAY "Hello\nEND`;
+    const diags1 = PseudocodeRunner.validate(unclosedQuote);
+    expect(diags1.length).toBeGreaterThan(0);
+    expect(diags1[0].ruleId).toBe('pseudocode/unclosed-string');
+
+    const unclosedIf = `IF x > 0 THEN\nDISPLAY "Positive"`;
+    const diags2 = PseudocodeRunner.validate(unclosedIf);
+    expect(diags2.length).toBeGreaterThan(0);
+    expect(diags2[0].ruleId).toBe('pseudocode/unclosed-block');
+  });
 });

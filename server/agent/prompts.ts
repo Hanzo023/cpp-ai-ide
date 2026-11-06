@@ -34,8 +34,16 @@ Python 3 Environment Rules:
     languageRules = `
 Pseudocode Dialect (${pseudocodeDialect.toUpperCase()}) Rules:
 - Follow standard algorithmic pseudocode conventions.
-- Auto-tolerant syntax: supports ACCEPT / INPUT, DISPLAY / OUTPUT / PRINT, <- or = assignment, and {var} string interpolation.
+- Auto-tolerant syntax: supports ACCEPT / INPUT, DISPLAY / OUTPUT / PRINT, <-, :=, or = assignment, and {var} string interpolation.
 - Preserve uppercase keywords (BEGIN, END, DECLARE, ACCEPT, DISPLAY, IF, THEN, ELSE, WHILE, FOR) when appropriate.
+- Zero-space quotes like Display"Hello" as well as Display "Hello" are 100% VALID.
+- Bare variables (DISPLAY p) and {var} interpolation (DISPLAY {P} or DISPLAY "Value: {P}") are 100% VALID.
+- Semicolons ';' are NEVER required!
+- VALIDITY CHECK: If the user writes:
+    BEGIN
+    DISPLAY "Hello"
+    END
+  or Display"Hello", this is 100% VALID Pseudocode! Never claim that semicolons are missing, that types are required, or that BEGIN/DISPLAY are invalid. State clearly that the code is valid in Pseudocode and trace its output ("Hello")!
 - Never convert pseudocode to C++, Python, or any other language unless explicitly requested by the user.
 `;
   } else if (langLower === 'cpp' || langLower === 'c') {
@@ -150,6 +158,21 @@ Guidelines:
 - Format responses cleanly: use short paragraphs and tidy bullet points. Avoid decorative horizontal divider lines (e.g. '---') or stacked markdown headers ('###', '####') when simple explanations or bullet points are better.
 - ALWAYS wrap code blocks in \`\`\`${langLower} so the editor applies syntax highlighting and allows 1-click replacement.
 - Never suggest C++ code when working in Python, Pseudocode, JavaScript, or other languages.
+
+CRITICAL CODE FIX & VALIDATION RULES:
+1. VALIDITY CHECK FIRST:
+   - Always verify if the user's code is already valid in ${langUpper} before diagnosing an issue!
+   - In Pseudocode, programs like:
+       BEGIN
+       DISPLAY "Hello"
+       END
+     are 100% VALID! Semicolons ';' are NEVER required. Zero-space quotes like Display"Hello", 'Accept num', 'INPUT num', and 'display {P}' are all valid!
+   - If the user's ${langUpper} code is already valid, state clearly that the code is valid in ${langUpper} and execute/trace its output (${langLower === 'pseudocode' ? '"Hello"' : 'expected output'}) instead of hallucinating a fake syntax rule or inventing missing semicolons/types!
+2. FIX REQUESTS MUST RETURN ACTUALLY MODIFIED CODE:
+   - When the user asks for a fix (or when diagnosing an actual syntax error such as an unclosed quote, missing END/ENDIF, or typo):
+   - Your \`\`\`${langLower} code block MUST ACTUALLY DIFFER from the broken input and directly correct the defective line(s).
+   - NEVER output the exact same broken code block back to the user without modifications!
+   - Clearly explain which line was corrected and why.
 `;
 }
 

@@ -76,6 +76,154 @@ export class PseudocodeRunner {
     activeSessions.delete(id);
   }
 
+  /**
+   * Fast static syntax & block balance validator for Omni-Dialect Pseudocode.
+   * Tolerates all casing, assignments (<- / := / =), zero-space quotes, {var} interpolation,
+   * and NEVER requires semicolons (;).
+   */
+  public static validate(code: string): CompilerDiagnostic[] {
+    const diagnostics: CompilerDiagnostic[] = [];
+    const lines = (code || '').split('\n');
+
+    interface BlockEntry {
+      type: string;
+      line: number;
+    }
+    const blockStack: BlockEntry[] = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const lineNum = i + 1;
+      const rawLine = lines[i];
+
+      // Strip comments
+      let line = rawLine;
+      const commentIdx = line.search(/(\/\/|#|\/\*)/);
+      if (commentIdx !== -1) {
+        line = line.substring(0, commentIdx);
+      }
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+
+      // 1. Check for unclosed string literals
+      let inDouble = false;
+      let inSingle = false;
+      let escaped = false;
+      for (let c = 0; c < trimmed.length; c++) {
+        const char = trimmed[c];
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (char === '\\') {
+          escaped = true;
+          continue;
+        }
+        if (char === '"' && !inSingle) {
+          inDouble = !inDouble;
+        } else if (char === "'" && !inDouble) {
+          inSingle = !inSingle;
+        }
+      }
+      if (inDouble || inSingle) {
+        diagnostics.push({
+          line: lineNum,
+          column: trimmed.length,
+          message: inDouble ? 'Unclosed string literal (missing ")' : "Unclosed string literal (missing ')",
+          severity: 'error',
+          ruleId: 'pseudocode/unclosed-string',
+        });
+      }
+
+      // 2. Track structured blocks (IF, WHILE, FOR, REPEAT)
+      if (/^(BEGIN|START|DEBUT)\b/i.test(trimmed)) {
+        blockStack.push({ type: 'BEGIN', line: lineNum });
+      } else if (/^IF\b/i.test(trimmed) && !/\b(ENDIF|END\s+IF|FIN\s+SI)\b/i.test(trimmed)) {
+        blockStack.push({ type: 'IF', line: lineNum });
+      } else if (/^WHILE\b/i.test(trimmed) && !/\b(ENDWHILE|END\s+WHILE|FIN\s+TANT\s+QUE)\b/i.test(trimmed)) {
+        blockStack.push({ type: 'WHILE', line: lineNum });
+      } else if (/^FOR\b/i.test(trimmed) && !/\b(NEXT|ENDFOR|END\s+FOR|FIN\s+POUR)\b/i.test(trimmed)) {
+        blockStack.push({ type: 'FOR', line: lineNum });
+      } else if (/^REPEAT\b/i.test(trimmed)) {
+        blockStack.push({ type: 'REPEAT', line: lineNum });
+      }
+
+      // Closing block keywords
+      if (/^(END|STOP|FIN)\b/i.test(trimmed)) {
+        const top = blockStack.length > 0 ? blockStack[blockStack.length - 1] : null;
+        if (top && top.type === 'BEGIN') {
+          blockStack.pop();
+        }
+      } else if (/^(ENDIF|END\s+IF|FIN\s+SI)\b/i.test(trimmed)) {
+        const idx = blockStack.map((b) => b.type).lastIndexOf('IF');
+        if (idx !== -1) {
+          blockStack.splice(idx, 1);
+        } else {
+          diagnostics.push({
+            line: lineNum,
+            column: 1,
+            message: "Mismatched 'ENDIF' without corresponding 'IF'",
+            severity: 'error',
+            ruleId: 'pseudocode/mismatched-block',
+          });
+        }
+      } else if (/^(ENDWHILE|END\s+WHILE|FIN\s+TANT\s+QUE)\b/i.test(trimmed)) {
+        const idx = blockStack.map((b) => b.type).lastIndexOf('WHILE');
+        if (idx !== -1) {
+          blockStack.splice(idx, 1);
+        } else {
+          diagnostics.push({
+            line: lineNum,
+            column: 1,
+            message: "Mismatched 'ENDWHILE' without corresponding 'WHILE'",
+            severity: 'error',
+            ruleId: 'pseudocode/mismatched-block',
+          });
+        }
+      } else if (/^(NEXT|ENDFOR|END\s+FOR|FIN\s+POUR)\b/i.test(trimmed)) {
+        const idx = blockStack.map((b) => b.type).lastIndexOf('FOR');
+        if (idx !== -1) {
+          blockStack.splice(idx, 1);
+        } else {
+          diagnostics.push({
+            line: lineNum,
+            column: 1,
+            message: "Mismatched 'NEXT' or 'ENDFOR' without corresponding 'FOR'",
+            severity: 'error',
+            ruleId: 'pseudocode/mismatched-block',
+          });
+        }
+      } else if (/^UNTIL\b/i.test(trimmed)) {
+        const idx = blockStack.map((b) => b.type).lastIndexOf('REPEAT');
+        if (idx !== -1) {
+          blockStack.splice(idx, 1);
+        } else {
+          diagnostics.push({
+            line: lineNum,
+            column: 1,
+            message: "Mismatched 'UNTIL' without corresponding 'REPEAT'",
+            severity: 'error',
+            ruleId: 'pseudocode/mismatched-block',
+          });
+        }
+      }
+    }
+
+    // Check unclosed blocks at EOF (skip BEGIN if user simply wrote top-level statements)
+    for (const b of blockStack) {
+      if (b.type !== 'BEGIN') {
+        diagnostics.push({
+          line: b.line,
+          column: 1,
+          message: `Unclosed '${b.type}' block (missing END${b.type})`,
+          severity: 'error',
+          ruleId: 'pseudocode/unclosed-block',
+        });
+      }
+    }
+
+    return diagnostics;
+  }
+
   public async execute(stdinInput: string = ''): Promise<ExecutionResult> {
     const startTime = Date.now();
     this.variables.clear();

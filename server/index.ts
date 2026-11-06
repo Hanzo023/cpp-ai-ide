@@ -118,6 +118,18 @@ app.post('/api/compile', (req, res) => {
 
   // Non-C/C++ languages
   if (language !== 'cpp' && language !== 'c') {
+    if (language === 'pseudocode') {
+      const pseudoDiags = PseudocodeRunner.validate(code);
+      return res.json({
+        tokens: [],
+        ast: null,
+        scopes: [],
+        symbolTable: [],
+        diagnostics: pseudoDiags,
+        success: pseudoDiags.filter((d) => d.severity === 'error').length === 0,
+      });
+    }
+
     return res.json({
       tokens: [],
       ast: null,
@@ -324,9 +336,9 @@ app.post('/api/agent/analyze', async (req, res) => {
     diagnostics = [],
     astSummary = '',
     settings = {},
-    activeLanguage = 'cpp',
-    fileName = 'main.cpp',
-    pseudocodeDialect = 'universal',
+    activeLanguage = req.body.activeLanguage || req.body.language || 'cpp',
+    fileName = req.body.fileName || 'main.cpp',
+    pseudocodeDialect = req.body.pseudocodeDialect || req.body.dialect || 'universal',
   } = req.body;
 
   const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
@@ -518,24 +530,46 @@ wssWatch.on('connection', (ws: WebSocket) => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'watch') {
-        const { code, settings } = msg;
+        const {
+          code,
+          settings,
+          language = 'cpp',
+          fileName = 'main.cpp',
+          dialect = 'universal',
+        } = msg;
 
-        // 1. Run local compiler fast-pass
-        const lexer = new Lexer(code || '');
-        const { tokens, diagnostics: lexDiags } = lexer.tokenize();
-        const parser = new Parser(tokens);
-        const { ast, diagnostics: parseDiags } = parser.parse();
-        const analyzer = new SemanticAnalyzer();
-        const { diagnostics: semDiags } = analyzer.analyze(ast);
+        let diagnostics: CompilerDiagnostic[] = [];
+        let astSummary = '';
 
-        const diagnostics = [...lexDiags, ...parseDiags, ...semDiags];
+        // 1. Run local compiler fast-pass ONLY for C/C++
+        if (language === 'cpp' || language === 'c') {
+          const lexer = new Lexer(code || '');
+          const { tokens, diagnostics: lexDiags } = lexer.tokenize();
+          const parser = new Parser(tokens);
+          const { ast, diagnostics: parseDiags } = parser.parse();
+          const analyzer = new SemanticAnalyzer();
+          const { diagnostics: semDiags } = analyzer.analyze(ast);
+
+          diagnostics = [...lexDiags, ...parseDiags, ...semDiags];
+          astSummary = `Declarations: ${ast.declarations.map((d) => d.type).join(', ')}`;
+        } else if (language === 'pseudocode') {
+          diagnostics = PseudocodeRunner.validate(code || '');
+          astSummary = 'Omni-Dialect Pseudocode AST';
+        } else {
+          // Python, JS, TS, Rust, Go, etc. - NEVER run C++ lexer/parser
+          diagnostics = [];
+          astSummary = `${language} source code`;
+        }
 
         // 2. Run agent analysis
         const reports = await agentService.analyzeCode(
           code || '',
           diagnostics,
-          `Declarations: ${ast.declarations.map((d) => d.type).join(', ')}`,
-          settings
+          astSummary,
+          settings,
+          language,
+          fileName,
+          dialect
         );
 
         if (ws.readyState === WebSocket.OPEN) {
@@ -544,6 +578,7 @@ wssWatch.on('connection', (ws: WebSocket) => {
               type: 'watch_result',
               diagnostics,
               reports,
+              language,
             })
           );
         }

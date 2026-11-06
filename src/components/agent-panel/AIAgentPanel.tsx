@@ -39,7 +39,7 @@ import {
   GrammarCheckResult,
 } from '../../types';
 import { redactSecrets } from '../../utils/cryptoVault';
-import { detectCodeLanguage } from '../../config/languages';
+import { detectCodeLanguage, getLanguageDefinition } from '../../config/languages';
 
 interface AIAgentPanelProps {
   diagnostics?: CompilerDiagnostic[];
@@ -119,6 +119,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const effectiveLanguage = useMemo(() => {
     return detectCodeLanguage(activeCode, activeFileName, activeLanguage);
   }, [activeCode, activeFileName, activeLanguage]);
+
+  const activeLanguageName = useMemo(() => {
+    const def = getLanguageDefinition(effectiveLanguage as any);
+    return def ? def.name : 'Code';
+  }, [effectiveLanguage]);
 
   const [inputMessage, setInputMessage] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -683,8 +688,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     );
   };
 
-  // Helper to render markdown message with interactive C++ code blocks
-  const renderMessageContent = (content: string, messageId: string) => {
+  // Helper to render markdown message with interactive code blocks
+  const renderMessageContent = (content: string, messageId: string, role: 'user' | 'assistant' | 'system' = 'assistant') => {
     interface TextPart {
       type: 'text';
       value: string;
@@ -732,6 +737,30 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       });
     }
 
+    const isRunnableCode = (codePart: CodePart): boolean => {
+      // 1. NEVER render "Apply to Editor" on user chat messages
+      if (role !== 'assistant') return false;
+
+      // 2. Reject non-code output languages
+      const nonCodeLangs = ['text', 'txt', 'error', 'output', 'terminal', 'sh', 'bash', 'log', 'diagnostics', 'json:action'];
+      if (nonCodeLangs.includes(codePart.lang.toLowerCase())) return false;
+
+      const trimmed = codePart.code.trim();
+      const lines = trimmed.split('\n');
+
+      // 3. Reject single-line error outputs / diagnostic traces
+      if (lines.length === 1) {
+        if (/^(expected|error|warning|line\s+\d+|undefined|cannot|failed|terminated)/i.test(trimmed)) {
+          return false;
+        }
+        if (trimmed.length < 15 && !trimmed.includes('=') && !trimmed.includes('(')) {
+          return false;
+        }
+      }
+
+      return true;
+    };
+
     return (
       <div className="space-y-2 select-text font-sans">
         {parts.map((p, idx) => {
@@ -742,6 +771,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           const codePart = p as CodePart;
           const isCopied = copiedCodeId === codePart.id;
           const isApplied = appliedCodeId === codePart.id;
+          const canApply = isRunnableCode(codePart);
 
           return (
             <div
@@ -766,8 +796,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     <span>{isCopied ? 'Copied' : 'Copy'}</span>
                   </button>
 
-                  {/* 1-Click Apply to Editor Button */}
-                  {onApplyCodeToEditor && (
+                  {/* 1-Click Apply to Editor Button (Assistant messages ONLY) */}
+                  {onApplyCodeToEditor && canApply && (
                     <button
                       onClick={() => handleApplyCode(codePart.code, codePart.id, codePart.lang)}
                       className={`flex items-center gap-1 px-2.5 py-0.5 rounded-lg font-semibold transition text-[10px] shadow-sm ${
@@ -1064,7 +1094,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                       )}
 
                       {/* Message Content with Markdown Code Blocks */}
-                      {renderMessageContent(msg.content, msg.id)}
+                      {renderMessageContent(msg.content, msg.id, msg.role)}
                     </div>
 
                     <span className="text-[9px] text-[#64748b] mt-1 px-1 font-mono">
@@ -1078,7 +1108,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             {isChatLoading && (
               <div className="flex items-center gap-2 text-purple-300 text-xs py-2 px-1">
                 <Sparkles size={14} className="animate-spin text-purple-400" />
-                <span>AI is thinking & analyzing C++ AST context...</span>
+                <span>AI is thinking &amp; analyzing {activeLanguageName} context...</span>
               </div>
             )}
             <div ref={chatBottomRef} />
@@ -1165,7 +1195,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     ? 'Transcribing speech with Gemini AI...'
                     : isRecording
                     ? 'Listening to microphone... (Click mic to stop)'
-                    : 'Ask AI anything about your C++ code, compiler errors, or upload a screenshot... (Enter to send, Shift+Enter for newline)'
+                    : `Ask AI anything about your ${activeLanguageName} code, errors, or upload a screenshot... (Enter to send, Shift+Enter for newline)`
                 }
                 className="w-full px-3 py-2 bg-transparent text-xs text-white placeholder-[#64748b] focus:outline-none resize-none font-sans"
               />
@@ -1177,7 +1207,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    title="Upload screenshot or C++ file (Ctrl+V supported)"
+                    title={`Upload screenshot or ${activeLanguageName} file (Ctrl+V supported)`}
                     className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition"
                   >
                     <Paperclip size={14} />
@@ -1325,7 +1355,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                             onClick={() => {
                               setActiveTab('chat');
                               onSendMessage(
-                                `Please explain why Line ${diag.line} produces '${diag.message}' and show me the full corrected C++ code block.`
+                                `Please explain why Line ${diag.line} produces '${diag.message}' and show me the full corrected ${activeLanguageName} code block.`
                               );
                             }}
                             className="text-[11px] text-purple-300 hover:text-white flex items-center gap-1 font-medium transition"

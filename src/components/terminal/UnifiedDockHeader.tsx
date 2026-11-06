@@ -44,6 +44,7 @@ interface UnifiedDockHeaderProps {
   onClear: () => void;
   executionResult: ExecutionResult | null;
   theme?: 'dark' | 'light';
+  language?: string;
 }
 
 const DOCK_TABS: DockTab[] = ['console', 'visualize', 'ast', 'memory', 'problems'];
@@ -66,6 +67,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
   onClear,
   executionResult,
   theme = 'dark',
+  language,
 }) => {
   const [bubbleSound, setBubbleSound] = useState<boolean>(getBubbleSoundEnabled);
   const [activeTheme, setActiveTheme] = useState<'dark' | 'light'>(theme);
@@ -178,7 +180,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
         {/* Live waiting for input indicator */}
         {isWaitingForInput && (
           <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-400/40 animate-pulse font-mono font-bold">
-            cin ↵
+            {language === 'pseudocode' ? 'INPUT ↵' : language === 'cpp' || language === 'c' ? 'cin ↵' : 'stdin ↵'}
           </span>
         )}
 

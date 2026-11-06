@@ -122,7 +122,7 @@ export const MemoryInspector: React.FC<MemoryInspectorProps> = ({
       <div className="flex flex-col items-center justify-center h-full text-ide-muted italic text-xs bg-ide-bg p-4 space-y-1">
         <div className="font-semibold text-ide-text">No active memory trace.</div>
         <div className="text-[11px] opacity-75">
-          Click "Step Debug" or run your C++ program in Introspective VM to inspect live stack frames, variable addresses, and heap allocations.
+          Click "Step Debug" or run your program to inspect live stack frames, variable addresses, and trace tables.
         </div>
       </div>
     );
