@@ -235,6 +235,20 @@ export async function validateProviderKey(
 
   const cleanKey = apiKey.trim();
 
+  // Fast format validation: Gemini keys are at least 15 chars unless custom proxy is used
+  if (provider === 'gemini' && cleanKey.length < 15 && !customEndpoint) {
+    return {
+      valid: false,
+      provider: 'gemini',
+      tier: 'unverified',
+      tierName: 'Unverified',
+      supportedModels: [],
+      disabledModels: models.map((m) => ({ id: m.id, reason: 'Invalid Gemini API key format' })),
+      defaultModel,
+      error: 'Invalid Gemini API key format.',
+    };
+  }
+
   // 1. Google Gemini Validation
   if (provider === 'gemini') {
     try {

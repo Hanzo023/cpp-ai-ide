@@ -419,6 +419,196 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     return chips;
   }, [activeCode, activeFileName, diagnostics, fileCount]);
 
+  // Helper to parse and format inline markdown (bold, italic, code, link, strikethrough)
+  const formatInline = (text: string): React.ReactNode => {
+    if (!text) return null;
+
+    // Matches `code`, **bold**, __bold__, ~~strike~~, *italic*, [text](url)
+    const regex = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g;
+    const parts = text.split(regex);
+
+    if (parts.length === 1) {
+      return text;
+    }
+
+    return parts.map((part, index) => {
+      if (!part) return null;
+
+      // Inline Code: `code`
+      if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+        return (
+          <code
+            key={index}
+            className="px-1.5 py-0.5 mx-0.5 rounded bg-ide-surface/90 text-cyan-600 dark:text-cyan-300 font-mono text-[11px] border border-ide-border"
+          >
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+
+      // Bold: **text** or __text__
+      if (
+        (part.startsWith('**') && part.endsWith('**') && part.length >= 4) ||
+        (part.startsWith('__') && part.endsWith('__') && part.length >= 4)
+      ) {
+        return (
+          <strong key={index} className="font-semibold text-ide-text">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+
+      // Strikethrough: ~~text~~
+      if (part.startsWith('~~') && part.endsWith('~~') && part.length >= 4) {
+        return (
+          <del key={index} className="line-through text-ide-muted opacity-75">
+            {part.slice(2, -2)}
+          </del>
+        );
+      }
+
+      // Italic: *text*
+      if (part.startsWith('*') && part.endsWith('*') && part.length >= 2) {
+        return (
+          <em key={index} className="italic text-ide-text/90">
+            {part.slice(1, -1)}
+          </em>
+        );
+      }
+
+      // Link: [text](url)
+      const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+      if (linkMatch) {
+        return (
+          <a
+            key={index}
+            href={linkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-cyan-500 dark:text-cyan-400 underline hover:opacity-80 transition"
+          >
+            {linkMatch[1]}
+          </a>
+        );
+      }
+
+      return <span key={index}>{part}</span>;
+    });
+  };
+
+  // Helper to parse multiline markdown text into rich UI elements (headers, lists, hr, quotes)
+  const renderMarkdownLines = (text: string, baseKey: string): React.ReactNode => {
+    const lines = text.split('\n');
+
+    return (
+      <div key={baseKey} className="space-y-1">
+        {lines.map((rawLine, lineIdx) => {
+          const line = rawLine.trimEnd();
+          const trimmed = line.trim();
+          const lineKey = `${baseKey}_ln_${lineIdx}`;
+
+          // Empty line
+          if (!trimmed) {
+            return <div key={lineKey} className="h-1.5" />;
+          }
+
+          // Horizontal divider line (--- or *** or ___)
+          if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+            return <hr key={lineKey} className="my-2.5 border-t border-ide-border/60" />;
+          }
+
+          // Heading 1 (# ...)
+          if (/^#\s+/.test(trimmed)) {
+            const headingText = trimmed.replace(/^#\s+/, '');
+            return (
+              <h1 key={lineKey} className="text-sm font-extrabold text-ide-text mt-3 mb-1 tracking-tight">
+                {formatInline(headingText)}
+              </h1>
+            );
+          }
+
+          // Heading 2 (## ...)
+          if (/^##\s+/.test(trimmed)) {
+            const headingText = trimmed.replace(/^##\s+/, '');
+            return (
+              <h2 key={lineKey} className="text-xs font-bold text-cyan-600 dark:text-cyan-300 mt-2.5 mb-1 tracking-wide">
+                {formatInline(headingText)}
+              </h2>
+            );
+          }
+
+          // Heading 3 (### ...)
+          if (/^###\s+/.test(trimmed)) {
+            const headingText = trimmed.replace(/^###\s+/, '');
+            return (
+              <h3 key={lineKey} className="text-xs font-bold text-ide-text mt-2.5 mb-0.5 flex items-center gap-1.5 border-b border-ide-border/30 pb-0.5">
+                {formatInline(headingText)}
+              </h3>
+            );
+          }
+
+          // Heading 4+ (#### ...)
+          if (/^####+\s+/.test(trimmed)) {
+            const headingText = trimmed.replace(/^####+\s+/, '');
+            return (
+              <h4 key={lineKey} className="text-[11px] font-bold text-ide-muted uppercase tracking-wider mt-2 mb-0.5">
+                {formatInline(headingText)}
+              </h4>
+            );
+          }
+
+          // Ordered list item (1. ..., 2. ...)
+          const orderedMatch = /^(\d+)\.\s+(.*)$/.exec(trimmed);
+          if (orderedMatch) {
+            const num = orderedMatch[1];
+            const itemText = orderedMatch[2];
+            return (
+              <div key={lineKey} className="flex items-start gap-2 my-1 pl-1">
+                <span className="flex-shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-md bg-ide-surface text-cyan-600 dark:text-cyan-300 border border-ide-border">
+                  {num}
+                </span>
+                <div className="flex-1 min-w-0 leading-relaxed text-xs text-ide-text">
+                  {formatInline(itemText)}
+                </div>
+              </div>
+            );
+          }
+
+          // Unordered list item (- ... or * ... or • ...)
+          const bulletMatch = /^[-*•]\s+(.*)$/.exec(trimmed);
+          if (bulletMatch) {
+            const itemText = bulletMatch[1];
+            return (
+              <div key={lineKey} className="flex items-start gap-2 my-1 pl-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 shrink-0" />
+                <div className="flex-1 min-w-0 leading-relaxed text-xs text-ide-text">
+                  {formatInline(itemText)}
+                </div>
+              </div>
+            );
+          }
+
+          // Blockquote (> ...)
+          if (/^>\s*/.test(trimmed)) {
+            const quoteText = trimmed.replace(/^>\s*/, '');
+            return (
+              <blockquote key={lineKey} className="border-l-2 border-cyan-500/50 pl-2.5 my-1 text-ide-muted italic text-xs">
+                {formatInline(quoteText)}
+              </blockquote>
+            );
+          }
+
+          // Normal paragraph line
+          return (
+            <p key={lineKey} className="leading-relaxed text-xs text-ide-text my-0.5">
+              {formatInline(line)}
+            </p>
+          );
+        })}
+      </div>
+    );
+  };
+
   // Helper to render markdown message with interactive C++ code blocks
   const renderMessageContent = (content: string, messageId: string) => {
     interface TextPart {
@@ -472,11 +662,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       <div className="space-y-2 select-text font-sans">
         {parts.map((p, idx) => {
           if (p.type === 'text') {
-            return (
-              <div key={idx} className="whitespace-pre-wrap leading-relaxed text-xs">
-                {p.value}
-              </div>
-            );
+            return renderMarkdownLines(p.value, `${messageId}_text_${idx}`);
           }
 
           const codePart = p as CodePart;
@@ -1108,13 +1294,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                           </span>
                         </div>
 
-                        <p className="text-[11px] text-[#94a3b8] leading-relaxed mb-2.5">
-                          {report.explanation}
-                        </p>
+                        <div className="text-[11px] text-[#94a3b8] leading-relaxed mb-2.5">
+                          {formatInline(report.explanation)}
+                        </div>
 
                         <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
                           <span className="text-[10px] text-cyan-300 font-mono truncate">
-                            {report.suggestion}
+                            {formatInline(report.suggestion)}
                           </span>
 
                           {report.replacementCode && (
