@@ -62,6 +62,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<ProjectFile | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -446,12 +447,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (confirm(`Delete ${file.name}?`)) {
-                          onDeleteFile(file.name);
-                        }
+                        setFileToDelete(file);
                       }}
                       className="p-1 hover:text-red-400 text-[#64748b] rounded"
-                      title="Delete"
+                      title="Delete File"
                     >
                       <Trash2 size={11} />
                     </button>
@@ -476,6 +475,74 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
         </button>
       </div>
+
+      {/* Dedicated Liquid Glass Delete Confirmation Modal */}
+      {fileToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150 select-none"
+          onClick={() => setFileToDelete(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setFileToDelete(null);
+            if (e.key === 'Enter') {
+              onDeleteFile(fileToDelete.name);
+              setFileToDelete(null);
+            }
+          }}
+          tabIndex={-1}
+        >
+          <div
+            className="relative max-w-sm w-full liquid-glass rounded-3xl p-6 border border-red-500/30 shadow-[0_25px_60px_rgba(0,0,0,0.8),0_0_30px_rgba(239,68,68,0.2)] backdrop-blur-2xl text-ide-text animate-in zoom-in-95 duration-150 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top ambient glow */}
+            <div className="absolute top-0 right-1/4 w-32 h-32 bg-red-500/15 rounded-full blur-3xl pointer-events-none" />
+
+            {/* Header with icon and title */}
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-500/20 to-rose-600/10 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0 shadow-[0_0_15px_rgba(239,68,68,0.3)]">
+                <Trash2 size={20} className="text-red-400 animate-pulse" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-sm font-bold text-ide-text tracking-tight flex items-center gap-2">
+                  Delete File
+                  <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    Irreversible
+                  </span>
+                </h3>
+                <p className="text-xs text-ide-muted leading-relaxed">
+                  Are you sure you want to delete{' '}
+                  <span className="font-mono text-cyan-600 dark:text-cyan-300 font-semibold bg-ide-surface px-1.5 py-0.5 rounded border border-ide-border">
+                    {fileToDelete.name}
+                  </span>
+                  ? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            {/* Action Buttons: Dedicated Cancel and Delete */}
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-ide-border/60">
+              <button
+                type="button"
+                onClick={() => setFileToDelete(null)}
+                className="px-4 py-2 rounded-xl border border-ide-border bg-ide-surface/80 hover:bg-ide-hover text-ide-muted hover:text-ide-text text-xs font-semibold transition active:scale-95 shadow-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteFile(fileToDelete.name);
+                  setFileToDelete(null);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-500 text-white text-xs font-semibold transition shadow-lg shadow-red-950/50 border border-red-400/40 active:scale-95 cursor-pointer"
+              >
+                <Trash2 size={13} />
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

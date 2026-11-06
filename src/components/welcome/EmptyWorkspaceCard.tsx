@@ -11,7 +11,7 @@ import {
   Zap,
   ArrowRight,
 } from 'lucide-react';
-import { BackgroundCubesGrid } from '../effects/BackgroundCubesGrid';
+import { BackgroundBeams } from '../effects/BackgroundBeams';
 import { CardContainer, CardBody, CardItem } from '../effects/Card3D';
 import { ProjectFile } from '../../types';
 import { parseDropEvent } from '../../utils/fileSystem';
@@ -98,12 +98,8 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
         </div>
       )}
 
-      {/* 1. 3D Isometric Cube Grid with Wave Physics */}
-      <BackgroundCubesGrid
-        cubeSpacing={46}
-        cubeScale={0.88}
-        className="opacity-75"
-      />
+      {/* 1. Aceternity UI Sleek Radiant Background Beams */}
+      <BackgroundBeams className="opacity-40 dark:opacity-60" />
 
       {/* 2. Ambient Refractive Glow Orbs */}
       <div className="absolute -top-20 left-1/4 w-[420px] h-[420px] bg-gradient-to-tr from-cyan-500/15 via-indigo-500/10 to-transparent rounded-full blur-[110px] pointer-events-none" />
