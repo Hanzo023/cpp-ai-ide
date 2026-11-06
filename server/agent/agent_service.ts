@@ -992,4 +992,49 @@ ${userMessage ? `User Comment / Phrasing:\n"${userMessage.slice(0, 500)}"` : ''}
       language: langLower,
     };
   }
+
+  /**
+   * Transcribe recorded audio prompt using Gemini Audio Understanding
+   */
+  public async transcribeAudio(
+    audioBase64: string,
+    mimeType: string = 'audio/webm',
+    settings?: AgentSettings
+  ): Promise<string> {
+    const provider = settings?.provider || 'gemini';
+    const apiKey = settings?.apiKey;
+
+    if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
+      const client = apiKey
+        ? new GoogleGenerativeAI(apiKey)
+        : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+
+      const candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-1.5-flash'];
+      const rawBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
+
+      for (const modelName of candidateModels) {
+        try {
+          const model = client.getGenerativeModel({ model: modelName });
+          const result = await model.generateContent([
+            {
+              inlineData: {
+                data: rawBase64,
+                mimeType: mimeType || 'audio/webm',
+              },
+            },
+            {
+              text: 'Transcribe the spoken audio into clean English or multilingual text. Output ONLY the exact transcription without any greetings, markdown formatting, or conversational commentary.',
+            },
+          ]);
+          const text = result.response.text();
+          if (text && text.trim()) {
+            return text.trim();
+          }
+        } catch (err: any) {
+          console.warn(`[Transcribe] Attempt with ${modelName} failed:`, err.message);
+        }
+      }
+    }
+    return '';
+  }
 }

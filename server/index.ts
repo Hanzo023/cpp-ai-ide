@@ -440,6 +440,21 @@ app.post('/api/agent/validate-models', async (req, res) => {
   res.json(result);
 });
 
+
+// Audio Voice Dictation Transcription Endpoint (Gemini Multimodal Audio)
+app.post('/api/agent/transcribe', async (req, res) => {
+  try {
+    const { audioData, mimeType = 'audio/webm', settings } = req.body;
+    if (!audioData) {
+      return res.status(400).json({ error: 'audioData is required' });
+    }
+    const transcript = await agentService.transcribeAudio(audioData, mimeType, settings);
+    res.json({ transcript });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Transcription failed' });
+  }
+});
+
 app.get('/api/agent/models', (_req, res) => {
   res.json({ registry: ACTIVE_MODEL_REGISTRY });
 });

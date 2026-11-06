@@ -12,6 +12,7 @@ import {
   Zap,
   Mic,
   MicOff,
+  Loader2,
   ScreenShare,
   Paperclip,
   X,
@@ -122,6 +123,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const [inputMessage, setInputMessage] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [interimSpeech, setInterimSpeech] = useState('');
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
@@ -130,6 +132,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const isManuallyStoppingRef = useRef(false);
+  const isRecordingRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
   const totalIssues = diagnostics.length + bugReports.length;
@@ -1154,8 +1161,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 onKeyDown={handleKeyDown}
                 rows={2}
                 placeholder={
-                  isRecording
-                    ? 'Listening to microphone...'
+                  isTranscribing
+                    ? 'Transcribing speech with Gemini AI...'
+                    : isRecording
+                    ? 'Listening to microphone... (Click mic to stop)'
                     : 'Ask AI anything about your C++ code, compiler errors, or upload a screenshot... (Enter to send, Shift+Enter for newline)'
                 }
                 className="w-full px-3 py-2 bg-transparent text-xs text-white placeholder-[#64748b] focus:outline-none resize-none font-sans"
