@@ -878,7 +878,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   };
 
   return (
-    <header className="flex items-center justify-between gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all min-h-[48px] overflow-x-auto no-scrollbar">
+    <header className="flex items-center justify-between gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all min-h-[48px]">
       {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
       {/* DO NOT MODIFY - LOCKED FOR ANIMATION/GLITCH FIX */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 z-10">
