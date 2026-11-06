@@ -30,6 +30,7 @@ interface FileExplorerProps {
   activeFileId: string;
   onSelectFile: (file: ProjectFile) => void;
   onCreateFile: (fileName: string) => void;
+  onOpenNewFileModal?: () => void;
   onDeleteFile: (fileName: string) => void;
   onRenameFile: (oldName: string, newName: string) => void;
   onExport: () => void;
@@ -48,6 +49,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   activeFileId,
   onSelectFile,
   onCreateFile,
+  onOpenNewFileModal,
   onDeleteFile,
   onRenameFile,
   onExport,
@@ -73,11 +75,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFileName.trim()) return;
-    const name =
-      newFileName.endsWith('.cpp') || newFileName.endsWith('.h') || newFileName.endsWith('.hpp')
-        ? newFileName.trim()
-        : `${newFileName.trim()}.cpp`;
+    const trimmed = newFileName.trim();
+    if (!trimmed) return;
+    const name = trimmed.includes('.') ? trimmed : `${trimmed}.cpp`;
     onCreateFile(name);
     setNewFileName('');
     setIsCreating(false);
@@ -282,9 +282,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         <div className="flex items-center gap-1">
           {/* New File */}
           <button
-            onClick={() => setIsCreating(true)}
+            onClick={() => {
+              if (onOpenNewFileModal) {
+                onOpenNewFileModal();
+              } else {
+                setIsCreating(true);
+              }
+            }}
             className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition"
-            title="Create New C++ File"
+            title="Create New File (Select Format)"
           >
             <FilePlus size={13} />
           </button>
@@ -369,11 +375,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <p className="text-xs">No files in workspace.</p>
             <div className="space-y-1.5">
               <button
-                onClick={() => onCreateFile('main.cpp')}
+                onClick={() => {
+                  if (onOpenNewFileModal) {
+                    onOpenNewFileModal();
+                  } else {
+                    onCreateFile('main.cpp');
+                  }
+                }}
                 className="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-medium transition flex items-center justify-center gap-1.5"
               >
                 <Plus size={12} />
-                + Create main.cpp
+                + Create New File...
               </button>
               <button
                 onClick={handleOpenFileClick}

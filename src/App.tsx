@@ -43,6 +43,7 @@ import { PerspectiveTunnel } from './components/tunnel/PerspectiveTunnel';
 import { EmptyWorkspaceCard } from './components/welcome/EmptyWorkspaceCard';
 import { LocalBridgeModal } from './components/bridge/LocalBridgeModal';
 import { LiquidNavbar } from './components/navbar/LiquidNavbar';
+import { NewFileModal } from './components/modals/NewFileModal';
 import { UnifiedDockHeader, DockTab } from './components/terminal/UnifiedDockHeader';
 import { CommandPalette } from './components/common/CommandPalette';
 import { ResizableSplitter } from './components/common/ResizableSplitter';
@@ -125,6 +126,7 @@ export const App: React.FC = () => {
   const [showAgentPanel, setShowAgentPanel] = useState<boolean>(true);
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isNewFileModalOpen, setIsNewFileModalOpen] = useState<boolean>(false);
 
   // Responsive Viewport Tracking (Desktop >=1024, Tablet 768-1023, Mobile <768)
   const [windowWidth, setWindowWidth] = useState<number>(() =>
@@ -797,12 +799,14 @@ export const App: React.FC = () => {
   };
 
   // Create File
-  const handleCreateFile = async (name: string) => {
+  const handleCreateFile = async (name: string, customContent?: string) => {
     const detected = detectLanguageFromFilename(name);
     setLanguage(detected);
     const template =
-      POLYGLOT_STARTERS[detected] ||
-      `#include <iostream>\n\nint main() {\n    std::cout << "Hello from ${name}!" << std::endl;\n    return 0;\n}\n`;
+      customContent !== undefined
+        ? customContent
+        : POLYGLOT_STARTERS[detected] ||
+          `#include <iostream>\n\nint main() {\n    std::cout << "Hello from ${name}!" << std::endl;\n    return 0;\n}\n`;
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -811,7 +815,15 @@ export const App: React.FC = () => {
       });
       const data = await res.json();
       if (data.file) {
-        setFiles((prev) => [...prev, data.file]);
+        setFiles((prev) => {
+          const idx = prev.findIndex((f) => f.id === data.file.id || f.name === data.file.name);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = data.file;
+            return next;
+          }
+          return [...prev, data.file];
+        });
         setActiveFileId(data.file.id);
         setActiveCode(data.file.content);
       } else {
@@ -821,7 +833,15 @@ export const App: React.FC = () => {
           content: template,
           isDirty: false,
         };
-        setFiles((prev) => [...prev, localFile]);
+        setFiles((prev) => {
+          const idx = prev.findIndex((f) => f.id === name || f.name === name);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = localFile;
+            return next;
+          }
+          return [...prev, localFile];
+        });
         setActiveFileId(name);
         setActiveCode(template);
       }
@@ -833,7 +853,15 @@ export const App: React.FC = () => {
         content: template,
         isDirty: false,
       };
-      setFiles((prev) => [...prev, localFile]);
+      setFiles((prev) => {
+        const idx = prev.findIndex((f) => f.id === name || f.name === name);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = localFile;
+          return next;
+        }
+        return [...prev, localFile];
+      });
       setActiveFileId(name);
       setActiveCode(template);
     }
@@ -1480,6 +1508,7 @@ ${activeCode}
                   setMobileTab('editor');
                 }}
                 onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                 storageMode={storageMode}
                 bridgeConnected={bridgeConnected}
               />
@@ -1490,7 +1519,7 @@ ${activeCode}
             <div className="flex-1 relative overflow-hidden flex flex-col">
               {files.length === 0 ? (
                 <EmptyWorkspaceCard
-                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
@@ -1749,6 +1778,7 @@ ${activeCode}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
                   onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
                   onClose={() => setShowFileExplorer(false)}
@@ -1763,7 +1793,7 @@ ${activeCode}
             <div className="flex-1 min-h-[35%] relative">
               {files.length === 0 ? (
                 <EmptyWorkspaceCard
-                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
@@ -1951,6 +1981,7 @@ ${activeCode}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
                   onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
                   onClose={() => setShowFileExplorer(false)}
@@ -2003,7 +2034,7 @@ ${activeCode}
             <div className="flex-1 min-h-[35%] relative">
               {files.length === 0 ? (
                 <EmptyWorkspaceCard
-                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
@@ -2237,7 +2268,7 @@ ${activeCode}
         onToggleZenMode={toggleZenMode}
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        onNewFile={() => handleCreateFile('main.cpp')}
+        onNewFile={() => setIsNewFileModalOpen(true)}
         onOpenFiles={handleOpenFiles}
         onOpenFolder={handleOpenLocalFolder}
         onShare={handleShareCode}
@@ -2264,6 +2295,14 @@ ${activeCode}
             setIsRemoteControlGranted(false);
           }
         }}
+      />
+
+      <NewFileModal
+        isOpen={isNewFileModalOpen}
+        onClose={() => setIsNewFileModalOpen(false)}
+        onCreateFile={handleCreateFile}
+        activeLanguage={effectiveLanguage}
+        existingFileNames={files.map((f) => f.name)}
       />
     </div>
   );
