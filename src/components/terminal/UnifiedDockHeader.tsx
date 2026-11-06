@@ -143,9 +143,9 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
   ];
 
   return (
-    <div className="flex items-center justify-between px-3 py-1.5 bg-ide-header/95 dark:bg-[#0b101b]/95 border-b border-ide-border text-xs select-none relative z-10 overflow-x-auto">
+    <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 bg-ide-header/95 dark:bg-[#0b101b]/95 border-b border-ide-border text-xs select-none relative z-10 overflow-x-auto custom-scrollbar touch-pan-x gap-2 min-w-0">
       {/* 1. Liquid Glass Navigation Pill mounted directly in bottom dock */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         <LiquidGlassWaterline
           items={dockItems}
           active={activeIndex}

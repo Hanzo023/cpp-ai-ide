@@ -272,11 +272,11 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
       </div>
 
       {/* Center Bottom HUD Speedometer & Instructions */}
-      <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-10 pointer-events-none">
+      <div className="absolute bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 sm:gap-3 z-10 pointer-events-none w-[calc(100vw-32px)] max-w-md">
         {/* Speedometer card */}
-        <div className="liquid-glass border border-white/[0.15] px-6 py-4 rounded-3xl shadow-2xl flex items-center gap-6 pointer-events-auto">
+        <div className="liquid-glass border border-white/[0.15] px-4 sm:px-6 py-3 sm:py-4 rounded-3xl shadow-2xl flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-3 sm:gap-6 pointer-events-auto w-full">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
               <Gauge size={20} />
             </div>
             <div>
@@ -289,10 +289,10 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
             </div>
           </div>
 
-          <div className="h-8 w-px bg-white/10" />
+          <div className="hidden sm:block h-8 w-px bg-white/10" />
 
           {/* Progress bar */}
-          <div className="flex flex-col gap-1.5 w-48">
+          <div className="flex flex-col gap-1.5 flex-1 min-w-[120px] sm:w-48">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[10px] uppercase font-mono text-[#94a3b8]">Warp Depth</span>
               <span className="font-mono font-bold text-white">{warpProgress}%</span>
@@ -307,14 +307,14 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
         </div>
 
         {/* Input instructions */}
-        <div className="text-[11px] text-[#94a3b8] flex items-center gap-3">
-          <span className="flex items-center gap-1">
+        <div className="text-[11px] text-[#94a3b8] flex items-center gap-2 text-center">
+          <span className="flex items-center gap-1 flex-wrap justify-center">
             <kbd className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.1] text-[10px] text-white font-mono">
-              Scroll Mouse
+              Swipe / Tap
             </kbd>
             or
             <kbd className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.1] text-[10px] text-white font-mono">
-              Hold Space
+              Scroll / Space
             </kbd>
             to accelerate
           </span>

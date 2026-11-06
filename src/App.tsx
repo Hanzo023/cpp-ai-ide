@@ -115,6 +115,27 @@ export const App: React.FC = () => {
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
 
+  // Responsive Viewport Tracking (Desktop >=1024, Tablet 768-1023, Mobile <768)
+  const [windowWidth, setWindowWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200
+  );
+  const [mobileTab, setMobileTab] = useState<'editor' | 'output' | 'ai' | 'files'>('editor');
+
+  useEffect(() => {
+    const handleWinResize = () => {
+      setWindowWidth(window.innerWidth);
+    };
+    window.addEventListener('resize', handleWinResize);
+    window.addEventListener('orientationchange', handleWinResize);
+    return () => {
+      window.removeEventListener('resize', handleWinResize);
+      window.removeEventListener('orientationchange', handleWinResize);
+    };
+  }, []);
+
+  const isMobile = windowWidth < 768;
+  const isTablet = windowWidth >= 768 && windowWidth < 1024;
+
   // Reverse WebSocket Bridge & Local File System Access state (Module 2)
   const [isBridgeModalOpen, setIsBridgeModalOpen] = useState<boolean>(false);
   const [bridgeConnected, setBridgeConnected] = useState<boolean>(false);
@@ -766,6 +787,9 @@ export const App: React.FC = () => {
     setIsRunning(true);
     setBottomTab('console');
     setActiveStepLine(null);
+    if (windowWidth < 768) {
+      setMobileTab('output');
+    }
 
     await handleSaveFile();
     await handleCompile();
@@ -814,6 +838,9 @@ export const App: React.FC = () => {
   const handleStepDebug = async () => {
     setEngine('introspective');
     setBottomTab('visualize');
+    if (windowWidth < 768) {
+      setMobileTab('output');
+    }
     await handleRun('introspective');
   };
 
@@ -857,6 +884,9 @@ export const App: React.FC = () => {
   // AI Explain & 1-Click Fix Trigger
   const handleExplainWithAI = (errorText?: string, line?: number) => {
     setShowAgentPanel(true);
+    if (windowWidth < 768) {
+      setMobileTab('ai');
+    }
     let prompt = '';
     if (errorText) {
       prompt = `I encountered this issue in my C++ code${line ? ` at line ${line}` : ''}:\n\`\`\`\n${errorText}\n\`\`\`\nPlease explain why this happened and provide the complete corrected code.`;
@@ -1076,7 +1106,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`flex flex-col h-screen w-screen bg-ide-bg text-ide-text overflow-hidden font-sans relative ${
+      className={`flex flex-col h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] bg-ide-bg text-ide-text overflow-hidden font-sans relative select-none ${
         isPerformanceMode ? 'perf-mode' : ''
       }`}
     >
@@ -1191,162 +1221,137 @@ export const App: React.FC = () => {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         fileCount={files.length}
+        showFileExplorer={showFileExplorer}
+        onToggleFileExplorer={() => setShowFileExplorer(!showFileExplorer)}
+        showAgentPanel={showAgentPanel}
+        onToggleAgentPanel={() => setShowAgentPanel(!showAgentPanel)}
       />
 
-      {/* 4. MAIN WORKSPACE VIEWPORT WITH RESIZABLE SPLIT-PANES */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left: Collapsible Resizable File Explorer */}
-        {showFileExplorer && (
-          <>
-            <aside
-              style={{ width: `${fileTreeWidth}px` }}
-              className="flex-shrink-0 transition-all duration-75 ease-out overflow-hidden"
-            >
+      {/* 4. MAIN WORKSPACE VIEWPORT */}
+      {isMobile ? (
+        /* MOBILE VIEWPORT (<768px): Single active panel + fixed bottom liquid glass navigation dock */
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative pb-14 pb-safe">
+          {mobileTab === 'files' && (
+            <div className="flex-1 overflow-hidden">
               <FileExplorer
                 files={files}
                 activeFileId={activeFileId}
-                onSelectFile={handleSelectFile}
-                onCreateFile={handleCreateFile}
+                onSelectFile={(f) => {
+                  handleSelectFile(f);
+                  setMobileTab('editor');
+                }}
+                onCreateFile={(name) => {
+                  handleCreateFile(name);
+                  setMobileTab('editor');
+                }}
                 onDeleteFile={handleDeleteFile}
                 onRenameFile={handleRenameFile}
                 onExport={handleExportFile}
                 onOpenFiles={handleOpenFiles}
                 onOpenLocalFolder={handleOpenLocalFolder}
-                onFilesLoaded={handleFilesLoaded}
+                onFilesLoaded={(loaded, targetId) => {
+                  handleFilesLoaded(loaded, targetId);
+                  setMobileTab('editor');
+                }}
                 onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
                 storageMode={storageMode}
                 bridgeConnected={bridgeConnected}
               />
-            </aside>
-            <div
-              onMouseDown={handleLeftResizeStart}
-              className="w-1.5 h-full cursor-col-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-              title="Drag to resize File Explorer"
-            >
-              <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:h-16 transition-all" />
             </div>
-          </>
-        )}
+          )}
 
-        {/* Center: Monaco Code Editor + Unified Bottom Inspection Dock */}
-        <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
-          {/* Top Monaco Editor Pane or Empty Workspace Welcome Card */}
-          <div className="flex-1 min-h-[35%] relative">
-            {files.length === 0 ? (
-              <EmptyWorkspaceCard
-                onNewFile={() => handleCreateFile('main.cpp')}
-                onOpenFiles={handleOpenFiles}
-                onOpenLocalFolder={handleOpenLocalFolder}
-                onOpenBridge={() => setIsBridgeModalOpen(true)}
-                onFilesDropped={handleFilesLoaded}
-              />
-            ) : (
-              <CodeEditor
-                code={activeCode}
-                onChange={handleCodeChange}
-                diagnostics={diagnostics}
-                activeLine={activeStepLine}
-                activeBugReport={selectedBugReport}
-                activeVariableChanges={activeStepSnapshot?.variableChanges}
-                activeExplanation={activeStepSnapshot?.explanation}
-                onExplainWithAI={handleExplainWithAI}
-                onSave={handleSaveFile}
-                onRun={() => handleRun()}
-                onFilesDropped={handleFilesLoaded}
-              />
-            )}
-          </div>
-
-          {/* Horizontal Resize Bar */}
-          <div
-            onMouseDown={handleBottomResizeStart}
-            className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-            title="Drag to resize Bottom Dock"
-          >
-            <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
-          </div>
-
-          {/* Unified Bottom Inspection Dock */}
-          <div
-            style={{ height: `${bottomDockHeight}px` }}
-            className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
-          >
-            {/* Single Unified 21st.dev Animated Pill Bar */}
-            <UnifiedDockHeader
-              activeTab={bottomTab}
-              onChangeTab={setBottomTab}
-              isRunning={isRunning}
-              isWaitingForInput={executionResult?.status === 'waiting_for_input'}
-              errorCount={diagnostics.filter((d) => d.severity === 'error').length}
-              warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
-              hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
-              showStdinDrawer={showStdinDrawer}
-              onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
-              hasStdinContent={Boolean(stdinInput.trim())}
-              showWarpCli={showWarpCli}
-              onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
-              onCopyOutput={handleCopyConsoleOutput}
-              isCopied={isOutputCopied}
-              onClear={() => setExecutionResult(null)}
-              executionResult={executionResult}
-              theme={theme}
-            />
-
-            {/* Dock Content Body */}
-            <div className="flex-1 overflow-hidden">
-              {(bottomTab === 'console' || bottomTab === 'problems') && (
-                <TerminalConsole
-                  executionResult={executionResult}
+          {mobileTab === 'editor' && (
+            <div className="flex-1 relative overflow-hidden flex flex-col">
+              {files.length === 0 ? (
+                <EmptyWorkspaceCard
+                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onOpenFiles={handleOpenFiles}
+                  onOpenLocalFolder={handleOpenLocalFolder}
+                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onFilesDropped={handleFilesLoaded}
+                />
+              ) : (
+                <CodeEditor
+                  code={activeCode}
+                  onChange={handleCodeChange}
                   diagnostics={diagnostics}
-                  isRunning={isRunning}
-                  stdinInput={stdinInput}
-                  onStdinChange={setStdinInput}
-                  onClear={() => setExecutionResult(null)}
-                  onSendLiveInput={handleSendLiveInput}
+                  activeLine={activeStepLine}
+                  activeBugReport={selectedBugReport}
+                  activeVariableChanges={activeStepSnapshot?.variableChanges}
+                  activeExplanation={activeStepSnapshot?.explanation}
                   onExplainWithAI={handleExplainWithAI}
-                  showHeaderTabs={false}
-                  activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
-                  showStdinDrawerExternal={showStdinDrawer}
-                  onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
-                  showWarpCliExternal={showWarpCli}
-                />
-              )}
-
-              {(bottomTab === 'visualize' || bottomTab === 'memory') && (
-                <MemoryInspector
-                  memorySnapshot={executionResult?.memorySnapshot || null}
-                  activeStepIndex={activeStepIndex}
-                  onStepChange={handleStepChange}
-                />
-              )}
-
-              {bottomTab === 'ast' && (
-                <CompilerInspector
-                  tokens={tokens}
-                  ast={ast}
-                  scopes={scopes}
-                  symbolTable={symbolTable}
-                  onHoverLine={(line: number | null) => setActiveStepLine(line)}
+                  onSave={handleSaveFile}
+                  onRun={() => {
+                    handleRun();
+                    setMobileTab('output');
+                  }}
+                  onFilesDropped={handleFilesLoaded}
                 />
               )}
             </div>
-          </div>
-        </main>
+          )}
 
-        {/* Right: Resizable AI Agent Panel */}
-        {showAgentPanel && (
-          <>
-            <div
-              onMouseDown={handleRightResizeStart}
-              className="w-1.5 h-full cursor-col-resize hover:bg-purple-500/40 active:bg-purple-400 transition-colors z-20 flex items-center justify-center group shrink-0"
-              title="Drag to resize AI Agent Panel"
-            >
-              <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-purple-400 group-hover:h-16 transition-all" />
+          {mobileTab === 'output' && (
+            <div className="flex-1 flex flex-col overflow-hidden bg-ide-header/90">
+              <UnifiedDockHeader
+                activeTab={bottomTab}
+                onChangeTab={setBottomTab}
+                isRunning={isRunning}
+                isWaitingForInput={executionResult?.status === 'waiting_for_input'}
+                errorCount={diagnostics.filter((d) => d.severity === 'error').length}
+                warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
+                hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
+                showStdinDrawer={showStdinDrawer}
+                onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
+                hasStdinContent={Boolean(stdinInput.trim())}
+                showWarpCli={showWarpCli}
+                onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
+                onCopyOutput={handleCopyConsoleOutput}
+                isCopied={isOutputCopied}
+                onClear={() => setExecutionResult(null)}
+                executionResult={executionResult}
+                theme={theme}
+              />
+              <div className="flex-1 overflow-hidden">
+                {(bottomTab === 'console' || bottomTab === 'problems') && (
+                  <TerminalConsole
+                    executionResult={executionResult}
+                    diagnostics={diagnostics}
+                    isRunning={isRunning}
+                    stdinInput={stdinInput}
+                    onStdinChange={setStdinInput}
+                    onClear={() => setExecutionResult(null)}
+                    onSendLiveInput={handleSendLiveInput}
+                    onExplainWithAI={handleExplainWithAI}
+                    showHeaderTabs={false}
+                    activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
+                    showStdinDrawerExternal={showStdinDrawer}
+                    onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
+                    showWarpCliExternal={showWarpCli}
+                  />
+                )}
+                {(bottomTab === 'visualize' || bottomTab === 'memory') && (
+                  <MemoryInspector
+                    memorySnapshot={executionResult?.memorySnapshot || null}
+                    activeStepIndex={activeStepIndex}
+                    onStepChange={handleStepChange}
+                  />
+                )}
+                {bottomTab === 'ast' && (
+                  <CompilerInspector
+                    tokens={tokens}
+                    ast={ast}
+                    scopes={scopes}
+                    symbolTable={symbolTable}
+                    onHoverLine={(line: number | null) => setActiveStepLine(line)}
+                  />
+                )}
+              </div>
             </div>
-            <aside
-              style={{ width: `${agentPanelWidth}px` }}
-              className="shrink-0 flex flex-col h-full overflow-hidden transition-all duration-75 ease-out"
-            >
+          )}
+
+          {mobileTab === 'ai' && (
+            <div className="flex-1 overflow-hidden">
               <AIAgentPanel
                 diagnostics={diagnostics}
                 bugReports={bugReports}
@@ -1377,6 +1382,7 @@ export const App: React.FC = () => {
                 onApplyCodeToEditor={(newCode) => {
                   setActiveCode(newCode);
                   setSaveStatus('unsaved');
+                  setMobileTab('editor');
                   setTimeout(() => {
                     handleCompile(newCode);
                     handleAnalyze(newCode);
@@ -1396,10 +1402,498 @@ export const App: React.FC = () => {
                 onToggleLiveVoice={handleToggleLiveVoice}
                 fileCount={files.length}
               />
-            </aside>
-          </>
-        )}
-      </div>
+            </div>
+          )}
+
+          {/* Floating Mobile Liquid-Glass Bottom Navigation Bar */}
+          <nav className="fixed bottom-0 left-0 right-0 z-40 bg-ide-header/95 dark:bg-[#070b14]/95 backdrop-blur-2xl border-t border-ide-border pb-safe flex items-center justify-around h-14 select-none shadow-[0_-4px_20px_rgba(0,0,0,0.3)]">
+            <button
+              onClick={() => setMobileTab('editor')}
+              className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
+                mobileTab === 'editor'
+                  ? 'text-cyan-500 dark:text-cyan-400 font-semibold'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+            >
+              <FileCode size={18} />
+              <span className="text-[10px] tracking-tight mt-0.5">Code</span>
+              {mobileTab === 'editor' && (
+                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
+              )}
+            </button>
+
+            <button
+              onClick={() => setMobileTab('output')}
+              className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
+                mobileTab === 'output'
+                  ? 'text-cyan-500 dark:text-cyan-400 font-semibold'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+            >
+              <div className="relative">
+                <TerminalIcon size={18} />
+                {isRunning && (
+                  <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                )}
+                {diagnostics.some((d) => d.severity === 'error') && !isRunning && (
+                  <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-red-500" />
+                )}
+              </div>
+              <span className="text-[10px] tracking-tight mt-0.5">Output</span>
+              {mobileTab === 'output' && (
+                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
+              )}
+            </button>
+
+            <button
+              onClick={() => setMobileTab('ai')}
+              className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
+                mobileTab === 'ai'
+                  ? 'text-purple-500 dark:text-purple-400 font-semibold'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+            >
+              <div className="relative">
+                <Bot size={18} />
+                {(diagnostics.length > 0 || bugReports.length > 0) && (
+                  <span className="absolute -top-1 -right-2 px-1 py-0.2 rounded-full text-[8px] bg-red-500 text-white font-mono font-bold leading-tight">
+                    {diagnostics.length + bugReports.length}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] tracking-tight mt-0.5">Copilot</span>
+              {mobileTab === 'ai' && (
+                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.8)]" />
+              )}
+            </button>
+
+            <button
+              onClick={() => setMobileTab('files')}
+              className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
+                mobileTab === 'files'
+                  ? 'text-cyan-500 dark:text-cyan-400 font-semibold'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+            >
+              <div className="relative">
+                <FolderClosed size={18} />
+                {files.length > 0 && (
+                  <span className="absolute -top-1 -right-2 px-1 py-0.2 rounded-full text-[8px] bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 font-mono font-bold leading-tight">
+                    {files.length}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] tracking-tight mt-0.5">Files</span>
+              {mobileTab === 'files' && (
+                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
+              )}
+            </button>
+          </nav>
+        </div>
+      ) : isTablet ? (
+        /* TABLET VIEWPORT (768px - 1024px): Full-width editor + overlay sidebars */
+        <div className="flex-1 flex overflow-hidden relative">
+          {/* Slide-over Left Drawer for Files */}
+          {showFileExplorer && (
+            <div className="fixed inset-0 z-40 flex">
+              <div
+                className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+                onClick={() => setShowFileExplorer(false)}
+              />
+              <aside className="relative z-50 w-72 sm:w-80 h-full bg-ide-surface/95 backdrop-blur-2xl border-r border-ide-border shadow-2xl animate-in slide-in-from-left duration-200">
+                <FileExplorer
+                  files={files}
+                  activeFileId={activeFileId}
+                  onSelectFile={(f) => {
+                    handleSelectFile(f);
+                    setShowFileExplorer(false);
+                  }}
+                  onCreateFile={handleCreateFile}
+                  onDeleteFile={handleDeleteFile}
+                  onRenameFile={handleRenameFile}
+                  onExport={handleExportFile}
+                  onOpenFiles={handleOpenFiles}
+                  onOpenLocalFolder={handleOpenLocalFolder}
+                  onFilesLoaded={handleFilesLoaded}
+                  onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  storageMode={storageMode}
+                  bridgeConnected={bridgeConnected}
+                  onClose={() => setShowFileExplorer(false)}
+                />
+              </aside>
+            </div>
+          )}
+
+          {/* Central Monaco Editor + Bottom Dock (Takes 100% width on Tablet) */}
+          <main className="flex-1 flex flex-col min-w-0">
+            <div className="flex-1 min-h-[35%] relative">
+              {files.length === 0 ? (
+                <EmptyWorkspaceCard
+                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onOpenFiles={handleOpenFiles}
+                  onOpenLocalFolder={handleOpenLocalFolder}
+                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onFilesDropped={handleFilesLoaded}
+                />
+              ) : (
+                <CodeEditor
+                  code={activeCode}
+                  onChange={handleCodeChange}
+                  diagnostics={diagnostics}
+                  activeLine={activeStepLine}
+                  activeBugReport={selectedBugReport}
+                  activeVariableChanges={activeStepSnapshot?.variableChanges}
+                  activeExplanation={activeStepSnapshot?.explanation}
+                  onExplainWithAI={handleExplainWithAI}
+                  onSave={handleSaveFile}
+                  onRun={() => handleRun()}
+                  onFilesDropped={handleFilesLoaded}
+                />
+              )}
+            </div>
+
+            {/* Horizontal Resize Bar */}
+            <div
+              onMouseDown={handleBottomResizeStart}
+              className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+              title="Drag to resize Bottom Dock"
+            >
+              <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
+            </div>
+
+            {/* Bottom Dock */}
+            <div
+              style={{ height: `${bottomDockHeight}px` }}
+              className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
+            >
+              <UnifiedDockHeader
+                activeTab={bottomTab}
+                onChangeTab={setBottomTab}
+                isRunning={isRunning}
+                isWaitingForInput={executionResult?.status === 'waiting_for_input'}
+                errorCount={diagnostics.filter((d) => d.severity === 'error').length}
+                warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
+                hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
+                showStdinDrawer={showStdinDrawer}
+                onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
+                hasStdinContent={Boolean(stdinInput.trim())}
+                showWarpCli={showWarpCli}
+                onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
+                onCopyOutput={handleCopyConsoleOutput}
+                isCopied={isOutputCopied}
+                onClear={() => setExecutionResult(null)}
+                executionResult={executionResult}
+                theme={theme}
+              />
+              <div className="flex-1 overflow-hidden">
+                {(bottomTab === 'console' || bottomTab === 'problems') && (
+                  <TerminalConsole
+                    executionResult={executionResult}
+                    diagnostics={diagnostics}
+                    isRunning={isRunning}
+                    stdinInput={stdinInput}
+                    onStdinChange={setStdinInput}
+                    onClear={() => setExecutionResult(null)}
+                    onSendLiveInput={handleSendLiveInput}
+                    onExplainWithAI={handleExplainWithAI}
+                    showHeaderTabs={false}
+                    activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
+                    showStdinDrawerExternal={showStdinDrawer}
+                    onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
+                    showWarpCliExternal={showWarpCli}
+                  />
+                )}
+                {(bottomTab === 'visualize' || bottomTab === 'memory') && (
+                  <MemoryInspector
+                    memorySnapshot={executionResult?.memorySnapshot || null}
+                    activeStepIndex={activeStepIndex}
+                    onStepChange={handleStepChange}
+                  />
+                )}
+                {bottomTab === 'ast' && (
+                  <CompilerInspector
+                    tokens={tokens}
+                    ast={ast}
+                    scopes={scopes}
+                    symbolTable={symbolTable}
+                    onHoverLine={(line: number | null) => setActiveStepLine(line)}
+                  />
+                )}
+              </div>
+            </div>
+          </main>
+
+          {/* Slide-over Right Drawer for AI Assistant */}
+          {showAgentPanel && (
+            <div className="fixed inset-0 z-40 flex justify-end">
+              <div
+                className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+                onClick={() => setShowAgentPanel(false)}
+              />
+              <aside className="relative z-50 w-80 sm:w-96 h-full bg-ide-surface/95 backdrop-blur-2xl border-l border-ide-border shadow-2xl animate-in slide-in-from-right duration-200">
+                <AIAgentPanel
+                  diagnostics={diagnostics}
+                  bugReports={bugReports}
+                  isAnalyzing={isAnalyzing}
+                  settings={agentSettings}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onUpdateTier={handleUpdateTier}
+                  onApplyFix={handleApplyFix}
+                  onApplyDiagnosticFix={(diag) => {
+                    if (diag.suggestedFix) {
+                      const lines = activeCode.split('\n');
+                      if (diag.line > 0 && diag.line <= lines.length) {
+                        lines[diag.line - 1] = diag.suggestedFix;
+                        const updated = lines.join('\n');
+                        setActiveCode(updated);
+                        setSaveStatus('unsaved');
+                        setTimeout(() => {
+                          handleCompile(updated);
+                          handleAnalyze(updated);
+                        }, 200);
+                        return;
+                      }
+                    }
+                    handleSendChatMessage(
+                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                    );
+                  }}
+                  onApplyCodeToEditor={(newCode) => {
+                    setActiveCode(newCode);
+                    setSaveStatus('unsaved');
+                    setTimeout(() => {
+                      handleCompile(newCode);
+                      handleAnalyze(newCode);
+                    }, 200);
+                  }}
+                  onSelectBugReport={setSelectedBugReport}
+                  selectedBugReportId={selectedBugReport?.id || null}
+                  onSendMessage={handleSendChatMessage}
+                  chatMessages={chatMessages}
+                  isChatLoading={isChatLoading}
+                  activeCode={activeCode}
+                  activeFileName={activeFileId}
+                  isRemoteControlGranted={isRemoteControlGranted}
+                  onRequestRemoteControl={() => setShowConsentModal(true)}
+                  onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                  isLiveVoiceActive={isLiveVoiceActive}
+                  onToggleLiveVoice={handleToggleLiveVoice}
+                  fileCount={files.length}
+                  onClose={() => setShowAgentPanel(false)}
+                />
+              </aside>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* DESKTOP VIEWPORT (>=1024px): Full 3-Column IDE Workspace with resizable splitters */
+        <div className="flex-1 flex overflow-hidden">
+          {/* Left: Collapsible Resizable File Explorer */}
+          {showFileExplorer && (
+            <>
+              <aside
+                style={{ width: `${fileTreeWidth}px` }}
+                className="flex-shrink-0 transition-all duration-75 ease-out overflow-hidden"
+              >
+                <FileExplorer
+                  files={files}
+                  activeFileId={activeFileId}
+                  onSelectFile={handleSelectFile}
+                  onCreateFile={handleCreateFile}
+                  onDeleteFile={handleDeleteFile}
+                  onRenameFile={handleRenameFile}
+                  onExport={handleExportFile}
+                  onOpenFiles={handleOpenFiles}
+                  onOpenLocalFolder={handleOpenLocalFolder}
+                  onFilesLoaded={handleFilesLoaded}
+                  onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  storageMode={storageMode}
+                  bridgeConnected={bridgeConnected}
+                />
+              </aside>
+              <div
+                onMouseDown={handleLeftResizeStart}
+                className="w-1.5 h-full cursor-col-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+                title="Drag to resize File Explorer"
+              >
+                <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:h-16 transition-all" />
+              </div>
+            </>
+          )}
+
+          {/* Center: Monaco Code Editor + Unified Bottom Inspection Dock */}
+          <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
+            {/* Top Monaco Editor Pane or Empty Workspace Welcome Card */}
+            <div className="flex-1 min-h-[35%] relative">
+              {files.length === 0 ? (
+                <EmptyWorkspaceCard
+                  onNewFile={() => handleCreateFile('main.cpp')}
+                  onOpenFiles={handleOpenFiles}
+                  onOpenLocalFolder={handleOpenLocalFolder}
+                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onFilesDropped={handleFilesLoaded}
+                />
+              ) : (
+                <CodeEditor
+                  code={activeCode}
+                  onChange={handleCodeChange}
+                  diagnostics={diagnostics}
+                  activeLine={activeStepLine}
+                  activeBugReport={selectedBugReport}
+                  activeVariableChanges={activeStepSnapshot?.variableChanges}
+                  activeExplanation={activeStepSnapshot?.explanation}
+                  onExplainWithAI={handleExplainWithAI}
+                  onSave={handleSaveFile}
+                  onRun={() => handleRun()}
+                  onFilesDropped={handleFilesLoaded}
+                />
+              )}
+            </div>
+
+            {/* Horizontal Resize Bar */}
+            <div
+              onMouseDown={handleBottomResizeStart}
+              className="h-1.5 w-full cursor-row-resize hover:bg-cyan-500/40 active:bg-cyan-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+              title="Drag to resize Bottom Dock"
+            >
+              <div className="w-16 h-0.5 rounded-full bg-white/20 group-hover:bg-cyan-400 group-hover:w-24 transition-all" />
+            </div>
+
+            {/* Unified Bottom Inspection Dock */}
+            <div
+              style={{ height: `${bottomDockHeight}px` }}
+              className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
+            >
+              {/* Single Unified 21st.dev Animated Pill Bar */}
+              <UnifiedDockHeader
+                activeTab={bottomTab}
+                onChangeTab={setBottomTab}
+                isRunning={isRunning}
+                isWaitingForInput={executionResult?.status === 'waiting_for_input'}
+                errorCount={diagnostics.filter((d) => d.severity === 'error').length}
+                warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
+                hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
+                showStdinDrawer={showStdinDrawer}
+                onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
+                hasStdinContent={Boolean(stdinInput.trim())}
+                showWarpCli={showWarpCli}
+                onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
+                onCopyOutput={handleCopyConsoleOutput}
+                isCopied={isOutputCopied}
+                onClear={() => setExecutionResult(null)}
+                executionResult={executionResult}
+                theme={theme}
+              />
+
+              {/* Dock Content Body */}
+              <div className="flex-1 overflow-hidden">
+                {(bottomTab === 'console' || bottomTab === 'problems') && (
+                  <TerminalConsole
+                    executionResult={executionResult}
+                    diagnostics={diagnostics}
+                    isRunning={isRunning}
+                    stdinInput={stdinInput}
+                    onStdinChange={setStdinInput}
+                    onClear={() => setExecutionResult(null)}
+                    onSendLiveInput={handleSendLiveInput}
+                    onExplainWithAI={handleExplainWithAI}
+                    showHeaderTabs={false}
+                    activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
+                    showStdinDrawerExternal={showStdinDrawer}
+                    onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
+                    showWarpCliExternal={showWarpCli}
+                  />
+                )}
+
+                {(bottomTab === 'visualize' || bottomTab === 'memory') && (
+                  <MemoryInspector
+                    memorySnapshot={executionResult?.memorySnapshot || null}
+                    activeStepIndex={activeStepIndex}
+                    onStepChange={handleStepChange}
+                  />
+                )}
+
+                {bottomTab === 'ast' && (
+                  <CompilerInspector
+                    tokens={tokens}
+                    ast={ast}
+                    scopes={scopes}
+                    symbolTable={symbolTable}
+                    onHoverLine={(line: number | null) => setActiveStepLine(line)}
+                  />
+                )}
+              </div>
+            </div>
+          </main>
+
+          {/* Right: Resizable AI Agent Panel */}
+          {showAgentPanel && (
+            <>
+              <div
+                onMouseDown={handleRightResizeStart}
+                className="w-1.5 h-full cursor-col-resize hover:bg-purple-500/40 active:bg-purple-400 transition-colors z-20 flex items-center justify-center group shrink-0"
+                title="Drag to resize AI Agent Panel"
+              >
+                <div className="h-10 w-0.5 rounded-full bg-white/20 group-hover:bg-purple-400 group-hover:h-16 transition-all" />
+              </div>
+              <aside
+                style={{ width: `${agentPanelWidth}px` }}
+                className="shrink-0 flex flex-col h-full overflow-hidden transition-all duration-75 ease-out"
+              >
+                <AIAgentPanel
+                  diagnostics={diagnostics}
+                  bugReports={bugReports}
+                  isAnalyzing={isAnalyzing}
+                  settings={agentSettings}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onUpdateTier={handleUpdateTier}
+                  onApplyFix={handleApplyFix}
+                  onApplyDiagnosticFix={(diag) => {
+                    if (diag.suggestedFix) {
+                      const lines = activeCode.split('\n');
+                      if (diag.line > 0 && diag.line <= lines.length) {
+                        lines[diag.line - 1] = diag.suggestedFix;
+                        const updated = lines.join('\n');
+                        setActiveCode(updated);
+                        setSaveStatus('unsaved');
+                        setTimeout(() => {
+                          handleCompile(updated);
+                          handleAnalyze(updated);
+                        }, 200);
+                        return;
+                      }
+                    }
+                    handleSendChatMessage(
+                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
+                    );
+                  }}
+                  onApplyCodeToEditor={(newCode) => {
+                    setActiveCode(newCode);
+                    setSaveStatus('unsaved');
+                    setTimeout(() => {
+                      handleCompile(newCode);
+                      handleAnalyze(newCode);
+                    }, 200);
+                  }}
+                  onSelectBugReport={setSelectedBugReport}
+                  selectedBugReportId={selectedBugReport?.id || null}
+                  onSendMessage={handleSendChatMessage}
+                  chatMessages={chatMessages}
+                  isChatLoading={isChatLoading}
+                  activeCode={activeCode}
+                  activeFileName={activeFileId}
+                  isRemoteControlGranted={isRemoteControlGranted}
+                  onRequestRemoteControl={() => setShowConsentModal(true)}
+                  onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                  isLiveVoiceActive={isLiveVoiceActive}
+                  onToggleLiveVoice={handleToggleLiveVoice}
+                  fileCount={files.length}
+                />
+              </aside>
+            </>
+          )}
+        </div>
+      )}
 
       {/* 5. MODALS & DIALOGS */}
       <LocalBridgeModal

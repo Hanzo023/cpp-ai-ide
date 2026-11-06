@@ -10,6 +10,7 @@ import {
   Maximize2,
   Minimize2,
   FileCode,
+  FolderTree,
   ChevronRight,
   ChevronDown,
   CheckCircle,
@@ -716,6 +717,10 @@ export interface LiquidNavbarProps {
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
   fileCount?: number;
+  showFileExplorer?: boolean;
+  onToggleFileExplorer?: () => void;
+  showAgentPanel?: boolean;
+  onToggleAgentPanel?: () => void;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -744,6 +749,10 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   theme = 'dark',
   onToggleTheme,
   fileCount = 0,
+  showFileExplorer,
+  onToggleFileExplorer,
+  showAgentPanel,
+  onToggleAgentPanel,
 }) => {
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
@@ -798,9 +807,25 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   };
 
   return (
-    <header className="flex items-center justify-between px-3.5 py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all">
+    <header className="flex items-center justify-between px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all min-h-[48px]">
       {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        {onToggleFileExplorer && (
+          <button
+            type="button"
+            onClick={onToggleFileExplorer}
+            className={`p-1.5 rounded-xl border transition flex items-center justify-center shrink-0 min-h-[34px] min-w-[34px] ${
+              showFileExplorer
+                ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-600 dark:text-cyan-300 shadow-sm'
+                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
+            }`}
+            title={showFileExplorer ? 'Hide File Explorer' : 'Show File Explorer'}
+            aria-label="Toggle File Explorer"
+          >
+            <FolderTree size={14} />
+          </button>
+        )}
+
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
             ⚡
@@ -840,7 +865,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <div className="relative shrink-0" ref={templateMenuRef}>
           <button
             onClick={() => setShowTemplateMenu(!showTemplateMenu)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-text transition shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-text transition shadow-sm min-h-[34px] sm:min-h-0"
             title="Load Pre-configured C++ Starter Template"
           >
             <Code2 size={12} className="text-cyan-500 dark:text-cyan-400" />
@@ -849,7 +874,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </button>
 
           {showTemplateMenu && (
-            <div className="absolute top-full left-0 mt-2 w-72 rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div className="absolute top-full left-0 mt-2 w-72 max-w-[calc(100vw-24px)] rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[75vh] overflow-y-auto custom-scrollbar">
               <div className="px-2 py-1.5 border-b border-ide-border mb-1">
                 <span className="text-[10px] font-mono text-ide-muted uppercase tracking-wider">
                   C++ Starter Templates
@@ -939,12 +964,12 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
       </div>
 
-      {/* 3. RIGHT ZONE: Share + Export + Telemetry Popover + Settings */}
-      <div className="flex items-center gap-2">
+      {/* 3. RIGHT ZONE: Share + Export + Telemetry Popover + AI Toggle + Settings */}
+      <div className="flex items-center gap-1.5 sm:gap-2">
         {/* Share Compressed Link Button */}
         <button
           onClick={onShareCode}
-          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition"
+          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition min-h-[34px] min-w-[34px] flex items-center justify-center"
           title="Copy Instant 1-Click Shareable Code Link (#code=...)"
         >
           <Share2 size={14} />
@@ -953,7 +978,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         {/* Download .cpp File */}
         <button
           onClick={onExportFile}
-          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition"
+          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition min-h-[34px] min-w-[34px] flex items-center justify-center"
           title="Download Active File as .cpp"
         >
           <Download size={14} />
@@ -963,7 +988,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <div className="relative" ref={telemetryRef}>
           <button
             onClick={() => setShowTelemetryPopover(!showTelemetryPopover)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[10px] font-mono text-[#94a3b8] hover:text-white transition"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[10px] font-mono text-[#94a3b8] hover:text-white transition min-h-[34px]"
             title="View Workspace Telemetry & Remote Bridge Status"
           >
             <Activity size={12} className="text-emerald-400" />
@@ -971,7 +996,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </button>
 
           {showTelemetryPopover && (
-            <div className="absolute top-full right-0 mt-2 w-64 rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150 text-xs">
+            <div className="absolute top-full right-0 mt-2 w-64 max-w-[calc(100vw-24px)] rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150 text-xs">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06]">
                 <span className="font-semibold text-white">System Telemetry</span>
                 <span className="text-[10px] font-mono text-emerald-400">{fps} FPS</span>
@@ -1027,7 +1052,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition flex items-center justify-center border border-transparent hover:border-ide-border"
+          className="p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition flex items-center justify-center border border-transparent hover:border-ide-border min-h-[34px] min-w-[34px]"
           title={theme === 'light' ? 'Switch to Dark Mode (Obsidian)' : 'Switch to Light Mode (Daylight)'}
           aria-label="Toggle Theme"
         >
@@ -1038,10 +1063,27 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           )}
         </button>
 
+        {/* AI Assistant Sidebar Toggle Button */}
+        {onToggleAgentPanel && (
+          <button
+            type="button"
+            onClick={onToggleAgentPanel}
+            className={`p-1.5 rounded-xl border transition flex items-center justify-center shrink-0 min-h-[34px] min-w-[34px] ${
+              showAgentPanel
+                ? 'bg-purple-500/15 border-purple-500/30 text-purple-600 dark:text-purple-300 shadow-sm'
+                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
+            }`}
+            title={showAgentPanel ? 'Hide AI Copilot' : 'Show AI Copilot'}
+            aria-label="Toggle AI Copilot"
+          >
+            <Bot size={14} />
+          </button>
+        )}
+
         {/* Settings & Active Tier Badge */}
         <button
           onClick={onOpenSettings}
-          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition border border-transparent hover:border-ide-border"
+          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition border border-transparent hover:border-ide-border min-h-[34px]"
           title="Open Vault Settings & Model Config (Ctrl+,)"
         >
           {renderTierBadge()}

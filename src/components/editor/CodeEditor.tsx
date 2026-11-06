@@ -126,6 +126,25 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     return () => window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
   }, []);
 
+  // Responsive Monaco layout and dynamic font size for mobile/tablet/desktop
+  useEffect(() => {
+    const handleResize = () => {
+      if (editorRef.current) {
+        editorRef.current.layout();
+        const isMobile = window.innerWidth < 768;
+        editorRef.current.updateOptions({
+          fontSize: isMobile ? 16 : 14,
+        });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
+  }, []);
+
   // Sync Diagnostics and Squiggly Lines
   useEffect(() => {
     if (!monacoRef.current || !editorRef.current) return;
@@ -279,8 +298,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
       {/* Inline 1-Click "Explain & Fix with AI" on Compiler Diagnostic Error */}
       {firstError && onExplainWithAI && !activeLine && (
-        <div className="absolute bottom-3 right-5 z-20 flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-red-950/90 border border-red-500/50 backdrop-blur-xl shadow-2xl animate-in slide-in-from-bottom-2">
-          <div className="flex items-center gap-1.5 text-xs text-red-200 font-mono truncate max-w-sm">
+        <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:right-5 z-20 flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-2 sm:gap-3 px-3.5 py-2 rounded-2xl bg-red-950/90 border border-red-500/50 backdrop-blur-xl shadow-2xl animate-in slide-in-from-bottom-2 max-w-[calc(100vw-24px)] sm:max-w-md">
+          <div className="flex items-center gap-1.5 text-xs text-red-200 font-mono truncate min-w-0 max-w-full sm:max-w-sm">
             <AlertTriangle size={13} className="text-red-400 flex-shrink-0" />
             <span className="truncate">
               Line {firstError.line}: {firstError.message}
@@ -288,7 +307,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
           <button
             onClick={() => onExplainWithAI(firstError.message, firstError.line)}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-md shadow-purple-950/40 active:scale-95 flex-shrink-0"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-md shadow-purple-950/40 active:scale-95 flex-shrink-0 min-h-[36px]"
           >
             <Sparkles size={12} className="text-cyan-300" />
             <span>Explain &amp; Fix with AI</span>
@@ -306,7 +325,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         options={{
           readOnly,
           minimap: { enabled: false },
-          fontSize: 14,
+          fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 16 : 14,
           fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
           fontLigatures: true,
           lineNumbers: 'on',

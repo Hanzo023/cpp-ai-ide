@@ -209,16 +209,16 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060911] text-[#e2e8f0] p-4 overflow-hidden select-none">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060911] text-[#e2e8f0] p-3 sm:p-4 overflow-y-auto select-none">
       {/* Dynamic Background Refractive Glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-gradient-to-tr from-cyan-500/10 via-purple-600/15 to-blue-500/10 blur-[120px] pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-[400px] h-[400px] rounded-full bg-blue-600/10 blur-[100px] pointer-events-none" />
 
       {/* Main Liquid Glass Diagnostic Container */}
-      <div className="relative max-w-lg w-full liquid-glass rounded-3xl p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl">
+      <div className="relative max-w-lg w-full max-h-[94dvh] overflow-y-auto custom-scrollbar liquid-glass rounded-3xl p-5 sm:p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl">
         {/* Refractive Liquid WebGL2 Glass C++ / AI Logo Reveal */}
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="relative w-36 h-36 mb-2 flex items-center justify-center rounded-3xl overflow-hidden shadow-2xl border border-white/10">
+        <div className="flex flex-col items-center text-center mb-5 sm:mb-6">
+          <div className="relative w-28 h-28 sm:w-36 sm:h-36 mb-2 flex items-center justify-center rounded-3xl overflow-hidden shadow-2xl border border-white/10 shrink-0">
             <GlassReveal21st tileSize={140} logoScale={0.7} className="w-full h-full" />
           </div>
 

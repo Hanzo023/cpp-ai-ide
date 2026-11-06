@@ -14,6 +14,7 @@ import {
   Cloud,
   Plus,
   CheckCircle2,
+  X,
 } from 'lucide-react';
 import { ProjectFile } from '../../types';
 import {
@@ -37,6 +38,7 @@ interface FileExplorerProps {
   onOpenBridgeModal?: () => void;
   storageMode?: 'cloud' | 'local_fs' | 'bridge';
   bridgeConnected?: boolean;
+  onClose?: () => void;
 }
 
 export const FileExplorer: React.FC<FileExplorerProps> = ({
@@ -53,6 +55,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onOpenBridgeModal,
   storageMode = 'cloud',
   bridgeConnected = false,
+  onClose,
 }) => {
   const [isCreating, setIsCreating] = useState(false);
   const [newFileName, setNewFileName] = useState('');
@@ -320,6 +323,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           >
             <Download size={13} />
           </button>
+
+          {/* Close Sidebar (Mobile/Tablet drawer) */}
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition"
+              title="Close File Explorer"
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
       </div>
 

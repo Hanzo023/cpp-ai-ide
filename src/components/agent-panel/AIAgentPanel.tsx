@@ -58,6 +58,7 @@ interface AIAgentPanelProps {
   isLiveVoiceActive: boolean;
   onToggleLiveVoice: () => void;
   fileCount?: number;
+  onClose?: () => void;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -83,6 +84,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   isLiveVoiceActive,
   onToggleLiveVoice,
   fileCount = 0,
+  onClose,
 }) => {
   // Default to 'chat' so user immediately sees Copilot space
   const [activeTab, setActiveTab] = useState<'chat' | 'doctor'>('chat');
@@ -622,6 +624,17 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           >
             <SettingsIcon size={14} />
           </button>
+
+          {/* Close Sidebar (Mobile/Tablet drawer) */}
+          {onClose && (
+            <button
+              onClick={onClose}
+              title="Close AI Panel"
+              className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
       </div>
 
