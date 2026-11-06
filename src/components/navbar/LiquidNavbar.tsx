@@ -739,6 +739,7 @@ export interface LiquidNavbarProps {
   autoOutput?: boolean;
   onToggleAutoOutput?: () => void;
   onOpenCommandPalette?: () => void;
+  onTriggerGrammarCheck?: () => void;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -778,6 +779,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   autoOutput = true,
   onToggleAutoOutput,
   onOpenCommandPalette,
+  onTriggerGrammarCheck,
 }) => {
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [langSearch, setLangSearch] = useState('');
@@ -1181,6 +1183,18 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           <Sparkles size={13} className="text-purple-400" />
           <span className="hidden sm:inline">Visualize</span>
         </button>
+
+        {/* 💀 Grammar Checker Action Pill */}
+        {onTriggerGrammarCheck && (
+          <button
+            onClick={onTriggerGrammarCheck}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300 transition active:scale-95 shadow-sm min-h-[34px]"
+            title="Grammar Checker 💀: Scan code for cursed variable names, typos, chaotic comments & broken English"
+          >
+            <span className="text-sm">💀</span>
+            <span className="hidden sm:inline font-semibold">Grammar Checker</span>
+          </button>
+        )}
 
         {/* Pseudocode Live Auto-Output Toggle Pill in Center Bar */}
         {language === 'pseudocode' && onToggleAutoOutput && (

@@ -172,12 +172,31 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   bugReport?: AIBugReport;
+  grammarResult?: GrammarCheckResult;
   attachments?: ChatAttachment[];
   toolCall?: {
     name: string;
     args: any;
     result?: any;
   };
+}
+
+export interface GrammarRoastItem {
+  whatYouWrote: string;
+  whatYouMeant: string;
+  roast: string;
+  category: 'cursed_variable' | 'typo_keyword' | 'chaotic_comment' | 'polyglot_confusion' | 'broken_english';
+  line?: number;
+}
+
+export interface GrammarCheckResult {
+  skullDamageScore: 1 | 2 | 3 | 4 | 5; // 💀 (Mild Typo) to 💀💀💀💀💀 (Bro Invented a New Language)
+  skullDamageTitle: string; // e.g. "Mild Typo", "Dictionary in Shambles", "Bro Invented a New Language"
+  overallRoast: string; // Witty, playful roast (maximum comedy with 💀 emojis)
+  items: GrammarRoastItem[];
+  translatedIntent: string; // Smart Intent Translator into crystal-clear technical English
+  fixedCode: string; // Clean comments, fixed spelling & syntax strictly in the active language
+  language: string;
 }
 
 export type LLMProvider = 'gemini' | 'anthropic' | 'openai' | 'ollama';

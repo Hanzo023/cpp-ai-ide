@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Play,
   Save,
@@ -65,9 +65,11 @@ import {
   UserAITier,
   SupportedLanguageId,
   PseudocodeDialectId,
+  GrammarCheckResult,
 } from './types';
 import {
   detectLanguageFromFilename,
+  detectCodeLanguage,
   getLanguageDefinition,
   POLYGLOT_STARTERS,
 } from './config/languages';
@@ -155,6 +157,16 @@ export const App: React.FC = () => {
   const [dialect, setDialect] = useState<PseudocodeDialectId>('universal');
   const [autoOutput, setAutoOutput] = useState<boolean>(true);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+
+  // Grammar Checker 💀 State & Polyglot Agent Tab Sync
+  const [grammarResult, setGrammarResult] = useState<GrammarCheckResult | null>(null);
+  const [isGrammarChecking, setIsGrammarChecking] = useState<boolean>(false);
+  const [agentPanelTab, setAgentPanelTab] = useState<'chat' | 'doctor' | 'grammar'>('chat');
+
+  // Content-Mismatch Guard: detect language from code & filename if not switched
+  const effectiveLanguage = useMemo(() => {
+    return detectCodeLanguage(activeCode, activeFileId, language);
+  }, [activeCode, activeFileId, language]);
 
   // Global Command Palette Hotkey (Ctrl+Shift+P / Ctrl+K)
   useEffect(() => {
@@ -585,6 +597,9 @@ export const App: React.FC = () => {
             code: codeToAnalyze,
             diagnostics: currentDiags,
             settings: agentSettings,
+            activeLanguage: effectiveLanguage,
+            fileName: activeFileId || 'main.cpp',
+            pseudocodeDialect: dialect,
           }),
         });
         if (res.status === 429 && apiKey) {
@@ -1094,6 +1109,9 @@ export const App: React.FC = () => {
             remoteControlEnabled: isRemoteControlGranted,
           },
           attachments,
+          activeLanguage: effectiveLanguage,
+          fileName: activeFileId || 'main.cpp',
+          pseudocodeDialect: dialect,
         }),
       });
       if (res.status === 429 && apiKey) {
@@ -1136,6 +1154,83 @@ export const App: React.FC = () => {
     } finally {
       setIsChatLoading(false);
     }
+  };
+
+  // Run Grammar Checker 💀 Scan
+  const handleRunGrammarCheck = async () => {
+    setIsGrammarChecking(true);
+    setAgentPanelTab('grammar');
+    setShowAgentPanel(true);
+    if (window.innerWidth < 768) {
+      setMobileTab('ai');
+    }
+    try {
+      const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
+      const res = await fetch('/api/agent/grammar-check', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-ai-provider': agentSettings.provider,
+          'x-ai-api-key': apiKey,
+          'x-ai-endpoint': customEndpoint || '',
+          'x-user-api-key': apiKey,
+          'x-user-endpoint': customEndpoint || '',
+          'x-user-tier-override': agentSettings.selectedTier || 'auto',
+        },
+        body: JSON.stringify({
+          code: activeCode,
+          fileName: activeFileId || 'main.cpp',
+          activeLanguage: effectiveLanguage,
+          pseudocodeDialect: dialect,
+          settings: agentSettings,
+        }),
+      });
+      const data = await res.json();
+      if (data.result) {
+        setGrammarResult(data.result);
+      }
+    } catch (err) {
+      console.error('Grammar check failed:', err);
+    } finally {
+      setIsGrammarChecking(false);
+    }
+  };
+
+  // Polyglot-Aware Apply to Editor with automatic language and file synchronization
+  const handleApplyCodeToEditor = (newCode: string, targetLang?: string) => {
+    setActiveCode(newCode);
+    setSaveStatus('unsaved');
+
+    const detected = targetLang || detectCodeLanguage(newCode, activeFileId, language);
+    if (detected && detected !== language) {
+      setLanguage(detected as SupportedLanguageId);
+
+      // Auto-update default file extension to match language (e.g. main.cpp -> main.py or main.pseudo)
+      if (activeFileId === 'main.cpp' || activeFileId === 'main.py' || activeFileId === 'main.pseudo') {
+        const targetExt =
+          detected === 'python'
+            ? 'main.py'
+            : detected === 'pseudocode'
+            ? 'main.pseudo'
+            : detected === 'c'
+            ? 'main.c'
+            : 'main.cpp';
+
+        if (targetExt !== activeFileId) {
+          setFiles((prev) =>
+            prev.map((f) =>
+              f.id === activeFileId ? { ...f, id: targetExt, name: targetExt, content: newCode } : f
+            )
+          );
+          setActiveFileId(targetExt);
+        }
+      }
+    }
+
+    setTimeout(() => {
+      handleCompile(newCode);
+      handleAnalyze(newCode);
+    }, 200);
   };
 
   // Export Active File (Native showSaveFilePicker or 1-click Download fallback)
@@ -1290,6 +1385,7 @@ export const App: React.FC = () => {
         autoOutput={autoOutput}
         onToggleAutoOutput={() => setAutoOutput((prev) => !prev)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        onTriggerGrammarCheck={handleRunGrammarCheck}
       />
 
       {/* 4. MAIN WORKSPACE VIEWPORT */}
@@ -1447,14 +1543,9 @@ export const App: React.FC = () => {
                     `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
                   );
                 }}
-                onApplyCodeToEditor={(newCode) => {
-                  setActiveCode(newCode);
-                  setSaveStatus('unsaved');
+                onApplyCodeToEditor={(newCode, targetLang) => {
+                  handleApplyCodeToEditor(newCode, targetLang);
                   setMobileTab('editor');
-                  setTimeout(() => {
-                    handleCompile(newCode);
-                    handleAnalyze(newCode);
-                  }, 200);
                 }}
                 onSelectBugReport={setSelectedBugReport}
                 selectedBugReportId={selectedBugReport?.id || null}
@@ -1469,6 +1560,13 @@ export const App: React.FC = () => {
                 isLiveVoiceActive={isLiveVoiceActive}
                 onToggleLiveVoice={handleToggleLiveVoice}
                 fileCount={files.length}
+                activeLanguage={effectiveLanguage}
+                pseudocodeDialect={dialect}
+                activeTab={agentPanelTab}
+                onTabChange={setAgentPanelTab}
+                onTriggerGrammarCheck={handleRunGrammarCheck}
+                grammarResult={grammarResult}
+                isGrammarChecking={isGrammarChecking}
               />
             </div>
           )}
@@ -1732,13 +1830,8 @@ export const App: React.FC = () => {
                       `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
                     );
                   }}
-                  onApplyCodeToEditor={(newCode) => {
-                    setActiveCode(newCode);
-                    setSaveStatus('unsaved');
-                    setTimeout(() => {
-                      handleCompile(newCode);
-                      handleAnalyze(newCode);
-                    }, 200);
+                  onApplyCodeToEditor={(newCode, targetLang) => {
+                    handleApplyCodeToEditor(newCode, targetLang);
                   }}
                   onSelectBugReport={setSelectedBugReport}
                   selectedBugReportId={selectedBugReport?.id || null}
@@ -1755,6 +1848,13 @@ export const App: React.FC = () => {
                   fileCount={files.length}
                   onClose={() => setShowAgentPanel(false)}
                   onMinimize={() => setShowAgentPanel(false)}
+                  activeLanguage={effectiveLanguage}
+                  pseudocodeDialect={dialect}
+                  activeTab={agentPanelTab}
+                  onTabChange={setAgentPanelTab}
+                  onTriggerGrammarCheck={handleRunGrammarCheck}
+                  grammarResult={grammarResult}
+                  isGrammarChecking={isGrammarChecking}
                 />
               </aside>
             </div>
@@ -1981,13 +2081,8 @@ export const App: React.FC = () => {
                       `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected C++ code.`
                     );
                   }}
-                  onApplyCodeToEditor={(newCode) => {
-                    setActiveCode(newCode);
-                    setSaveStatus('unsaved');
-                    setTimeout(() => {
-                      handleCompile(newCode);
-                      handleAnalyze(newCode);
-                    }, 200);
+                  onApplyCodeToEditor={(newCode, targetLang) => {
+                    handleApplyCodeToEditor(newCode, targetLang);
                   }}
                   onSelectBugReport={setSelectedBugReport}
                   selectedBugReportId={selectedBugReport?.id || null}
@@ -2004,6 +2099,13 @@ export const App: React.FC = () => {
                   fileCount={files.length}
                   onClose={() => setShowAgentPanel(false)}
                   onMinimize={() => setShowAgentPanel(false)}
+                  activeLanguage={effectiveLanguage}
+                  pseudocodeDialect={dialect}
+                  activeTab={agentPanelTab}
+                  onTabChange={setAgentPanelTab}
+                  onTriggerGrammarCheck={handleRunGrammarCheck}
+                  grammarResult={grammarResult}
+                  isGrammarChecking={isGrammarChecking}
                 />
               </aside>
             </>

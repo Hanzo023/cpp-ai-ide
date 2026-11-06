@@ -8,6 +8,7 @@ import {
   registerPseudocodeLanguage,
   registerCrossFileIntelliSense,
 } from './intellisense';
+import { getLanguageDefinition } from '../../config/languages';
 
 loader.config({ monaco });
 
@@ -55,6 +56,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isEditorReady, setIsEditorReady] = useState(false);
   const dragCounterRef = useRef(0);
+
+  const monacoLanguage = React.useMemo(() => {
+    try {
+      const def = getLanguageDefinition(language as any);
+      return def ? def.monacoLang : (language || 'cpp');
+    } catch {
+      return language || 'cpp';
+    }
+  }, [language]);
 
   const firstError = diagnostics.find((d) => d.severity === 'error');
 
@@ -381,7 +391,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
       <Editor
         height="100%"
-        language={language}
+        language={monacoLanguage}
         value={code}
         onChange={(val) => onChange(val || '')}
         onMount={handleEditorDidMount}

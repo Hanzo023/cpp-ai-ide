@@ -546,3 +546,86 @@ export function getLanguageDefinition(id: SupportedLanguageId): LanguageDefiniti
     SUPPORTED_LANGUAGES[0]
   );
 }
+
+/**
+ * Auto-detects code language with content-mismatch guard.
+ * If the code clearly contains Python, Pseudocode, Java, etc. or the filename
+ * has a specific extension, it locks to that language even if selectedLang is different.
+ */
+export function detectCodeLanguage(
+  code: string,
+  fileName?: string,
+  selectedLang?: SupportedLanguageId | string
+): SupportedLanguageId {
+  const lowerFile = (fileName || '').toLowerCase().trim();
+
+  // 1. Direct file extension check
+  if (lowerFile.endsWith('.py')) return 'python';
+  if (lowerFile.endsWith('.pseudo') || lowerFile.endsWith('.algo')) return 'pseudocode';
+  if (lowerFile.endsWith('.js') || lowerFile.endsWith('.mjs') || lowerFile.endsWith('.jsx')) return 'javascript';
+  if (lowerFile.endsWith('.ts') || lowerFile.endsWith('.tsx')) return 'typescript';
+  if (lowerFile.endsWith('.java')) return 'java';
+  if (lowerFile.endsWith('.rs')) return 'rust';
+  if (lowerFile.endsWith('.go')) return 'go';
+  if (lowerFile.endsWith('.cs')) return 'csharp';
+  if (lowerFile.endsWith('.kt') || lowerFile.endsWith('.kts')) return 'kotlin';
+  if (lowerFile.endsWith('.swift')) return 'swift';
+  if (lowerFile.endsWith('.sql')) return 'sql';
+  if (lowerFile.endsWith('.r')) return 'r';
+  if (lowerFile.endsWith('.sh') || lowerFile.endsWith('.bash')) return 'bash';
+  if (lowerFile.endsWith('.php')) return 'php';
+  if (lowerFile.endsWith('.rb')) return 'ruby';
+  if (lowerFile.endsWith('.c') && !lowerFile.endsWith('.cpp')) return 'c';
+
+  // 2. Content-based detection guard (inspect code structure)
+  const trimmed = (code || '').trim();
+  if (trimmed.length > 0) {
+    // Strong Python cues: def ...:, elif ...:, from ... import, print(...) without semicolons, __name__ ==
+    const hasPythonDefs = /^\s*def\s+\w+\s*\(.*?\)\s*:/m.test(trimmed);
+    const hasPythonImports = /^\s*import\s+\w+/m.test(trimmed) || /^\s*from\s+\w+\s+import/m.test(trimmed);
+    const hasPythonElif = /^\s*elif\s+.*?:/m.test(trimmed);
+    const hasPythonPrint = /\bprint\s*\(.*?\)/.test(trimmed) && !trimmed.includes(';') && !trimmed.includes('#include');
+    const hasPythonDunder = /__name__\s*==\s*['"]__main__['"]/.test(trimmed);
+    if ((hasPythonDefs || hasPythonImports || hasPythonElif || hasPythonDunder || hasPythonPrint) && !trimmed.includes('#include')) {
+      return 'python';
+    }
+
+    // Strong Pseudocode cues: BEGIN/END, ACCEPT, DISPLAY, INPUT, OUTPUT, DECLARE, <-, LIRE, AFFICHER
+    const hasPseudoBlocks = /\b(BEGIN|START|DEBUT|ALGORITHME)\b/i.test(trimmed) && /\b(END|STOP|FIN)\b/i.test(trimmed);
+    const hasPseudoIO = /\b(ACCEPT|DISPLAY|LIRE|AFFICHER)\b/i.test(trimmed);
+    const hasPseudoDeclare = /\bDECLARE\s+\w+\s*:\s*(INTEGER|REAL|STRING|BOOLEAN)/i.test(trimmed);
+    const hasPseudoArrow = /<-/.test(trimmed);
+    if (hasPseudoBlocks || hasPseudoIO || hasPseudoDeclare || hasPseudoArrow) {
+      return 'pseudocode';
+    }
+
+    // Java cues: public class, System.out.println
+    if (/\bpublic\s+class\s+\w+/.test(trimmed) || /\bSystem\.out\.(println|print)/.test(trimmed)) {
+      return 'java';
+    }
+
+    // Rust cues: fn main(), println!, let mut
+    if (/\bfn\s+main\s*\(/.test(trimmed) || /\bprintln!\s*\(/.test(trimmed) || /\blet\s+mut\s+/.test(trimmed)) {
+      return 'rust';
+    }
+
+    // Go cues: package main, func main(), fmt.Println
+    if (/\bpackage\s+main\b/.test(trimmed) || (/\bfunc\s+main\s*\(/.test(trimmed) && !trimmed.includes('#include'))) {
+      return 'go';
+    }
+
+    // JavaScript / TypeScript cues: console.log, function keyword without C++ syntax
+    if (/\bconsole\.log\s*\(/.test(trimmed) && !trimmed.includes('#include')) {
+      return lowerFile.endsWith('.ts') ? 'typescript' : 'javascript';
+    }
+
+    // C++ cues: #include <iostream>, std::, cout <<, cin >>
+    if (/#include\s*<|std::|cout\s*<<|cin\s*>>/.test(trimmed)) {
+      return 'cpp';
+    }
+  }
+
+  // 3. Fallback to user-selected language or 'cpp'
+  const fallback = (selectedLang as SupportedLanguageId) || 'cpp';
+  return SUPPORTED_LANGUAGES.some((l) => l.id === fallback) ? fallback : 'cpp';
+}

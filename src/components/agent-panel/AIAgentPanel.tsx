@@ -33,8 +33,12 @@ import {
   ChatMessage,
   ChatAttachment,
   UserAITier,
+  SupportedLanguageId,
+  PseudocodeDialectId,
+  GrammarCheckResult,
 } from '../../types';
 import { redactSecrets } from '../../utils/cryptoVault';
+import { detectCodeLanguage } from '../../config/languages';
 
 interface AIAgentPanelProps {
   diagnostics?: CompilerDiagnostic[];
@@ -45,7 +49,7 @@ interface AIAgentPanelProps {
   onUpdateTier?: (tier: UserAITier) => void;
   onApplyFix: (report: AIBugReport) => void;
   onApplyDiagnosticFix?: (diag: CompilerDiagnostic) => void;
-  onApplyCodeToEditor?: (code: string) => void;
+  onApplyCodeToEditor?: (code: string, targetLang?: string) => void;
   onSelectBugReport: (report: AIBugReport | null) => void;
   selectedBugReportId: string | null;
   onSendMessage: (content: string, attachments?: ChatAttachment[]) => void;
@@ -61,6 +65,13 @@ interface AIAgentPanelProps {
   fileCount?: number;
   onClose?: () => void;
   onMinimize?: () => void;
+  activeLanguage?: SupportedLanguageId | string;
+  pseudocodeDialect?: PseudocodeDialectId | string;
+  activeTab?: 'chat' | 'doctor' | 'grammar';
+  onTabChange?: (tab: 'chat' | 'doctor' | 'grammar') => void;
+  onTriggerGrammarCheck?: () => void;
+  grammarResult?: GrammarCheckResult | null;
+  isGrammarChecking?: boolean;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -88,9 +99,26 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   fileCount = 0,
   onClose,
   onMinimize,
+  activeLanguage = 'cpp',
+  pseudocodeDialect = 'universal',
+  activeTab: externalTab,
+  onTabChange,
+  onTriggerGrammarCheck,
+  grammarResult,
+  isGrammarChecking = false,
 }) => {
-  // Default to 'chat' so user immediately sees Copilot space
-  const [activeTab, setActiveTab] = useState<'chat' | 'doctor'>('chat');
+  const [internalTab, setInternalTab] = useState<'chat' | 'doctor' | 'grammar'>('chat');
+  const activeTab = externalTab || internalTab;
+  const setActiveTab = (tab: 'chat' | 'doctor' | 'grammar') => {
+    setInternalTab(tab);
+    if (onTabChange) onTabChange(tab);
+  };
+
+  // Content-Mismatch Guard: detect language from code & filename if not switched
+  const effectiveLanguage = useMemo(() => {
+    return detectCodeLanguage(activeCode, activeFileName, activeLanguage);
+  }, [activeCode, activeFileName, activeLanguage]);
+
   const [inputMessage, setInputMessage] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
@@ -332,9 +360,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     setTimeout(() => setCopiedCodeId(null), 2000);
   };
 
-  const handleApplyCode = (code: string, id: string) => {
+  const handleApplyCode = (code: string, id: string, blockLang?: string) => {
     if (onApplyCodeToEditor) {
-      onApplyCodeToEditor(code);
+      const targetLang = blockLang || detectCodeLanguage(code, activeFileName, effectiveLanguage);
+      onApplyCodeToEditor(code, targetLang);
       setAppliedCodeId(id);
       setTimeout(() => setAppliedCodeId(null), 2500);
     }
@@ -342,34 +371,74 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
   // Dynamic Context-Aware Quick Actions (Zero Hardcoded Line Numbers)
   const starterChips = useMemo(() => {
-    // If workspace has no files or active code is empty/clean slate, provide starter generation prompts
     const isCleanSlate =
       !activeCode ||
       activeCode.trim() === '' ||
       activeFileName === 'Clean Slate' ||
       fileCount === 0;
 
+    const langName = effectiveLanguage.toUpperCase();
+    const fileName = activeFileName || (effectiveLanguage === 'python' ? 'main.py' : effectiveLanguage === 'pseudocode' ? 'main.pseudo' : 'main.cpp');
+
     if (isCleanSlate) {
+      if (effectiveLanguage === 'python') {
+        return [
+          {
+            label: '✨ Generate a clean Python 3 script',
+            prompt: 'Generate an idiomatic PEP 8 Python 3 starter script with main guard, clean function definitions, and helpful comments.',
+          },
+          {
+            label: '🎯 Build a Python algorithms & data structures template',
+            prompt: 'Create a Python template with common algorithms, list/dict manipulations, and optimized input/output.',
+          },
+          {
+            label: '🚀 Scaffold a Python OOP class hierarchy',
+            prompt: 'Build a clean object-oriented Python class structure with type hints, dataclasses, and inheritance.',
+          },
+          {
+            label: '🔍 Python standard library & debugging tips',
+            prompt: 'Explain the most useful Python standard library modules (collections, itertools, math) and debugging best practices.',
+          },
+        ];
+      }
+
+      if (effectiveLanguage === 'pseudocode') {
+        return [
+          {
+            label: '✨ Generate an auto-tolerant pseudocode template',
+            prompt: 'Generate a clean algorithmic pseudocode template with BEGIN, DECLARE, ACCEPT/INPUT, and DISPLAY/OUTPUT.',
+          },
+          {
+            label: '🎯 Build a textbook ACCEPT / DISPLAY algorithm',
+            prompt: 'Create a classic CS textbook algorithm solving sum, average, and search using ACCEPT and DISPLAY.',
+          },
+          {
+            label: '🚀 Scaffold Cambridge IGCSE loops & arrays',
+            prompt: 'Build an IGCSE-style algorithm with DECLARE, FOR TO NEXT, and array processing.',
+          },
+          {
+            label: '🔍 How do I use the step-by-step visualizer?',
+            prompt: 'Explain how to run and step-debug pseudocode in the time-travel memory inspector.',
+          },
+        ];
+      }
+
       return [
         {
-          label: '✨ Generate a C++20 starter template',
-          prompt:
-            'Generate a clean, modern C++20 starter template with standard library headers, clean main() function, and helpful comments explaining best practices.',
+          label: `✨ Generate a ${langName} starter template`,
+          prompt: `Generate a clean, modern ${langName} starter template with standard library headers/imports, clean main function, and helpful comments.`,
         },
         {
-          label: '🎯 Build a competitive programming template',
-          prompt:
-            'Create a fast I/O competitive programming template with vector, map, algorithms, and optimized std::cin/cout setup.',
+          label: `🎯 Build a ${langName} algorithm template`,
+          prompt: `Create a fast I/O algorithm template in ${langName} with core data structures and standard patterns.`,
         },
         {
-          label: '🚀 Scaffold an OOP polymorphic class hierarchy',
-          prompt:
-            'Build a polymorphic C++ class hierarchy using modern std::unique_ptr, virtual destructors, and clean interface design.',
+          label: `🚀 Scaffold a ${langName} class / module hierarchy`,
+          prompt: `Build an idiomatic modular design in ${langName} adhering to clean architecture.`,
         },
         {
-          label: '🔍 How do I use the Introspective VM and Memory Inspector?',
-          prompt:
-            'Explain how to use the C++ AI Studio Introspective VM, Memory Heap & Stack Inspector, and step-by-step variable visualizer.',
+          label: `🔍 How do I debug and optimize in ${langName}?`,
+          prompt: `Explain best practices for compiling, testing, and debugging ${langName} code.`,
         },
       ];
     }
@@ -377,7 +446,6 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     const chips: { label: string; prompt: string }[] = [];
     const lines = (activeCode || '').split('\n');
     const lineCount = lines.length;
-    const fileName = activeFileName || 'main.cpp';
 
     // 1. If compiler diagnostics have errors, show exact line and message
     const firstError = diagnostics.find((d) => d.severity === 'error') || diagnostics[0];
@@ -386,41 +454,37 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       const cleanMsg = firstError.message.slice(0, 36);
       chips.push({
         label: `🔧 Fix Line ${lineNum}: "${cleanMsg}${firstError.message.length > 36 ? '...' : ''}"`,
-        prompt: `Please examine and fix the compiler diagnostic on Line ${lineNum} in ${fileName}: "${firstError.message}". Explain why this failed and provide the full corrected C++ code.`,
+        prompt: `Please examine and fix the diagnostic on Line ${lineNum} in ${fileName}: "${firstError.message}". Explain why this failed and provide the full corrected ${langName} code.`,
       });
     }
 
-    // 2. If code uses raw pointers or heap allocation, offer memory leak & pointer lifecycle audit
-    const hasPointersOrHeap = /\b(new|malloc|free|delete)\b|(\*\w+)/.test(activeCode);
-    if (hasPointersOrHeap) {
-      chips.push({
-        label: `🛡️ Audit pointer lifecycles & heap leaks in ${fileName}`,
-        prompt: `Perform an in-depth memory safety and pointer lifecycle audit of ${fileName}. Check for uninitialized pointers, missing delete/delete[], double frees, or potential memory leaks.`,
-      });
-    }
-
-    // 3. If code contains loops or recursion, offer complexity trace
-    const hasLoopsOrRecursion = /\b(for|while|do)\b/.test(activeCode) || /void\s+(\w+)\s*\(.*?\)\s*\{[\s\S]*?\b\1\s*\(/.test(activeCode);
-    if (hasLoopsOrRecursion) {
-      chips.push({
-        label: `🎞️ Trace loop/recursion steps & time complexity ($O$-notation)`,
-        prompt: `Analyze the time and space complexity ($O$-notation) of the algorithms, loops, and recursive calls in ${fileName}. Suggest asymptotic optimizations if possible.`,
-      });
-    }
-
-    // 4. Default live actions grounded in exact file name and line count
+    // 2. Language-aware action chips (strictly matching requirements):
+    // "🧠 Explain ${activeFile.name} step-by-step"
     chips.push({
-      label: `🧠 Explain ${fileName} line-by-line (Lines 1–${lineCount})`,
-      prompt: `Explain the architecture, logic, and step-by-step execution of ${fileName} line-by-line (Lines 1 to ${lineCount}).`,
+      label: `🧠 Explain ${fileName} step-by-step`,
+      prompt: `Explain the architecture, logic, and step-by-step execution of ${fileName} line-by-line (Lines 1 to ${lineCount}) in ${langName}.`,
     });
 
+    // "⚡ Optimize ${activeLanguage.toUpperCase()} code for speed & clean style"
     chips.push({
-      label: `⚡ Optimize ${fileName} for C++20 speed`,
-      prompt: `Analyze ${fileName} and provide modern C++20 refactoring suggestions, STL best practices, const-correctness, and compiler optimization flags.`,
+      label: `⚡ Optimize ${langName} code for speed & clean style`,
+      prompt: `Analyze ${fileName} and provide idiomatic ${langName} refactoring suggestions, performance optimizations, and clean style improvements.`,
+    });
+
+    // "🛡️ Check for ${activeLanguage.toUpperCase()} bugs & edge cases"
+    chips.push({
+      label: `🛡️ Check for ${langName} bugs & edge cases`,
+      prompt: `Perform an in-depth code quality and bug audit of ${fileName} in ${langName}. Check for logic flaws, off-by-one errors, and unhandled edge cases.`,
+    });
+
+    // 3. Grammar Checker roast chip
+    chips.push({
+      label: `💀 Roast & Check Grammar in ${fileName}`,
+      prompt: `Scan ${fileName} for cursed variable names, typos, and broken comments using Grammar Checker 💀.`,
     });
 
     return chips;
-  }, [activeCode, activeFileName, diagnostics, fileCount]);
+  }, [activeCode, activeFileName, diagnostics, fileCount, effectiveLanguage]);
 
   // Helper to parse and format inline markdown (bold, italic, code, link, strikethrough)
   const formatInline = (text: string): React.ReactNode => {
@@ -698,13 +762,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                   {/* 1-Click Apply to Editor Button */}
                   {onApplyCodeToEditor && (
                     <button
-                      onClick={() => handleApplyCode(codePart.code, codePart.id)}
+                      onClick={() => handleApplyCode(codePart.code, codePart.id, codePart.lang)}
                       className={`flex items-center gap-1 px-2.5 py-0.5 rounded-lg font-semibold transition text-[10px] shadow-sm ${
                         isApplied
                           ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50'
                           : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white'
                       }`}
-                      title="Apply this C++ code directly into Monaco editor"
+                      title={`Apply this ${codePart.lang || effectiveLanguage} code directly into Monaco editor`}
                     >
                       <Zap size={11} className={isApplied ? 'text-emerald-300' : 'text-amber-300'} />
                       <span>{isApplied ? 'Applied ✓' : '⚡ Apply to Editor'}</span>
@@ -731,11 +795,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     >
       {/* 1. TOP HEADER: 2-Tab Segmented Toggle + Compact Utility Cluster */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
-        {/* Left: 2-Tab Segmented Pill */}
-        <div className="flex items-center p-0.5 rounded-xl bg-ide-bg/80 border border-ide-border text-[11px]">
+        {/* Left: 3-Tab Segmented Pill */}
+        <div className="flex items-center p-0.5 rounded-xl bg-ide-bg/80 border border-ide-border text-[11px] overflow-x-auto max-w-full">
           <button
             onClick={() => setActiveTab('chat')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
               activeTab === 'chat'
                 ? 'bg-purple-600/30 text-purple-700 dark:text-purple-200 border border-purple-400/40 shadow-sm'
                 : 'text-ide-muted hover:text-ide-text'
@@ -747,7 +811,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
           <button
             onClick={() => setActiveTab('doctor')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
               activeTab === 'doctor'
                 ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
                 : 'text-[#94a3b8] hover:text-white'
@@ -758,6 +822,24 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             {totalIssues > 0 && (
               <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
                 {totalIssues}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('grammar')}
+            className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
+              activeTab === 'grammar'
+                ? 'bg-amber-500/25 text-amber-600 dark:text-amber-200 border border-amber-400/40 shadow-sm'
+                : 'text-[#94a3b8] hover:text-white'
+            }`}
+            title="Grammar Checker 💀: Scan code for cursed variable names, typos & broken English"
+          >
+            <span className="text-xs">💀</span>
+            <span>Grammar</span>
+            {grammarResult && grammarResult.items.length > 0 && (
+              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
+                {grammarResult.items.length}
               </span>
             )}
           </button>
@@ -906,7 +988,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     <Bot size={20} />
                   </div>
                   <h3 className="font-semibold text-xs text-white">
-                    C++ AI Studio Copilot
+                    Polyglot AI Copilot ({effectiveLanguage.toUpperCase()})
                   </h3>
                   <p className="text-[11px] text-[#94a3b8] leading-relaxed">
                     Ask questions, get 1-click editor fixes, upload error screenshots, or dictate using the mic.
@@ -1326,6 +1408,194 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 </div>
               )}
             </>
+          )}
+        </div>
+      )}
+
+      {/* 4. TAB 3: GRAMMAR CHECKER 💀 (Specialized scan for cursed variables, typos & broken English) */}
+      {activeTab === 'grammar' && (
+        <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar">
+          {/* Header Action Bar */}
+          <div className="flex items-center justify-between p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 backdrop-blur-md">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-base">
+                💀
+              </div>
+              <div>
+                <h4 className="font-semibold text-xs text-amber-200">
+                  Grammar Checker 💀
+                </h4>
+                <p className="text-[10px] text-ide-muted">
+                  Scans for cursed variable names, typos & broken phrasing in {effectiveLanguage.toUpperCase()}
+                </p>
+              </div>
+            </div>
+            {onTriggerGrammarCheck && (
+              <button
+                onClick={onTriggerGrammarCheck}
+                disabled={isGrammarChecking}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-semibold text-xs transition shadow-md shadow-amber-950/40 active:scale-95 disabled:opacity-50"
+              >
+                <span>{isGrammarChecking ? '💀 Scanning...' : '💀 Scan Now'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Active Diagnostic Scan Loading */}
+          {isGrammarChecking && (
+            <div className="p-8 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-3 animate-pulse">
+              <div className="text-3xl animate-bounce">💀</div>
+              <h4 className="font-semibold text-xs text-amber-300">
+                Inspecting Code Grammar & Variable Crimes...
+              </h4>
+              <p className="text-[11px] text-[#94a3b8] max-w-xs mx-auto">
+                Scanning {activeFileName} for keyword misspellings, cursed identifier soup, and unhinged comments.
+              </p>
+            </div>
+          )}
+
+          {/* Grammar Result Cards */}
+          {!isGrammarChecking && grammarResult && (
+            <div className="space-y-3 animate-in fade-in duration-200">
+              {/* 1. Skull Damage Meter */}
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-950/30 via-orange-950/20 to-black/40 border border-amber-500/30 shadow-lg">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-bold">
+                    Skull Damage Meter
+                  </span>
+                  <span className="text-sm font-bold tracking-widest">
+                    {'💀'.repeat(grammarResult.skullDamageScore)}
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden mb-2">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      grammarResult.skullDamageScore === 1
+                        ? 'w-[20%] bg-emerald-500'
+                        : grammarResult.skullDamageScore === 2
+                        ? 'w-[40%] bg-yellow-500'
+                        : grammarResult.skullDamageScore === 3
+                        ? 'w-[60%] bg-amber-500'
+                        : grammarResult.skullDamageScore === 4
+                        ? 'w-[80%] bg-orange-500'
+                        : 'w-[100%] bg-red-600 animate-pulse'
+                    }`}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white">
+                    {grammarResult.skullDamageTitle}
+                  </span>
+                  <span className="text-[10px] font-mono text-ide-muted">
+                    Damage: {grammarResult.skullDamageScore} / 5
+                  </span>
+                </div>
+              </div>
+
+              {/* 2. Overall Roast */}
+              <div className="p-3.5 rounded-2xl bg-purple-950/20 border border-purple-500/30">
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-purple-300 uppercase tracking-wider mb-1.5">
+                  <span>🔥 The Roast</span>
+                </div>
+                <p className="text-xs text-[#cbd5e1] leading-relaxed italic">
+                  "{grammarResult.overallRoast}"
+                </p>
+              </div>
+
+              {/* 3. "What You Wrote vs. What You Meant" Table */}
+              {grammarResult.items.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10px] font-semibold text-[#64748b] uppercase tracking-wider px-1">
+                    What You Wrote vs. What You Meant ({grammarResult.items.length})
+                  </div>
+                  <div className="space-y-2">
+                    {grammarResult.items.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.08] hover:border-white/[0.15] transition space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-amber-300">
+                            {item.line ? `L${item.line}` : 'General'}
+                          </span>
+                          <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/30">
+                            {item.category.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
+                          <div className="p-2 rounded-xl bg-red-950/20 border border-red-500/30 text-red-300 line-through truncate">
+                            {item.whatYouWrote}
+                          </div>
+                          <div className="p-2 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-emerald-300 truncate font-semibold">
+                            {item.whatYouMeant}
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-ide-muted leading-relaxed pt-1">
+                          {item.roast}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 4. Smart Intent Translator */}
+              {grammarResult.translatedIntent && (
+                <div className="p-3.5 rounded-2xl bg-cyan-950/20 border border-cyan-500/30 space-y-1.5">
+                  <div className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">
+                    🧠 Smart Intent Translator
+                  </div>
+                  <p className="text-[11px] text-cyan-100 leading-relaxed">
+                    {grammarResult.translatedIntent}
+                  </p>
+                </div>
+              )}
+
+              {/* 5. 1-Click "Fix My Grammar & Code 💀" Button */}
+              {grammarResult.fixedCode && onApplyCodeToEditor && (
+                <button
+                  onClick={() => {
+                    onApplyCodeToEditor(grammarResult.fixedCode, grammarResult.language || effectiveLanguage);
+                    setAppliedCodeId('grammar-fixed');
+                    setTimeout(() => setAppliedCodeId(null), 3000);
+                  }}
+                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl font-semibold text-xs transition shadow-lg ${
+                    appliedCodeId === 'grammar-fixed'
+                      ? 'bg-emerald-500/30 border border-emerald-400 text-emerald-200'
+                      : 'bg-gradient-to-r from-amber-600 via-orange-600 to-purple-600 hover:from-amber-500 hover:to-purple-500 text-white shadow-amber-950/40 active:scale-98'
+                  }`}
+                >
+                  <span>
+                    {appliedCodeId === 'grammar-fixed'
+                      ? 'Fixed & Applied to Editor! ✓'
+                      : 'Fix My Grammar & Code 💀'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Empty State before first scan */}
+          {!isGrammarChecking && !grammarResult && (
+            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-3 my-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-2xl mx-auto">
+                💀
+              </div>
+              <h4 className="font-semibold text-xs text-white">
+                Ready to Scan for Cursed Syntax
+              </h4>
+              <p className="text-[11px] text-[#94a3b8] leading-relaxed max-w-xs mx-auto">
+                Catch cursed variable names like <code className="text-amber-300 font-mono">thingy2</code>, keyword typos like <code className="text-amber-300 font-mono">funtion</code>, unhinged comments, or language confusion in {effectiveLanguage.toUpperCase()}.
+              </p>
+              {onTriggerGrammarCheck && (
+                <button
+                  onClick={onTriggerGrammarCheck}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-semibold text-xs transition shadow-md shadow-amber-950/40 active:scale-95"
+                >
+                  💀 Start Grammar Diagnostic Scan
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

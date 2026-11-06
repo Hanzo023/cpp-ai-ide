@@ -319,7 +319,15 @@ app.post('/api/run/input', async (req, res) => {
 
 // AI Agent Code Anomaly Analysis (Supports x-user-api-key, x-user-endpoint, x-user-tier-override)
 app.post('/api/agent/analyze', async (req, res) => {
-  const { code, diagnostics = [], astSummary = '', settings = {} } = req.body;
+  const {
+    code,
+    diagnostics = [],
+    astSummary = '',
+    settings = {},
+    activeLanguage = 'cpp',
+    fileName = 'main.cpp',
+    pseudocodeDialect = 'universal',
+  } = req.body;
 
   const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
   const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
@@ -334,7 +342,15 @@ app.post('/api/agent/analyze', async (req, res) => {
     selectedTier: headerTierOverride || settings.selectedTier,
   };
 
-  const rawReports = await agentService.analyzeCode(code, diagnostics, astSummary, mergedSettings);
+  const rawReports = await agentService.analyzeCode(
+    code,
+    diagnostics,
+    astSummary,
+    mergedSettings,
+    activeLanguage,
+    fileName,
+    pseudocodeDialect
+  );
   const reports = rawReports.map((r) => ({
     ...r,
     explanation: redactSecrets(r.explanation),
@@ -345,7 +361,16 @@ app.post('/api/agent/analyze', async (req, res) => {
 
 // AI Agent Chat with Multimodal Attachments & Tool Action Support
 app.post('/api/agent/chat', async (req, res) => {
-  const { messages = [], code = '', diagnostics = [], settings = {}, attachments = [] } = req.body;
+  const {
+    messages = [],
+    code = '',
+    diagnostics = [],
+    settings = {},
+    attachments = [],
+    activeLanguage = 'cpp',
+    fileName = 'main.cpp',
+    pseudocodeDialect = 'universal',
+  } = req.body;
 
   const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
   const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
@@ -360,14 +385,52 @@ app.post('/api/agent/chat', async (req, res) => {
     selectedTier: headerTierOverride || settings.selectedTier,
   };
 
-  const { reply, toolAction } = await agentService.chat(
+  const { reply, toolAction, fallbackNotice } = await agentService.chat(
     messages,
     code,
     diagnostics,
     mergedSettings,
-    attachments
+    attachments,
+    activeLanguage,
+    fileName,
+    pseudocodeDialect
   );
-  res.json({ reply: redactSecrets(reply), toolAction });
+  res.json({ reply: redactSecrets(reply), toolAction, fallbackNotice });
+});
+
+// "Grammar Checker 💀" Diagnostic Scan (Active Code & Comments / Broken English)
+app.post('/api/agent/grammar-check', async (req, res) => {
+  const {
+    code = '',
+    fileName = 'main.cpp',
+    activeLanguage = 'cpp',
+    userMessage = '',
+    settings = {},
+    pseudocodeDialect = 'universal',
+  } = req.body;
+
+  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
+  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
+  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
+  const headerTierOverride = req.headers['x-user-tier-override'] as any;
+
+  const mergedSettings = {
+    ...settings,
+    provider: headerProvider || settings.provider,
+    apiKey: headerApiKey || settings.apiKey,
+    customEndpoint: headerEndpoint || settings.customEndpoint,
+    selectedTier: headerTierOverride || settings.selectedTier,
+  };
+
+  const result = await agentService.checkGrammar(
+    code,
+    fileName,
+    activeLanguage,
+    userMessage,
+    mergedSettings,
+    pseudocodeDialect
+  );
+  res.json({ result });
 });
 
 // Dynamic AI Model Discovery & Validation
