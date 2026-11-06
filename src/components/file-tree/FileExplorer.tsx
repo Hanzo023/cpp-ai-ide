@@ -153,7 +153,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className="relative flex flex-col h-full bg-[#080d1a]/90 backdrop-blur-xl border-r border-white/[0.08] select-none text-xs font-sans"
+      className="relative flex flex-col h-full bg-ide-surface/90 backdrop-blur-xl border-r border-ide-border select-none text-xs font-sans text-ide-text"
     >
       {/* Hidden Universal Fallback Inputs */}
       <input
@@ -234,10 +234,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02]">
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-ide-border bg-ide-header/50">
         <div className="flex items-center gap-1.5 overflow-hidden">
-          <Folder size={14} className="text-cyan-400 flex-shrink-0" />
-          <span className="font-bold text-[11px] tracking-wider uppercase text-[#94a3b8] truncate">
+          <Folder size={14} className="text-cyan-500 dark:text-cyan-400 flex-shrink-0" />
+          <span className="font-bold text-[11px] tracking-wider uppercase text-ide-muted truncate">
             Workspace
           </span>
           {/* Storage Badge */}

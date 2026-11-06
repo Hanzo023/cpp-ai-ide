@@ -20,6 +20,9 @@ import {
   RefreshCw,
   Layers,
   Volume2,
+  Sun,
+  Moon,
+  Palette,
 } from 'lucide-react';
 import { AgentSettings, LLMProvider, UserAITier } from '../../types';
 import {
@@ -31,6 +34,7 @@ import {
   VaultConfig,
 } from '../../utils/cryptoVault';
 import { getBubbleSoundEnabled, setBubbleSoundEnabled } from '../navbar/LiquidNavbar';
+import { getStoredTheme, applyTheme, StudioTheme } from '../../utils/theme';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -194,6 +198,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [debounceMs, setDebounceMs] = useState<number>(settings.debounceMs || 600);
   const [bubbleSoundEnabled, setBubbleSoundEnabledState] = useState<boolean>(getBubbleSoundEnabled);
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [currentTheme, setCurrentTheme] = useState<StudioTheme>(getStoredTheme);
+
+  const handleThemeChange = (newTheme: StudioTheme) => {
+    setCurrentTheme(newTheme);
+    applyTheme(newTheme);
+  };
 
   // Validation State
   const [isValidatingKey, setIsValidatingKey] = useState<boolean>(false);
@@ -359,29 +369,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-xl max-h-[92vh] flex flex-col liquid-glass rounded-3xl border border-white/[0.12] shadow-2xl overflow-hidden font-sans">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="w-full max-w-xl max-h-[92vh] flex flex-col liquid-glass rounded-3xl border border-ide-border shadow-2xl overflow-hidden font-sans">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-white/[0.02]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-ide-border bg-ide-header/60">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300">
+            <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
               <Sparkles size={18} />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
+              <h2 className="text-sm font-bold text-ide-text tracking-tight flex items-center gap-2">
                 AI Studio Hardware Vault &amp; Multi-Model Engine
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
                   AES-256 Non-Extractable
                 </span>
               </h2>
-              <p className="text-[11px] text-[#94a3b8]">
+              <p className="text-[11px] text-ide-muted">
                 Persistent non-extractable Web Crypto vault with rotating key manager
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+            className="p-1.5 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition"
           >
             <X size={18} />
           </button>
@@ -734,14 +744,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Liquid Glass Bubble Sound Effect Toggle */}
-          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
+          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-300">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-500 dark:text-cyan-300">
                 <Volume2 size={17} />
               </div>
               <div>
-                <div className="text-xs font-semibold text-white">Liquid Glass Bubble Sound Effect</div>
-                <div className="text-[11px] text-[#94a3b8]">
+                <div className="text-xs font-semibold text-ide-text">Liquid Glass Bubble Sound Effect</div>
+                <div className="text-[11px] text-ide-muted">
                   Synthesize real-time aquatic &quot;plip&quot; bubble audio on tab switching
                 </div>
               </div>
@@ -756,8 +766,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }}
                 className="sr-only peer"
               />
-              <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
+              <div className="w-10 h-5 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
             </label>
+          </div>
+
+          {/* Appearance: Dark / Light Mode Selector */}
+          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500 dark:text-amber-300">
+                <Palette size={17} />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-ide-text">Appearance &amp; Theme</div>
+                <div className="text-[11px] text-ide-muted">
+                  Toggle between Obsidian Dark Mode and Daylight Light Mode
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center p-0.5 rounded-xl bg-ide-header border border-ide-border text-xs">
+              <button
+                type="button"
+                onClick={() => handleThemeChange('dark')}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition font-medium ${
+                  currentTheme === 'dark'
+                    ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
+                    : 'text-ide-muted hover:text-ide-text'
+                }`}
+              >
+                <Moon size={12} className="text-purple-400" />
+                <span>Dark</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleThemeChange('light')}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition font-medium ${
+                  currentTheme === 'light'
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-400/40 shadow-sm'
+                    : 'text-ide-muted hover:text-ide-text'
+                }`}
+              >
+                <Sun size={12} className="text-amber-500" />
+                <span>Light</span>
+              </button>
+            </div>
           </div>
         </div>
 

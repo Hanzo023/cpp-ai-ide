@@ -34,16 +34,16 @@ export const CompilerInspector: React.FC<CompilerInspectorProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full bg-[#0d131f] select-none text-xs font-sans">
+    <div className="flex flex-col h-full bg-ide-bg text-ide-text select-none text-xs font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 border-b border-white/[0.07] bg-[#111726]/90 backdrop-blur-md">
+      <div className="flex items-center justify-between px-3 border-b border-ide-border bg-ide-header/90 backdrop-blur-md">
         <div className="flex items-center gap-1">
           <button
             onClick={() => setActiveTab('ast')}
             className={`flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition ${
               activeTab === 'ast'
-                ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                : 'border-transparent text-[#8b949e] hover:text-white'
+                ? 'border-ide-accent text-ide-accent bg-ide-bg'
+                : 'border-transparent text-ide-muted hover:text-ide-text'
             }`}
           >
             <Network size={13} />
@@ -54,8 +54,8 @@ export const CompilerInspector: React.FC<CompilerInspectorProps> = ({
             onClick={() => setActiveTab('tokens')}
             className={`flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition ${
               activeTab === 'tokens'
-                ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                : 'border-transparent text-[#8b949e] hover:text-white'
+                ? 'border-ide-accent text-ide-accent bg-ide-bg'
+                : 'border-transparent text-ide-muted hover:text-ide-text'
             }`}
           >
             <Code size={13} />
@@ -66,8 +66,8 @@ export const CompilerInspector: React.FC<CompilerInspectorProps> = ({
             onClick={() => setActiveTab('symbols')}
             className={`flex items-center gap-1.5 px-3 py-2 border-b-2 font-medium transition ${
               activeTab === 'symbols'
-                ? 'border-ide-accent text-ide-accent bg-[#0d131f]'
-                : 'border-transparent text-[#8b949e] hover:text-white'
+                ? 'border-ide-accent text-ide-accent bg-ide-bg'
+                : 'border-transparent text-ide-muted hover:text-ide-text'
             }`}
           >
             <TableIcon size={13} />
@@ -76,28 +76,28 @@ export const CompilerInspector: React.FC<CompilerInspectorProps> = ({
         </div>
 
         {activeTab === 'tokens' && (
-          <div className="flex items-center gap-1.5 bg-[#090d16] px-2.5 py-1 rounded-lg border border-white/[0.08]">
-            <Search size={11} className="text-[#8b949e]" />
+          <div className="flex items-center gap-1.5 bg-ide-surface px-2.5 py-1 rounded-lg border border-ide-border">
+            <Search size={11} className="text-ide-muted" />
             <input
               type="text"
               placeholder="Search tokens..."
               value={tokenSearch}
               onChange={(e) => setTokenSearch(e.target.value)}
-              className="bg-transparent border-none text-[11px] text-white focus:outline-none w-32 font-mono"
+              className="bg-transparent border-none text-[11px] text-ide-text focus:outline-none w-32 font-mono"
             />
           </div>
         )}
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-auto p-3.5 bg-[#090d16] font-mono">
+      <div className="flex-1 overflow-auto p-3.5 bg-ide-bg font-mono">
         {/* TAB 1: AST VISUALIZER */}
         {activeTab === 'ast' && (
           <div>
             {ast ? (
               <ASTNodeItem node={ast} name="root" isRoot={true} onHoverLine={onHoverLine} />
             ) : (
-              <div className="text-[#8b949e] italic text-xs">No AST generated yet. Click Run or Compile.</div>
+              <div className="text-ide-muted italic text-xs">No AST generated yet. Click Run or Compile.</div>
             )}
           </div>
         )}
@@ -107,7 +107,7 @@ export const CompilerInspector: React.FC<CompilerInspectorProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-white/[0.08] text-[#8b949e] text-[11px]">
+                <tr className="border-b border-ide-border text-ide-muted text-[11px]">
                   <th className="py-2 px-2.5">#</th>
                   <th className="py-2 px-2.5">Token Type</th>
                   <th className="py-2 px-2.5">Value</th>

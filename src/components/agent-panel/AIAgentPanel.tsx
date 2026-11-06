@@ -57,6 +57,7 @@ interface AIAgentPanelProps {
   onRevokeRemoteControl: () => void;
   isLiveVoiceActive: boolean;
   onToggleLiveVoice: () => void;
+  fileCount?: number;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -81,6 +82,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   onRevokeRemoteControl,
   isLiveVoiceActive,
   onToggleLiveVoice,
+  fileCount = 0,
 }) => {
   // Default to 'chat' so user immediately sees Copilot space
   const [activeTab, setActiveTab] = useState<'chat' | 'doctor'>('chat');
@@ -335,6 +337,38 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
   // Dynamic Context-Aware Quick Actions (Zero Hardcoded Line Numbers)
   const starterChips = useMemo(() => {
+    // If workspace has no files or active code is empty/clean slate, provide starter generation prompts
+    const isCleanSlate =
+      !activeCode ||
+      activeCode.trim() === '' ||
+      activeFileName === 'Clean Slate' ||
+      fileCount === 0;
+
+    if (isCleanSlate) {
+      return [
+        {
+          label: '✨ Generate a C++20 starter template',
+          prompt:
+            'Generate a clean, modern C++20 starter template with standard library headers, clean main() function, and helpful comments explaining best practices.',
+        },
+        {
+          label: '🎯 Build a competitive programming template',
+          prompt:
+            'Create a fast I/O competitive programming template with vector, map, algorithms, and optimized std::cin/cout setup.',
+        },
+        {
+          label: '🚀 Scaffold an OOP polymorphic class hierarchy',
+          prompt:
+            'Build a polymorphic C++ class hierarchy using modern std::unique_ptr, virtual destructors, and clean interface design.',
+        },
+        {
+          label: '🔍 How do I use the Introspective VM and Memory Inspector?',
+          prompt:
+            'Explain how to use the C++ AI Studio Introspective VM, Memory Heap & Stack Inspector, and step-by-step variable visualizer.',
+        },
+      ];
+    }
+
     const chips: { label: string; prompt: string }[] = [];
     const lines = (activeCode || '').split('\n');
     const lineCount = lines.length;
@@ -381,7 +415,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     });
 
     return chips;
-  }, [activeCode, activeFileName, diagnostics]);
+  }, [activeCode, activeFileName, diagnostics, fileCount]);
 
   // Helper to render markdown message with interactive C++ code blocks
   const renderMessageContent = (content: string, messageId: string) => {
@@ -502,18 +536,18 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   return (
     <div
       onPaste={handlePaste}
-      className="flex flex-col h-full bg-[#080d1a]/95 border-l border-white/[0.08] select-none text-xs font-sans relative overflow-hidden"
+      className="flex flex-col h-full bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
     >
       {/* 1. TOP HEADER: 2-Tab Segmented Toggle + Compact Utility Cluster */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.08] bg-[#0c121e]/90 backdrop-blur-md flex-shrink-0">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
         {/* Left: 2-Tab Segmented Pill */}
-        <div className="flex items-center p-0.5 rounded-xl bg-black/40 border border-white/[0.08] text-[11px]">
+        <div className="flex items-center p-0.5 rounded-xl bg-ide-bg/80 border border-ide-border text-[11px]">
           <button
             onClick={() => setActiveTab('chat')}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition ${
               activeTab === 'chat'
-                ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
-                : 'text-[#94a3b8] hover:text-white'
+                ? 'bg-purple-600/30 text-purple-700 dark:text-purple-200 border border-purple-400/40 shadow-sm'
+                : 'text-ide-muted hover:text-ide-text'
             }`}
           >
             <MessageSquare size={13} className="text-purple-400" />

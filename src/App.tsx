@@ -77,8 +77,28 @@ import {
   saveWorkspaceCache,
   loadWorkspaceCache,
 } from './utils/fileSystem';
+import { getStoredTheme, applyTheme, toggleTheme, StudioTheme } from './utils/theme';
 
 export const App: React.FC = () => {
+  // Theme state
+  const [theme, setThemeState] = useState<StudioTheme>(getStoredTheme);
+
+  const handleToggleTheme = () => {
+    const next = toggleTheme();
+    setThemeState(next);
+  };
+
+  useEffect(() => {
+    applyTheme(theme);
+    const handleThemeChange = (e: any) => {
+      if (e.detail && (e.detail === 'dark' || e.detail === 'light')) {
+        setThemeState(e.detail);
+      }
+    };
+    window.addEventListener('cpp_studio_theme_changed', handleThemeChange);
+    return () => window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
+  }, [theme]);
+
   // Preflight & 3D Perspective Tunnel Hero Lifecycle
   const [preflightPassed, setPreflightPassed] = useState<boolean>(false);
   const [tunnelCompleted, setTunnelCompleted] = useState<boolean>(false);
@@ -1056,7 +1076,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`flex flex-col h-screen w-screen bg-[#060911] text-[#e2e8f0] overflow-hidden font-sans relative ${
+      className={`flex flex-col h-screen w-screen bg-ide-bg text-ide-text overflow-hidden font-sans relative ${
         isPerformanceMode ? 'perf-mode' : ''
       }`}
     >
@@ -1168,6 +1188,9 @@ export const App: React.FC = () => {
         keyCount={1}
         zenMode={zenMode}
         onToggleZenMode={toggleZenMode}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        fileCount={files.length}
       />
 
       {/* 4. MAIN WORKSPACE VIEWPORT WITH RESIZABLE SPLIT-PANES */}
@@ -1246,7 +1269,7 @@ export const App: React.FC = () => {
           {/* Unified Bottom Inspection Dock */}
           <div
             style={{ height: `${bottomDockHeight}px` }}
-            className="flex-shrink-0 flex flex-col bg-[#0c121e]/90 border-t border-white/[0.08]"
+            className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
           >
             {/* Single Unified 21st.dev Animated Pill Bar */}
             <UnifiedDockHeader
@@ -1266,6 +1289,7 @@ export const App: React.FC = () => {
               isCopied={isOutputCopied}
               onClear={() => setExecutionResult(null)}
               executionResult={executionResult}
+              theme={theme}
             />
 
             {/* Dock Content Body */}
@@ -1370,6 +1394,7 @@ export const App: React.FC = () => {
                 onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
                 isLiveVoiceActive={isLiveVoiceActive}
                 onToggleLiveVoice={handleToggleLiveVoice}
+                fileCount={files.length}
               />
             </aside>
           </>

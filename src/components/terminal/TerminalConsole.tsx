@@ -306,10 +306,10 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#060911]/95 select-none text-xs font-sans relative">
+    <div className="flex flex-col h-full bg-ide-bg select-none text-xs font-sans relative">
       {/* Header (hidden if parent dock manages tabs) */}
       {showHeaderTabs && (
-        <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-white/[0.08] bg-[#0c121e]/80 backdrop-blur-md">
+        <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-ide-border bg-ide-header/80 backdrop-blur-md">
           <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveTab('console')}
@@ -412,13 +412,13 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
 
       {/* Collapsible Pre-fill Batch stdin Drawer for Competitive Programming */}
       {showStdinDrawer && (
-        <div className="p-3 bg-[#090d16] border-b border-white/[0.08] space-y-2 animate-in slide-in-from-top-2 duration-150">
+        <div className="p-3 bg-ide-header border-b border-ide-border space-y-2 animate-in slide-in-from-top-2 duration-150">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-white flex items-center gap-1.5">
+            <span className="font-semibold text-ide-text flex items-center gap-1.5">
               <FileText size={12} className="text-purple-400" />
               Pre-filled Batch stdin (Competitive Programming Test Cases)
             </span>
-            <span className="text-[#94a3b8] font-mono text-[10px]">
+            <span className="text-ide-muted font-mono text-[10px]">
               Fed automatically to std::cin before prompting
             </span>
           </div>
@@ -427,7 +427,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
             onChange={(e) => onStdinChange(e.target.value)}
             placeholder="Paste multi-line input test cases here (e.g. 5\n10 20 30 40 50)..."
             rows={3}
-            className="w-full p-2.5 rounded-xl bg-black/60 border border-white/[0.1] text-xs font-mono text-cyan-200 placeholder-[#64748b] focus:outline-none focus:border-purple-400/50 custom-scrollbar"
+            className="w-full p-2.5 rounded-xl bg-ide-surface/60 border border-ide-border text-xs font-mono text-cyan-600 dark:text-cyan-200 placeholder-ide-muted focus:outline-none focus:border-purple-400/50 custom-scrollbar"
           />
         </div>
       )}
@@ -436,23 +436,23 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       {activeTab === 'console' && (
         <div
           ref={consoleOutputRef}
-          className="flex-1 overflow-y-auto p-3 font-mono text-xs text-[#e2e8f0] bg-[#060911] leading-relaxed select-text space-y-1.5"
+          className="flex-1 overflow-y-auto p-3 font-mono text-xs text-ide-text bg-ide-bg leading-relaxed select-text space-y-1.5"
         >
           {isRunning && !isWaitingForInput && (
-            <div className="flex items-center gap-2 text-cyan-400 py-1">
+            <div className="flex items-center gap-2 text-cyan-500 dark:text-cyan-400 py-1">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
               <span>Executing C++ program...</span>
             </div>
           )}
 
           {!executionResult && !isRunning && (
-            <div className="text-[#64748b] italic py-2">
-              Terminal ready. Press "Compile &amp; Run (Ctrl+Enter)" or type below. Supports live interactive <code className="text-cyan-400 font-mono">std::cin</code>.
+            <div className="text-ide-muted italic py-2">
+              Terminal ready. Press "Compile &amp; Run (Ctrl+Enter)" or type below. Supports live interactive <code className="text-cyan-600 dark:text-cyan-400 font-mono">std::cin</code>.
             </div>
           )}
 
           {/* Standard Output with Live Blinking Input Cursor */}
-          <div className="whitespace-pre-wrap text-[#f1f5f9] leading-snug">
+          <div className="whitespace-pre-wrap text-ide-text leading-snug">
             {executionResult?.stdout}
 
             {/* PART 3: Interactive Live std::cin Focus Prompt right after output */}

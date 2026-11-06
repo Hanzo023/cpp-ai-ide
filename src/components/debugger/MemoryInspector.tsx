@@ -119,8 +119,8 @@ export const MemoryInspector: React.FC<MemoryInspectorProps> = ({
 
   if (!memorySnapshot) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-[#8b949e] italic text-xs bg-[#090d16] p-4 space-y-1">
-        <div className="font-semibold text-white/80">No active memory trace.</div>
+      <div className="flex flex-col items-center justify-center h-full text-ide-muted italic text-xs bg-ide-bg p-4 space-y-1">
+        <div className="font-semibold text-ide-text">No active memory trace.</div>
         <div className="text-[11px] opacity-75">
           Click "Step Debug" or run your C++ program in Introspective VM to inspect live stack frames, variable addresses, and heap allocations.
         </div>
@@ -136,7 +136,7 @@ export const MemoryInspector: React.FC<MemoryInspectorProps> = ({
   const unfreedCount = heap.filter((h) => !h.freed).length;
 
   return (
-    <div className="flex flex-col h-full bg-[#090d16] select-none text-xs font-mono overflow-auto p-3.5 space-y-3.5">
+    <div className="flex flex-col h-full bg-ide-bg text-ide-text select-none text-xs font-mono overflow-auto p-3.5 space-y-3.5">
       {errorMessage && (
         <div className="flex items-center gap-2.5 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 font-sans shadow-lg shadow-red-950/40">
           <AlertCircle size={16} className="text-red-400 flex-shrink-0" />

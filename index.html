@@ -1,10 +1,24 @@
 <!DOCTYPE html>
-<html lang="en" class="dark" style="background-color: #060911; color: #e2e8f0; margin: 0; height: 100%;">
+<html lang="en" class="dark" style="margin: 0; height: 100%;">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>C++ AI Studio &amp; Introspective Compiler</title>
+
+    <!-- Zero-FOUC Theme Pre-Hydration -->
+    <script>
+      (function() {
+        try {
+          var theme = localStorage.getItem('cpp_studio_theme') || 'dark';
+          var isDark = theme === 'dark';
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme;
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -17,15 +31,37 @@
         0% { background-position: -200% 0; }
         100% { background-position: 200% 0; }
       }
+      .splash-bg {
+        background-color: #060910;
+        color: #e2e8f0;
+      }
+      html:not(.dark) .splash-bg, [data-theme="light"] .splash-bg {
+        background-color: #f8fafc;
+        color: #0f172a;
+      }
+      .splash-card {
+        background: linear-gradient(135deg, rgba(88,166,255,0.15), rgba(163,113,247,0.2));
+        border: 1px solid rgba(255,255,255,0.15);
+      }
+      html:not(.dark) .splash-card, [data-theme="light"] .splash-card {
+        background: linear-gradient(135deg, rgba(14,165,233,0.12), rgba(99,102,241,0.15));
+        border: 1px solid rgba(15,23,42,0.12);
+      }
+      .splash-sub {
+        color: #94a3b8;
+      }
+      html:not(.dark) .splash-sub, [data-theme="light"] .splash-sub {
+        color: #64748b;
+      }
     </style>
   </head>
-  <body style="background-color: #060911; color: #e2e8f0; margin: 0; height: 100%; overflow: hidden; font-family: 'Inter', system-ui, sans-serif;">
+  <body style="margin: 0; height: 100%; overflow: hidden; font-family: 'Inter', system-ui, sans-serif;">
     <div id="root" style="height: 100%; width: 100%;">
-      <!-- Inline dark fallback state to prevent any white screen flash before React hydrates -->
-      <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; width: 100vw; background-color: #060911; color: #e2e8f0;">
-        <div style="width: 64px; height: 64px; border-radius: 16px; background: linear-gradient(135deg, rgba(88,166,255,0.2), rgba(163,113,247,0.25)); border: 1px solid rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; font-size: 28px; animation: liquid-pulse 2s ease-in-out infinite;">⚡</div>
-        <div style="font-size: 15px; font-weight: 600; letter-spacing: 0.5px; color: #58a6ff; margin-top: 18px;">Initializing C++ AI Studio...</div>
-        <div style="font-size: 12px; color: #94a3b8; margin-top: 8px;">Preparing introspective compiler engine &amp; workspace</div>
+      <!-- Theme-adaptive fallback state to prevent any screen flash before React hydrates -->
+      <div class="splash-bg" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; width: 100vw;">
+        <div class="splash-card" style="width: 64px; height: 64px; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 28px; animation: liquid-pulse 2s ease-in-out infinite;">⚡</div>
+        <div style="font-size: 15px; font-weight: 600; letter-spacing: 0.5px; color: #0284c7; margin-top: 18px;" class="dark:text-[#58a6ff]">Initializing C++ AI Studio...</div>
+        <div class="splash-sub" style="font-size: 12px; margin-top: 8px;">Preparing introspective compiler engine &amp; workspace</div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

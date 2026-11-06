@@ -3,19 +3,69 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
+  --ide-bg: #f8fafc;
+  --ide-surface: #ffffff;
+  --ide-header: #f1f5f9;
+  --ide-border: rgba(15, 23, 42, 0.10);
+  --ide-border-hover: rgba(15, 23, 42, 0.22);
+  --ide-hover: #e2e8f0;
+  --ide-text: #0f172a;
+  --ide-muted: #475569;
+
+  --obsidian-950: #f8fafc;
+  --obsidian-900: #f1f5f9;
+  --obsidian-850: #ffffff;
+  --obsidian-800: #f8fafc;
+  --obsidian-750: #e2e8f0;
+  --obsidian-700: #cbd5e1;
+
+  --liquid-glass-bg: rgba(255, 255, 255, 0.82);
+  --liquid-glass-border: rgba(15, 23, 42, 0.12);
+  --liquid-glass-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), 0 12px 36px 0 rgba(15, 23, 42, 0.08);
+
+  --liquid-subtle-bg: rgba(255, 255, 255, 0.92);
+  --liquid-subtle-border: rgba(15, 23, 42, 0.08);
+}
+
+:root.dark,
+[data-theme="dark"] {
   color-scheme: dark;
+  --ide-bg: #060910;
+  --ide-surface: #0d131f;
+  --ide-header: #090d16;
+  --ide-border: rgba(255, 255, 255, 0.08);
+  --ide-border-hover: rgba(255, 255, 255, 0.18);
+  --ide-hover: #161e31;
+  --ide-text: #c9d1d9;
+  --ide-muted: #8b949e;
+
+  --obsidian-950: #060910;
+  --obsidian-900: #090d16;
+  --obsidian-850: #0d131f;
+  --obsidian-800: #111726;
+  --obsidian-750: #161e31;
+  --obsidian-700: #1e293b;
+
+  --liquid-glass-bg: rgba(255, 255, 255, 0.04);
+  --liquid-glass-border: rgba(255, 255, 255, 0.12);
+  --liquid-glass-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), 0 12px 36px 0 rgba(0, 0, 0, 0.5);
+
+  --liquid-subtle-bg: rgba(17, 23, 38, 0.85);
+  --liquid-subtle-border: rgba(255, 255, 255, 0.08);
 }
 
 body {
   margin: 0;
   padding: 0;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: #060911;
-  color: #e2e8f0;
+  background-color: var(--ide-bg);
+  color: var(--ide-text);
   height: 100vh;
   width: 100vw;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 /* 6px Sleek Custom Scrollbars */
@@ -29,28 +79,28 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--ide-border-hover);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ide-muted);
 }
 
 /* NBLMimic Liquid Glass Design Primitives */
 .liquid-glass {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--liquid-glass-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), 0 12px 36px 0 rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--liquid-glass-border);
+  box-shadow: var(--liquid-glass-shadow);
 }
 
 .liquid-glass-subtle {
-  background: rgba(17, 23, 38, 0.85);
+  background: var(--liquid-subtle-bg);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--liquid-subtle-border);
 }
 
 .liquid-glass-accent {
@@ -67,8 +117,8 @@ body {
 .perf-mode .liquid-glass-accent {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background-color: #0c121e !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: var(--ide-surface) !important;
+  border-color: var(--ide-border) !important;
 }
 
 /* 3D Transform Helpers */

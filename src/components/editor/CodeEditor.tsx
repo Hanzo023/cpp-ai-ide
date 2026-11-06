@@ -73,7 +73,36 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       },
     });
 
-    m.editor.setTheme('nbl-dark');
+    // Define crisp daylight light theme for Monaco
+    m.editor.defineTheme('nbl-light', {
+      base: 'vs',
+      inherit: true,
+      rules: [
+        { token: 'keyword', foreground: 'cf222e', fontStyle: 'bold' },
+        { token: 'type', foreground: '0550ae' },
+        { token: 'identifier', foreground: '8250df' },
+        { token: 'string', foreground: '0a3069' },
+        { token: 'number', foreground: '0550ae' },
+        { token: 'comment', foreground: '6e7781', fontStyle: 'italic' },
+      ],
+      colors: {
+        'editor.background': '#ffffff',
+        'editor.foreground': '#0f172a',
+        'editor.lineHighlightBackground': '#f1f5f9',
+        'editorCursor.foreground': '#0284c7',
+        'editorWhitespace.foreground': '#cbd5e1',
+        'editorIndentGuide.background': '#e2e8f0',
+        'editorIndentGuide.activeBackground': '#94a3b8',
+        'editorLineNumber.foreground': '#64748b',
+        'editorLineNumber.activeForeground': '#0f172a',
+      },
+    });
+
+    const isLight =
+      typeof document !== 'undefined' &&
+      (document.documentElement.getAttribute('data-theme') === 'light' ||
+        !document.documentElement.classList.contains('dark'));
+    m.editor.setTheme(isLight ? 'nbl-light' : 'nbl-dark');
 
     // Hotkeys: Ctrl+S to save, Ctrl+Enter to run
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
@@ -84,6 +113,18 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       if (onRun) onRun();
     });
   };
+
+  // Sync Monaco Theme with App Theme (Light / Dark)
+  useEffect(() => {
+    const handleThemeChange = (e: any) => {
+      if (monacoRef.current) {
+        const themeName = e.detail === 'light' ? 'nbl-light' : 'nbl-dark';
+        monacoRef.current.editor.setTheme(themeName);
+      }
+    };
+    window.addEventListener('cpp_studio_theme_changed', handleThemeChange);
+    return () => window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
+  }, []);
 
   // Sync Diagnostics and Squiggly Lines
   useEffect(() => {
@@ -201,7 +242,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className="relative w-full h-full overflow-hidden bg-[#090d16] flex flex-col"
+      className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
     >
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (

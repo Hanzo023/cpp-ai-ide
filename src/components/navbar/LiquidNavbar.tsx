@@ -23,6 +23,8 @@ import {
   Zap,
   Sparkles,
   HelpCircle,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { UserAITier } from '../../types';
 
@@ -149,6 +151,18 @@ const NIMBUS_CSS = `
   position:relative;display:inline-flex;align-items:center;gap:2px;padding:3px 5px;border-radius:999px;isolation:isolate;
   font-family:ui-sans-serif,-apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-tap-highlight-color:transparent}
 .nimbus-nav[data-tone="dark"]{--n-tint:rgba(10,18,40,.35);--n-fg:#F1F7FF;--n-fg-soft:rgba(241,247,255,.66);--n-rim:rgba(255,255,255,.34)}
+.nimbus-nav[data-tone="light"]{--n-tint:rgba(255,255,255,.75);--n-fg:#0f172a;--n-fg-soft:rgba(15,23,42,.66);--n-rim:rgba(15,23,42,.15)}
+.nimbus-sliding-drop{position:absolute;top:3px;bottom:3px;left:0;border-radius:999px;z-index:0;pointer-events:none;
+  transition:transform 320ms cubic-bezier(0.22, 1.35, 0.36, 1), width 320ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  will-change:transform,width}
+.nimbus-nav[data-tone="dark"] .nimbus-sliding-drop,
+:root.dark .nimbus-sliding-drop,
+[data-theme="dark"] .nimbus-sliding-drop{background:radial-gradient(120% 140% at 30% 0%,rgba(255,255,255,.22),rgba(6,9,16,.75) 60%),rgba(6,182,212,.28);
+  border:1px solid rgba(6,182,212,.45);box-shadow:inset 0 1px 1px rgba(255,255,255,.4),0 0 16px -2px rgba(6,182,212,.4)}
+.nimbus-nav[data-tone="light"] .nimbus-sliding-drop,
+html:not(.dark) .nimbus-sliding-drop,
+[data-theme="light"] .nimbus-sliding-drop{background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  border:1px solid rgba(14,165,233,.5);box-shadow:inset 0 1px 1px rgba(255,255,255,.95),0 4px 14px -2px rgba(14,165,233,.28)}
 .nimbus-glass{position:absolute;inset:0;border-radius:inherit;z-index:-2;overflow:hidden;background:var(--n-tint);
   -webkit-backdrop-filter:blur(12px) saturate(1.2) brightness(1.08);backdrop-filter:blur(12px) saturate(1.2) brightness(1.08);
   box-shadow:inset 0 1px 1px var(--n-rim),inset 0 0 0 1px rgba(255,255,255,.15),0 12px 32px -14px rgba(0,40,90,.5),0 2px 6px rgba(0,40,90,.1)}
@@ -402,6 +416,33 @@ export const LiquidGlassWaterline: React.FC<LiquidGlassWaterlineProps> = ({
     }
   };
 
+  const [indicator, setIndicator] = React.useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const updateIndicator = React.useCallback(() => {
+    const nav = navRef.current;
+    const el = itemRefs.current[current];
+    if (nav && el) {
+      const navRect = nav.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      setIndicator({
+        left: elRect.left - navRect.left,
+        width: elRect.width,
+        ready: true,
+      });
+    }
+  }, [current]);
+
+  React.useEffect(() => {
+    updateIndicator();
+    const handleResize = () => updateIndicator();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [updateIndicator, items]);
+
   return (
     <nav
       ref={navRef as any}
@@ -417,6 +458,16 @@ export const LiquidGlassWaterline: React.FC<LiquidGlassWaterlineProps> = ({
       <span className="nimbus-glass" aria-hidden="true" />
       <canvas className="nimbus-water" ref={canvasRef} aria-hidden="true" />
       <span className="nimbus-drop" ref={dropRef} aria-hidden="true" />
+      {indicator.ready && (
+        <span
+          className="nimbus-sliding-drop"
+          style={{
+            transform: `translateX(${indicator.left}px)`,
+            width: `${indicator.width}px`,
+          }}
+          aria-hidden="true"
+        />
+      )}
       {items.map((it, i) => {
         const kind = it.fx ?? 'pop';
         const playing = fx.i === i && kind !== 'none';
@@ -430,7 +481,11 @@ export const LiquidGlassWaterline: React.FC<LiquidGlassWaterlineProps> = ({
             type="button"
             className={`nimbus-item ${
               isCurrent
-                ? 'bg-cyan-500/25 text-white font-semibold shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                ? tone === 'light'
+                  ? 'text-sky-800 font-semibold'
+                  : 'text-white font-semibold'
+                : tone === 'light'
+                ? 'text-slate-600 hover:text-slate-900'
                 : 'text-[#94a3b8] hover:text-white'
             }`}
             aria-current={isCurrent ? 'page' : undefined}
@@ -658,6 +713,9 @@ export interface LiquidNavbarProps {
   keyCount?: number;
   zenMode: boolean;
   onToggleZenMode: () => void;
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
+  fileCount?: number;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -683,6 +741,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   keyCount = 1,
   zenMode,
   onToggleZenMode,
+  theme = 'dark',
+  onToggleTheme,
+  fileCount = 0,
 }) => {
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
@@ -737,31 +798,33 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   };
 
   return (
-    <header className="flex items-center justify-between px-3.5 py-2 bg-[#090d16]/85 backdrop-blur-2xl border-b border-white/[0.08] shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all">
+    <header className="flex items-center justify-between px-3.5 py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all">
       {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
             ⚡
           </div>
-          <span className="font-extrabold text-xs tracking-tight text-white hidden sm:flex items-center gap-1.5">
+          <span className="font-extrabold text-xs tracking-tight text-ide-text hidden sm:flex items-center gap-1.5">
             C++ AI Studio
-            <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+            <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
               Liquid
             </span>
           </span>
         </div>
 
-        <div className="h-4 w-[1px] bg-white/[0.08] hidden sm:block shrink-0" />
+        <div className="h-4 w-[1px] bg-ide-border hidden sm:block shrink-0" />
 
         {/* Breadcrumb & Saved Status */}
         <div className="flex items-center gap-1.5 text-xs truncate">
-          <span className="text-[#94a3b8] hidden md:flex items-center gap-1 font-mono text-[11px] shrink-0">
+          <span className="text-ide-muted hidden md:flex items-center gap-1 font-mono text-[11px] shrink-0">
             <FileCode size={13} />
             workspace
           </span>
-          <ChevronRight size={12} className="text-[#64748b] hidden md:block shrink-0" />
-          <span className="font-mono text-cyan-300 font-semibold truncate text-[11px]">{activeFileId || 'main.cpp'}</span>
+          <ChevronRight size={12} className="text-ide-muted/60 hidden md:block shrink-0" />
+          <span className="font-mono text-cyan-600 dark:text-cyan-300 font-semibold truncate text-[11px]">
+            {(!activeFileId || fileCount === 0 || activeFileId === 'Clean Slate') ? 'Clean Slate' : activeFileId}
+          </span>
 
           {/* Cloud / Local Saved Status Indicator */}
           {saveStatus === 'saved' ? (
@@ -777,18 +840,18 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <div className="relative shrink-0" ref={templateMenuRef}>
           <button
             onClick={() => setShowTemplateMenu(!showTemplateMenu)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-mono text-[#cbd5e1] hover:text-white transition shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-text transition shadow-sm"
             title="Load Pre-configured C++ Starter Template"
           >
-            <Code2 size={12} className="text-cyan-400" />
+            <Code2 size={12} className="text-cyan-500 dark:text-cyan-400" />
             <span className="hidden lg:inline">Templates</span>
             <ChevronDown size={11} className={`transition-transform duration-200 ${showTemplateMenu ? 'rotate-180' : ''}`} />
           </button>
 
           {showTemplateMenu && (
-            <div className="absolute top-full left-0 mt-2 w-72 rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-              <div className="px-2 py-1.5 border-b border-white/[0.06] mb-1">
-                <span className="text-[10px] font-mono text-[#64748b] uppercase tracking-wider">
+            <div className="absolute top-full left-0 mt-2 w-72 rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-2 py-1.5 border-b border-ide-border mb-1">
+                <span className="text-[10px] font-mono text-ide-muted uppercase tracking-wider">
                   C++ Starter Templates
                 </span>
               </div>
@@ -800,17 +863,17 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                       onSelectTemplate(tmpl.code, tmpl.name);
                       setShowTemplateMenu(false);
                     }}
-                    className="w-full text-left p-2 rounded-xl hover:bg-white/[0.06] transition group flex flex-col gap-0.5"
+                    className="w-full text-left p-2 rounded-xl hover:bg-ide-hover transition group flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-white group-hover:text-cyan-300 transition">
+                      <span className="text-xs font-semibold text-ide-text group-hover:text-cyan-500 dark:group-hover:text-cyan-300 transition">
                         {tmpl.name}
                       </span>
-                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/[0.04] text-[#94a3b8]">
+                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-ide-surface text-ide-muted border border-ide-border">
                         {tmpl.category}
                       </span>
                     </div>
-                    <span className="text-[10px] text-[#94a3b8] line-clamp-1">
+                    <span className="text-[10px] text-ide-muted line-clamp-1">
                       {tmpl.description}
                     </span>
                   </button>
@@ -960,10 +1023,25 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           )}
         </div>
 
+        {/* 1-Click Theme Toggle Pill (Light / Dark) */}
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          className="p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition flex items-center justify-center border border-transparent hover:border-ide-border"
+          title={theme === 'light' ? 'Switch to Dark Mode (Obsidian)' : 'Switch to Light Mode (Daylight)'}
+          aria-label="Toggle Theme"
+        >
+          {theme === 'light' ? (
+            <Moon size={14} className="text-indigo-600 hover:-rotate-12 transition-transform" />
+          ) : (
+            <Sun size={14} className="text-amber-400 hover:rotate-45 transition-transform" />
+          )}
+        </button>
+
         {/* Settings & Active Tier Badge */}
         <button
           onClick={onOpenSettings}
-          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
+          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition border border-transparent hover:border-ide-border"
           title="Open Vault Settings & Model Config (Ctrl+,)"
         >
           {renderTierBadge()}

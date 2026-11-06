@@ -5,44 +5,75 @@ interface BackgroundCubesGridProps {
   backgroundColor?: string;
   cubeSpacing?: number;
   cubeScale?: number;
+  theme?: 'dark' | 'light';
 }
 
 const PALETTE_STEPS = 32;
-const TOP_PALETTE = new Array<string>(PALETTE_STEPS);
-const LEFT_PALETTE = new Array<string>(PALETTE_STEPS);
-const RIGHT_PALETTE = new Array<string>(PALETTE_STEPS);
-const STROKE_PALETTE = new Array<string>(PALETTE_STEPS);
+
+// Dark Palette (Obsidian Stone -> Cyan glow)
+const DARK_TOP_PALETTE = new Array<string>(PALETTE_STEPS);
+const DARK_LEFT_PALETTE = new Array<string>(PALETTE_STEPS);
+const DARK_RIGHT_PALETTE = new Array<string>(PALETTE_STEPS);
+const DARK_STROKE_PALETTE = new Array<string>(PALETTE_STEPS);
+
+// Light Palette (Architectural Silver/Slate -> Sky Blue)
+const LIGHT_TOP_PALETTE = new Array<string>(PALETTE_STEPS);
+const LIGHT_LEFT_PALETTE = new Array<string>(PALETTE_STEPS);
+const LIGHT_RIGHT_PALETTE = new Array<string>(PALETTE_STEPS);
+const LIGHT_STROKE_PALETTE = new Array<string>(PALETTE_STEPS);
 
 for (let i = 0; i < PALETTE_STEPS; i++) {
   const t = i / (PALETTE_STEPS - 1);
-  // Top Face: Blend from obsidian stone #161822 to glowing cyan #38bdf8
+
+  // Dark Top Face
   const tr = Math.round(22 + (56 - 22) * t);
   const tg = Math.round(24 + (189 - 24) * t);
   const tb = Math.round(34 + (248 - 34) * t);
-  TOP_PALETTE[i] = `rgb(${tr},${tg},${tb})`;
+  DARK_TOP_PALETTE[i] = `rgb(${tr},${tg},${tb})`;
 
-  // Left Face: Darker indigo/slate
+  // Dark Left Face
   const lr = Math.round(15 + 24 * t);
   const lg = Math.round(16 + 45 * t);
   const lb = Math.round(24 + 75 * t);
-  LEFT_PALETTE[i] = `rgb(${lr},${lg},${lb})`;
+  DARK_LEFT_PALETTE[i] = `rgb(${lr},${lg},${lb})`;
 
-  // Right Face: Deep carbon
+  // Dark Right Face
   const rr = Math.round(12 + 18 * t);
   const rg = Math.round(13 + 32 * t);
   const rb = Math.round(18 + 55 * t);
-  RIGHT_PALETTE[i] = `rgb(${rr},${rg},${rb})`;
+  DARK_RIGHT_PALETTE[i] = `rgb(${rr},${rg},${rb})`;
 
-  // Specular rim stroke on lifted crests
   const strokeAlpha = (0.08 + 0.52 * t).toFixed(3);
-  STROKE_PALETTE[i] = `rgba(56,189,248,${strokeAlpha})`;
+  DARK_STROKE_PALETTE[i] = `rgba(56,189,248,${strokeAlpha})`;
+
+  // Light Top Face: Architectural silver #e2e8f0 -> Sky-Blue #38bdf8
+  const ltr = Math.round(226 + (56 - 226) * t);
+  const ltg = Math.round(232 + (189 - 232) * t);
+  const ltb = Math.round(240 + (248 - 240) * t);
+  LIGHT_TOP_PALETTE[i] = `rgb(${ltr},${ltg},${ltb})`;
+
+  // Light Left Face: Slate #cbd5e1 -> #93c5fd
+  const llr = Math.round(203 + (147 - 203) * t);
+  const llg = Math.round(213 + (197 - 213) * t);
+  const llb = Math.round(225 + (253 - 225) * t);
+  LIGHT_LEFT_PALETTE[i] = `rgb(${llr},${llg},${llb})`;
+
+  // Light Right Face: Slate #94a3b8 -> #60a5fa
+  const lrr = Math.round(148 + (96 - 148) * t);
+  const lrg = Math.round(163 + (165 - 163) * t);
+  const lrb = Math.round(184 + (250 - 184) * t);
+  LIGHT_RIGHT_PALETTE[i] = `rgb(${lrr},${lrg},${lrb})`;
+
+  const lStrokeAlpha = (0.15 + 0.65 * t).toFixed(3);
+  LIGHT_STROKE_PALETTE[i] = `rgba(14,165,233,${lStrokeAlpha})`;
 }
 
 export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
   className = '',
-  backgroundColor = '#050811',
+  backgroundColor,
   cubeSpacing = 42,
   cubeScale = 0.88,
+  theme,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -70,6 +101,17 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
 
     const damping = 0.93;
     const waveSpeed = 0.38;
+
+    const getIsDark = () => {
+      if (theme === 'dark') return true;
+      if (theme === 'light') return false;
+      return typeof document !== 'undefined'
+        ? document.documentElement.classList.contains('dark') ||
+            document.documentElement.getAttribute('data-theme') === 'dark'
+        : true;
+    };
+
+    let isDark = getIsDark();
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -102,16 +144,25 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       const midR = Math.floor(rows / 2);
       hMap[midC * rows + midR] = 22;
 
-      // Precompute vignette
-      const cx = w / 2;
-      const cy = h / 2;
-      const maxRadius = Math.hypot(cx, cy) * 1.05;
-      cullRadiusSq = Math.pow(maxRadius * 0.95, 2);
+      // Soft vignette for outer corners
+      isDark = getIsDark();
+      vignetteGradient = ctx.createRadialGradient(
+        w / 2,
+        h / 2,
+        Math.min(w, h) * 0.28,
+        w / 2,
+        h / 2,
+        Math.max(w, h) * 0.72
+      );
+      if (isDark) {
+        vignetteGradient.addColorStop(0, 'rgba(5, 8, 17, 0)');
+        vignetteGradient.addColorStop(1, 'rgba(5, 8, 17, 0.75)');
+      } else {
+        vignetteGradient.addColorStop(0, 'rgba(248, 250, 252, 0)');
+        vignetteGradient.addColorStop(1, 'rgba(241, 245, 249, 0.75)');
+      }
 
-      vignetteGradient = ctx.createRadialGradient(cx, cy, maxRadius * 0.25, cx, cy, maxRadius);
-      vignetteGradient.addColorStop(0, 'rgba(5, 8, 17, 0)');
-      vignetteGradient.addColorStop(0.65, 'rgba(5, 8, 17, 0.45)');
-      vignetteGradient.addColorStop(1, 'rgba(5, 8, 17, 0.96)');
+      cullRadiusSq = Math.pow(Math.max(w, h) * 0.75, 2);
     };
 
     const screenToGrid = (screenX: number, screenY: number) => {
@@ -145,20 +196,15 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       const coords = screenToGrid(screenX, screenY);
       if (!coords) return;
       const { c, r } = coords;
-      const radius = 2;
 
-      for (let dc = -radius; dc <= radius; dc++) {
-        for (let dr = -radius; dr <= radius; dr++) {
-          const gc = c + dc;
-          const gr = r + dr;
-          if (gc >= 1 && gc < cols - 1 && gr >= 1 && gr < rows - 1) {
-            const d = Math.hypot(dc, dr);
-            if (d <= radius) {
-              const factor = 1 - d / (radius + 0.4);
-              const idx = gc * rows + gr;
-              hMap[idx] += strength * factor;
-              vMap[idx] += strength * 0.4 * factor;
-            }
+      for (let dc = -1; dc <= 1; dc++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          const nc = c + dc;
+          const nr = r + dr;
+          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+            const dist = Math.hypot(dc, dr);
+            const factor = Math.max(0, 1 - dist / 1.5);
+            hMap[nc * rows + nr] += strength * factor;
           }
         }
       }
@@ -169,19 +215,16 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       const coords = screenToGrid(screenX, screenY);
       if (!coords) return;
       const { c, r } = coords;
-      const radius = 3;
 
-      for (let dc = -radius; dc <= radius; dc++) {
-        for (let dr = -radius; dr <= radius; dr++) {
-          const gc = c + dc;
-          const gr = r + dr;
-          if (gc >= 1 && gc < cols - 1 && gr >= 1 && gr < rows - 1) {
-            const d = Math.hypot(dc, dr);
-            if (d <= radius) {
-              const factor = Math.cos((d / radius) * (Math.PI / 2));
-              const idx = gc * rows + gr;
-              hMap[idx] += 26 * factor;
-              vMap[idx] += 12 * factor;
+      for (let dc = -3; dc <= 3; dc++) {
+        for (let dr = -3; dr <= 3; dr++) {
+          const nc = c + dc;
+          const nr = r + dr;
+          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+            const dist = Math.hypot(dc, dr);
+            if (dist <= 3) {
+              const impulse = Math.cos((dist / 3) * Math.PI * 0.5) * 28;
+              vMap[nc * rows + nr] += impulse;
             }
           }
         }
@@ -189,12 +232,13 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      lastPointerTime = performance.now();
+      const now = performance.now();
       const x = e.clientX;
       const y = e.clientY;
-      const dx = x - lastPointerX;
-      const dy = y - lastPointerY;
-      if (dx * dx + dy * dy > 300) {
+      const dist = Math.hypot(x - lastPointerX, y - lastPointerY);
+
+      if (dist > 18 || now - lastPointerTime > 60) {
+        lastPointerTime = now;
         lastPointerX = x;
         lastPointerY = y;
         addRipple(x, y, 14);
@@ -241,53 +285,51 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      ctx.fillStyle = backgroundColor;
+      isDark = getIsDark();
+      const effBg = backgroundColor || (isDark ? '#050811' : '#f8fafc');
+      ctx.fillStyle = effBg;
       ctx.fillRect(0, 0, width, height);
+
+      const TOP_PALETTE = isDark ? DARK_TOP_PALETTE : LIGHT_TOP_PALETTE;
+      const LEFT_PALETTE = isDark ? DARK_LEFT_PALETTE : LIGHT_LEFT_PALETTE;
+      const RIGHT_PALETTE = isDark ? DARK_RIGHT_PALETTE : LIGHT_RIGHT_PALETTE;
+      const STROKE_PALETTE = isDark ? DARK_STROKE_PALETTE : LIGHT_STROKE_PALETTE;
 
       const S = cubeSpacing;
       const isoX = S * 0.8660254;
       const isoY = S * 0.5;
-
-      const s = S * cubeScale;
-      const dx = s * 0.8660254;
-      const dy = s * 0.5;
-      const cubeH = s * 0.95;
-
       const cx = width / 2;
       const cy = height / 2;
 
-      ctx.lineWidth = 1;
+      const halfS = S * 0.5 * cubeScale;
+      const dx = halfS * 0.8660254;
+      const dy = halfS * 0.5;
+      const cubeH = S * 0.52 * cubeScale;
 
-      for (let sum = 0; sum <= cols + rows - 2; sum++) {
-        const minC = Math.max(0, sum - (rows - 1));
-        const maxC = Math.min(cols - 1, sum);
+      for (let c = 0; c < cols; c++) {
+        for (let r = 0; r < rows; r++) {
+          const idx = c * rows + r;
+          const hVal = hMap[idx];
 
-        for (let c = minC; c <= maxC; c++) {
-          const r = sum - c;
-          const u = c - cols / 2;
-          const v = r - rows / 2;
+          const bx = cx + (c - cols / 2 - (r - rows / 2)) * isoX;
+          const by = cy + (c - cols / 2 + (r - rows / 2)) * isoY;
 
-          const bx = cx + (u - v) * isoX;
-          const by = cy + (u + v) * isoY;
-
-          if (bx < -60 || bx > width + 60 || by < -60 || by > height + 80) continue;
           const distSq = (bx - cx) * (bx - cx) + (by - cy) * (by - cy);
           if (distSq > cullRadiusSq) continue;
 
-          const waveH = hMap[c * rows + r] || 0;
-          const lift = Math.max(-4, waveH);
+          const lift = Math.max(-12, Math.min(36, hVal * 1.35));
           const yTop = by - lift;
 
-          const intensity = Math.min(1, Math.max(0, waveH / 20));
-          const palIdx = Math.min(PALETTE_STEPS - 1, (intensity * (PALETTE_STEPS - 1)) | 0);
+          const normH = Math.max(0, Math.min(1, (lift + 4) / 36));
+          const palIdx = Math.min(PALETTE_STEPS - 1, Math.floor(normH * (PALETTE_STEPS - 1)));
 
           // Left Face
           ctx.fillStyle = LEFT_PALETTE[palIdx];
           ctx.beginPath();
-          ctx.moveTo(bx - dx, yTop);
-          ctx.lineTo(bx, yTop + dy);
-          ctx.lineTo(bx, by + dy + cubeH);
+          ctx.moveTo(bx, yTop + dy);
+          ctx.lineTo(bx - dx, yTop);
           ctx.lineTo(bx - dx, by + cubeH);
+          ctx.lineTo(bx, by + dy + cubeH);
           ctx.closePath();
           ctx.fill();
 
@@ -334,10 +376,15 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       animId = requestAnimationFrame(render);
     };
 
+    const handleThemeChange = () => {
+      resize();
+    };
+
     resize();
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('cpp_studio_theme_changed', handleThemeChange);
 
     animId = requestAnimationFrame(render);
 
@@ -347,10 +394,11 @@ export const BackgroundCubesGrid: React.FC<BackgroundCubesGridProps> = ({
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
       hMap = null;
       vMap = null;
     };
-  }, [backgroundColor, cubeSpacing, cubeScale]);
+  }, [backgroundColor, cubeSpacing, cubeScale, theme]);
 
   return (
     <canvas
