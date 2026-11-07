@@ -172,7 +172,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className="relative flex flex-col h-full bg-ide-surface/90 backdrop-blur-xl border-r border-ide-border select-none text-xs font-sans text-ide-text"
+      className="relative flex flex-col h-full w-full min-w-[200px] shrink-0 bg-ide-surface/90 backdrop-blur-xl border-r border-ide-border select-none text-xs font-sans text-ide-text overflow-hidden"
     >
       {/* Hidden Universal Fallback Inputs */}
       <input

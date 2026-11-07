@@ -398,45 +398,48 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         </div>
       )}
 
-      <Editor
-        height="100%"
-        language={monacoLanguage}
-        value={code}
-        onChange={(val) => onChange(val || '')}
-        onMount={handleEditorDidMount}
-        options={{
-          readOnly,
-          minimap: { enabled: false },
-          fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 15 : 14,
-          fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
-          fontLigatures: true,
-          lineNumbers: 'on',
-          roundedSelection: true,
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          tabSize: 4,
-          insertSpaces: true,
-          wordWrap: 'on',
-          cursorBlinking: 'smooth',
-          cursorSmoothCaretAnimation: 'on',
-          smoothScrolling: true,
-          renderWhitespace: 'selection',
-          bracketPairColorization: { enabled: true },
-          guides: { bracketPairs: true, indentation: true },
-          parameterHints: { enabled: true },
-          suggest: {
-            showWords: true,
-            showSnippets: true,
-            showClasses: true,
-            showFunctions: true,
-            showVariables: true,
-          },
-          multiCursorModifier: 'alt',
-          folding: true,
-          formatOnPaste: true,
-          padding: { top: 12, bottom: 12 },
-        }}
-      />
+      {/* Monaco Container Wrapper: Strictly bounded to prevent horizontal flex layout crushing */}
+      <div className="relative flex-1 w-full h-full min-w-0 min-h-0 overflow-hidden">
+        <Editor
+          height="100%"
+          language={monacoLanguage}
+          value={code}
+          onChange={(val) => onChange(val || '')}
+          onMount={handleEditorDidMount}
+          options={{
+            readOnly,
+            minimap: { enabled: false },
+            fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 15 : 14,
+            fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
+            fontLigatures: true,
+            lineNumbers: 'on',
+            roundedSelection: true,
+            scrollBeyondLastLine: false,
+            automaticLayout: true,
+            tabSize: 4,
+            insertSpaces: true,
+            wordWrap: 'on',
+            cursorBlinking: 'smooth',
+            cursorSmoothCaretAnimation: 'on',
+            smoothScrolling: true,
+            renderWhitespace: 'selection',
+            bracketPairColorization: { enabled: true },
+            guides: { bracketPairs: true, indentation: true },
+            parameterHints: { enabled: true },
+            suggest: {
+              showWords: true,
+              showSnippets: true,
+              showClasses: true,
+              showFunctions: true,
+              showVariables: true,
+            },
+            multiCursorModifier: 'alt',
+            folding: true,
+            formatOnPaste: true,
+            padding: { top: 12, bottom: 12 },
+          }}
+        />
+      </div>
     </div>
   </ContextMenuTrigger>
 

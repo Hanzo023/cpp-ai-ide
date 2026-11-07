@@ -880,7 +880,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   return (
     <div
       onPaste={handlePaste}
-      className="flex flex-col h-full bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
+      className="flex flex-col h-full w-full min-w-[300px] shrink-0 bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
     >
       {/* 1. TOP HEADER: Single Unified Header Row */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
