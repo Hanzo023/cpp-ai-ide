@@ -111,9 +111,28 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
   }, [theme]);
 
-  // Preflight & 3D Perspective Tunnel Hero Lifecycle
-  const [preflightPassed, setPreflightPassed] = useState<boolean>(false);
-  const [tunnelCompleted, setTunnelCompleted] = useState<boolean>(false);
+  // Preflight & 3D Perspective Tunnel Hero Lifecycle (Auto-skip configurable via Settings)
+  const isAutoSkipEnabled = () => {
+    try {
+      return localStorage.getItem('cpp_ide_auto_skip_intro') === 'true';
+    } catch {
+      return false;
+    }
+  };
+
+  const [preflightPassed, setPreflightPassed] = useState<boolean>(isAutoSkipEnabled);
+  const [tunnelCompleted, setTunnelCompleted] = useState<boolean>(isAutoSkipEnabled);
+
+  useEffect(() => {
+    const handleSkipChanged = (e: any) => {
+      if (e.detail === true) {
+        setPreflightPassed(true);
+        setTunnelCompleted(true);
+      }
+    };
+    window.addEventListener('cpp_ide_auto_skip_intro_changed', handleSkipChanged);
+    return () => window.removeEventListener('cpp_ide_auto_skip_intro_changed', handleSkipChanged);
+  }, []);
 
   // Performance Monitor & Adaptive FPS Governor (Module 2)
   const { fps, isPerformanceMode } = usePerformanceMonitor(48);
@@ -475,6 +494,22 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSaveFile();
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setIsNewFileModalOpen(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        handleOpenLocalFolder();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setIsBridgeModalOpen(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setShowFileExplorer((prev) => !prev);
       }
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
@@ -1567,6 +1602,7 @@ ${activeCode}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
                   onFilesDropped={handleFilesLoaded}
+                  onSelectTemplate={handleSelectTemplate}
                 />
               ) : (
                 <CodeEditor
@@ -1706,6 +1742,7 @@ ${activeCode}
                 onTriggerGrammarCheck={handleRunGrammarCheck}
                 grammarResult={grammarResult}
                 isGrammarChecking={isGrammarChecking}
+                onClearChat={() => setChatMessages([])}
               />
             </div>
           )}
@@ -1842,6 +1879,7 @@ ${activeCode}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
                   onFilesDropped={handleFilesLoaded}
+                  onSelectTemplate={handleSelectTemplate}
                 />
               ) : (
                 <CodeEditor
@@ -1998,6 +2036,7 @@ ${activeCode}
                   onTriggerGrammarCheck={handleRunGrammarCheck}
                   grammarResult={grammarResult}
                   isGrammarChecking={isGrammarChecking}
+                  onClearChat={() => setChatMessages([])}
                 />
               </aside>
             </div>
@@ -2084,6 +2123,7 @@ ${activeCode}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onOpenBridge={() => setIsBridgeModalOpen(true)}
                   onFilesDropped={handleFilesLoaded}
+                  onSelectTemplate={handleSelectTemplate}
                 />
               ) : (
                 <CodeEditor
@@ -2253,6 +2293,7 @@ ${activeCode}
                   onTriggerGrammarCheck={handleRunGrammarCheck}
                   grammarResult={grammarResult}
                   isGrammarChecking={isGrammarChecking}
+                  onClearChat={() => setChatMessages([])}
                 />
               </aside>
             </>

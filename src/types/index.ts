@@ -213,6 +213,7 @@ export interface AgentSettings {
   watchMode: boolean; // Continuous debounced analysis
   debounceMs: number;
   remoteControlEnabled?: boolean;
+  autoSkipIntro?: boolean;
 }
 
 export type RemoteControlAction =

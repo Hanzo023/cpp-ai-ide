@@ -115,19 +115,19 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
     },
     {
       id: 'visualize',
-      label: 'Visualize Execution',
+      label: 'Visualize',
       icon: NimbusIcons.drop,
       fx: 'glow',
     },
     {
       id: 'ast',
-      label: 'Compiler AST & Tokens',
+      label: 'AST',
       icon: NimbusIcons.globe,
       fx: 'spin',
     },
     {
       id: 'memory',
-      label: 'Memory Heap & Stack',
+      label: 'Memory',
       icon: NimbusIcons.plane,
       fx: 'drop',
     },

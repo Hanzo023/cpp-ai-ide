@@ -30,6 +30,8 @@ import {
   Check,
   Sliders,
   Terminal,
+  PanelLeft,
+  PanelRight,
 } from 'lucide-react';
 import { UserAITier, SupportedLanguageId, PseudocodeDialectId } from '../../types';
 import {
@@ -878,59 +880,30 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   };
 
   return (
-    <header className="flex items-center justify-between gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] select-none z-30 transition-all min-h-[48px]">
-      {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
-      {/* DO NOT MODIFY - LOCKED FOR ANIMATION/GLITCH FIX */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 z-10">
+    <header className="flex items-center justify-between gap-2 px-3 py-1.5 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border select-none z-30 transition-all min-h-[44px]">
+      {/* 1. LEFT ZONE: Sidebar Toggle + Brand + Unified Language/Template Bar */}
+      <div className="flex items-center gap-2 shrink-0 z-10">
         {onToggleFileExplorer && (
           <button
             type="button"
             onClick={onToggleFileExplorer}
-            className={`p-1.5 rounded-xl border transition flex items-center justify-center shrink-0 min-h-[34px] min-w-[34px] ${
+            className={`p-1.5 rounded-md transition-colors flex items-center justify-center shrink-0 ${
               showFileExplorer
-                ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-600 dark:text-cyan-300 shadow-sm'
-                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
+                ? 'text-cyan-400 bg-ide-hover'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
             }`}
-            title={showFileExplorer ? 'Hide File Explorer' : 'Show File Explorer'}
+            title={showFileExplorer ? 'Hide File Explorer (Ctrl+B)' : 'Show File Explorer (Ctrl+B)'}
             aria-label="Toggle File Explorer"
           >
-            <FolderTree size={14} />
+            <PanelLeft size={16} />
           </button>
         )}
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
-            ⚡
-          </div>
-          <span className="font-extrabold text-xs tracking-tight text-ide-text hidden sm:flex items-center gap-1.5">
-            C++ AI Studio
-            <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded-full bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25 hidden xl:inline">
-              Liquid
-            </span>
+        <div className="flex items-center gap-1.5 shrink-0 mr-1">
+          <span className="text-sm">⚡</span>
+          <span className="font-semibold text-xs tracking-tight text-ide-text hidden sm:inline">
+            C++ Studio
           </span>
-        </div>
-
-        <div className="h-4 w-[1px] bg-ide-border hidden lg:block shrink-0" />
-
-        {/* Breadcrumb & Saved Status */}
-        <div className="hidden xl:flex items-center gap-1.5 text-xs truncate max-w-[150px]">
-          <span className="text-ide-muted flex items-center gap-1 font-mono text-[11px] shrink-0">
-            <FileCode size={13} />
-            workspace
-          </span>
-          <ChevronRight size={12} className="text-ide-muted/60 shrink-0" />
-          <span className="font-mono text-cyan-600 dark:text-cyan-300 font-semibold truncate text-[11px]">
-            {(!activeFileId || fileCount === 0 || activeFileId === 'Clean Slate') ? 'Clean Slate' : activeFileId}
-          </span>
-
-          {/* Cloud / Local Saved Status Indicator */}
-          {saveStatus === 'saved' ? (
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 ml-1 shadow-[0_0_8px_rgba(52,211,153,0.5)]" title="All changes saved to disk" />
-          ) : saveStatus === 'saving' ? (
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0 ml-1" title="Saving..." />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0 ml-1 shadow-[0_0_8px_rgba(251,191,36,0.5)]" title="Unsaved changes (Auto-saved on compile or Ctrl+S)" />
-          )}
         </div>
 
         {/* Dedicated Compiler / Language Dropdown Tab (Ctrl+Shift+L) */}
@@ -943,21 +916,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                 setTimeout(() => langSearchInputRef.current?.focus(), 50);
               }
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-[11px] font-mono text-cyan-600 dark:text-cyan-300 transition shadow-sm min-h-[34px] group shrink-0"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
             title="Switch Compiler / Language (Ctrl+Shift+L)"
             aria-label="Language Selector"
           >
-            <span className="w-2 h-2 rounded-full bg-cyan-400 group-hover:scale-125 transition-transform" />
-            <span className="font-bold">{currentLangDef.name}</span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-ide-surface/80 text-ide-muted border border-ide-border hidden xl:inline">
-              {currentLangDef.id === 'cpp'
-                ? engine === 'native'
-                  ? 'g++20'
-                  : 'VM'
-                : currentLangDef.id === 'pseudocode'
-                ? dialect.toUpperCase()
-                : currentLangDef.runtime.split(' ')[0]}
-            </span>
+            <span className="font-semibold text-ide-text">{currentLangDef.name}</span>
             <ChevronDown
               size={11}
               className={`transition-transform duration-200 text-ide-muted ${showLanguageMenu ? 'rotate-180' : ''}`}
@@ -1111,22 +1074,21 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
 
         {/* Template Selector Dropdown */}
-        <div className="relative shrink-0 hidden md:block" ref={templateMenuRef}>
+        <div className="relative shrink-0 hidden sm:block" ref={templateMenuRef}>
           <button
             onClick={() => setShowTemplateMenu(!showTemplateMenu)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-text transition shadow-sm min-h-[34px] sm:min-h-0"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
             title="Load Pre-configured Starter Template"
           >
-            <Code2 size={12} className="text-cyan-500 dark:text-cyan-400" />
-            <span className="hidden xl:inline">Templates</span>
-            <ChevronDown size={11} className={`transition-transform duration-200 ${showTemplateMenu ? 'rotate-180' : ''}`} />
+            <span>Templates</span>
+            <ChevronDown size={11} className={`transition-transform duration-200 text-ide-muted ${showTemplateMenu ? 'rotate-180' : ''}`} />
           </button>
 
           {showTemplateMenu && (
             <div className="absolute top-full left-0 mt-2 w-72 max-w-[calc(100vw-24px)] rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[75vh] overflow-y-auto custom-scrollbar">
               <div className="px-2 py-1.5 border-b border-ide-border mb-1">
                 <span className="text-[10px] font-mono text-ide-muted uppercase tracking-wider">
-                  C++ Starter Templates
+                  Starter Templates
                 </span>
               </div>
               <div className="space-y-1">
@@ -1158,72 +1120,40 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
       </div>
 
-      {/* 2. CENTER ZONE: Compile & Run + Visualize + Engine Toggle + Auto-Output Toggle */}
-      {/* DO NOT MODIFY - LOCKED FOR ANIMATION/GLITCH FIX */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 z-10">
-        {/* Moving Border Aceternity Compile & Run Button */}
-        <div className="relative group p-[1px] rounded-2xl overflow-hidden shadow-lg shadow-cyan-950/40 shrink-0">
-          <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 animate-[spin_4s_linear_infinite] opacity-75 group-hover:opacity-100 transition-opacity" />
-          <button
-            onClick={onRun}
-            disabled={isRunning}
-            className="relative flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-2xl bg-[#080d1a] hover:bg-[#0c1424] text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50 min-h-[34px]"
-            title="Compile and Execute Workspace (Ctrl+Enter)"
-          >
-            <Play size={13} className="text-cyan-400 fill-cyan-400 group-hover:scale-110 transition-transform" />
-            <span className="font-mono">{isRunning ? 'Running...' : 'Run'}</span>
-            <span className="text-[10px] font-mono text-[#64748b] hidden md:inline ml-0.5">Ctrl+↵</span>
-          </button>
-        </div>
+      {/* 2. CENTER ZONE: Execution Segmented Control */}
+      <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-1 shrink-0 z-10">
+        {/* ▶ Run Button */}
+        <button
+          onClick={onRun}
+          disabled={isRunning}
+          className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm"
+          title="Compile and Execute Workspace (Ctrl+Enter)"
+        >
+          <Play size={12} className="fill-white" />
+          <span>{isRunning ? 'Running...' : 'Run'}</span>
+          <span className="text-[10px] font-mono text-cyan-200/80 hidden sm:inline ml-0.5">Ctrl+↵</span>
+        </button>
 
-        {/* Visualize / Step Debug Button */}
+        {/* ⏭ Visualize Button */}
         <button
           onClick={onStepDebug}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-xs font-mono text-purple-200 transition active:scale-95 disabled:opacity-50 shadow-sm min-h-[34px] shrink-0"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
           title="Step-by-step Time Travel Variable & Memory Visualizer"
         >
-          <Sparkles size={13} className="text-purple-400" />
-          <span className="hidden md:inline">Visualize</span>
+          <Sparkles size={12} className="text-purple-400" />
+          <span className="hidden sm:inline">Visualize</span>
         </button>
 
-        {/* 💀 Grammar Checker Action Pill */}
-        {onTriggerGrammarCheck && (
-          <button
-            onClick={onTriggerGrammarCheck}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300 transition active:scale-95 shadow-sm min-h-[34px] shrink-0"
-            title="Grammar Checker 💀: Scan code for cursed variable names, typos, chaotic comments & broken English"
-          >
-            <span className="text-sm">💀</span>
-            <span className="hidden lg:inline font-semibold">Grammar Checker</span>
-          </button>
-        )}
-
-        {/* Pseudocode Live Auto-Output Toggle Pill in Center Bar */}
-        {language === 'pseudocode' && onToggleAutoOutput && (
-          <button
-            onClick={onToggleAutoOutput}
-            className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-mono transition min-h-[34px] shrink-0 ${
-              autoOutput
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-300 shadow-sm'
-                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
-            }`}
-            title="Auto-output input variables for textbook/IGCSE prompts"
-          >
-            <span>Auto-Echo:</span>
-            <span className="font-bold">{autoOutput ? 'ON' : 'OFF'}</span>
-          </button>
-        )}
-
-        {/* Engine Toggle Pill: Introspective VM vs Native g++ (Only for C/C++) */}
+        {/* VM | g++ Segmented Toggle (For C/C++) */}
         {(language === 'cpp' || language === 'c') && (
-          <div className="hidden lg:flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono min-h-[34px] shrink-0">
+          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[11px] font-mono border border-ide-border/60 shrink-0">
             <button
               onClick={() => onToggleEngine('introspective')}
-              className={`px-2.5 py-1 rounded-lg transition ${
+              className={`px-2 py-0.5 rounded transition-colors ${
                 engine === 'introspective'
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
-                  : 'text-[#94a3b8] hover:text-white'
+                  ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
+                  : 'text-ide-muted hover:text-ide-text'
               }`}
               title="Introspective AST & Memory VM (Instant step debugging)"
             >
@@ -1231,10 +1161,10 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
             </button>
             <button
               onClick={() => onToggleEngine('native')}
-              className={`px-2.5 py-1 rounded-lg transition ${
+              className={`px-2 py-0.5 rounded transition-colors ${
                 engine === 'native'
-                  ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40 shadow-sm'
-                  : 'text-[#94a3b8] hover:text-white'
+                  ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
+                  : 'text-ide-muted hover:text-ide-text'
               }`}
               title="Native g++ Compiler Pipeline (Full C++20 standard)"
             >
@@ -1244,115 +1174,60 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         )}
       </div>
 
-      {/* 3. RIGHT ZONE: Command Palette + Share + Export + Telemetry Popover + AI Toggle + Settings */}
-      {/* DO NOT MODIFY - LOCKED FOR ANIMATION/GLITCH FIX */}
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 z-10">
+      {/* 3. RIGHT ZONE: Search + Share + Theme + Settings + AI Toggle (5 Clean Controls Only) */}
+      <div className="flex items-center gap-1 shrink-0 z-10">
         {/* Command Palette Button (Ctrl+K) */}
         {onOpenCommandPalette && (
           <button
             onClick={onOpenCommandPalette}
-            className="hidden lg:flex items-center gap-1 px-2 py-1 rounded-xl bg-ide-surface/60 hover:bg-ide-hover border border-ide-border text-[11px] font-mono text-ide-muted hover:text-ide-text transition min-h-[34px] shrink-0"
-            title="Open Command Palette (Ctrl+Shift+P / Ctrl+K)"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            title="Search Commands (Ctrl+K)"
           >
-            <Search size={13} className="text-cyan-400" />
-            <span className="text-[10px] hidden xl:inline">Ctrl+K</span>
+            <Search size={13} />
+            <span className="text-[10px] font-mono opacity-70 hidden sm:inline">⌘K</span>
           </button>
         )}
+
         {/* Share Compressed Link Button */}
         <button
           onClick={onShareCode}
-          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
-          title="Copy Instant 1-Click Shareable Code Link (#code=...)"
+          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          title="Copy Instant Shareable Code Link"
         >
-          <Share2 size={14} />
+          <Share2 size={15} />
         </button>
 
-        {/* Download .cpp File */}
-        <button
-          onClick={onExportFile}
-          className="p-1.5 rounded-xl hover:bg-white/[0.08] text-[#94a3b8] hover:text-cyan-300 transition min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
-          title="Download Active File as .cpp"
-        >
-          <Download size={14} />
-        </button>
-
-        {/* Telemetry Status Popover Pill */}
-        <div className="relative shrink-0" ref={telemetryRef}>
-          <button
-            onClick={() => setShowTelemetryPopover(!showTelemetryPopover)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-[10px] font-mono text-[#94a3b8] hover:text-white transition min-h-[34px]"
-            title="View Workspace Telemetry & Remote Bridge Status"
-          >
-            <Activity size={12} className="text-emerald-400" />
-            <span className="hidden sm:inline">{fps} FPS</span>
-          </button>
-
-          {showTelemetryPopover && (
-            <div className="absolute top-full right-0 mt-2 w-64 max-w-[calc(100vw-24px)] rounded-2xl bg-[#090d16]/95 border border-white/[0.12] backdrop-blur-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150 text-xs">
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06]">
-                <span className="font-semibold text-white">System Telemetry</span>
-                <span className="text-[10px] font-mono text-emerald-400">{fps} FPS</span>
-              </div>
-              <div className="space-y-2 font-mono text-[11px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#94a3b8]">WebSocket:</span>
-                  <span className={wsStatus === 'connected' ? 'text-emerald-400' : 'text-amber-400'}>
-                    {wsStatus}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#94a3b8]">Live Voice:</span>
-                  <button
-                    onClick={onToggleLiveVoice}
-                    className={`px-1.5 py-0.5 rounded text-[10px] transition ${
-                      isLiveVoiceActive
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-white/[0.04] text-[#64748b]'
-                    }`}
-                  >
-                    {isLiveVoiceActive ? 'Active' : 'Off'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#94a3b8]">Remote Takeover:</span>
-                  <button
-                    onClick={onToggleRemoteControl}
-                    className={`px-1.5 py-0.5 rounded text-[10px] transition ${
-                      isRemoteControlGranted
-                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
-                        : 'bg-white/[0.04] text-[#64748b]'
-                    }`}
-                  >
-                    {isRemoteControlGranted ? 'Granted' : 'Revoked'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-white/[0.06]">
-                  <span className="text-[#94a3b8]">Zen Mode (Ctrl+\):</span>
-                  <button
-                    onClick={onToggleZenMode}
-                    className="p-1 rounded text-cyan-300 hover:text-white"
-                  >
-                    {zenMode ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* 1-Click Theme Toggle Pill (Light / Dark) */}
+        {/* Theme Toggle (Light / Dark) */}
         <button
           type="button"
           onClick={onToggleTheme}
-          className="p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition flex items-center justify-center border border-transparent hover:border-ide-border min-h-[34px] min-w-[34px] shrink-0"
-          title={theme === 'light' ? 'Switch to Dark Mode (Obsidian)' : 'Switch to Light Mode (Daylight)'}
+          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           aria-label="Toggle Theme"
         >
           {theme === 'light' ? (
-            <Moon size={14} className="text-indigo-600 hover:-rotate-12 transition-transform" />
+            <Moon size={15} className="text-indigo-600" />
           ) : (
-            <Sun size={14} className="text-amber-400 hover:rotate-45 transition-transform" />
+            <Sun size={15} className="text-amber-400" />
           )}
+        </button>
+
+        {/* Settings with Tiny Status Dot for Tier */}
+        <button
+          onClick={onOpenSettings}
+          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          title="Vault Settings & Model Config (Ctrl+,)"
+        >
+          <SettingsIcon size={15} />
+          <span
+            className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
+              tier === 'paid'
+                ? 'bg-amber-400'
+                : tier === 'free'
+                ? 'bg-blue-400'
+                : 'bg-emerald-400'
+            }`}
+          />
         </button>
 
         {/* AI Assistant Sidebar Toggle Button */}
@@ -1360,27 +1235,17 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           <button
             type="button"
             onClick={onToggleAgentPanel}
-            className={`p-1.5 rounded-xl border transition flex items-center justify-center shrink-0 min-h-[34px] min-w-[34px] ${
+            className={`p-1.5 rounded-md transition-colors shrink-0 ${
               showAgentPanel
-                ? 'bg-purple-500/15 border-purple-500/30 text-purple-600 dark:text-purple-300 shadow-sm'
-                : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
+                ? 'text-cyan-400 bg-ide-hover'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
             }`}
-            title={showAgentPanel ? 'Hide AI Copilot' : 'Show AI Copilot'}
-            aria-label="Toggle AI Copilot"
+            title={showAgentPanel ? 'Hide AI Assistant' : 'Show AI Assistant'}
+            aria-label="Toggle AI Assistant"
           >
-            <Bot size={14} />
+            <PanelRight size={16} />
           </button>
         )}
-
-        {/* Settings & Active Tier Badge */}
-        <button
-          onClick={onOpenSettings}
-          className="flex items-center gap-1.5 p-1.5 rounded-xl hover:bg-ide-hover text-ide-muted hover:text-ide-text transition border border-transparent hover:border-ide-border min-h-[34px] shrink-0"
-          title="Open Vault Settings & Model Config (Ctrl+,)"
-        >
-          {renderTierBadge()}
-          <SettingsIcon size={14} className="hover:rotate-45 transition-transform" />
-        </button>
       </div>
     </header>
   );

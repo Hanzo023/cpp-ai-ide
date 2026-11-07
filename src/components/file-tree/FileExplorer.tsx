@@ -243,47 +243,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-ide-border bg-ide-header/50">
-        <div className="flex items-center gap-1.5 overflow-hidden">
-          <Folder size={14} className="text-cyan-500 dark:text-cyan-400 flex-shrink-0" />
-          <span className="font-bold text-[11px] tracking-wider uppercase text-ide-muted truncate">
-            Workspace
-          </span>
-          {/* Storage Badge */}
-          {storageMode === 'bridge' ? (
-            <span
-              className={`flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md border ${
-                bridgeConnected
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-              }`}
-              title={bridgeConnected ? 'Reverse WebSocket Bridge Active' : 'Bridge Disconnected'}
-            >
-              <Radio size={9} className={bridgeConnected ? 'animate-pulse' : ''} />
-              Bridge
-            </span>
-          ) : storageMode === 'local_fs' ? (
-            <span
-              className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/30"
-              title="Native File System Access API Mounted"
-            >
-              <HardDrive size={9} />
-              Local
-            </span>
-          ) : (
-            <span
-              className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.03] text-[#64748b] border border-white/[0.06]"
-              title="Cloud Workspace"
-            >
-              <Cloud size={9} />
-              Cloud
-            </span>
-          )}
-        </div>
+      {/* Header: Clean Zed/Linear Style with 3 Icon Buttons Only */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-ide-border bg-ide-header/60 select-none">
+        <span className="font-semibold text-[11px] tracking-wider uppercase text-ide-muted">
+          Files
+        </span>
 
-        <div className="flex items-center gap-1">
-          {/* New File */}
+        <div className="flex items-center gap-0.5">
+          {/* 1. New File (+) */}
           <button
             onClick={() => {
               if (onOpenNewFileModal) {
@@ -292,71 +259,32 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 setIsCreating(true);
               }
             }}
-            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition"
-            title="Create New File (Select Format)"
+            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+            title="New File (Ctrl+N)"
+            aria-label="New File"
           >
-            <FilePlus size={13} />
+            <Plus size={14} />
           </button>
 
-          {/* Open File(s) (Universal Native/Fallback) */}
+          {/* 2. Open File/Folder (📂) */}
           <button
             onClick={handleOpenFileClick}
-            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
-            title="Open File(s) (Universal Native/Fallback)"
+            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+            title="Open File or Folder (Ctrl+O)"
+            aria-label="Open File or Folder"
           >
-            <FileUp size={13} />
+            <FolderOpen size={14} />
           </button>
 
-          {/* Open Local Folder (Universal Native/Fallback) */}
-          <button
-            onClick={handleOpenFolderClick}
-            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-cyan-300 transition"
-            title="Open Local Folder (Universal Native/Fallback)"
-          >
-            <FolderOpen size={13} />
-          </button>
-
-          {/* Pair Reverse Bridge */}
-          {onOpenBridgeModal && (
-            <button
-              onClick={onOpenBridgeModal}
-              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-emerald-300 transition"
-              title="Pair Reverse WebSocket Local Machine Bridge"
-            >
-              <Radio size={13} />
-            </button>
-          )}
-
-          {/* Download Active File */}
-          <button
-            onClick={onExport}
-            disabled={!activeFileId}
-            className="p-1.5 hover:bg-white/[0.08] rounded-lg text-[#94a3b8] hover:text-white transition disabled:opacity-40"
-            title="Download Active File"
-          >
-            <Download size={13} />
-          </button>
-
-          {/* Clear Workspace (Clean Slate) */}
-          {onClearWorkspace && files.length > 0 && (
-            <button
-              onClick={() => setShowClearModal(true)}
-              className="p-1.5 hover:bg-red-500/10 rounded-lg text-[#94a3b8] hover:text-red-400 transition"
-              title="Clear Workspace (Reset to Clean Slate)"
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
-
-          {/* Minimize / Collapse Sidebar */}
+          {/* 3. Collapse Sidebar («) */}
           {(onMinimize || onClose) && (
             <button
               onClick={onMinimize || onClose}
-              className="p-1.5 hover:bg-white/[0.08] rounded-lg text-cyan-400 hover:text-white transition ml-0.5"
-              title="Collapse File Explorer (Ctrl+B / 100% width)"
-              aria-label="Collapse File Explorer"
+              className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+              title="Collapse Sidebar (Ctrl+B)"
+              aria-label="Collapse Sidebar"
             >
-              <PanelLeftClose size={13} />
+              <PanelLeftClose size={14} />
             </button>
           )}
         </div>
@@ -364,7 +292,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
       {/* New File Input Form */}
       {isCreating && (
-        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-white/[0.08] bg-black/40">
+        <form onSubmit={handleCreateSubmit} className="p-2 border-b border-ide-border bg-ide-surface/60">
           <input
             type="text"
             autoFocus
@@ -372,50 +300,33 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             onBlur={() => setIsCreating(false)}
-            className="w-full bg-[#050811] border border-cyan-500/50 text-white px-2.5 py-1.5 rounded-lg text-xs focus:outline-none font-mono focus:ring-1 focus:ring-cyan-400"
+            className="w-full bg-ide-bg border border-cyan-500/50 text-ide-text px-2.5 py-1.5 rounded-md text-xs focus:outline-none font-mono focus:ring-1 focus:ring-cyan-400"
           />
         </form>
       )}
 
       {/* Files List */}
       <div className="flex-1 overflow-y-auto py-2">
-        <div className="px-3.5 py-1 text-[10px] font-semibold text-[#64748b] uppercase tracking-wider flex items-center justify-between">
+        <div className="px-3.5 py-1 text-[10px] font-semibold text-ide-muted uppercase tracking-wider flex items-center justify-between">
           <span>Source Files ({files.length})</span>
-          {files.length > 0 && <span className="text-[9px] font-mono text-[#475569]">UTF-8</span>}
+          {files.length > 0 && <span className="text-[9px] font-mono text-ide-muted/70">UTF-8</span>}
         </div>
 
         {files.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[#64748b] space-y-3">
-            <p className="text-xs">No files in workspace.</p>
-            <div className="space-y-1.5">
-              <button
-                onClick={() => {
-                  if (onOpenNewFileModal) {
-                    onOpenNewFileModal();
-                  } else {
-                    onCreateFile('main.cpp');
-                  }
-                }}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-medium transition flex items-center justify-center gap-1.5"
-              >
-                <Plus size={12} />
-                + Create New File...
-              </button>
-              <button
-                onClick={handleOpenFileClick}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
-              >
-                <FileUp size={12} />
-                Open File(s)
-              </button>
-              <button
-                onClick={handleOpenFolderClick}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#94a3b8] hover:text-white border border-white/[0.08] text-[11px] transition flex items-center justify-center gap-1.5"
-              >
-                <FolderOpen size={12} />
-                Open Local Folder
-              </button>
-            </div>
+          <div className="px-4 py-8 text-center text-ide-muted space-y-2">
+            <p className="text-xs">No open files</p>
+            <button
+              onClick={() => {
+                if (onOpenNewFileModal) {
+                  onOpenNewFileModal();
+                } else {
+                  onCreateFile('main.cpp');
+                }
+              }}
+              className="text-xs text-cyan-500 hover:text-cyan-400 font-medium hover:underline transition-colors"
+            >
+              + New File
+            </button>
           </div>
         ) : (
           files.map((file) => {
@@ -493,14 +404,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       </div>
 
       {/* Footer Quick Controls */}
-      <div className="p-2 border-t border-white/[0.08] bg-black/20 space-y-1">
+      <div className="p-2 border-t border-ide-border bg-ide-header/40">
         <button
           onClick={onOpenBridgeModal}
-          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] text-[11px] text-[#94a3b8] hover:text-white transition flex items-center justify-between group"
+          className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-ide-hover text-[11px] text-ide-muted hover:text-ide-text transition-colors flex items-center justify-between group"
         >
           <span className="flex items-center gap-1.5">
             <Radio size={12} className={bridgeConnected ? 'text-emerald-400' : 'text-cyan-400'} />
-            {bridgeConnected ? 'Local Bridge Paired' : 'Pair Local PC'}
+            <span>{bridgeConnected ? 'Local Bridge Paired' : 'Pair Local PC'}</span>
           </span>
           {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
         </button>

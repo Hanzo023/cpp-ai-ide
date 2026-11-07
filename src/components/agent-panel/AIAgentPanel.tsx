@@ -26,6 +26,8 @@ import {
   Shield,
   Layers,
   PanelRightClose,
+  Trash2,
+  Minus,
 } from 'lucide-react';
 import {
   CompilerDiagnostic,
@@ -73,6 +75,7 @@ interface AIAgentPanelProps {
   onTriggerGrammarCheck?: () => void;
   grammarResult?: GrammarCheckResult | null;
   isGrammarChecking?: boolean;
+  onClearChat?: () => void;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -107,6 +110,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   onTriggerGrammarCheck,
   grammarResult,
   isGrammarChecking = false,
+  onClearChat,
 }) => {
   const [internalTab, setInternalTab] = useState<'chat' | 'doctor' | 'grammar'>('chat');
   const activeTab = externalTab || internalTab;
@@ -226,7 +230,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   };
 
-  // Screen Capture (getDisplayMedia)
+  // Screen Capture (getDisplayMedia) - Optimized to prevent recursive picker overlay capture
   const handleCaptureScreen = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       alert('Screen capture API is not available on this browser.');
@@ -235,21 +239,74 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
     try {
       setIsScreenCapturing(true);
+      // Request current tab with priority to avoid infinite desktop mirrors
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' } as any,
-      });
+        video: {
+          displaySurface: 'browser',
+          frameRate: { ideal: 30 },
+        } as any,
+        audio: false,
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include',
+        systemAudio: 'exclude',
+        surfaceSwitching: 'include',
+      } as any);
 
-      const video = document.createElement('video');
-      video.srcObject = stream;
-      await video.play();
+      // Crucial: Wait 350ms for the browser's window selection dialog overlay to completely dismiss
+      await new Promise((resolve) => setTimeout(resolve, 350));
 
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 720;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/png');
+      const track = stream.getVideoTracks()[0];
+      if (!track) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      let dataUrl = '';
+
+      // Try modern ImageCapture API first (direct GPU compositor snapshot)
+      if (typeof (window as any).ImageCapture === 'function') {
+        try {
+          const imageCapture = new (window as any).ImageCapture(track);
+          const bitmap = await imageCapture.grabFrame();
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0);
+            dataUrl = canvas.toDataURL('image/png', 0.95);
+          }
+        } catch {
+          // Fall back to video element decoding
+        }
+      }
+
+      // Fallback: render from video element with dimensions check
+      if (!dataUrl) {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = stream;
+        await video.play();
+
+        if (video.videoWidth === 0) {
+          await new Promise<void>((resolve) => {
+            video.onloadeddata = () => resolve();
+            setTimeout(resolve, 400);
+          });
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 1280;
+        canvas.height = video.videoHeight || 720;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          dataUrl = canvas.toDataURL('image/png', 0.95);
+        }
+      }
+
+      if (dataUrl) {
         setAttachments((prev) => [
           ...prev,
           {
@@ -830,31 +887,33 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       onPaste={handlePaste}
       className="flex flex-col h-full bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
     >
-      {/* 1. TOP HEADER: 2-Tab Segmented Toggle + Compact Utility Cluster */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
-        {/* Left: 3-Tab Segmented Pill */}
-        <div className="flex items-center p-0.5 rounded-xl bg-ide-bg/80 border border-ide-border text-[11px] overflow-x-auto max-w-full">
+      {/* 1. TOP HEADER: Single Unified Header Row */}
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
+        {/* Left: Clean 3-Tab Segmented Pill Switcher */}
+        <div className="flex items-center p-0.5 rounded-lg bg-ide-bg border border-ide-border text-[11px]">
           <button
+            type="button"
             onClick={() => setActiveTab('chat')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'chat'
-                ? 'bg-purple-600/30 text-purple-700 dark:text-purple-200 border border-purple-400/40 shadow-sm'
+                ? 'bg-ide-surface text-ide-text font-semibold shadow-xs'
                 : 'text-ide-muted hover:text-ide-text'
             }`}
           >
-            <MessageSquare size={13} className="text-purple-400" />
-            <span>AI Copilot</span>
+            <span>💬</span>
+            <span>Copilot</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('doctor')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'doctor'
-                ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
-                : 'text-[#94a3b8] hover:text-white'
+                ? 'bg-ide-surface text-cyan-400 font-semibold shadow-xs'
+                : 'text-ide-muted hover:text-ide-text'
             }`}
           >
-            <Sparkles size={13} className="text-cyan-400" />
+            <span>🩺</span>
             <span>Code Doctor</span>
             {totalIssues > 0 && (
               <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
@@ -864,15 +923,16 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('grammar')}
-            className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition shrink-0 ${
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'grammar'
-                ? 'bg-amber-500/25 text-amber-600 dark:text-amber-200 border border-amber-400/40 shadow-sm'
-                : 'text-[#94a3b8] hover:text-white'
+                ? 'bg-ide-surface text-amber-400 font-semibold shadow-xs'
+                : 'text-ide-muted hover:text-ide-text'
             }`}
             title="Grammar Checker 💀: Scan code for cursed variable names, typos & broken English"
           >
-            <span className="text-xs">💀</span>
+            <span>💀</span>
             <span>Grammar</span>
             {grammarResult && grammarResult.items.length > 0 && (
               <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
@@ -882,66 +942,33 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           </button>
         </div>
 
-        {/* Right: Compact Icon Button Cluster (Never overflows) */}
-        <div className="flex items-center gap-1">
-          {/* Live Voice Toggle */}
+        {/* Right: ONLY 2 Icon Buttons: Clear Chat (🗑️) and Minimize Panel (➖) */}
+        <div className="flex items-center gap-0.5">
+          {/* Clear Chat */}
           <button
-            onClick={onToggleLiveVoice}
-            title={isLiveVoiceActive ? 'Disconnect Gemini Live Voice' : 'Start Gemini Live Voice Session'}
-            className={`p-1.5 rounded-lg transition ${
-              isLiveVoiceActive
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
-                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
-            }`}
+            type="button"
+            onClick={() => {
+              if (onClearChat) {
+                onClearChat();
+              }
+            }}
+            title="Clear Chat"
+            className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors"
+            aria-label="Clear Chat"
           >
-            <Radio size={14} className={isLiveVoiceActive ? 'text-cyan-400 animate-pulse' : ''} />
-          </button>
-
-          {/* Screen Share */}
-          <button
-            onClick={handleCaptureScreen}
-            disabled={isScreenCapturing}
-            title="Capture Screenshot for AI Analysis"
-            className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition disabled:opacity-50"
-          >
-            <ScreenShare size={14} />
-          </button>
-
-          {/* Remote Control Toggle */}
-          <button
-            onClick={isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl}
-            title={
-              isRemoteControlGranted
-                ? 'Agent Remote Takeover Granted (Click to Revoke)'
-                : 'Grant AI Autonomous Remote Control'
-            }
-            className={`p-1.5 rounded-lg transition ${
-              isRemoteControlGranted
-                ? 'bg-purple-600/30 text-purple-300 border border-purple-400/50 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
-                : 'hover:bg-white/[0.08] text-[#94a3b8] hover:text-white'
-            }`}
-          >
-            <Bot size={14} className={isRemoteControlGranted ? 'text-purple-400 animate-pulse' : ''} />
-          </button>
-
-          {/* Settings / Vault */}
-          <button
-            onClick={onOpenSettings}
-            title="AI Provider Vault & Settings (AES-256)"
-            className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#94a3b8] hover:text-white transition"
-          >
-            <SettingsIcon size={14} />
+            <Trash2 size={14} />
           </button>
 
           {/* Minimize / Collapse Panel */}
           {(onMinimize || onClose) && (
             <button
+              type="button"
               onClick={onMinimize || onClose}
-              title="Collapse AI Copilot Panel (100% width to editor)"
-              className="p-1.5 rounded-lg hover:bg-white/[0.08] text-purple-400 hover:text-white transition ml-0.5"
-              aria-label="Collapse AI Copilot"
+              title="Minimize Panel"
+              className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors"
+              aria-label="Minimize Panel"
             >
-              <PanelRightClose size={14} />
+              <Minus size={14} />
             </button>
           )}
         </div>
@@ -949,11 +976,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       {/* Live Voice Active Banner */}
       {isLiveVoiceActive && (
-        <div className="px-3.5 py-2 bg-gradient-to-r from-cyan-950/70 to-purple-950/70 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md flex-shrink-0">
+        <div className="px-3 py-1.5 bg-gradient-to-r from-cyan-950/70 to-purple-950/70 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md flex-shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
             <span className="text-[11px] font-bold text-white tracking-wide">
-              Gemini Live Voice Session Active
+              Gemini Live Voice Active
             </span>
           </div>
           <button
@@ -965,50 +992,18 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         </div>
       )}
 
-      {/* Sub-Header Context Bar with Active Model & Tier Selector Pill */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-black/40 border-b border-white/[0.04] text-[10px] text-[#94a3b8] flex-shrink-0 gap-1.5">
+      {/* Single Compact Context Bar */}
+      <div className="text-[11px] text-ide-muted flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-surface/40 flex-shrink-0">
         <div className="flex items-center gap-1.5 truncate">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-          <span className="truncate">File: <strong className="text-white font-mono">{activeFileName}</strong></span>
+          <span>📄</span>
+          <span className="truncate font-mono text-ide-text">
+            {activeFileName || 'No file open'}
+          </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Quick Tier Pill */}
-          <button
-            onClick={() => {
-              if (onUpdateTier) {
-                const tiers: UserAITier[] = ['auto', 'ai-pro-trial', 'free', 'paid'];
-                const currentIdx = tiers.indexOf(settings.selectedTier || 'auto');
-                const nextTier = tiers[(currentIdx + 1) % tiers.length];
-                onUpdateTier(nextTier);
-              } else {
-                onOpenSettings();
-              }
-            }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 font-mono transition text-[9px]"
-            title="Click to cycle Tier profile (Auto-Detect, Google AI Pro Trial, Free, Paid)"
-          >
-            <Shield size={9} className="text-indigo-400" />
-            <span>
-              {settings.selectedTier === 'paid'
-                ? 'Paid Tier'
-                : settings.selectedTier === 'free'
-                ? 'Free Tier'
-                : settings.selectedTier === 'ai-pro-trial'
-                ? 'Google AI Pro (Trial)'
-                : 'Auto (Pro Trial)'}
-            </span>
-          </button>
-
-          {/* Active Model Pill */}
-          <button
-            onClick={onOpenSettings}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 font-mono transition text-[9px]"
-            title="Click to view AI models and fallback status in Settings"
-          >
-            <Zap size={9} className="text-amber-400" />
-            <span>{settings.model || 'gemini-3.5-flash-lite'}</span>
-          </button>
+        <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-ide-muted">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+          <span>⚡ {settings.model || 'gemini-3.5-flash-lite'} · {settings.selectedTier === 'paid' ? 'Paid' : settings.selectedTier === 'free' ? 'Free' : 'Pro Trial'}</span>
         </div>
       </div>
 

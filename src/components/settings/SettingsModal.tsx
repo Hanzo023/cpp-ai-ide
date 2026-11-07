@@ -23,6 +23,7 @@ import {
   Sun,
   Moon,
   Palette,
+  FastForward,
 } from 'lucide-react';
 import { AgentSettings, LLMProvider, UserAITier } from '../../types';
 import {
@@ -197,6 +198,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [debounceMs, setDebounceMs] = useState<number>(settings.debounceMs || 600);
   const [bubbleSoundEnabled, setBubbleSoundEnabledState] = useState<boolean>(getBubbleSoundEnabled);
+  const [autoSkipIntro, setAutoSkipIntro] = useState<boolean>(() => {
+    if (typeof settings.autoSkipIntro === 'boolean') return settings.autoSkipIntro;
+    try {
+      return localStorage.getItem('cpp_ide_auto_skip_intro') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [currentTheme, setCurrentTheme] = useState<StudioTheme>(getStoredTheme);
 
@@ -339,6 +348,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // Save bubble sound effect preference
     setBubbleSoundEnabled(bubbleSoundEnabled);
 
+    try {
+      localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(autoSkipIntro));
+      window.dispatchEvent(
+        new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: autoSkipIntro })
+      );
+    } catch {}
+
     onSaveSettings({
       provider,
       model,
@@ -349,6 +365,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       watchMode,
       debounceMs,
       remoteControlEnabled,
+      autoSkipIntro,
     });
 
     setIsSaved(true);
@@ -767,6 +784,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="sr-only peer"
               />
               <div className="w-10 h-5 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
+            </label>
+          </div>
+
+          {/* Auto-Skip Intro & Mini-Game Toggle */}
+          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
+                <FastForward size={17} />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-ide-text">Auto-Skip Intro Mini-Game</div>
+                <div className="text-[11px] text-ide-muted">
+                  Bypass 3D Perspective Tunnel &amp; diagnostics preflight directly into workspace
+                </div>
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoSkipIntro}
+                onChange={(e) => {
+                  setAutoSkipIntro(e.target.checked);
+                  try {
+                    localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(e.target.checked));
+                    window.dispatchEvent(
+                      new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: e.target.checked })
+                    );
+                  } catch {}
+                }}
+                className="sr-only peer"
+              />
+              <div className="w-10 h-5 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
             </label>
           </div>
 
