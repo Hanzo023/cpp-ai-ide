@@ -28,6 +28,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "framer-motion": "^14.10.1",
     "lucide-react": "^1.66.0",
     "monaco-editor": "^0.52.2",
     "postcss": "^8.5.3",
