@@ -43,7 +43,7 @@ import {
   PseudocodeDialectId,
   GrammarCheckResult,
 } from '../../types';
-import { redactSecrets } from '../../utils/cryptoVault';
+import { redactSecrets, loadVaultConfig, getNextApiKey, decryptSecret } from '../../utils/cryptoVault';
 import { detectCodeLanguage, getLanguageDefinition } from '../../config/languages';
 
 interface AIAgentPanelProps {
@@ -136,6 +136,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recordingDuration, setRecordingDuration] = useState(0);
   const [interimSpeech, setInterimSpeech] = useState('');
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
@@ -144,7 +145,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<any>(null);
-  const isManuallyStoppingRef = useRef(false);
+  const isHoldModeRef = useRef(false);
+  const holdTimeoutRef = useRef<any>(null);
+  const timerIntervalRef = useRef<any>(null);
+  const accumulatedTranscriptRef = useRef('');
   const isRecordingRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -168,69 +172,390 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   }, [inputMessage]);
 
-  // Web Speech API for voice-to-text dictation
-  const toggleSpeechRecognition = () => {
-    if (isRecording) {
-      recognitionRef.current?.stop();
-      setIsRecording(false);
-      setInterimSpeech('');
-      return;
+  const cleanupRecordingStream = useCallback(() => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
     }
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      } catch {}
+      mediaStreamRef.current = null;
+    }
+    if (mediaRecorderRef.current) {
+      try {
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      mediaRecorderRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort?.();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    setRecordingDuration(0);
+  }, []);
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  useEffect(() => {
+    return () => {
+      cleanupRecordingStream();
+    };
+  }, [cleanupRecordingStream]);
 
-    if (!SpeechRecognition) {
-      toast.error('Speech Recognition is not supported in this browser. Please type your message.');
+  // Voice recording: Supports both Click-to-Toggle and Push-to-Talk (Hold)
+  const startVoiceRecording = async () => {
+    if (isRecordingRef.current) return;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast.error('Audio recording is not supported in this browser environment.');
       return;
     }
 
     try {
-      const recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
 
-      recognition.onstart = () => {
-        setIsRecording(true);
-      };
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      accumulatedTranscriptRef.current = '';
+      setInterimSpeech('');
+      setRecordingDuration(0);
+      isRecordingRef.current = true;
+      setIsRecording(true);
 
-      recognition.onresult = (event: any) => {
-        let interim = '';
-        let final = '';
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = setInterval(() => {
+        setRecordingDuration((prev) => prev + 1);
+      }, 1000);
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            final += event.results[i][0].transcript;
-          } else {
-            interim += event.results[i][0].transcript;
+      // Standard MediaRecorder (works in Brave, Chrome, Safari, Firefox, Edge)
+      let chosenMime = '';
+      if (typeof MediaRecorder !== 'undefined') {
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) chosenMime = 'audio/webm;codecs=opus';
+        else if (MediaRecorder.isTypeSupported('audio/webm')) chosenMime = 'audio/webm';
+        else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) chosenMime = 'audio/ogg;codecs=opus';
+        else if (MediaRecorder.isTypeSupported('audio/mp4')) chosenMime = 'audio/mp4';
+
+        try {
+          const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+          recorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) {
+              audioChunksRef.current.push(e.data);
+            }
+          };
+          recorder.start(100);
+          mediaRecorderRef.current = recorder;
+        } catch (recorderErr) {
+          console.warn('MediaRecorder init warning:', recorderErr);
+        }
+      }
+
+      // Parallel Web Speech API for real-time live preview (when supported and unblocked)
+      const SpeechRecognition =
+        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+      if (SpeechRecognition) {
+        try {
+          const recognition = new SpeechRecognition();
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          recognition.lang = 'en-US';
+
+          recognition.onresult = (event: any) => {
+            let interim = '';
+            let final = '';
+
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+              if (event.results[i].isFinal) {
+                final += event.results[i][0].transcript;
+              } else {
+                interim += event.results[i][0].transcript;
+              }
+            }
+
+            if (final) {
+              accumulatedTranscriptRef.current +=
+                (accumulatedTranscriptRef.current ? ' ' : '') + final.trim();
+              setInterimSpeech(accumulatedTranscriptRef.current);
+            } else if (interim) {
+              setInterimSpeech(
+                (accumulatedTranscriptRef.current ? accumulatedTranscriptRef.current + ' ' : '') + interim
+              );
+            }
+          };
+
+          // NEVER abort on SpeechRecognition error: In Brave or without Google Speech, MediaRecorder continues smoothly
+          recognition.onerror = (e: any) => {
+            console.warn('SpeechRecognition notification (MediaRecorder captures audio):', e?.error || e);
+          };
+
+          recognition.onend = () => {
+            // Keep recording active until user explicitly stops
+          };
+
+          recognitionRef.current = recognition;
+          try {
+            recognition.start();
+          } catch (recStartErr) {
+            console.warn('SpeechRecognition.start() failed:', recStartErr);
           }
+        } catch (speechErr) {
+          console.warn('Web Speech API unavailable (MediaRecorder will handle dictation):', speechErr);
         }
-
-        if (final) {
-          setInputMessage((prev) => (prev ? `${prev} ${final}` : final));
-          setInterimSpeech('');
-        } else {
-          setInterimSpeech(interim);
-        }
-      };
-
-      recognition.onerror = () => {
-        setIsRecording(false);
-        setInterimSpeech('');
-      };
-
-      recognition.onend = () => {
-        setIsRecording(false);
-        setInterimSpeech('');
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch (err) {
-      console.warn('SpeechRecognition failed:', err);
-      setIsRecording(false);
+      }
+    } catch (err: any) {
+      console.error('Microphone error:', err);
+      cleanupRecordingStream();
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        toast.error('Microphone permission was denied. Please allow microphone access in your browser address bar.');
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        toast.error('No microphone found on your device.');
+      } else {
+        toast.error(`Unable to access microphone: ${err.message || 'Please check mic permissions'}`);
+      }
     }
+  };
+
+  const stopVoiceRecording = async (shouldCancel: boolean = false) => {
+    if (!isRecordingRef.current) return;
+    isRecordingRef.current = false;
+    setIsRecording(false);
+
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.requestData();
+        recorder.stop();
+      } catch {}
+    }
+
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      } catch {}
+      mediaStreamRef.current = null;
+    }
+
+    if (shouldCancel) {
+      setInterimSpeech('');
+      audioChunksRef.current = [];
+      accumulatedTranscriptRef.current = '';
+      setRecordingDuration(0);
+      toast.info('Voice recording cancelled');
+      return;
+    }
+
+    const liveTranscript = (accumulatedTranscriptRef.current || interimSpeech).trim();
+    if (liveTranscript) {
+      setInputMessage((prev) => (prev ? `${prev} ${liveTranscript}` : liveTranscript));
+      setInterimSpeech('');
+      audioChunksRef.current = [];
+      setRecordingDuration(0);
+      playBubblePop();
+      toast.success('🎙️ Spoken prompt transcribed!');
+      return;
+    }
+
+    const chunks = [...audioChunksRef.current];
+    audioChunksRef.current = [];
+    setRecordingDuration(0);
+
+    if (chunks.length > 0) {
+      const mimeType = recorder?.mimeType || 'audio/webm';
+      const audioBlob = new Blob(chunks, { type: mimeType });
+
+      if (audioBlob.size > 800) {
+        setIsTranscribing(true);
+        toast.loading('✨ Transcribing voice with Gemini AI...', { id: 'transcribe-status' });
+
+        try {
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            try {
+              const base64Audio = reader.result as string;
+
+              let apiKey = settings.apiKey || '';
+              let customEndpoint = settings.customEndpoint || '';
+              try {
+                const vault = await loadVaultConfig();
+                if (vault && vault.apiKeys && vault.apiKeys.length > 0) {
+                  const rotated = getNextApiKey(vault.apiKeys);
+                  apiKey = rotated.key;
+                  customEndpoint = vault.customEndpoint || customEndpoint;
+                } else {
+                  const encKey = localStorage.getItem(`cpp_studio_key_${settings.provider}`);
+                  if (encKey) apiKey = await decryptSecret(encKey);
+                  const encEp = localStorage.getItem(`cpp_studio_endpoint_${settings.provider}`);
+                  if (encEp) customEndpoint = await decryptSecret(encEp);
+                }
+              } catch (vaultErr) {
+                console.warn('Vault credentials error for transcription:', vaultErr);
+              }
+
+              const res = await fetch('/api/agent/transcribe', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-ai-provider': settings.provider,
+                  'x-ai-api-key': apiKey,
+                  'x-ai-endpoint': customEndpoint || '',
+                  'x-user-api-key': apiKey,
+                  'x-user-endpoint': customEndpoint || '',
+                },
+                body: JSON.stringify({
+                  audioData: base64Audio,
+                  mimeType: audioBlob.type || 'audio/webm',
+                  settings: {
+                    ...settings,
+                    apiKey,
+                    customEndpoint,
+                  },
+                }),
+              });
+
+              const data = await res.json();
+              toast.dismiss('transcribe-status');
+
+              if (data.transcript && data.transcript.trim()) {
+                const text = data.transcript.trim();
+                setInputMessage((prev) => (prev ? `${prev} ${text}` : text));
+                playBubblePop();
+                toast.success('🎙️ Spoken prompt transcribed via Gemini!');
+              } else if (data.error) {
+                toast.error(data.error);
+              } else {
+                toast.info('No words detected. Please speak clearly and try again.');
+              }
+            } catch (postErr: any) {
+              toast.dismiss('transcribe-status');
+              console.error('Audio transcription request failed:', postErr);
+              toast.error('Voice transcription request failed. Check network connection.');
+            } finally {
+              setIsTranscribing(false);
+              setInterimSpeech('');
+            }
+          };
+          reader.readAsDataURL(audioBlob);
+        } catch (blobErr) {
+          toast.dismiss('transcribe-status');
+          setIsTranscribing(false);
+          setInterimSpeech('');
+          console.error('Failed to read audio blob:', blobErr);
+        }
+      } else {
+        toast.info('Recording was too short. Speak and hold or click the mic.');
+        setInterimSpeech('');
+      }
+    } else {
+      setInterimSpeech('');
+    }
+  };
+
+  // Mouse & Touch interaction handlers for Click-to-Toggle and Push-to-Talk
+  const handleMicMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+
+    if (isRecordingRef.current) {
+      stopVoiceRecording(false);
+      return;
+    }
+
+    isHoldModeRef.current = false;
+    if (holdTimeoutRef.current) clearTimeout(holdTimeoutRef.current);
+
+    holdTimeoutRef.current = setTimeout(() => {
+      isHoldModeRef.current = true;
+    }, 280);
+
+    startVoiceRecording();
+  };
+
+  const handleMicMouseUp = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+
+    if (isHoldModeRef.current) {
+      isHoldModeRef.current = false;
+      stopVoiceRecording(false);
+    }
+  };
+
+  const handleMicMouseLeave = () => {
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+    if (isHoldModeRef.current) {
+      isHoldModeRef.current = false;
+      stopVoiceRecording(false);
+    }
+  };
+
+  const handleMicTouchStart = () => {
+    if (isRecordingRef.current) {
+      stopVoiceRecording(false);
+      return;
+    }
+
+    isHoldModeRef.current = false;
+    if (holdTimeoutRef.current) clearTimeout(holdTimeoutRef.current);
+
+    holdTimeoutRef.current = setTimeout(() => {
+      isHoldModeRef.current = true;
+    }, 280);
+
+    startVoiceRecording();
+  };
+
+  const handleMicTouchEnd = () => {
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+
+    if (isHoldModeRef.current) {
+      isHoldModeRef.current = false;
+      stopVoiceRecording(false);
+    }
+  };
+
+  const handleMicClick = (e: React.MouseEvent) => {
+    e.preventDefault();
   };
 
   // Screen Capture (getDisplayMedia) - Guaranteed clean snapshot without browser picker overlay
@@ -401,9 +726,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     setInputMessage('');
     setAttachments([]);
     setInterimSpeech('');
-    if (isRecording) {
-      recognitionRef.current?.stop();
-      setIsRecording(false);
+    if (isRecordingRef.current) {
+      stopVoiceRecording(true);
     }
   };
 
@@ -1190,11 +1514,46 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               </div>
             )}
 
-            {/* Interim Speech Preview */}
-            {interimSpeech && (
-              <div className="px-2.5 py-1 bg-cyan-950/40 border border-cyan-500/30 rounded-lg text-[11px] text-cyan-200 italic flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-                <span>Transcribing: "{interimSpeech}"</span>
+            {/* Live Recording / Dictation Indicator */}
+            {isRecording && (
+              <div className="px-3 py-1.5 bg-red-950/60 border border-red-500/40 rounded-xl text-[11px] text-red-200 flex items-center justify-between gap-2 shadow-lg backdrop-blur-md">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                  </span>
+                  <span className="font-mono font-medium text-red-300 shrink-0">
+                    REC {Math.floor(recordingDuration / 60)}:{String(recordingDuration % 60).padStart(2, '0')}
+                  </span>
+                  {interimSpeech ? (
+                    <span className="text-white/80 italic truncate">"{interimSpeech}"</span>
+                  ) : (
+                    <span className="text-red-200/70 text-[10px] hidden xs:inline truncate">
+                      Listening... Click mic or release to stop
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10px] text-red-300/60 hidden sm:inline">
+                    Click mic or release
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(true)}
+                    className="text-red-300 hover:text-white hover:bg-red-500/30 rounded px-1.5 py-0.5 text-[10px] font-sans transition"
+                    title="Cancel recording"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Transcribing Indicator */}
+            {isTranscribing && (
+              <div className="px-3 py-1.5 bg-blue-950/60 border border-blue-500/40 rounded-xl text-[11px] text-blue-200 flex items-center gap-2 shadow-lg backdrop-blur-md animate-pulse">
+                <Sparkles size={13} className="text-blue-400 animate-spin" />
+                <span className="font-mono">Transcribing audio with Gemini AI...</span>
               </div>
             )}
 
@@ -1250,18 +1609,38 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     <ScreenShare size={14} />
                   </button>
 
-                  {/* Voice dictation */}
+                  {/* Voice dictation: supports both Click-to-Toggle and Hold-to-Talk */}
                   <button
                     type="button"
-                    onClick={toggleSpeechRecognition}
-                    title={isRecording ? 'Stop Recording' : 'Speak to Transcribe into Prompt'}
-                    className={`p-1.5 rounded-lg transition ${
-                      isRecording
-                        ? 'text-red-400 bg-red-500/20 animate-pulse border border-red-500/40'
+                    onMouseDown={handleMicMouseDown}
+                    onMouseUp={handleMicMouseUp}
+                    onMouseLeave={handleMicMouseLeave}
+                    onTouchStart={handleMicTouchStart}
+                    onTouchEnd={handleMicTouchEnd}
+                    onClick={handleMicClick}
+                    disabled={isTranscribing}
+                    title={
+                      isTranscribing
+                        ? 'Transcribing audio with Gemini...'
+                        : isRecording
+                        ? 'Click or release to stop and transcribe'
+                        : 'Click or hold to speak (Dictate prompt)'
+                    }
+                    className={`p-1.5 rounded-lg transition relative ${
+                      isTranscribing
+                        ? 'text-blue-400 bg-blue-500/20 animate-spin border border-blue-500/40'
+                        : isRecording
+                        ? 'text-red-400 bg-red-500/20 animate-pulse border border-red-500/50 shadow-[0_0_12px_rgba(239,68,68,0.4)]'
                         : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.08]'
                     }`}
                   >
-                    {isRecording ? <MicOff size={14} /> : <Mic size={14} />}
+                    {isTranscribing ? (
+                      <Sparkles size={14} className="animate-spin" />
+                    ) : isRecording ? (
+                      <MicOff size={14} />
+                    ) : (
+                      <Mic size={14} />
+                    )}
                   </button>
 
                   {/* Grant remote control toggle */}

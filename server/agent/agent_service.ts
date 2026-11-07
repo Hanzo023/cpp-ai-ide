@@ -843,7 +843,7 @@ ${userMessage ? `User Comment / Phrasing:\n"${userMessage.slice(0, 500)}"` : ''}
   }
 
   /**
-   * Transcribe recorded audio prompt using Gemini Audio Understanding
+   * Transcribe recorded audio prompt using Gemini Multimodal Audio Understanding
    */
   public async transcribeAudio(
     audioBase64: string,
@@ -853,37 +853,57 @@ ${userMessage ? `User Comment / Phrasing:\n"${userMessage.slice(0, 500)}"` : ''}
     const provider = settings?.provider || 'gemini';
     const apiKey = settings?.apiKey;
 
-    if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
-      const client = apiKey
-        ? new GoogleGenerativeAI(apiKey)
-        : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    // Clean MIME type: Strip codec parameters (e.g. 'audio/webm;codecs=opus' -> 'audio/webm')
+    const rawMime = (mimeType || 'audio/webm').split(';')[0].trim();
+    const cleanMime = rawMime || 'audio/webm';
+    const rawBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
 
-      const candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-1.5-flash'];
-      const rawBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
+    if (!rawBase64) return '';
 
-      for (const modelName of candidateModels) {
-        try {
-          const model = client.getGenerativeModel({ model: modelName });
-          const result = await model.generateContent([
-            {
-              inlineData: {
-                data: rawBase64,
-                mimeType: mimeType || 'audio/webm',
-              },
-            },
-            {
-              text: 'Transcribe the spoken audio into clean English or multilingual text. Output ONLY the exact transcription without any greetings, markdown formatting, or conversational commentary.',
-            },
-          ]);
-          const text = result.response.text();
-          if (text && text.trim()) {
-            return text.trim();
+    // 1. Primary: Gemini Multimodal Audio
+    if (this.geminiClient || apiKey || process.env.GEMINI_API_KEY) {
+      try {
+        const client = (apiKey && !apiKey.startsWith('sk-'))
+          ? new GoogleGenerativeAI(apiKey)
+          : this.geminiClient || (process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null);
+
+        if (client) {
+          const candidateModels = [
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
+            'gemini-1.5-flash',
+            'gemini-3.8-flash',
+            'gemini-3.5-flash-lite',
+          ];
+
+          for (const modelName of candidateModels) {
+            try {
+              const model = client.getGenerativeModel({ model: modelName });
+              const result = await model.generateContent([
+                {
+                  inlineData: {
+                    data: rawBase64,
+                    mimeType: cleanMime,
+                  },
+                },
+                {
+                  text: 'Transcribe the spoken audio into clean English or multilingual text. Output ONLY the exact transcription without any greetings, markdown formatting, or conversational commentary.',
+                },
+              ]);
+              const text = result.response.text();
+              if (text && text.trim()) {
+                return text.trim();
+              }
+            } catch (err: any) {
+              console.warn(`[Transcribe] Attempt with ${modelName} failed:`, err.message);
+            }
           }
-        } catch (err: any) {
-          console.warn(`[Transcribe] Attempt with ${modelName} failed:`, err.message);
         }
+      } catch (geminiErr: any) {
+        console.warn('[Transcribe] Gemini client initialization error:', geminiErr.message);
       }
     }
+
     return '';
   }
 }

@@ -445,11 +445,25 @@ app.post('/api/agent/validate-models', async (req, res) => {
 // Audio Voice Dictation Transcription Endpoint (Gemini Multimodal Audio)
 app.post('/api/agent/transcribe', async (req, res) => {
   try {
-    const { audioData, mimeType = 'audio/webm', settings } = req.body;
+    const { audioData, mimeType = 'audio/webm', settings = {} } = req.body;
     if (!audioData) {
       return res.status(400).json({ error: 'audioData is required' });
     }
-    const transcript = await agentService.transcribeAudio(audioData, mimeType, settings);
+
+    const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
+    const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
+    const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
+    const headerTierOverride = req.headers['x-user-tier-override'] as any;
+
+    const mergedSettings = {
+      ...settings,
+      provider: headerProvider || settings.provider || 'gemini',
+      apiKey: headerApiKey || settings.apiKey,
+      customEndpoint: headerEndpoint || settings.customEndpoint,
+      selectedTier: headerTierOverride || settings.selectedTier,
+    };
+
+    const transcript = await agentService.transcribeAudio(audioData, mimeType, mergedSettings);
     res.json({ transcript });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Transcription failed' });
