@@ -199,6 +199,12 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
       });
 
       setAllPassed(true);
+      // Auto-enter studio/tunnel after 800ms once all checks pass cleanly
+      setTimeout(() => {
+        if (!isCancelled) {
+          onComplete();
+        }
+      }, 800);
     };
 
     runChecks();
@@ -206,23 +212,23 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [onComplete]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060911] text-[#e2e8f0] p-3 sm:p-4 overflow-y-auto select-none">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060911] text-[#e2e8f0] p-3 sm:p-6 overflow-y-auto select-none">
       {/* Dynamic Background Refractive Glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-gradient-to-tr from-cyan-500/10 via-purple-600/15 to-blue-500/10 blur-[120px] pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-[400px] h-[400px] rounded-full bg-blue-600/10 blur-[100px] pointer-events-none" />
 
       {/* Main Liquid Glass Diagnostic Container */}
-      <div className="relative max-w-lg w-full max-h-[94dvh] overflow-y-auto custom-scrollbar liquid-glass rounded-3xl p-5 sm:p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl">
+      <div className="relative max-w-lg w-full max-h-[94dvh] overflow-y-auto custom-scrollbar liquid-glass rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl my-auto">
         {/* Refractive Liquid WebGL2 Glass C++ / AI Logo Reveal */}
-        <div className="flex flex-col items-center text-center mb-5 sm:mb-6">
-          <div className="relative w-28 h-28 sm:w-36 sm:h-36 mb-2 flex items-center justify-center rounded-3xl overflow-hidden shadow-2xl border border-white/10 shrink-0">
-            <GlassReveal21st tileSize={140} logoScale={0.7} className="w-full h-full" />
+        <div className="flex flex-col items-center text-center mb-4 sm:mb-6">
+          <div className="relative w-24 h-24 sm:w-32 sm:h-32 mb-2 flex items-center justify-center rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10 shrink-0">
+            <GlassReveal21st tileSize={128} logoScale={0.7} className="w-full h-full" />
           </div>
 
-          <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
             Introspective C++ Studio
             <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
               Liquid WebGL2
@@ -234,12 +240,12 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
         </div>
 
         {/* Step List */}
-        <div className="space-y-3 mb-6">
+        <div className="space-y-2.5 sm:space-y-3 mb-5 sm:mb-6">
           {steps.map((step) => {
             return (
               <div
                 key={step.id}
-                className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] transition-all duration-200"
+                className="flex items-start gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] transition-all duration-200"
               >
                 <div className="mt-0.5 flex-shrink-0">
                   {step.status === 'success' && (
@@ -285,35 +291,27 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
         </div>
 
         {/* Action Button */}
-        <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
-          <div className="flex items-center gap-2 text-xs text-[#94a3b8]">
+        <div className="flex items-center justify-between pt-3 border-t border-white/[0.08] gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-[#94a3b8] shrink-0">
             <Sparkles size={13} className="text-purple-400" />
-            <span>NBLMimic Architecture</span>
+            <span className="hidden xs:inline sm:inline">NBLMimic Architecture</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                try {
-                  localStorage.setItem('cpp_ide_auto_skip_intro', 'true');
-                  window.dispatchEvent(
-                    new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
-                  );
-                } catch {}
-                onComplete();
-              }}
-              className="text-xs text-[#94a3b8] hover:text-cyan-300 px-3 py-1.5 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
-              title="Skip intro & preflight checks and jump straight to the IDE now and on future reloads"
+              onClick={onComplete}
+              className="text-xs text-[#94a3b8] hover:text-cyan-300 px-2.5 sm:px-3 py-1.5 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
+              title="Skip remaining preflight wait and proceed directly"
             >
-              Skip &amp; Remember
+              Skip Checks
             </button>
 
             <button
               type="button"
               onClick={onComplete}
               disabled={!allPassed}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs transition-all duration-300 ${
+              className={`flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-medium text-xs transition-all duration-300 ${
                 allPassed
                   ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg shadow-purple-900/30 cursor-pointer scale-100 hover:scale-[1.02]'
                   : 'bg-white/[0.05] text-[#64748b] cursor-not-allowed border border-white/[0.05]'

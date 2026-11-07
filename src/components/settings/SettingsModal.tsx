@@ -201,7 +201,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoSkipIntro, setAutoSkipIntro] = useState<boolean>(() => {
     if (typeof settings.autoSkipIntro === 'boolean') return settings.autoSkipIntro;
     try {
-      return localStorage.getItem('cpp_ide_auto_skip_intro') === 'true';
+      return (
+        localStorage.getItem('cpp_ide_auto_skip_minigame') === 'true' ||
+        localStorage.getItem('cpp_ide_auto_skip_intro') === 'true'
+      );
     } catch {
       return false;
     }
@@ -350,7 +353,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setBubbleSoundEnabled(bubbleSoundEnabled);
 
     try {
+      localStorage.setItem('cpp_ide_auto_skip_minigame', JSON.stringify(autoSkipIntro));
       localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(autoSkipIntro));
+      window.dispatchEvent(
+        new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: autoSkipIntro })
+      );
       window.dispatchEvent(
         new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: autoSkipIntro })
       );
@@ -467,13 +474,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div>
                     <div className="text-xs font-bold text-ide-text flex items-center gap-2">
-                      Auto-Skip Intro Mini-Game
+                      Auto-Skip Tunnel Mini-Game
                       <span className="text-[10px] font-mono px-2 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                        Instant Startup
+                        Skip Scroll Game
                       </span>
                     </div>
                     <div className="text-[11px] text-ide-muted mt-0.5">
-                      Bypass 3D Perspective Tunnel &amp; preflight diagnostics directly into workspace on startup
+                      Bypass the 3D scroll mini-game and jump directly into the workspace after preflight diagnostics checks complete
                     </div>
                   </div>
                 </div>
@@ -484,7 +491,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => {
                       setAutoSkipIntro(e.target.checked);
                       try {
+                        localStorage.setItem('cpp_ide_auto_skip_minigame', JSON.stringify(e.target.checked));
                         localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(e.target.checked));
+                        window.dispatchEvent(
+                          new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: e.target.checked })
+                        );
                         window.dispatchEvent(
                           new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: e.target.checked })
                         );

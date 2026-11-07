@@ -273,7 +273,11 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
           <button
             onClick={() => {
               try {
+                localStorage.setItem('cpp_ide_auto_skip_minigame', 'true');
                 localStorage.setItem('cpp_ide_auto_skip_intro', 'true');
+                window.dispatchEvent(
+                  new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: true })
+                );
                 window.dispatchEvent(
                   new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
                 );
