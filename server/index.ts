@@ -104,32 +104,21 @@ app.post('/api/compile', (req, res) => {
     return res.status(400).json({ error: 'Source code string is required' });
   }
 
-  // Pseudocode syntax check
+  // Pseudocode syntax check (Language-aware, never requires semicolons)
   if (language === 'pseudocode') {
+    const pseudoDiags = PseudocodeRunner.validate(code);
     return res.json({
       tokens: [],
       ast: null,
       scopes: [],
       symbolTable: [],
-      diagnostics: [],
-      success: true,
+      diagnostics: pseudoDiags,
+      success: pseudoDiags.filter((d) => d.severity === 'error').length === 0,
     });
   }
 
-  // Non-C/C++ languages
+  // Non-C/C++ languages (Python, Java, Rust, etc.)
   if (language !== 'cpp' && language !== 'c') {
-    if (language === 'pseudocode') {
-      const pseudoDiags = PseudocodeRunner.validate(code);
-      return res.json({
-        tokens: [],
-        ast: null,
-        scopes: [],
-        symbolTable: [],
-        diagnostics: pseudoDiags,
-        success: pseudoDiags.filter((d) => d.severity === 'error').length === 0,
-      });
-    }
-
     return res.json({
       tokens: [],
       ast: null,

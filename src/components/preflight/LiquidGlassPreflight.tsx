@@ -291,18 +291,38 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
             <span>NBLMimic Architecture</span>
           </div>
 
-          <button
-            onClick={onComplete}
-            disabled={!allPassed}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs transition-all duration-300 ${
-              allPassed
-                ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg shadow-purple-900/30 cursor-pointer scale-100 hover:scale-[1.02]'
-                : 'bg-white/[0.05] text-[#64748b] cursor-not-allowed border border-white/[0.05]'
-            }`}
-          >
-            <span>{allPassed ? 'Enter Studio' : 'Verifying...'}</span>
-            <ArrowRight size={14} className={allPassed ? 'translate-x-0.5' : ''} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.setItem('cpp_ide_auto_skip_intro', 'true');
+                  window.dispatchEvent(
+                    new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
+                  );
+                } catch {}
+                onComplete();
+              }}
+              className="text-xs text-[#94a3b8] hover:text-cyan-300 px-3 py-1.5 rounded-xl hover:bg-white/5 transition cursor-pointer border border-transparent hover:border-white/10"
+              title="Skip intro & preflight checks and jump straight to the IDE now and on future reloads"
+            >
+              Skip &amp; Remember
+            </button>
+
+            <button
+              type="button"
+              onClick={onComplete}
+              disabled={!allPassed}
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs transition-all duration-300 ${
+                allPassed
+                  ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg shadow-purple-900/30 cursor-pointer scale-100 hover:scale-[1.02]'
+                  : 'bg-white/[0.05] text-[#64748b] cursor-not-allowed border border-white/[0.05]'
+              }`}
+            >
+              <span>{allPassed ? 'Enter Studio' : 'Verifying...'}</span>
+              <ArrowRight size={14} className={allPassed ? 'translate-x-0.5' : ''} />
+            </button>
+          </div>
         </div>
       </div>
     </div>

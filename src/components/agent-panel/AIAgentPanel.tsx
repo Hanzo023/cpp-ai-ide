@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import {
   Sparkles,
   MessageSquare,
@@ -29,6 +31,7 @@ import {
   Trash2,
   Minus,
 } from 'lucide-react';
+import { playBubblePop } from '../navbar/LiquidNavbar';
 import {
   CompilerDiagnostic,
   AIBugReport,
@@ -178,7 +181,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert('Speech Recognition is not supported in this browser. Please type your message.');
+      toast.error('Speech Recognition is not supported in this browser. Please type your message.');
       return;
     }
 
@@ -230,16 +233,17 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     }
   };
 
-  // Screen Capture (getDisplayMedia) - Optimized to prevent recursive picker overlay capture
+  // Screen Capture (getDisplayMedia) - Guaranteed clean snapshot without browser picker overlay
   const handleCaptureScreen = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      alert('Screen capture API is not available on this browser.');
+      toast.error('Screen capture API is not available on this browser.');
       return;
     }
 
     try {
       setIsScreenCapturing(true);
-      // Request current tab with priority to avoid infinite desktop mirrors
+      toast.loading('Select screen or tab to capture...', { id: 'screen-capture-status' });
+
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           displaySurface: 'browser',
@@ -252,59 +256,48 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         surfaceSwitching: 'include',
       } as any);
 
-      // Crucial: Wait 350ms for the browser's window selection dialog overlay to completely dismiss
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      toast.loading('📸 Capturing clean workspace view...', { id: 'screen-capture-status' });
+
+      // Crucial: Wait 750ms for the browser window selection overlay and DWM animations to completely close
+      await new Promise((resolve) => setTimeout(resolve, 750));
 
       const track = stream.getVideoTracks()[0];
       if (!track) {
         stream.getTracks().forEach((t) => t.stop());
+        toast.dismiss('screen-capture-status');
         return;
       }
 
-      let dataUrl = '';
+      // Render fresh real-time frame from video element (avoids stale t=0 buffer from ImageCapture)
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
 
-      // Try modern ImageCapture API first (direct GPU compositor snapshot)
-      if (typeof (window as any).ImageCapture === 'function') {
-        try {
-          const imageCapture = new (window as any).ImageCapture(track);
-          const bitmap = await imageCapture.grabFrame();
-          const canvas = document.createElement('canvas');
-          canvas.width = bitmap.width;
-          canvas.height = bitmap.height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(bitmap, 0, 0);
-            dataUrl = canvas.toDataURL('image/png', 0.95);
-          }
-        } catch {
-          // Fall back to video element decoding
-        }
-      }
-
-      // Fallback: render from video element with dimensions check
-      if (!dataUrl) {
-        const video = document.createElement('video');
-        video.muted = true;
-        video.playsInline = true;
-        video.srcObject = stream;
-        await video.play();
-
-        if (video.videoWidth === 0) {
-          await new Promise<void>((resolve) => {
-            video.onloadeddata = () => resolve();
-            setTimeout(resolve, 400);
+      // Ensure at least 2 active video frames are delivered after the picker closed
+      if ('requestVideoFrameCallback' in video) {
+        await new Promise<void>((resolve) => {
+          (video as any).requestVideoFrameCallback(() => {
+            (video as any).requestVideoFrameCallback(() => resolve());
           });
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 1280;
-        canvas.height = video.videoHeight || 720;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          dataUrl = canvas.toDataURL('image/png', 0.95);
-        }
+        });
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 400));
       }
+
+      let dataUrl = '';
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1920;
+      canvas.height = video.videoHeight || 1080;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL('image/png', 0.95);
+      }
+
+      // Stop stream tracks immediately
+      stream.getTracks().forEach((t) => t.stop());
 
       if (dataUrl) {
         setAttachments((prev) => [
@@ -316,11 +309,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           },
         ]);
         setActiveTab('chat');
+        toast.success('Screenshot captured and attached to prompt!', { id: 'screen-capture-status' });
+      } else {
+        toast.error('Failed to capture frame from video stream', { id: 'screen-capture-status' });
       }
-
-      stream.getTracks().forEach((t) => t.stop());
-    } catch (err) {
-      // User cancelled
+    } catch {
+      // User cancelled picker dialog
+      toast.dismiss('screen-capture-status');
     } finally {
       setIsScreenCapturing(false);
     }
@@ -889,56 +884,92 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     >
       {/* 1. TOP HEADER: Single Unified Header Row */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
-        {/* Left: Clean 3-Tab Segmented Pill Switcher */}
-        <div className="flex items-center p-0.5 rounded-lg bg-ide-bg border border-ide-border text-[11px]">
+        {/* Left: Clean 3-Tab Segmented Pill Switcher (Framer Motion Spring Physics) */}
+        <div className="relative flex items-center p-0.5 rounded-lg bg-ide-bg border border-ide-border text-[11px]">
           <button
             type="button"
-            onClick={() => setActiveTab('chat')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            onClick={() => {
+              setActiveTab('chat');
+              playBubblePop();
+            }}
+            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'chat'
-                ? 'bg-ide-surface text-ide-text font-semibold shadow-xs'
+                ? 'text-ide-text font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
             }`}
           >
-            <span>💬</span>
-            <span>Copilot</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('doctor')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
-              activeTab === 'doctor'
-                ? 'bg-ide-surface text-cyan-400 font-semibold shadow-xs'
-                : 'text-ide-muted hover:text-ide-text'
-            }`}
-          >
-            <span>🩺</span>
-            <span>Code Doctor</span>
-            {totalIssues > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
-                {totalIssues}
-              </span>
+            {activeTab === 'chat' && (
+              <motion.div
+                layoutId="agent-mode-active"
+                className="absolute inset-0 bg-ide-surface rounded-md shadow-xs border border-ide-border"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              />
             )}
+            <span className="relative z-10 flex items-center gap-1">
+              <span>💬</span>
+              <span>Copilot</span>
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveTab('grammar')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            onClick={() => {
+              setActiveTab('doctor');
+              playBubblePop();
+            }}
+            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+              activeTab === 'doctor'
+                ? 'text-cyan-400 font-semibold'
+                : 'text-ide-muted hover:text-ide-text'
+            }`}
+          >
+            {activeTab === 'doctor' && (
+              <motion.div
+                layoutId="agent-mode-active"
+                className="absolute inset-0 bg-ide-surface rounded-md shadow-xs border border-ide-border"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              />
+            )}
+            <span className="relative z-10 flex items-center gap-1">
+              <span>🩺</span>
+              <span>Code Doctor</span>
+              {totalIssues > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
+                  {totalIssues}
+                </span>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('grammar');
+              playBubblePop();
+            }}
+            className={`relative z-10 flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'grammar'
-                ? 'bg-ide-surface text-amber-400 font-semibold shadow-xs'
+                ? 'text-amber-400 font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
             }`}
             title="Grammar Checker 💀: Scan code for cursed variable names, typos & broken English"
           >
-            <span>💀</span>
-            <span>Grammar</span>
-            {grammarResult && grammarResult.items.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
-                {grammarResult.items.length}
-              </span>
+            {activeTab === 'grammar' && (
+              <motion.div
+                layoutId="agent-mode-active"
+                className="absolute inset-0 bg-ide-surface rounded-md shadow-xs border border-ide-border"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              />
             )}
+            <span className="relative z-10 flex items-center gap-1">
+              <span>💀</span>
+              <span>Grammar</span>
+              {grammarResult && grammarResult.items.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
+                  {grammarResult.items.length}
+                </span>
+              )}
+            </span>
           </button>
         </div>
 

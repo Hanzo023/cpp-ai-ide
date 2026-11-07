@@ -206,6 +206,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return false;
     }
   });
+  const [settingsTab, setSettingsTab] = useState<'general' | 'ai' | 'copilot'>('general');
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [currentTheme, setCurrentTheme] = useState<StudioTheme>(getStoredTheme);
 
@@ -414,9 +415,160 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-1.5 px-6 py-2.5 border-b border-ide-border bg-ide-header/40 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSettingsTab('general')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              settingsTab === 'general'
+                ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
+            }`}
+          >
+            <FastForward size={14} />
+            <span>General &amp; Startup</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsTab('ai')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              settingsTab === 'ai'
+                ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30 shadow-sm'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
+            }`}
+          >
+            <Key size={14} />
+            <span>AI Provider &amp; Keys</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsTab('copilot')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              settingsTab === 'copilot'
+                ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 shadow-sm'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
+            }`}
+          >
+            <Bot size={14} />
+            <span>Copilot &amp; Automation</span>
+          </button>
+        </div>
+
         {/* Scrollable Form Body */}
         <div className="p-6 space-y-5 overflow-y-auto custom-scrollbar flex-1">
-          {/* Provider Selection */}
+          {settingsTab === 'general' && (
+            <div className="space-y-4 animate-in fade-in duration-150">
+              {/* Auto-Skip Intro & Mini-Game Toggle */}
+              <div className="p-4 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
+                    <FastForward size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-ide-text flex items-center gap-2">
+                      Auto-Skip Intro Mini-Game
+                      <span className="text-[10px] font-mono px-2 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                        Instant Startup
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-ide-muted mt-0.5">
+                      Bypass 3D Perspective Tunnel &amp; preflight diagnostics directly into workspace on startup
+                    </div>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-4">
+                  <input
+                    type="checkbox"
+                    checked={autoSkipIntro}
+                    onChange={(e) => {
+                      setAutoSkipIntro(e.target.checked);
+                      try {
+                        localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(e.target.checked));
+                        window.dispatchEvent(
+                          new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: e.target.checked })
+                        );
+                      } catch {}
+                    }}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+                </label>
+              </div>
+
+              {/* Appearance: Dark / Light Mode Selector */}
+              <div className="p-4 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500 dark:text-amber-300 shrink-0">
+                    <Palette size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-ide-text">Appearance &amp; Theme</div>
+                    <div className="text-[11px] text-ide-muted mt-0.5">
+                      Toggle between Obsidian Dark Mode and Daylight Light Mode
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center p-0.5 rounded-xl bg-ide-header border border-ide-border text-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleThemeChange('dark')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition font-medium cursor-pointer ${
+                      currentTheme === 'dark'
+                        ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
+                        : 'text-ide-muted hover:text-ide-text'
+                    }`}
+                  >
+                    <Moon size={13} className="text-purple-400" />
+                    <span>Dark</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleThemeChange('light')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition font-medium cursor-pointer ${
+                      currentTheme === 'light'
+                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-400/40 shadow-sm'
+                        : 'text-ide-muted hover:text-ide-text'
+                    }`}
+                  >
+                    <Sun size={13} className="text-amber-500" />
+                    <span>Light</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Liquid Glass Bubble Sound Effect Toggle */}
+              <div className="p-4 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-500 dark:text-cyan-300 shrink-0">
+                    <Volume2 size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-ide-text">Liquid Glass Bubble SFX</div>
+                    <div className="text-[11px] text-ide-muted mt-0.5">
+                      Synthesize real-time aquatic audio &quot;plip&quot; bubbles on tab &amp; panel switches
+                    </div>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-4">
+                  <input
+                    type="checkbox"
+                    checked={bubbleSoundEnabled}
+                    onChange={(e) => {
+                      setBubbleSoundEnabledState(e.target.checked);
+                      setBubbleSoundEnabled(e.target.checked);
+                    }}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {settingsTab === 'ai' && (
+            <div className="space-y-5 animate-in fade-in duration-150">
+              {/* Provider Selection */}
           <div>
             <label className="text-xs font-semibold text-white/90 mb-2 flex items-center gap-1.5">
               <Cpu size={14} className="text-cyan-400" />
@@ -680,6 +832,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {settingsTab === 'copilot' && (
+        <div className="space-y-4 animate-in fade-in duration-150">
 
           {/* Speed & Debounce Settings */}
           <div>
@@ -759,107 +916,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
             </label>
           </div>
-
-          {/* Liquid Glass Bubble Sound Effect Toggle */}
-          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-500 dark:text-cyan-300">
-                <Volume2 size={17} />
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-ide-text">Liquid Glass Bubble Sound Effect</div>
-                <div className="text-[11px] text-ide-muted">
-                  Synthesize real-time aquatic &quot;plip&quot; bubble audio on tab switching
-                </div>
-              </div>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={bubbleSoundEnabled}
-                onChange={(e) => {
-                  setBubbleSoundEnabledState(e.target.checked);
-                  setBubbleSoundEnabled(e.target.checked);
-                }}
-                className="sr-only peer"
-              />
-              <div className="w-10 h-5 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
-            </label>
-          </div>
-
-          {/* Auto-Skip Intro & Mini-Game Toggle */}
-          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
-                <FastForward size={17} />
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-ide-text">Auto-Skip Intro Mini-Game</div>
-                <div className="text-[11px] text-ide-muted">
-                  Bypass 3D Perspective Tunnel &amp; diagnostics preflight directly into workspace
-                </div>
-              </div>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoSkipIntro}
-                onChange={(e) => {
-                  setAutoSkipIntro(e.target.checked);
-                  try {
-                    localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(e.target.checked));
-                    window.dispatchEvent(
-                      new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: e.target.checked })
-                    );
-                  } catch {}
-                }}
-                className="sr-only peer"
-              />
-              <div className="w-10 h-5 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
-            </label>
-          </div>
-
-          {/* Appearance: Dark / Light Mode Selector */}
-          <div className="p-3.5 rounded-2xl bg-ide-surface/50 border border-ide-border flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500 dark:text-amber-300">
-                <Palette size={17} />
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-ide-text">Appearance &amp; Theme</div>
-                <div className="text-[11px] text-ide-muted">
-                  Toggle between Obsidian Dark Mode and Daylight Light Mode
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center p-0.5 rounded-xl bg-ide-header border border-ide-border text-xs">
-              <button
-                type="button"
-                onClick={() => handleThemeChange('dark')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition font-medium ${
-                  currentTheme === 'dark'
-                    ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
-                    : 'text-ide-muted hover:text-ide-text'
-                }`}
-              >
-                <Moon size={12} className="text-purple-400" />
-                <span>Dark</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleThemeChange('light')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg transition font-medium ${
-                  currentTheme === 'light'
-                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-400/40 shadow-sm'
-                    : 'text-ide-muted hover:text-ide-text'
-                }`}
-              >
-                <Sun size={12} className="text-amber-500" />
-                <span>Light</span>
-              </button>
-            </div>
-          </div>
         </div>
+      )}
+    </div>
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between px-6 py-4 border-t border-white/[0.08] bg-white/[0.02]">

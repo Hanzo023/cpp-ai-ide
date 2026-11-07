@@ -69,6 +69,29 @@ export function setBubbleSoundEnabled(enabled: boolean): void {
   } catch {}
 }
 
+let globalAudioCtx: AudioContext | null = null;
+export function playBubblePop(): void {
+  if (!getBubbleSoundEnabled()) return;
+  try {
+    const AC = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return;
+    const ctx = (globalAudioCtx ||= new AC());
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(420 + Math.random() * 80, t);
+    o.frequency.exponentialRampToValueAtTime(780, t + 0.05);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.07);
+  } catch {}
+}
+
 /* =========================================================================
    2. NIMBUS UI LIQUID GLASS WATERLINE (FOR DOCK HEADER)
    ========================================================================= */

@@ -262,13 +262,30 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
           </span>
         </div>
 
-        <button
-          onClick={onSkip}
-          className="flex items-center gap-2 liquid-glass hover:bg-white/[0.1] px-4 py-2 rounded-2xl text-xs text-white/90 hover:text-white transition pointer-events-auto cursor-pointer border border-white/10 shadow-lg"
-        >
-          <span>Skip Mini-Game (Instant Enter)</span>
-          <FastForward size={14} className="text-cyan-400" />
-        </button>
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            onClick={onSkip}
+            className="flex items-center gap-1.5 liquid-glass hover:bg-white/[0.1] px-3.5 py-1.5 rounded-xl text-xs text-white/90 hover:text-white transition cursor-pointer border border-white/10 shadow-lg"
+          >
+            <span>Skip Once</span>
+            <FastForward size={13} className="text-cyan-400" />
+          </button>
+          <button
+            onClick={() => {
+              try {
+                localStorage.setItem('cpp_ide_auto_skip_intro', 'true');
+                window.dispatchEvent(
+                  new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
+                );
+              } catch {}
+              onSkip();
+            }}
+            className="flex items-center gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow-lg shadow-purple-900/40"
+          >
+            <Zap size={13} className="text-amber-300" />
+            <span>Always Auto-Skip</span>
+          </button>
+        </div>
       </div>
 
       {/* Center Bottom HUD Speedometer & Instructions */}

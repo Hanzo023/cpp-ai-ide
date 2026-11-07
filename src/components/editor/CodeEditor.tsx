@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Editor, { Monaco, loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
-import { Sparkles, Zap, AlertTriangle, FolderDown } from 'lucide-react';
+import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save } from 'lucide-react';
 import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
 import { parseDropEvent } from '../../utils/fileSystem';
 import {
@@ -9,6 +9,13 @@ import {
   registerCrossFileIntelliSense,
 } from './intellisense';
 import { getLanguageDefinition } from '../../config/languages';
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from '../common/DesktopContextMenu';
 
 loader.config({ monaco });
 
@@ -302,13 +309,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   };
 
   return (
-    <div
-      onDragEnter={handleDragEnter}
-      onDragLeave={handleDragLeave}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-      className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
-    >
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
+        >
       {/* Zero-Flash Loading Skeleton */}
       {!isEditorReady && (
         <div className="absolute inset-0 bg-[#060910] flex flex-col p-4 animate-pulse z-10">
@@ -429,5 +438,51 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         }}
       />
     </div>
-  );
+  </ContextMenuTrigger>
+
+  <ContextMenuContent>
+    <ContextMenuItem
+      onClick={() => {
+        if (onExplainWithAI) {
+          const selection = editorRef.current?.getModel()?.getValueInRange(editorRef.current?.getSelection());
+          onExplainWithAI(selection || code);
+        }
+      }}
+      shortcut="Ctrl+Shift+E"
+    >
+      <Sparkles size={13} className="text-cyan-400" />
+      <span>Explain Selection with AI</span>
+    </ContextMenuItem>
+    <ContextMenuItem
+      onClick={() => {
+        if (onExplainWithAI) {
+          onExplainWithAI(`Please scan my code with Grammar Checker 💀: ${code}`);
+        }
+      }}
+    >
+      <span>💀</span>
+      <span>Run Grammar Checker 💀</span>
+    </ContextMenuItem>
+    {onRun && (
+      <ContextMenuItem onClick={onRun} shortcut="Ctrl+↵">
+        <Play size={13} className="text-cyan-400" />
+        <span>Run Program</span>
+      </ContextMenuItem>
+    )}
+    <ContextMenuSeparator />
+    {onOpenCommandPalette && (
+      <ContextMenuItem onClick={onOpenCommandPalette} shortcut="Ctrl+K">
+        <Command size={13} className="text-ide-muted" />
+        <span>Command Palette...</span>
+      </ContextMenuItem>
+    )}
+    {onSave && (
+      <ContextMenuItem onClick={onSave} shortcut="Ctrl+S">
+        <Save size={13} className="text-ide-muted" />
+        <span>Save File</span>
+      </ContextMenuItem>
+    )}
+  </ContextMenuContent>
+</ContextMenu>
+);
 };

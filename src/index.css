@@ -134,6 +134,47 @@ button, a, [role="button"], input, textarea, select {
   box-shadow: var(--liquid-glass-shadow);
 }
 
+/* Desktop Acrylic & Specular Rim Lighting (Linear / Raycast / Zed) */
+.specular-rim {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.8), 0 4px 20px -2px rgba(15, 23, 42, 0.06);
+}
+
+:root.dark .specular-rim,
+[data-theme="dark"] .specular-rim {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 8px 32px -4px rgba(0, 0, 0, 0.45);
+}
+
+/* Subtle, zero-CPU micro-noise overlay */
+.noise-overlay {
+  position: relative;
+}
+.noise-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  z-index: 1;
+}
+
+/* Desktop <kbd> Shortcut Badges */
+.kbd-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--ide-hover);
+  color: var(--ide-muted);
+  border: 1px solid var(--ide-border);
+  box-shadow: 0 1px 0 0 var(--ide-border);
+}
+
 .liquid-glass-subtle {
   background: var(--liquid-subtle-bg);
   backdrop-filter: blur(14px);

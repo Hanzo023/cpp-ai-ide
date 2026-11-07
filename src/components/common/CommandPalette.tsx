@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Command } from 'cmdk';
 import {
   Search,
   Code2,
@@ -18,22 +19,14 @@ import {
   Cpu,
   Layers,
   Check,
+  Zap,
 } from 'lucide-react';
 import { SupportedLanguageId, PseudocodeDialectId } from '../../types';
 import {
   getBubbleSoundEnabled,
   setBubbleSoundEnabled,
 } from '../navbar/LiquidNavbar';
-
-export interface CommandItem {
-  id: string;
-  label: string;
-  category: 'Language' | 'Dialect' | 'Execution' | 'View' | 'Files' | 'Settings';
-  shortcut?: string;
-  icon: React.ReactNode;
-  action: () => void;
-  keywords?: string;
-}
+import { toast } from 'sonner';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -92,13 +85,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onShare,
   onExport,
 }) => {
-  const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
   const [soundEnabled, setSoundState] = useState<boolean>(getBubbleSoundEnabled);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
 
-  // Sync SFX state
   useEffect(() => {
     const handleSfxChange = (e: any) => {
       setSoundState(Boolean(e.detail));
@@ -107,491 +96,367 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener('cpp_ide_bubble_sfx_changed', handleSfxChange);
   }, []);
 
-  // Focus input when opened
+  // Global Ctrl+K / Ctrl+Shift+P key handler is in App.tsx or this effect
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen]);
-
-  // Build command items list
-  const commands: CommandItem[] = [
-    // Execution
-    {
-      id: 'exec-run',
-      label: 'Run: Compile & Execute Program',
-      category: 'Execution',
-      shortcut: 'Ctrl+Enter',
-      icon: <Play size={14} className="text-cyan-400" />,
-      action: () => {
-        onRun();
-        onClose();
-      },
-      keywords: 'run execute compile start',
-    },
-    {
-      id: 'exec-visualize',
-      label: 'Visualize: Step-by-Step Time Travel Debugger',
-      category: 'Execution',
-      icon: <Sparkles size={14} className="text-purple-400" />,
-      action: () => {
-        onStepDebug();
-        onClose();
-      },
-      keywords: 'step debug inspect memory trace',
-    },
-    {
-      id: 'exec-engine-toggle',
-      label: `Compiler Engine: Switch to ${engine === 'introspective' ? 'Native GCC' : 'Introspective VM'}`,
-      category: 'Execution',
-      icon: <Cpu size={14} className="text-emerald-400" />,
-      action: () => {
-        onToggleEngine(engine === 'introspective' ? 'native' : 'introspective');
-        onClose();
-      },
-      keywords: 'engine gcc vm native introspective',
-    },
-
-    // Languages
-    {
-      id: 'lang-cpp',
-      label: 'Switch Language: C++ (GCC C++20 + Introspective VM)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-cyan-400" />,
-      action: () => {
-        onSelectLanguage('cpp');
-        onClose();
-      },
-      keywords: 'cpp c++ gcc standard 20',
-    },
-    {
-      id: 'lang-pseudo',
-      label: 'Switch Language: Pseudocode (Omni-Dialect Engine)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectLanguage('pseudocode');
-        onClose();
-      },
-      keywords: 'pseudocode algo algorithm cambridge igcse display accept',
-    },
-    {
-      id: 'lang-python',
-      label: 'Switch Language: Python 3',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-blue-400" />,
-      action: () => {
-        onSelectLanguage('python');
-        onClose();
-      },
-      keywords: 'python py3 cpython',
-    },
-    {
-      id: 'lang-c',
-      label: 'Switch Language: C (GCC C17 Multi-File)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-indigo-400" />,
-      action: () => {
-        onSelectLanguage('c');
-        onClose();
-      },
-      keywords: 'c c17 gcc native',
-    },
-    {
-      id: 'lang-ts',
-      label: 'Switch Language: TypeScript',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-sky-400" />,
-      action: () => {
-        onSelectLanguage('typescript');
-        onClose();
-      },
-      keywords: 'typescript ts node tsx',
-    },
-    {
-      id: 'lang-js',
-      label: 'Switch Language: JavaScript (Node.js)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-yellow-400" />,
-      action: () => {
-        onSelectLanguage('javascript');
-        onClose();
-      },
-      keywords: 'javascript js node',
-    },
-    {
-      id: 'lang-rust',
-      label: 'Switch Language: Rust',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-orange-400" />,
-      action: () => {
-        onSelectLanguage('rust');
-        onClose();
-      },
-      keywords: 'rust cargo rustc',
-    },
-    {
-      id: 'lang-go',
-      label: 'Switch Language: Go',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-teal-400" />,
-      action: () => {
-        onSelectLanguage('go');
-        onClose();
-      },
-      keywords: 'go golang',
-    },
-    {
-      id: 'lang-java',
-      label: 'Switch Language: Java (OpenJDK 21)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-red-400" />,
-      action: () => {
-        onSelectLanguage('java');
-        onClose();
-      },
-      keywords: 'java openjdk jvm',
-    },
-    {
-      id: 'lang-sql',
-      label: 'Switch Language: SQL (SQLite3)',
-      category: 'Language',
-      icon: <Code2 size={14} className="text-emerald-400" />,
-      action: () => {
-        onSelectLanguage('sql');
-        onClose();
-      },
-      keywords: 'sql sqlite database query',
-    },
-
-    // Dialect & Pseudocode Options
-    {
-      id: 'dialect-univ',
-      label: 'Pseudocode Dialect: Universal Auto-Tolerant',
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectDialect('universal');
-        onClose();
-      },
-      keywords: 'dialect universal auto tolerant',
-    },
-    {
-      id: 'dialect-textbook',
-      label: 'Pseudocode Dialect: Textbook ACCEPT/DISPLAY',
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectDialect('textbook');
-        onClose();
-      },
-      keywords: 'dialect textbook accept display',
-    },
-    {
-      id: 'dialect-camb',
-      label: 'Pseudocode Dialect: Cambridge IGCSE / A-Level',
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectDialect('cambridge');
-        onClose();
-      },
-      keywords: 'dialect cambridge igcse a-level cie',
-    },
-    {
-      id: 'dialect-french',
-      label: 'Pseudocode Dialect: French Algorithme (Lire/Afficher)',
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectDialect('french');
-        onClose();
-      },
-      keywords: 'dialect french algorithme francais lire afficher',
-    },
-    {
-      id: 'dialect-ap',
-      label: 'Pseudocode Dialect: AP CSP / IB',
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onSelectDialect('ib_ap');
-        onClose();
-      },
-      keywords: 'dialect ap csp ib college board',
-    },
-    {
-      id: 'pseudo-auto-output',
-      label: `Pseudocode: Auto-Output on Input (${autoOutput ? 'Currently ON' : 'Currently OFF'})`,
-      category: 'Dialect',
-      icon: <Layers size={14} className="text-amber-400" />,
-      action: () => {
-        onToggleAutoOutput();
-        onClose();
-      },
-      keywords: 'auto output input echo display print',
-    },
-
-    // View & Panels
-    {
-      id: 'view-files',
-      label: `${showFileExplorer ? 'Collapse' : 'Expand'} File Explorer Sidebar`,
-      category: 'View',
-      icon: <FolderTree size={14} className="text-cyan-400" />,
-      action: () => {
-        onToggleFileExplorer();
-        onClose();
-      },
-      keywords: 'file explorer sidebar files tree hide show minimize collapse',
-    },
-    {
-      id: 'view-ai',
-      label: `${showAgentPanel ? 'Collapse' : 'Expand'} AI Copilot Sidebar`,
-      category: 'View',
-      icon: <Bot size={14} className="text-purple-400" />,
-      action: () => {
-        onToggleAgentPanel();
-        onClose();
-      },
-      keywords: 'ai agent copilot sidebar assistant minimize collapse',
-    },
-    {
-      id: 'view-zen',
-      label: `${zenMode ? 'Exit' : 'Enter'} Zen Mode`,
-      category: 'View',
-      shortcut: 'Ctrl+\\',
-      icon: <Layers size={14} className="text-indigo-400" />,
-      action: () => {
-        onToggleZenMode();
-        onClose();
-      },
-      keywords: 'zen mode fullscreen focus clean',
-    },
-    {
-      id: 'view-theme',
-      label: `Switch to ${theme === 'light' ? 'Dark Mode (Obsidian)' : 'Light Mode (Daylight)'}`,
-      category: 'View',
-      icon: theme === 'light' ? <Moon size={14} className="text-indigo-400" /> : <Sun size={14} className="text-amber-400" />,
-      action: () => {
-        onToggleTheme();
-        onClose();
-      },
-      keywords: 'theme dark light mode daylight obsidian colors',
-    },
-    {
-      id: 'settings-sound',
-      label: `${soundEnabled ? 'Mute' : 'Unmute'} Liquid Glass Bubble Sound`,
-      category: 'Settings',
-      icon: soundEnabled ? <VolumeX size={14} className="text-amber-400" /> : <Volume2 size={14} className="text-cyan-400" />,
-      action: () => {
-        setBubbleSoundEnabled(!soundEnabled);
-        setSoundState(!soundEnabled);
-        onClose();
-      },
-      keywords: 'sound audio mute sfx bubble click effect',
-    },
-
-    // Files
-    {
-      id: 'file-new',
-      label: 'New File',
-      category: 'Files',
-      icon: <FilePlus size={14} className="text-cyan-400" />,
-      action: () => {
-        onNewFile();
-        onClose();
-      },
-      keywords: 'new file create add',
-    },
-    {
-      id: 'file-open',
-      label: 'Open File(s)...',
-      category: 'Files',
-      shortcut: 'Ctrl+O',
-      icon: <FolderOpen size={14} className="text-cyan-400" />,
-      action: () => {
-        onOpenFiles();
-        onClose();
-      },
-      keywords: 'open file load import',
-    },
-    {
-      id: 'file-folder',
-      label: 'Open Local Folder (Universal)...',
-      category: 'Files',
-      icon: <FolderOpen size={14} className="text-cyan-400" />,
-      action: () => {
-        onOpenFolder();
-        onClose();
-      },
-      keywords: 'open folder directory local project',
-    },
-    {
-      id: 'file-share',
-      label: 'Share Compressed Code Link',
-      category: 'Files',
-      icon: <Share2 size={14} className="text-emerald-400" />,
-      action: () => {
-        onShare();
-        onClose();
-      },
-      keywords: 'share link url export',
-    },
-    {
-      id: 'file-export',
-      label: 'Download Active File to Disk',
-      category: 'Files',
-      icon: <Download size={14} className="text-cyan-400" />,
-      action: () => {
-        onExport();
-        onClose();
-      },
-      keywords: 'download save export disk file',
-    },
-    ...(onClearWorkspace
-      ? [
-          {
-            id: 'file-clear-workspace',
-            label: 'Clear Workspace (Reset to Clean Slate)',
-            category: 'Files' as const,
-            icon: <Trash2 size={14} className="text-red-400" />,
-            action: () => {
-              onClearWorkspace();
-              onClose();
-            },
-            keywords: 'clear reset empty delete all workspace clean slate',
-          },
-        ]
-      : []),
-  ];
-
-  // Filter commands
-  const filtered = commands.filter((c) => {
-    if (!query.trim()) return true;
-    const q = query.toLowerCase();
-    return (
-      c.label.toLowerCase().includes(q) ||
-      c.category.toLowerCase().includes(q) ||
-      (c.keywords && c.keywords.toLowerCase().includes(q))
-    );
-  });
-
-  // Handle keyboard navigation
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1 < filtered.length ? prev + 1 : 0));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 >= 0 ? prev - 1 : filtered.length - 1));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (filtered[selectedIndex]) {
-        filtered[selectedIndex].action();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isOpen) onClose();
       }
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-    }
-  };
-
-  // Scroll active item into view
-  useEffect(() => {
-    if (listRef.current) {
-      const items = listRef.current.querySelectorAll('.cmd-item');
-      if (items[selectedIndex]) {
-        (items[selectedIndex] as HTMLElement).scrollIntoView({
-          block: 'nearest',
-        });
+      if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        onClose();
       }
-    }
-  }, [selectedIndex]);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-3 animate-in fade-in duration-100">
-      {/* GPU-Accelerated Backdrop */}
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-150"
+      onClick={onClose}
+    >
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-      />
-
-      {/* Palette Modal Container */}
-      <div
-        className="relative w-full max-w-xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] rounded-2xl shadow-2xl overflow-hidden z-10 backdrop-blur-2xl animate-in zoom-in-95 duration-150 flex flex-col max-h-[75vh]"
-        style={{ willChange: 'transform, opacity' }}
+        className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-ide-border bg-ide-surface/98 shadow-2xl backdrop-blur-2xl specular-rim animate-in zoom-in-95 duration-150"
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Search Input Bar */}
-        <div className="flex items-center px-4 py-3 border-b border-ide-border">
-          <Search size={16} className="text-ide-muted mr-2.5 shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelectedIndex(0);
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a command or search actions (e.g. language, run, pseudocode)..."
-            className="w-full bg-transparent text-sm text-ide-text placeholder:text-ide-muted focus:outline-none"
-          />
-          <kbd className="text-[10px] font-mono bg-ide-surface text-ide-muted px-2 py-0.5 rounded-lg border border-ide-border shrink-0 ml-2">
-            ESC
-          </kbd>
-        </div>
+        {/* Raycast specular top sheen */}
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent pointer-events-none" />
 
-        {/* Command List */}
-        <div
-          ref={listRef}
-          className="overflow-y-auto p-2 space-y-1 custom-scrollbar flex-1"
+        <Command
+          value={search}
+          onValueChange={setSearch}
+          className="w-full flex flex-col"
+          loop
         >
-          {filtered.length === 0 ? (
-            <div className="p-8 text-center text-xs text-ide-muted">
-              No matching commands found for "{query}"
-            </div>
-          ) : (
-            filtered.map((item, idx) => {
-              const isSelected = idx === selectedIndex;
-              return (
-                <div
-                  key={item.id}
-                  onClick={item.action}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`cmd-item group flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
-                    isSelected
-                      ? 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-200 shadow-sm'
-                      : 'text-ide-text hover:bg-ide-hover border border-transparent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="shrink-0">{item.icon}</span>
-                    <span className="truncate font-medium">{item.label}</span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 ml-3">
-                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-ide-surface text-ide-muted border border-ide-border">
-                      {item.category}
-                    </span>
-                    {item.shortcut && (
-                      <kbd className="text-[10px] font-mono text-ide-muted bg-ide-surface px-1.5 py-0.2 rounded border border-ide-border">
-                        {item.shortcut}
-                      </kbd>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+          {/* Header & Search Bar */}
+          <div className="flex items-center gap-2.5 px-4 py-3 border-b border-ide-border">
+            <Search size={15} className="text-ide-muted shrink-0" />
+            <Command.Input
+              autoFocus
+              placeholder="Type a command or search actions..."
+              className="flex-1 bg-transparent text-[13px] text-ide-text placeholder-ide-muted outline-none border-none font-medium"
+            />
+            <span className="kbd-badge">ESC</span>
+          </div>
 
-        {/* Footer shortcuts hint */}
-        <div className="px-4 py-2 border-t border-ide-border flex items-center justify-between text-[11px] font-mono text-ide-muted bg-ide-surface/40">
-          <span>Navigate with ↑ ↓ and ↵ Enter</span>
-          <span>Ctrl+Shift+P / Ctrl+K</span>
-        </div>
+          {/* Scrollable Command List */}
+          <Command.List className="max-h-[380px] overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
+            <Command.Empty className="py-8 text-center text-xs text-ide-muted">
+              No matching commands found.
+            </Command.Empty>
+
+            {/* Execution Group */}
+            <Command.Group
+              heading="Execution & Compilers"
+              className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+            >
+              <Command.Item
+                onSelect={() => {
+                  onRun();
+                  onClose();
+                  toast.success('Compiling and executing workspace...');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Play size={14} className="text-cyan-400" />
+                  <span>Run Program</span>
+                </div>
+                <span className="kbd-badge">Ctrl+↵</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onStepDebug();
+                  onClose();
+                  toast.info('Step-by-step visualizer activated');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Sparkles size={14} className="text-purple-400" />
+                  <span>Visualize: Step-by-Step Execution</span>
+                </div>
+                <span className="kbd-badge">Ctrl+Shift+D</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  const nextEng = engine === 'introspective' ? 'native' : 'introspective';
+                  onToggleEngine(nextEng);
+                  onClose();
+                  toast.info(`Compiler Engine switched to ${nextEng === 'native' ? 'GCC / Clang Native' : 'Introspective VM'}`);
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Cpu size={14} className="text-emerald-400" />
+                  <span>Toggle Engine: {engine === 'introspective' ? 'Introspective VM ➔ Native GCC' : 'Native GCC ➔ Introspective VM'}</span>
+                </div>
+                <span className="kbd-badge">{engine === 'introspective' ? 'VM' : 'g++'}</span>
+              </Command.Item>
+            </Command.Group>
+
+            {/* Languages Group */}
+            <Command.Group
+              heading="Switch Active Language"
+              className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+            >
+              {[
+                { id: 'cpp', name: 'C++ (C++20 / Introspective VM)', color: 'text-cyan-400' },
+                { id: 'pseudocode', name: 'Pseudocode (Omni-Dialect)', color: 'text-amber-400' },
+                { id: 'python', name: 'Python 3', color: 'text-blue-400' },
+                { id: 'c', name: 'C (C17 Standard)', color: 'text-indigo-400' },
+                { id: 'typescript', name: 'TypeScript', color: 'text-sky-400' },
+                { id: 'javascript', name: 'JavaScript (Node.js)', color: 'text-yellow-400' },
+                { id: 'rust', name: 'Rust', color: 'text-orange-400' },
+                { id: 'java', name: 'Java (OpenJDK 21)', color: 'text-red-400' },
+              ].map((lang) => (
+                <Command.Item
+                  key={lang.id}
+                  onSelect={() => {
+                    onSelectLanguage(lang.id as SupportedLanguageId);
+                    onClose();
+                    toast.success(`Switched language to ${lang.name}`);
+                  }}
+                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Code2 size={14} className={lang.color} />
+                    <span>{lang.name}</span>
+                  </div>
+                  {activeLanguage === lang.id && (
+                    <span className="flex items-center gap-1 text-[11px] text-cyan-400">
+                      <Check size={13} /> Active
+                    </span>
+                  )}
+                </Command.Item>
+              ))}
+            </Command.Group>
+
+            {/* Pseudocode Dialects */}
+            {activeLanguage === 'pseudocode' && (
+              <Command.Group
+                heading="Pseudocode Dialect"
+                className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+              >
+                {[
+                  { id: 'universal', name: 'Universal Omni-Dialect (All Keywords)' },
+                  { id: 'cambridge', name: 'Cambridge / IGCSE (CAPITAL keywords)' },
+                  { id: 'ib', name: 'IB Computer Science (Standard)' },
+                  { id: 'francais', name: 'Français (LIRE, AFFICHER, FIN)' },
+                ].map((d) => (
+                  <Command.Item
+                    key={d.id}
+                    onSelect={() => {
+                      onSelectDialect(d.id as PseudocodeDialectId);
+                      onClose();
+                      toast.info(`Dialect set to ${d.name}`);
+                    }}
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Zap size={13} className="text-amber-400" />
+                      <span>{d.name}</span>
+                    </div>
+                    {activeDialect === d.id && <Check size={13} className="text-amber-400" />}
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
+
+            {/* File & Workspace Group */}
+            <Command.Group
+              heading="Workspace & Files"
+              className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+            >
+              <Command.Item
+                onSelect={() => {
+                  onNewFile();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <FilePlus size={14} className="text-ide-muted" />
+                  <span>New File</span>
+                </div>
+                <span className="kbd-badge">Ctrl+N</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onOpenFiles();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <FolderOpen size={14} className="text-ide-muted" />
+                  <span>Open Local File(s)</span>
+                </div>
+                <span className="kbd-badge">Ctrl+O</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onOpenFolder();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <FolderTree size={14} className="text-ide-muted" />
+                  <span>Open Local Workspace Folder</span>
+                </div>
+                <span className="kbd-badge">Ctrl+Shift+O</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onExport();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Download size={14} className="text-ide-muted" />
+                  <span>Download Active File</span>
+                </div>
+                <span className="kbd-badge">Ctrl+S</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onShare();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Share2 size={14} className="text-ide-muted" />
+                  <span>Share Workspace URL</span>
+                </div>
+              </Command.Item>
+
+              {onClearWorkspace && (
+                <Command.Item
+                  onSelect={() => {
+                    onClearWorkspace();
+                    onClose();
+                    toast.info('Workspace reset to clean slate');
+                  }}
+                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-red-400 hover:bg-red-500/10 aria-selected:bg-red-500/10 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Trash2 size={14} />
+                    <span>Reset Workspace to Clean Slate</span>
+                  </div>
+                </Command.Item>
+              )}
+            </Command.Group>
+
+            {/* View & Panels Group */}
+            <Command.Group
+              heading="View & Panels"
+              className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+            >
+              <Command.Item
+                onSelect={() => {
+                  onToggleFileExplorer();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <FolderTree size={14} className="text-ide-muted" />
+                  <span>{showFileExplorer ? 'Hide File Explorer Sidebar' : 'Show File Explorer Sidebar'}</span>
+                </div>
+                <span className="kbd-badge">Ctrl+B</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onToggleAgentPanel();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Bot size={14} className="text-ide-muted" />
+                  <span>{showAgentPanel ? 'Hide AI Agent Panel' : 'Show AI Agent Panel'}</span>
+                </div>
+                <span className="kbd-badge">Ctrl+Shift+A</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onToggleZenMode();
+                  onClose();
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Layers size={14} className="text-ide-muted" />
+                  <span>{zenMode ? 'Exit Zen Mode' : 'Enter Zen Mode (Maximized Editor)'}</span>
+                </div>
+                <span className="kbd-badge">Ctrl+\</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  onToggleTheme();
+                  onClose();
+                  toast.info(`Switched to ${theme === 'dark' ? 'Light' : 'Dark'} mode`);
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-indigo-400" />}
+                  <span>Toggle Theme: {theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
+                </div>
+                <span className="kbd-badge">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  const next = !soundEnabled;
+                  setSoundState(next);
+                  setBubbleSoundEnabled(next);
+                  onClose();
+                  toast.info(next ? 'Bubble audio effects enabled' : 'Bubble audio effects muted');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  {soundEnabled ? <VolumeX size={14} className="text-ide-muted" /> : <Volume2 size={14} className="text-cyan-400" />}
+                  <span>{soundEnabled ? 'Mute Bubble Sound Effects' : 'Enable Bubble Sound Effects'}</span>
+                </div>
+                <span className="kbd-badge">{soundEnabled ? 'Mute' : 'Enable'}</span>
+              </Command.Item>
+            </Command.Group>
+          </Command.List>
+
+          {/* Raycast Bottom Navigation Bar */}
+          <div className="flex items-center justify-between px-3 py-2 border-t border-ide-border bg-ide-header/50 text-[11px] text-ide-muted font-medium select-none">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <span className="kbd-badge">↑↓</span> Navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="kbd-badge">↵</span> Select
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="kbd-badge">ESC</span> Close
+              </span>
+            </div>
+            <span className="text-[10px] tracking-wide text-ide-muted">Raycast Mode</span>
+          </div>
+        </Command>
       </div>
     </div>
   );

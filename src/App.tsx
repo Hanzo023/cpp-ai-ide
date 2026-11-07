@@ -47,6 +47,8 @@ import { NewFileModal } from './components/modals/NewFileModal';
 import { UnifiedDockHeader, DockTab } from './components/terminal/UnifiedDockHeader';
 import { CommandPalette } from './components/common/CommandPalette';
 import { ResizableSplitter } from './components/common/ResizableSplitter';
+import { Group as PanelGroup, Panel, Separator as PanelResizeHandle } from 'react-resizable-panels';
+import { Toaster, toast } from 'sonner';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
@@ -732,6 +734,7 @@ export const App: React.FC = () => {
       const success = await saveDirectToDisk(currentFile.fileHandle, activeCode);
       if (success) {
         setSaveStatus('saved');
+        toast.success(`Saved ${activeFileId || 'file'}`);
         setFiles((prev) => {
           const updated = prev.map((f) =>
             f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
@@ -751,6 +754,8 @@ export const App: React.FC = () => {
       saveWorkspaceCache(updated);
       return updated;
     });
+
+    toast.success(`Saved ${activeFileId || 'file'}`);
 
     // 3. Cloud backend save attempt (silent synchronization)
     try {
@@ -1102,19 +1107,21 @@ export const App: React.FC = () => {
     const currentFile = files.find((f) => f.id === activeFileId);
     const fileName = currentFile ? currentFile.name : (activeFileId || `main.${currentLangDef?.monacoLang || 'txt'}`);
 
+    const cleanError = errorText ? errorText.replace(/`{3,}/g, '').trim() : '';
+
     let prompt = '';
-    if (errorText) {
+    if (cleanError) {
       prompt = `I encountered an issue in my ${langName} file (\`${fileName}\`)${line ? ` at Line ${line}` : ''}:
-> ⚠️ **Error:** ${errorText}
+Error: ${cleanError}
 
 Here is my current ${langName} source code:
 \`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
 ${activeCode}
 \`\`\`
 
-Please explain what caused this issue and provide the complete corrected code.`;
+Please explain what caused this issue and provide the complete corrected ${langName} code. Keep all output strictly in ${langName}.`;
     } else if (diagnostics.length > 0) {
-      const errors = diagnostics.map((d) => `> ⚠️ **Line ${d.line} [${d.severity.toUpperCase()}]:** ${d.message}`).join('\n');
+      const errors = diagnostics.map((d) => `• Line ${d.line} [${d.severity.toUpperCase()}]: ${d.message.replace(/`{3,}/g, '')}`).join('\n');
       prompt = `My ${langName} file (\`${fileName}\`) reported diagnostics:
 ${errors}
 
@@ -1123,23 +1130,25 @@ Here is my current ${langName} source code:
 ${activeCode}
 \`\`\`
 
-Please explain the root cause and provide the complete corrected code.`;
+Please explain the root cause and provide the complete corrected ${langName} code. Keep all output strictly in ${langName}.`;
     } else if (executionResult?.stderr) {
+      const cleanStderr = executionResult.stderr.replace(/`{3,}/g, '').trim();
       prompt = `My ${langName} file (\`${fileName}\`) failed with runtime error:
-> ⚠️ **Runtime Error:**
-> ${executionResult.stderr.split('\n').join('\n> ')}
+${cleanStderr}
 
 Here is my current ${langName} source code:
 \`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
 ${activeCode}
 \`\`\`
 
-Please explain what caused this error and provide the complete corrected code.`;
+Please explain what caused this error and provide the complete corrected ${langName} code. Keep all output strictly in ${langName}.`;
     } else {
       prompt = `Please review my ${langName} code in \`${fileName}\` for potential bugs, syntax issues, and performance improvements:
 \`\`\`${currentLangDef?.monacoLang || effectiveLanguage}
 ${activeCode}
-\`\`\``;
+\`\`\`
+
+Ensure all recommendations and code remain strictly in ${langName}.`;
     }
     handleSendChatMessage(prompt);
   };
@@ -1152,6 +1161,7 @@ ${activeCode}
       if (navigator.clipboard) {
         navigator.clipboard.writeText(shareUrl);
       }
+      toast.success('Instant share link copied to clipboard!');
       setRemoteActionBanner('Instant Share Link copied to clipboard! Anyone opening it loads your code.');
       setTimeout(() => setRemoteActionBanner(null), 3500);
     } catch (err) {
@@ -2043,292 +2053,279 @@ ${activeCode}
           )}
         </div>
       ) : (
-        /* DESKTOP VIEWPORT (>=1024px): Full 3-Column IDE Workspace with resizable splitters */
+        /* DESKTOP VIEWPORT (>=1024px): Hardware-Accelerated Resizable Split Panels */
         <div className="flex-1 flex overflow-hidden">
-          {/* Left: Collapsible Resizable File Explorer or Slim Collapsed Icon Rail */}
-          {showFileExplorer ? (
-            <>
-              <aside
-                style={{ width: `${fileTreeWidth}px` }}
-                className="flex-shrink-0 transition-all duration-75 ease-out overflow-hidden"
-              >
-                <FileExplorer
-                  files={files}
-                  activeFileId={activeFileId}
-                  onSelectFile={handleSelectFile}
-                  onCreateFile={handleCreateFile}
-                  onDeleteFile={handleDeleteFile}
-                  onClearWorkspace={handleClearWorkspace}
-                  onRenameFile={handleRenameFile}
-                  onExport={handleExportFile}
-                  onOpenFiles={handleOpenFiles}
-                  onOpenLocalFolder={handleOpenLocalFolder}
-                  onFilesLoaded={handleFilesLoaded}
-                  onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
-                  onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
-                  storageMode={storageMode}
-                  bridgeConnected={bridgeConnected}
-                  onClose={() => setShowFileExplorer(false)}
-                  onMinimize={() => setShowFileExplorer(false)}
-                />
-              </aside>
-              <ResizableSplitter
-                direction="vertical"
-                themeColor="cyan"
-                onResize={(delta) =>
-                  setFileTreeWidth((prev) => Math.max(160, Math.min(420, prev + delta)))
-                }
-                onReset={() => setFileTreeWidth(230)}
-                title="Drag to resize File Explorer (Double-tap to reset)"
-              />
-            </>
-          ) : (
-            <div
-              onClick={() => setShowFileExplorer(true)}
-              className="w-10 h-full border-r border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
-              title="Expand File Explorer"
-            >
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowFileExplorer(true);
-                }}
-                className="p-1.5 rounded-lg text-ide-muted group-hover:text-cyan-400 group-hover:bg-cyan-500/10 transition mb-3"
+          <PanelGroup orientation="horizontal" id="cpp-studio-h-panels">
+            {/* Left: Collapsible Resizable File Explorer */}
+            {showFileExplorer && (
+              <>
+                <Panel
+                  defaultSize={20}
+                  minSize={12}
+                  maxSize={35}
+                  collapsible={true}
+                  className="flex flex-col overflow-hidden"
+                >
+                  <FileExplorer
+                    files={files}
+                    activeFileId={activeFileId}
+                    onSelectFile={handleSelectFile}
+                    onCreateFile={handleCreateFile}
+                    onDeleteFile={handleDeleteFile}
+                    onClearWorkspace={handleClearWorkspace}
+                    onRenameFile={handleRenameFile}
+                    onExport={handleExportFile}
+                    onOpenFiles={handleOpenFiles}
+                    onOpenLocalFolder={handleOpenLocalFolder}
+                    onFilesLoaded={handleFilesLoaded}
+                    onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                    onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
+                    storageMode={storageMode}
+                    bridgeConnected={bridgeConnected}
+                    onClose={() => setShowFileExplorer(false)}
+                    onMinimize={() => setShowFileExplorer(false)}
+                  />
+                </Panel>
+                <PanelResizeHandle className="relative flex w-px items-center justify-center bg-ide-border hover:bg-cyan-500/50 transition-colors after:absolute after:inset-y-0 after:left-1/2 after:w-6 after:-translate-x-1/2 cursor-col-resize z-20 select-none">
+                  <div className="z-10 flex h-6 w-1 shrink-0 rounded-full bg-ide-border opacity-0 hover:opacity-100 transition-opacity" />
+                </PanelResizeHandle>
+              </>
+            )}
+
+            {/* Left Collapsed Strip if FileExplorer is hidden */}
+            {!showFileExplorer && (
+              <div
+                onClick={() => setShowFileExplorer(true)}
+                className="w-10 h-full border-r border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
                 title="Expand File Explorer"
               >
-                <FolderClosed size={16} />
-              </button>
-              <div
-                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-                className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
-              >
-                <span>Files</span>
-                {files.length > 0 && (
-                  <span className="px-1 py-0.5 rounded text-[9px] bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 font-mono">
-                    {files.length}
-                  </span>
-                )}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowFileExplorer(true);
+                  }}
+                  className="p-1.5 rounded-lg text-ide-muted group-hover:text-cyan-400 group-hover:bg-cyan-500/10 transition mb-3"
+                  title="Expand File Explorer"
+                >
+                  <FolderClosed size={16} />
+                </button>
+                <div
+                  style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                  className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
+                >
+                  <span>Files</span>
+                  {files.length > 0 && (
+                    <span className="px-1 py-0.5 rounded text-[9px] bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 font-mono">
+                      {files.length}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Center: Monaco Code Editor + Unified Bottom Inspection Dock */}
-          <main className="flex-1 flex flex-col min-w-0 border-r border-white/[0.08]">
-            {/* Top Monaco Editor Pane or Empty Workspace Welcome Card */}
-            <div className="flex-1 min-h-[35%] relative">
-              {files.length === 0 ? (
-                <EmptyWorkspaceCard
-                  onNewFile={() => setIsNewFileModalOpen(true)}
-                  onOpenFiles={handleOpenFiles}
-                  onOpenLocalFolder={handleOpenLocalFolder}
-                  onOpenBridge={() => setIsBridgeModalOpen(true)}
-                  onFilesDropped={handleFilesLoaded}
-                  onSelectTemplate={handleSelectTemplate}
-                />
-              ) : (
-                <CodeEditor
-                  code={activeCode}
-                  onChange={handleCodeChange}
-                  diagnostics={diagnostics}
-                  activeLine={activeStepLine}
-                  activeBugReport={selectedBugReport}
-                  activeVariableChanges={activeStepSnapshot?.variableChanges}
-                  activeExplanation={activeStepSnapshot?.explanation}
-                  onExplainWithAI={handleExplainWithAI}
-                  onSave={handleSaveFile}
-                  onRun={() => handleRun()}
-                  onFilesDropped={handleFilesLoaded}
-                  files={files}
-                  language={getLanguageDefinition(language).monacoLang}
-                  onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-                />
-              )}
-            </div>
+            {/* Center: Editor + Bottom Inspection Dock */}
+            <Panel minSize={30} className="flex flex-col overflow-hidden">
+              <PanelGroup orientation="vertical" id="cpp-studio-v-panels">
+                <Panel defaultSize={65} minSize={25} className="relative flex flex-col overflow-hidden">
+                  {files.length === 0 ? (
+                    <EmptyWorkspaceCard
+                      onNewFile={() => setIsNewFileModalOpen(true)}
+                      onOpenFiles={handleOpenFiles}
+                      onOpenLocalFolder={handleOpenLocalFolder}
+                      onOpenBridge={() => setIsBridgeModalOpen(true)}
+                      onFilesDropped={handleFilesLoaded}
+                      onSelectTemplate={handleSelectTemplate}
+                    />
+                  ) : (
+                    <CodeEditor
+                      code={activeCode}
+                      onChange={handleCodeChange}
+                      diagnostics={diagnostics}
+                      activeLine={activeStepLine}
+                      activeBugReport={selectedBugReport}
+                      activeVariableChanges={activeStepSnapshot?.variableChanges}
+                      activeExplanation={activeStepSnapshot?.explanation}
+                      onExplainWithAI={handleExplainWithAI}
+                      onSave={handleSaveFile}
+                      onRun={() => handleRun()}
+                      onFilesDropped={handleFilesLoaded}
+                      files={files}
+                      language={getLanguageDefinition(language).monacoLang}
+                      onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+                    />
+                  )}
+                </Panel>
 
-            {/* Horizontal Pointer-Event Resizable Splitter (Tablet) */}
-            <ResizableSplitter
-              direction="horizontal"
-              themeColor="cyan"
-              onResize={(delta) =>
-                setBottomDockHeight((prev) => Math.max(140, Math.min(550, prev - delta)))
-              }
-              onReset={() => setBottomDockHeight(270)}
-              title="Drag to resize Bottom Dock (Double-tap to reset)"
-            />
+                <PanelResizeHandle className="relative flex h-px items-center justify-center bg-ide-border hover:bg-cyan-500/50 transition-colors after:absolute after:inset-x-0 after:top-1/2 after:h-6 after:-translate-y-1/2 cursor-row-resize z-20 select-none">
+                  <div className="z-10 flex h-1 w-6 shrink-0 rounded-full bg-ide-border opacity-0 hover:opacity-100 transition-opacity" />
+                </PanelResizeHandle>
 
-            {/* Unified Bottom Inspection Dock */}
-            <div
-              style={{ height: `${bottomDockHeight}px` }}
-              className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
-            >
-              {/* Single Unified 21st.dev Animated Pill Bar */}
-              <UnifiedDockHeader
-                activeTab={bottomTab}
-                onChangeTab={setBottomTab}
-                isRunning={isRunning}
-                isWaitingForInput={executionResult?.status === 'waiting_for_input'}
-                errorCount={diagnostics.filter((d) => d.severity === 'error').length}
-                warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
-                hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
-                showStdinDrawer={showStdinDrawer}
-                onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
-                hasStdinContent={Boolean(stdinInput.trim())}
-                showWarpCli={showWarpCli}
-                onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
-                onCopyOutput={handleCopyConsoleOutput}
-                isCopied={isOutputCopied}
-                onClear={() => setExecutionResult(null)}
-                executionResult={executionResult}
-                theme={theme}
-                language={language}
-              />
-
-              {/* Dock Content Body */}
-              <div className="flex-1 overflow-hidden">
-                {(bottomTab === 'console' || bottomTab === 'problems') && (
-                  <TerminalConsole
-                    executionResult={executionResult}
-                    diagnostics={diagnostics}
+                <Panel defaultSize={35} minSize={15} className="flex flex-col bg-ide-header/90 border-t border-ide-border overflow-hidden">
+                  <UnifiedDockHeader
+                    activeTab={bottomTab}
+                    onChangeTab={setBottomTab}
                     isRunning={isRunning}
-                    stdinInput={stdinInput}
-                    onStdinChange={setStdinInput}
+                    isWaitingForInput={executionResult?.status === 'waiting_for_input'}
+                    errorCount={diagnostics.filter((d) => d.severity === 'error').length}
+                    warningCount={diagnostics.filter((d) => d.severity === 'warning').length}
+                    hasMemorySteps={Boolean(executionResult?.executionSteps && executionResult.executionSteps.length > 0)}
+                    showStdinDrawer={showStdinDrawer}
+                    onToggleStdinDrawer={() => setShowStdinDrawer(!showStdinDrawer)}
+                    hasStdinContent={Boolean(stdinInput.trim())}
+                    showWarpCli={showWarpCli}
+                    onToggleWarpCli={() => setShowWarpCli(!showWarpCli)}
+                    onCopyOutput={handleCopyConsoleOutput}
+                    isCopied={isOutputCopied}
                     onClear={() => setExecutionResult(null)}
-                    onSendLiveInput={handleSendLiveInput}
-                    onExplainWithAI={handleExplainWithAI}
-                    showHeaderTabs={false}
-                    activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
-                    showStdinDrawerExternal={showStdinDrawer}
-                    onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
-                    showWarpCliExternal={showWarpCli}
+                    executionResult={executionResult}
+                    theme={theme}
                     language={language}
                   />
-                )}
+                  <div className="flex-1 overflow-hidden">
+                    {(bottomTab === 'console' || bottomTab === 'problems') && (
+                      <TerminalConsole
+                        executionResult={executionResult}
+                        diagnostics={diagnostics}
+                        isRunning={isRunning}
+                        stdinInput={stdinInput}
+                        onStdinChange={setStdinInput}
+                        onClear={() => setExecutionResult(null)}
+                        onSendLiveInput={handleSendLiveInput}
+                        onExplainWithAI={handleExplainWithAI}
+                        showHeaderTabs={false}
+                        activeTabOverride={bottomTab === 'problems' ? 'problems' : 'console'}
+                        showStdinDrawerExternal={showStdinDrawer}
+                        onToggleStdinDrawerExternal={() => setShowStdinDrawer(!showStdinDrawer)}
+                        showWarpCliExternal={showWarpCli}
+                        language={language}
+                      />
+                    )}
+                    {(bottomTab === 'visualize' || bottomTab === 'memory') && (
+                      <MemoryInspector
+                        memorySnapshot={executionResult?.memorySnapshot || null}
+                        activeStepIndex={activeStepIndex}
+                        onStepChange={handleStepChange}
+                      />
+                    )}
+                    {bottomTab === 'ast' && (
+                      <CompilerInspector
+                        tokens={tokens}
+                        ast={ast}
+                        scopes={scopes}
+                        symbolTable={symbolTable}
+                        onHoverLine={(line: number | null) => setActiveStepLine(line)}
+                      />
+                    )}
+                  </div>
+                </Panel>
+              </PanelGroup>
+            </Panel>
 
-                {(bottomTab === 'visualize' || bottomTab === 'memory') && (
-                  <MemoryInspector
-                    memorySnapshot={executionResult?.memorySnapshot || null}
-                    activeStepIndex={activeStepIndex}
-                    onStepChange={handleStepChange}
-                  />
-                )}
-
-                {bottomTab === 'ast' && (
-                  <CompilerInspector
-                    tokens={tokens}
-                    ast={ast}
-                    scopes={scopes}
-                    symbolTable={symbolTable}
-                    onHoverLine={(line: number | null) => setActiveStepLine(line)}
-                  />
-                )}
-              </div>
-            </div>
-          </main>
-
-          {/* Right: Resizable AI Agent Panel or Slim Collapsed Icon Rail */}
-          {showAgentPanel ? (
-            <>
-              <ResizableSplitter
-                direction="vertical"
-                themeColor="purple"
-                onResize={(delta) =>
-                  setAgentPanelWidth((prev) => Math.max(280, Math.min(620, prev - delta)))
-                }
-                onReset={() => setAgentPanelWidth(380)}
-                title="Drag to resize AI Agent Panel (Double-tap to reset)"
-              />
-              <aside
-                style={{ width: `${agentPanelWidth}px` }}
-                className="shrink-0 flex flex-col h-full overflow-hidden transition-all duration-75 ease-out"
-              >
-                <AIAgentPanel
-                  diagnostics={diagnostics}
-                  bugReports={bugReports}
-                  isAnalyzing={isAnalyzing}
-                  settings={agentSettings}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
-                  onUpdateTier={handleUpdateTier}
-                  onApplyFix={handleApplyFix}
-                  onApplyDiagnosticFix={(diag) => {
-                    if (diag.suggestedFix) {
-                      const lines = activeCode.split('\n');
-                      if (diag.line > 0 && diag.line <= lines.length) {
-                        lines[diag.line - 1] = diag.suggestedFix;
-                        const updated = lines.join('\n');
-                        setActiveCode(updated);
-                        setSaveStatus('unsaved');
-                        setTimeout(() => {
-                          handleCompile(updated);
-                          handleAnalyze(updated);
-                        }, 200);
-                        return;
+            {/* Right: Resizable AI Agent Panel */}
+            {showAgentPanel && (
+              <>
+                <PanelResizeHandle className="relative flex w-px items-center justify-center bg-ide-border hover:bg-cyan-500/50 transition-colors after:absolute after:inset-y-0 after:left-1/2 after:w-6 after:-translate-x-1/2 cursor-col-resize z-20 select-none">
+                  <div className="z-10 flex h-6 w-1 shrink-0 rounded-full bg-ide-border opacity-0 hover:opacity-100 transition-opacity" />
+                </PanelResizeHandle>
+                <Panel
+                  defaultSize={26}
+                  minSize={18}
+                  maxSize={45}
+                  collapsible={true}
+                  className="flex flex-col overflow-hidden"
+                >
+                  <AIAgentPanel
+                    diagnostics={diagnostics}
+                    bugReports={bugReports}
+                    isAnalyzing={isAnalyzing}
+                    settings={agentSettings}
+                    onOpenSettings={() => setIsSettingsOpen(true)}
+                    onUpdateTier={handleUpdateTier}
+                    onApplyFix={handleApplyFix}
+                    onApplyDiagnosticFix={(diag) => {
+                      if (diag.suggestedFix) {
+                        const lines = activeCode.split('\n');
+                        if (diag.line > 0 && diag.line <= lines.length) {
+                          lines[diag.line - 1] = diag.suggestedFix;
+                          const updated = lines.join('\n');
+                          setActiveCode(updated);
+                          setSaveStatus('unsaved');
+                          setTimeout(() => {
+                            handleCompile(updated);
+                            handleAnalyze(updated);
+                          }, 200);
+                          return;
+                        }
                       }
-                    }
-                    handleSendChatMessage(
-                      `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected ${getLanguageDefinition(language)?.name || 'program'} code.`
-                    );
-                  }}
-                  onApplyCodeToEditor={(newCode, targetLang) => {
-                    handleApplyCodeToEditor(newCode, targetLang);
-                  }}
-                  onSelectBugReport={setSelectedBugReport}
-                  selectedBugReportId={selectedBugReport?.id || null}
-                  onSendMessage={handleSendChatMessage}
-                  chatMessages={chatMessages}
-                  isChatLoading={isChatLoading}
-                  activeCode={activeCode}
-                  activeFileName={activeFileId}
-                  isRemoteControlGranted={isRemoteControlGranted}
-                  onRequestRemoteControl={() => setShowConsentModal(true)}
-                  onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
-                  isLiveVoiceActive={isLiveVoiceActive}
-                  onToggleLiveVoice={handleToggleLiveVoice}
-                  fileCount={files.length}
-                  onClose={() => setShowAgentPanel(false)}
-                  onMinimize={() => setShowAgentPanel(false)}
-                  activeLanguage={effectiveLanguage}
-                  pseudocodeDialect={dialect}
-                  activeTab={agentPanelTab}
-                  onTabChange={setAgentPanelTab}
-                  onTriggerGrammarCheck={handleRunGrammarCheck}
-                  grammarResult={grammarResult}
-                  isGrammarChecking={isGrammarChecking}
-                  onClearChat={() => setChatMessages([])}
-                />
-              </aside>
-            </>
-          ) : (
-            <div
-              onClick={() => setShowAgentPanel(true)}
-              className="w-10 h-full border-l border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
-              title="Expand AI Copilot"
-            >
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowAgentPanel(true);
-                }}
-                className="p-1.5 rounded-lg text-ide-muted group-hover:text-purple-400 group-hover:bg-purple-500/10 transition mb-3 relative"
+                      handleSendChatMessage(
+                        `Please fix the issue on Line ${diag.line}: "${diag.message}". Output the full corrected ${getLanguageDefinition(language)?.name || 'program'} code.`
+                      );
+                    }}
+                    onApplyCodeToEditor={(newCode, targetLang) => {
+                      handleApplyCodeToEditor(newCode, targetLang);
+                    }}
+                    onSelectBugReport={setSelectedBugReport}
+                    selectedBugReportId={selectedBugReport?.id || null}
+                    onSendMessage={handleSendChatMessage}
+                    chatMessages={chatMessages}
+                    isChatLoading={isChatLoading}
+                    activeCode={activeCode}
+                    activeFileName={activeFileId}
+                    isRemoteControlGranted={isRemoteControlGranted}
+                    onRequestRemoteControl={() => setShowConsentModal(true)}
+                    onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                    isLiveVoiceActive={isLiveVoiceActive}
+                    onToggleLiveVoice={handleToggleLiveVoice}
+                    fileCount={files.length}
+                    onClose={() => setShowAgentPanel(false)}
+                    onMinimize={() => setShowAgentPanel(false)}
+                    activeLanguage={effectiveLanguage}
+                    pseudocodeDialect={dialect}
+                    activeTab={agentPanelTab}
+                    onTabChange={setAgentPanelTab}
+                    onTriggerGrammarCheck={handleRunGrammarCheck}
+                    grammarResult={grammarResult}
+                    isGrammarChecking={isGrammarChecking}
+                    onClearChat={() => setChatMessages([])}
+                  />
+                </Panel>
+              </>
+            )}
+
+            {/* Right Collapsed Strip if AIAgentPanel is hidden */}
+            {!showAgentPanel && (
+              <div
+                onClick={() => setShowAgentPanel(true)}
+                className="w-10 h-full border-l border-ide-border bg-ide-surface/80 hover:bg-ide-surface flex flex-col items-center py-3 cursor-pointer group transition-colors select-none shrink-0"
                 title="Expand AI Copilot"
               >
-                <Bot size={16} />
-                {(diagnostics.length > 0 || bugReports.length > 0) && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-red-500" />
-                )}
-              </button>
-              <div
-                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-                className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
-              >
-                <span>AI Copilot</span>
-                {(diagnostics.length > 0 || bugReports.length > 0) && (
-                  <span className="px-1 py-0.5 rounded text-[9px] bg-red-500/20 text-red-400 border border-red-400/30 font-mono">
-                    {diagnostics.length + bugReports.length}
-                  </span>
-                )}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowAgentPanel(true);
+                  }}
+                  className="p-1.5 rounded-lg text-ide-muted group-hover:text-cyan-400 group-hover:bg-cyan-500/10 transition mb-3 relative"
+                  title="Expand AI Copilot"
+                >
+                  <Bot size={16} />
+                  {(diagnostics.length > 0 || bugReports.length > 0) && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-red-500" />
+                  )}
+                </button>
+                <div
+                  style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                  className="text-[10px] font-medium tracking-wider uppercase text-ide-muted group-hover:text-ide-text transition flex items-center gap-1.5"
+                >
+                  <span>AI Copilot</span>
+                  {(diagnostics.length > 0 || bugReports.length > 0) && (
+                    <span className="px-1 py-0.5 rounded text-[9px] bg-red-500/20 text-red-400 border border-red-400/30 font-mono">
+                      {diagnostics.length + bugReports.length}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </PanelGroup>
         </div>
       )}
 
@@ -2391,6 +2388,9 @@ ${activeCode}
         activeLanguage={effectiveLanguage}
         existingFileNames={files.map((f) => f.name)}
       />
+
+      {/* Desktop Stacked Toast Notifications */}
+      <Toaster position="bottom-right" richColors theme={theme === 'dark' ? 'dark' : 'light'} />
     </div>
   );
 };

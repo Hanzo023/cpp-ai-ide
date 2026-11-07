@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import {
   Terminal,
   Layers,
@@ -17,11 +18,11 @@ import {
 } from 'lucide-react';
 import { ExecutionResult } from '../../types';
 import {
-  LiquidGlassWaterline,
   NimbusIcons,
   LiquidNavItem,
   getBubbleSoundEnabled,
   setBubbleSoundEnabled,
+  playBubblePop,
 } from '../navbar/LiquidNavbar';
 
 export type DockTab = 'console' | 'visualize' | 'ast' | 'memory' | 'problems';
@@ -146,24 +147,44 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
 
   return (
     <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 bg-ide-header/95 dark:bg-[#0b101b]/95 border-b border-ide-border text-xs select-none relative z-10 overflow-x-auto custom-scrollbar touch-pan-x gap-2 min-w-0">
-      {/* 1. Liquid Glass Navigation Pill mounted directly in bottom dock */}
+      {/* 1. Liquid Glass Sliding Capsule Dock Tabs (Framer Motion Spring Physics) */}
       <div className="flex items-center gap-2 shrink-0">
-        <LiquidGlassWaterline
-          items={dockItems}
-          active={activeIndex}
-          onChange={(index, item) => {
-            const selectedTab = (item.id as DockTab) || DOCK_TABS[index] || 'console';
-            onChangeTab(selectedTab);
-          }}
-          tone={activeTheme}
-          sound={bubbleSound}
-        />
+        <div className="relative flex items-center bg-ide-surface/90 border border-ide-border rounded-xl p-0.5 shadow-sm specular-rim">
+          {dockItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onChangeTab(item.id as DockTab);
+                  playBubblePop();
+                }}
+                className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 ${
+                  isActive ? 'text-ide-text font-semibold' : 'text-ide-muted hover:text-ide-text'
+                }`}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="dock-capsule-active"
+                    className="absolute inset-0 bg-ide-hover/90 dark:bg-white/[0.08] border border-ide-border rounded-lg shadow-sm"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-1.5">
+                  <span className="text-ide-muted">{item.icon}</span>
+                  <span>{item.label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* Compact 🔊 / 🔇 Bubble Sound Mute Button */}
         <button
           type="button"
           onClick={handleToggleBubbleSound}
-          className={`p-1.5 rounded-xl border transition shadow-sm ${
+          className={`p-1.5 rounded-lg border transition shadow-sm ${
             bubbleSound
               ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/20'
               : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'

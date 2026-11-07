@@ -16,7 +16,16 @@ import {
   CheckCircle2,
   X,
   PanelLeftClose,
+  Copy,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from '../common/DesktopContextMenu';
 import { ProjectFile } from '../../types';
 import {
   openFilesWithUniversalPicker,
@@ -334,70 +343,129 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             const isRenaming = renamingId === file.id;
 
             return (
-              <div
-                key={file.id}
-                onClick={() => onSelectFile(file)}
-                className={`group flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs transition ${
-                  isActive
-                    ? 'bg-cyan-500/15 text-cyan-200 font-semibold border-l-2 border-cyan-400 shadow-sm'
-                    : 'text-[#cbd5e1] hover:bg-white/[0.04]'
-                }`}
-              >
-                <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
-                  <FileCode
-                    size={13}
-                    className={isActive ? 'text-cyan-400' : 'text-[#64748b] flex-shrink-0'}
-                  />
-                  {isRenaming ? (
-                    <input
-                      type="text"
-                      autoFocus
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={() => handleRenameSubmit(file.name)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleRenameSubmit(file.name);
-                        if (e.key === 'Escape') setRenamingId(null);
-                      }}
-                      className="bg-[#050811] border border-cyan-400 text-xs px-1.5 py-0.5 rounded text-white w-full focus:outline-none font-mono"
-                    />
-                  ) : (
-                    <span className="truncate font-mono text-[12px]">{file.name}</span>
-                  )}
-                  {file.isDirty && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 animate-pulse"
-                      title="Unsaved changes"
-                    />
-                  )}
-                </div>
+              <ContextMenu key={file.id}>
+                <ContextMenuTrigger asChild>
+                  <div
+                    onClick={() => onSelectFile(file)}
+                    className={`group flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs transition ${
+                      isActive
+                        ? 'bg-cyan-500/15 text-cyan-200 font-semibold border-l-2 border-cyan-400 shadow-sm'
+                        : 'text-[#cbd5e1] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
+                      <FileCode
+                        size={13}
+                        className={isActive ? 'text-cyan-400' : 'text-[#64748b] flex-shrink-0'}
+                      />
+                      {isRenaming ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => handleRenameSubmit(file.name)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleRenameSubmit(file.name);
+                            if (e.key === 'Escape') setRenamingId(null);
+                          }}
+                          className="bg-[#050811] border border-cyan-400 text-xs px-1.5 py-0.5 rounded text-white w-full focus:outline-none font-mono"
+                        />
+                      ) : (
+                        <span className="truncate font-mono text-[12px]">{file.name}</span>
+                      )}
+                      {file.isDirty && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 animate-pulse"
+                          title="Unsaved changes"
+                        />
+                      )}
+                    </div>
 
-                {!isRenaming && (
-                  <div className="hidden group-hover:flex items-center gap-1 ml-1 flex-shrink-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRenamingId(file.id);
-                        setRenameValue(file.name);
-                      }}
-                      className="p-1 hover:text-cyan-400 text-[#64748b] rounded"
-                      title="Rename"
-                    >
-                      <Edit2 size={11} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFileToDelete(file);
-                      }}
-                      className="p-1 hover:text-red-400 text-[#64748b] rounded"
-                      title="Delete File"
-                    >
-                      <Trash2 size={11} />
-                    </button>
+                    {!isRenaming && (
+                      <div className="hidden group-hover:flex items-center gap-1 ml-1 flex-shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRenamingId(file.id);
+                            setRenameValue(file.name);
+                          }}
+                          className="p-1 hover:text-cyan-400 text-[#64748b] rounded"
+                          title="Rename"
+                        >
+                          <Edit2 size={11} />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFileToDelete(file);
+                          }}
+                          className="p-1 hover:text-red-400 text-[#64748b] rounded"
+                          title="Delete File"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </ContextMenuTrigger>
+
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onClick={() => {
+                      if (onOpenNewFileModal) onOpenNewFileModal();
+                      else setIsCreating(true);
+                    }}
+                    shortcut="Ctrl+N"
+                  >
+                    <Plus size={13} className="text-cyan-400" />
+                    <span>New File</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => {
+                      setRenamingId(file.id);
+                      setRenameValue(file.name);
+                    }}
+                    shortcut="Enter"
+                  >
+                    <Edit2 size={13} className="text-ide-muted" />
+                    <span>Rename</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => {
+                      const parts = file.name.split('.');
+                      const ext = parts.length > 1 ? `.${parts.pop()}` : '';
+                      const base = parts.join('.');
+                      const newName = `${base}_copy${ext}`;
+                      onCreateFile(newName);
+                      toast.success(`Duplicated file to ${newName}`);
+                    }}
+                    shortcut="Ctrl+D"
+                  >
+                    <Copy size={13} className="text-ide-muted" />
+                    <span>Duplicate File</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => {
+                      onExport();
+                      toast.success(`Exported ${file.name}`);
+                    }}
+                    shortcut="Ctrl+S"
+                  >
+                    <Download size={13} className="text-ide-muted" />
+                    <span>Download File</span>
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    onClick={() => setFileToDelete(file)}
+                    shortcut="Del"
+                    className="text-red-400 focus:text-red-300 focus:bg-red-500/15"
+                  >
+                    <Trash2 size={13} className="text-red-400" />
+                    <span>Delete File</span>
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             );
           })
         )}
