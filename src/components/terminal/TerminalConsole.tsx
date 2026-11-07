@@ -27,7 +27,7 @@ interface CommandSuggestion {
   text: string;
   syntax: string;
   description: string;
-  category: 'Compiler' | 'Debugger' | 'Workspace' | 'Bridge' | 'AI Agent';
+  category: 'Compiler' | 'Debugger' | 'Workspace' | 'Bridge' | 'AI Agent' | 'UI Tools';
   icon: any;
 }
 
@@ -190,6 +190,20 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
         category: 'AI Agent',
         icon: Sparkles,
       },
+      {
+        text: '21dev',
+        syntax: 'npx 21st@latest add <component>',
+        description: '21st.dev Magic UI & Tailwind component installer',
+        category: 'UI Tools',
+        icon: Sparkles,
+      },
+      {
+        text: 'aceternity',
+        syntax: 'npx aceternity-ui add <component>',
+        description: 'Aceternity UI animated primitives and 3D card installer',
+        category: 'UI Tools',
+        icon: Layers,
+      },
     ];
 
     if (language === 'cpp' || !language) {
@@ -297,6 +311,16 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
 
     if (trimmed === 'bridge connect' || trimmed === 'bridge') {
       onOpenBridgeModal?.();
+      return;
+    }
+
+    if (trimmed === '21dev' || trimmed === '21st' || trimmed.startsWith('21dev') || trimmed.startsWith('21st')) {
+      window.open('https://21st.dev', '_blank');
+      return;
+    }
+
+    if (trimmed === 'aceternity' || trimmed.startsWith('aceternity')) {
+      window.open('https://ui.aceternity.com', '_blank');
       return;
     }
 

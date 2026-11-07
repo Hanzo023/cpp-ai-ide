@@ -360,6 +360,57 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               )}
             </Command.Group>
 
+            {/* UI Libraries & Component Tools (21st.dev / Aceternity / shadcn) */}
+            <Command.Group
+              heading="UI Component Registries (21st.dev / Aceternity / shadcn)"
+              className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ide-muted"
+            >
+              <Command.Item
+                onSelect={() => {
+                  window.open('https://21st.dev', '_blank');
+                  onClose();
+                  toast.info('Opening 21st.dev component marketplace...');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Sparkles size={14} className="text-cyan-400" />
+                  <span>21st.dev / 21dev: Browse Magic UI &amp; Tailwind Components</span>
+                </div>
+                <span className="kbd-badge">21 dev</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  window.open('https://ui.aceternity.com', '_blank');
+                  onClose();
+                  toast.info('Opening Aceternity UI component library...');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Layers size={14} className="text-purple-400" />
+                  <span>Aceternity UI: Modern Animated Primitives</span>
+                </div>
+                <span className="kbd-badge">aceternity</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => {
+                  window.open('https://ui.shadcn.com', '_blank');
+                  onClose();
+                  toast.info('Opening shadcn/ui documentation...');
+                }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Code2 size={14} className="text-emerald-400" />
+                  <span>shadcn/ui: Accessible Component Registry</span>
+                </div>
+                <span className="kbd-badge">shadcn</span>
+              </Command.Item>
+            </Command.Group>
+
             {/* View & Panels Group */}
             <Command.Group
               heading="View & Panels"
