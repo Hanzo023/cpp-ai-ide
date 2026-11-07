@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileCode,
   FilePlus,
@@ -486,9 +487,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       </div>
 
       {/* Dedicated Liquid Glass Delete Confirmation Modal */}
-      {fileToDelete && (
+      {fileToDelete && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150 select-none"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150 select-none"
           onClick={() => setFileToDelete(null)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setFileToDelete(null);
@@ -550,16 +553,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Clear Workspace Confirmation Modal */}
-      {showClearModal && onClearWorkspace && (
+      {showClearModal && onClearWorkspace && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="clear-workspace-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => setShowClearModal(false)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setShowClearModal(false);
@@ -604,7 +608,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
