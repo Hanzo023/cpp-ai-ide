@@ -185,7 +185,7 @@ export interface GrammarRoastItem {
   whatYouWrote: string;
   whatYouMeant: string;
   roast: string;
-  category: 'cursed_variable' | 'typo_keyword' | 'chaotic_comment' | 'polyglot_confusion' | 'broken_english';
+  category: 'cursed_variable' | 'typo_keyword' | 'chaotic_comment' | 'polyglot_confusion' | 'broken_english' | 'user_grammar';
   line?: number;
 }
 

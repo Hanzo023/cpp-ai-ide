@@ -90,6 +90,7 @@ import {
   saveWorkspaceCache,
   loadWorkspaceCache,
 } from './utils/fileSystem';
+import { runHeuristicGrammarCheck } from './utils/grammarChecker';
 import { getStoredTheme, applyTheme, toggleTheme, StudioTheme } from './utils/theme';
 
 interface StudioLayoutConfig {
@@ -1381,11 +1382,16 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         }),
       });
       const data = await res.json();
-      if (data.result) {
+      if (res.ok && data.result) {
         setGrammarResult(data.result);
+      } else {
+        const fallback = runHeuristicGrammarCheck(activeCode, activeFileId || 'main.cpp', effectiveLanguage);
+        setGrammarResult(fallback);
       }
     } catch (err) {
-      console.error('Grammar check failed:', err);
+      console.warn('Network grammar check unavailable, using high-speed local heuristic check:', err);
+      const fallback = runHeuristicGrammarCheck(activeCode, activeFileId || 'main.cpp', effectiveLanguage);
+      setGrammarResult(fallback);
     } finally {
       setIsGrammarChecking(false);
     }

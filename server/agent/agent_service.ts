@@ -12,6 +12,7 @@ import {
   GrammarCheckResult,
   GrammarRoastItem,
 } from '../../src/types';
+import { runHeuristicGrammarCheck } from '../../src/utils/grammarChecker';
 import {
   ACTIVE_MODEL_REGISTRY,
   SILENT_FALLBACK_CHAINS,
@@ -829,7 +830,8 @@ ${userMessage ? `User Comment / Phrasing:\n"${userMessage.slice(0, 500)}"` : ''}
   }
 
   /**
-   * Fast local offline heuristic grammar & cursed naming inspector (0ms)
+   * Fast local offline heuristic grammar, spelling & cursed naming inspector (0ms)
+   * Diagnoses BOTH code syntax and user natural language grammar in string literals.
    */
   public runHeuristicGrammarCheck(
     code: string,
@@ -837,160 +839,7 @@ ${userMessage ? `User Comment / Phrasing:\n"${userMessage.slice(0, 500)}"` : ''}
     activeLanguage: string = 'cpp',
     userMessage: string = ''
   ): GrammarCheckResult {
-    const langLower = (activeLanguage || 'cpp').toLowerCase();
-    const langUpper = (activeLanguage || 'cpp').toUpperCase();
-    const lines = (code || '').split('\n');
-    const items: GrammarRoastItem[] = [];
-    let fixedCode = code;
-
-    // 1. Keyword typos dictionary
-    const keywordTypos: { pattern: RegExp; correct: string; roast: string; cat: any }[] = [
-      { pattern: /\bfuntion\b/gi, correct: langLower === 'python' ? 'def' : 'function', roast: 'Bro was having too much "fun" typing function 💀', cat: 'typo_keyword' },
-      { pattern: /\bfunciton\b/gi, correct: langLower === 'python' ? 'def' : 'function', roast: 'Typing fingers moving faster than your brain 💀', cat: 'typo_keyword' },
-      { pattern: /\bretrun\b/gi, correct: 'return', roast: 'Bro tried to re-turn around backwards 💀', cat: 'typo_keyword' },
-      { pattern: /\bretun\b/gi, correct: 'return', roast: 'Where did the "r" go? Swallowed by the compiler 💀', cat: 'typo_keyword' },
-      { pattern: /\bprnit\b/gi, correct: langLower === 'pseudocode' ? 'DISPLAY' : 'print', roast: 'Prnit? Printer ran out of ink mid-word 💀', cat: 'typo_keyword' },
-      { pattern: /\bpritn\b/gi, correct: langLower === 'pseudocode' ? 'DISPLAY' : 'print', roast: 'Keyboard keys scrambled like morning eggs 💀', cat: 'typo_keyword' },
-      { pattern: /\bAcceptt\b/gi, correct: 'ACCEPT', roast: 'Double T because you really want that input accepted 💀', cat: 'typo_keyword' },
-      { pattern: /\bdispaly\b/gi, correct: 'DISPLAY', roast: 'Dispaly is wild, spelling in 480p 💀', cat: 'typo_keyword' },
-      { pattern: /\bwhlie\b/gi, correct: 'while', roast: 'Whlie loop gonna spin into another dimension 💀', cat: 'typo_keyword' },
-      { pattern: /\blenght\b/gi, correct: 'length', roast: 'Lenght is a classic spelling bee trauma 💀', cat: 'typo_keyword' },
-      { pattern: /\bstirng\b/gi, correct: 'string', roast: 'Stirng? Bro made a noodle typo 💀', cat: 'typo_keyword' },
-      { pattern: /\bintegre\b/gi, correct: 'integer', roast: 'Integre sounds like French mathematics 💀', cat: 'typo_keyword' },
-    ];
-
-    // 2. Polyglot confusion checks
-    if (langLower === 'python' && /std::|cout\s*<</.test(code)) {
-      items.push({
-        whatYouWrote: 'cout << / std::',
-        whatYouMeant: 'print(...)',
-        roast: 'Bro forgot this is a Python file and started screaming C++ streams 💀',
-        category: 'polyglot_confusion',
-        line: 1,
-      });
-      fixedCode = fixedCode.replace(/std::cout\s*<<\s*([^;]+);/g, 'print($1)');
-    }
-    if ((langLower === 'cpp' || langLower === 'c') && /^\s*def\s+\w+/m.test(code)) {
-      items.push({
-        whatYouWrote: 'def function():',
-        whatYouMeant: 'void function() { ... }',
-        roast: "Bro snuck Python syntax into a C++ translation unit like we wouldn't notice 💀",
-        category: 'polyglot_confusion',
-        line: 1,
-      });
-    }
-
-    // Run keyword typo scans
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      for (const kt of keywordTypos) {
-        if (kt.pattern.test(line)) {
-          items.push({
-            whatYouWrote: line.match(kt.pattern)?.[0] || 'typo',
-            whatYouMeant: kt.correct,
-            roast: kt.roast,
-            category: kt.cat,
-            line: i + 1,
-          });
-          fixedCode = fixedCode.replace(kt.pattern, kt.correct);
-        }
-      }
-    }
-
-    // 3. Cursed variable names
-    const cursedVarPatterns: { pattern: RegExp; suggested: string; roast: string }[] = [
-      { pattern: /\b(thingy\d*|thing\d*)\b/g, suggested: 'itemData', roast: '"thingy" is not a data structure bro 💀' },
-      { pattern: /\b(temp\d{2,}|tmp\d{2,})\b/g, suggested: 'tempBuffer', roast: 'Random numbers at the end of temp variables gives pure panic energy 💀' },
-      { pattern: /\b(asdf\d*|qwer\d*|zxcv\d*)\b/g, suggested: 'inputBuffer', roast: 'Home row key smash detected, bro surrendered to the keyboard 💀' },
-      { pattern: /\b(persoudo\d*)\b/g, suggested: 'pseudoVar', roast: 'Persoudo is phonetic chaos 💀' },
-      { pattern: /\b(bruh\d*|idk\d*|omg\d*)\b/g, suggested: 'statusFlag', roast: 'Naming variables after emotional breakdowns 💀' },
-    ];
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      for (const cv of cursedVarPatterns) {
-        const match = line.match(cv.pattern);
-        if (match) {
-          items.push({
-            whatYouWrote: match[0],
-            whatYouMeant: cv.suggested,
-            roast: cv.roast,
-            category: 'cursed_variable',
-            line: i + 1,
-          });
-          fixedCode = fixedCode.replace(new RegExp(`\\b${match[0]}\\b`, 'g'), cv.suggested);
-        }
-      }
-    }
-
-    // 4. Chaotic comments
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (/(\/\/|#)\s*(idk|pls work|pray|why|who wrote|help me|bruh|omg|cursed)/i.test(line)) {
-        items.push({
-          whatYouWrote: line.trim(),
-          whatYouMeant: '// Documented implementation detail',
-          roast: 'This comment belongs in a museum of coder suffering 💀',
-          category: 'chaotic_comment',
-          line: i + 1,
-        });
-        fixedCode = fixedCode.replace(line, `${line.startsWith('#') ? '#' : '//'} Validated logic block`);
-      }
-    }
-
-    // 5. User prompt typos / broken phrasing
-    if (userMessage && userMessage.trim().length > 0) {
-      if (/why it not work|how make code|dun know|plz fix|bro help/i.test(userMessage)) {
-        items.push({
-          whatYouWrote: userMessage.slice(0, 40),
-          whatYouMeant: 'Please diagnose the execution failure and explain the fix.',
-          roast: 'Prompt sounds like communicating via cave drawings 💀',
-          category: 'broken_english',
-          line: 1,
-        });
-      }
-    }
-
-    // Calculate Skull Damage Score (1 to 5)
-    let score: 1 | 2 | 3 | 4 | 5 = 1;
-    let title = 'Code is Clean 💀';
-    let overallRoast = 'No cursed variables or grammar crimes spotted. Your English teacher and compiler are nodding in approval 💀';
-
-    if (items.length === 0) {
-      score = 1;
-      title = 'Code is Clean 💀';
-      overallRoast = 'No cursed variables or grammar crimes spotted. Your English teacher and compiler are nodding in approval 💀';
-    } else if (items.length <= 2) {
-      score = 2;
-      title = 'Dictionary in Shambles 💀💀';
-      overallRoast = "A few innocent keyboard slips detected. Nothing that 10 seconds of autocorrect can't salvage 💀";
-    } else if (items.length <= 4) {
-      score = 3;
-      title = 'Keyboard Catastrophe 💀💀💀';
-      overallRoast = 'Your keyboard was fighting for its life while you typed this file 💀';
-    } else if (items.length <= 6) {
-      score = 4;
-      title = 'Terminal Brain Rot 💀💀💀💀';
-      overallRoast = 'Cursed variable names, chaotic comments, and typo soup. The linter was crying in the corner 💀';
-    } else {
-      score = 5;
-      title = 'Bro Invented a New Language 💀💀💀💀💀';
-      overallRoast = "Aliens couldn't decipher these variable names. We had to summon ancient linguists to translate this code 💀";
-    }
-
-    const translatedIntent = userMessage && userMessage.trim()
-      ? `The user is requesting an automated diagnostic and grammar refactoring of ${fileName} (${langUpper}) to replace chaotic identifiers and typos with clean, production-grade logic.`
-      : `Refactor ${fileName} in ${langUpper} by correcting syntax typos, replacing cursed placeholder names with idiomatic identifiers, and transforming chaotic comments into clear technical documentation.`;
-
-    return {
-      skullDamageScore: score,
-      skullDamageTitle: title,
-      overallRoast,
-      items,
-      translatedIntent,
-      fixedCode,
-      language: langLower,
-    };
+    return runHeuristicGrammarCheck(code, fileName, activeLanguage, userMessage);
   }
 
   /**

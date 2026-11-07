@@ -93,6 +93,27 @@ def main():
     expect(result.items.some((i) => i.category === 'polyglot_confusion')).toBe(true);
   });
 
+  it('detects user spelling/grammar mistakes inside string literals even when syntax is valid (e.g. DISPLAY "Helow!")', () => {
+    const code = `DISPLAY "Helow!"`;
+    const result = agentService.runHeuristicGrammarCheck(code, 'main.pseudo', 'pseudocode');
+    expect(result.items.some((i) => i.category === 'user_grammar')).toBe(true);
+    const item = result.items.find((i) => i.whatYouWrote.toLowerCase() === 'helow');
+    expect(item).toBeDefined();
+    expect(item?.whatYouMeant.toLowerCase()).toBe('hello');
+    expect(result.fixedCode).toContain('DISPLAY "Hello!"');
+  });
+
+  it('detects user string typos in C++ string streams', () => {
+    const code = `#include <iostream>
+int main() {
+    std::cout << "Welcom to my calculater!" << std::endl;
+    return 0;
+}`;
+    const result = agentService.runHeuristicGrammarCheck(code, 'main.cpp', 'cpp');
+    expect(result.items.some((i) => i.category === 'user_grammar')).toBe(true);
+    expect(result.fixedCode).toContain('Welcome to my calculator!');
+  });
+
   it('returns clean score for pristine code', () => {
     const cleanCode = `
 #include <iostream>
