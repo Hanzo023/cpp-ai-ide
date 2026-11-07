@@ -204,12 +204,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoSkipIntro, setAutoSkipIntro] = useState<boolean>(() => {
     if (typeof settings.autoSkipIntro === 'boolean') return settings.autoSkipIntro;
     try {
-      return (
-        localStorage.getItem('cpp_ide_auto_skip_minigame') === 'true' ||
-        localStorage.getItem('cpp_ide_auto_skip_intro') === 'true'
-      );
+      const minigame = localStorage.getItem('cpp_ide_auto_skip_minigame');
+      const intro = localStorage.getItem('cpp_ide_auto_skip_intro');
+      if (minigame !== null) {
+        try {
+          const parsed = JSON.parse(minigame);
+          if (typeof parsed === 'boolean') return parsed;
+        } catch {
+          return minigame === 'true';
+        }
+      }
+      if (intro !== null) {
+        try {
+          const parsed = JSON.parse(intro);
+          if (typeof parsed === 'boolean') return parsed;
+        } catch {
+          return intro === 'true';
+        }
+      }
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
   const [settingsTab, setSettingsTab] = useState<'general' | 'ai' | 'copilot'>('general');
@@ -358,12 +373,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       localStorage.setItem('cpp_ide_auto_skip_minigame', JSON.stringify(autoSkipIntro));
       localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(autoSkipIntro));
-      window.dispatchEvent(
-        new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: autoSkipIntro })
-      );
-      window.dispatchEvent(
-        new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: autoSkipIntro })
-      );
+      if (autoSkipIntro) {
+        window.dispatchEvent(
+          new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: true })
+        );
+        window.dispatchEvent(
+          new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
+        );
+      }
     } catch {}
 
     onSaveSettings({
@@ -492,16 +509,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="checkbox"
                     checked={autoSkipIntro}
                     onChange={(e) => {
-                      setAutoSkipIntro(e.target.checked);
+                      const checked = e.target.checked;
+                      setAutoSkipIntro(checked);
                       try {
-                        localStorage.setItem('cpp_ide_auto_skip_minigame', JSON.stringify(e.target.checked));
-                        localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(e.target.checked));
-                        window.dispatchEvent(
-                          new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: e.target.checked })
-                        );
-                        window.dispatchEvent(
-                          new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: e.target.checked })
-                        );
+                        localStorage.setItem('cpp_ide_auto_skip_minigame', JSON.stringify(checked));
+                        localStorage.setItem('cpp_ide_auto_skip_intro', JSON.stringify(checked));
+                        if (checked) {
+                          window.dispatchEvent(
+                            new CustomEvent('cpp_ide_auto_skip_minigame_changed', { detail: true })
+                          );
+                          window.dispatchEvent(
+                            new CustomEvent('cpp_ide_auto_skip_intro_changed', { detail: true })
+                          );
+                        }
                       } catch {}
                     }}
                     className="sr-only peer"

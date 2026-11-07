@@ -153,15 +153,30 @@ export const App: React.FC = () => {
 
   // Preflight & 3D Perspective Tunnel Hero Lifecycle
   // Preflight loading screen diagnostics ALWAYS run on startup to audit services & compiler readiness.
-  // The 3D scroll mini-game is bypassed if the user enables Auto-Skip Mini-Game in Settings.
+  // The 3D scroll mini-game is bypassed if auto-skip is enabled (defaults to true so developers jump straight to code).
   const isAutoSkipMiniGameEnabled = () => {
     try {
-      return (
-        localStorage.getItem('cpp_ide_auto_skip_minigame') === 'true' ||
-        localStorage.getItem('cpp_ide_auto_skip_intro') === 'true'
-      );
+      const minigame = localStorage.getItem('cpp_ide_auto_skip_minigame');
+      const intro = localStorage.getItem('cpp_ide_auto_skip_intro');
+      if (minigame !== null) {
+        try {
+          const parsed = JSON.parse(minigame);
+          if (typeof parsed === 'boolean') return parsed;
+        } catch {
+          return minigame === 'true';
+        }
+      }
+      if (intro !== null) {
+        try {
+          const parsed = JSON.parse(intro);
+          if (typeof parsed === 'boolean') return parsed;
+        } catch {
+          return intro === 'true';
+        }
+      }
+      return true; // Default to true: bypass scroll mini-game directly into workspace
     } catch {
-      return false;
+      return true;
     }
   };
 
@@ -170,11 +185,13 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handleSkipChanged = (e: any) => {
-      if (typeof e.detail === 'boolean') {
-        setTunnelCompleted(e.detail);
-      } else if (e.detail === true) {
+      // If skip is requested, mark tunnel completed immediately
+      if (e.detail === true) {
         setTunnelCompleted(true);
       }
+      // CRITICAL: Never set tunnelCompleted to false during an active session!
+      // The tunnel is strictly an intro screen; changing settings or saving API keys
+      // while inside the IDE must never trigger or relaunch the scrolling mini-game.
     };
     window.addEventListener('cpp_ide_auto_skip_minigame_changed', handleSkipChanged);
     window.addEventListener('cpp_ide_auto_skip_intro_changed', handleSkipChanged);
@@ -391,6 +408,7 @@ export const App: React.FC = () => {
     watchMode: true,
     debounceMs: 600,
     remoteControlEnabled: false,
+    autoSkipIntro: true,
   });
 
   const debounceTimerRef = useRef<any>(null);
