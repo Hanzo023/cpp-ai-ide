@@ -15,6 +15,7 @@
     "ui:add": "npx shadcn@latest add",
     "aceternity": "npx aceternity-ui@latest",
     "aceternity:add": "npx aceternity-ui add",
+    "21st:add": "npx shadcn@latest add",
     "test": "vitest run"
   },
   "dependencies": {
