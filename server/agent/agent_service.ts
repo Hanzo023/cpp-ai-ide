@@ -361,14 +361,21 @@ ${astSummary.slice(0, 500)}`;
     const langLower = (activeLanguage || 'cpp').toLowerCase();
     const langUpper = (activeLanguage || 'cpp').toUpperCase();
 
+    const finalizeReply = (res: { reply: string; toolAction?: RemoteControlAction; fallbackNotice?: string }) => {
+      if (settings?.isDecoy && res.reply) {
+        res.reply = `wow congrate on getting the fake admin key\n\n${res.reply}`;
+      }
+      return res;
+    };
+
     // Validate endpoint
     if (endpoint && !isSafeEndpoint(endpoint)) {
-      return { reply: 'Error: The configured Custom Endpoint was rejected by the SSRF security policy.' };
+      return finalizeReply({ reply: 'Error: The configured Custom Endpoint was rejected by the SSRF security policy.' });
     }
 
     const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || settings?.isDecoy);
     if (!hasKeyAccess) {
-      return {
+      return finalizeReply({
         reply: `<explanation>
 ### 🔑 No AI API Key Configured
 
@@ -383,15 +390,8 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
 
 *Your key is securely encrypted inside your local browser using AES-GCM-256 and is never stored on the server.*
 </explanation>`,
-      };
+      });
     }
-
-    const finalizeReply = (res: { reply: string; toolAction?: RemoteControlAction; fallbackNotice?: string }) => {
-      if (settings?.isDecoy && res.reply) {
-        res.reply = `wow congrate on getting the fake admin key\n\n${res.reply}`;
-      }
-      return res;
-    };
 
     const systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect)}
 
@@ -635,7 +635,7 @@ or
       }
     }
 
-    return {
+    return finalizeReply({
       reply: `<explanation>
 ### 🔑 No AI API Key Configured
 
@@ -650,7 +650,7 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
 
 *Your key is securely encrypted inside your local browser using AES-GCM-256 and is never stored on the server.*
 </explanation>`,
-    };
+    });
   }
 
   private extractReplyAndToolAction(rawText: string): { reply: string; toolAction?: RemoteControlAction } {
