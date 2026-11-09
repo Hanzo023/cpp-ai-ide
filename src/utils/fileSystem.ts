@@ -9,6 +9,7 @@
  */
 
 import { ProjectFile } from '../types';
+import JSZip from 'jszip';
 
 export const SUPPORTED_EXTENSIONS = [
   '.cpp',
@@ -457,6 +458,22 @@ export async function saveDirectToDisk(fileHandle: any, content: string): Promis
 }
 
 /**
+ * Direct 1-click Download for any source file (ensures file extension like .cpp is preserved)
+ */
+export function downloadFileDirect(fileName: string, content: string): void {
+  const cleanName = (fileName || 'main.cpp').trim();
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = cleanName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Universal Export with 1-click Download fallback
  * Tries showSaveFilePicker, or falls back to Blob + <a download>
  */
@@ -527,4 +544,98 @@ export function loadWorkspaceCache(): ProjectFile[] | null {
     console.warn('Failed to load workspace cache:', err);
   }
   return null;
+}
+
+/**
+ * Saves all workspace files into a chosen folder on the user's computer via native File System Access API
+ */
+export async function saveFolderToDirectoryPicker(
+  files: ProjectFile[]
+): Promise<{ count: number; dirName: string } | null> {
+  if (typeof window === 'undefined' || !('showDirectoryPicker' in window)) {
+    return null;
+  }
+  try {
+    const dirHandle = await (window as any).showDirectoryPicker({
+      mode: 'readwrite',
+    });
+
+    let count = 0;
+    for (const file of files) {
+      if (!file.name) continue;
+      // Handle paths like "src/main.cpp" or "main.cpp"
+      const pathParts = file.name.replace(/\\/g, '/').split('/').filter(Boolean);
+      if (pathParts.length === 0) continue;
+
+      let currentDir = dirHandle;
+      for (let i = 0; i < pathParts.length - 1; i++) {
+        currentDir = await currentDir.getDirectoryHandle(pathParts[i], { create: true });
+      }
+
+      const fileName = pathParts[pathParts.length - 1];
+      const fileHandle = await currentDir.getFileHandle(fileName, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(file.content ?? '');
+      await writable.close();
+      count++;
+    }
+
+    return { count, dirName: dirHandle.name };
+  } catch (err: any) {
+    if (err.name === 'AbortError') return null;
+    console.error('saveFolderToDirectoryPicker failed:', err);
+    throw err;
+  }
+}
+
+/**
+ * Downloads all workspace files as a single ZIP archive to the user's machine
+ */
+export async function downloadFolderAsZip(
+  files: ProjectFile[],
+  zipName = 'cpp-code-workspace.zip'
+): Promise<void> {
+  const zip = new JSZip();
+  for (const file of files) {
+    if (!file.name) continue;
+    zip.file(file.name.replace(/\\/g, '/'), file.content ?? '');
+  }
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = zipName.endsWith('.zip') ? zipName : `${zipName}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Universal Save Code Folder:
+ * 1. Native showDirectoryPicker (Chrome / Edge) -> lets user pick ANY folder on their PC and saves all files into it
+ * 2. Fallback to ZIP download (Firefox / Safari / Mobile / when directory picker is unavailable)
+ */
+export async function saveCodeFolderUniversal(
+  files: ProjectFile[],
+  defaultFolderName = 'cpp-code-workspace'
+): Promise<{ method: 'disk' | 'zip'; name: string; count: number } | null> {
+  if (!files || files.length === 0) return null;
+
+  if (typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
+    try {
+      const result = await saveFolderToDirectoryPicker(files);
+      if (result) {
+        return { method: 'disk', name: result.dirName, count: result.count };
+      }
+      return null;
+    } catch (err: any) {
+      if (err.name === 'AbortError') return null;
+      console.warn('showDirectoryPicker failed, falling back to ZIP:', err);
+    }
+  }
+
+  // Fallback to ZIP download
+  await downloadFolderAsZip(files, `${defaultFolderName}.zip`);
+  return { method: 'zip', name: `${defaultFolderName}.zip`, count: files.length };
 }

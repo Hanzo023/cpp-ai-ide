@@ -32,6 +32,9 @@ import {
   Terminal,
   PanelLeft,
   PanelRight,
+  Save,
+  FolderDown,
+  Archive,
 } from 'lucide-react';
 import { UserAITier, SupportedLanguageId, PseudocodeDialectId } from '../../types';
 import { NetworkStatusBadge } from '../NetworkStatusBadge';
@@ -746,6 +749,11 @@ export interface LiquidNavbarProps {
   onToggleRemoteControl: () => void;
   onShareCode: () => void;
   onExportFile: () => void;
+  onDownloadFile?: () => void;
+  onSaveFile?: () => void;
+  onSaveFileAs?: () => void;
+  onSaveFolderToDisk?: () => void;
+  onExportZip?: () => void;
   onOpenSettings: () => void;
   tier: UserAITier;
   keyCount?: number;
@@ -787,6 +795,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onToggleRemoteControl,
   onShareCode,
   onExportFile,
+  onDownloadFile,
+  onSaveFile,
+  onSaveFileAs,
+  onSaveFolderToDisk,
+  onExportZip,
   onOpenSettings,
   tier,
   keyCount = 1,
@@ -813,10 +826,12 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   const [langSearch, setLangSearch] = useState('');
   const [selectedLangCategory, setSelectedLangCategory] = useState<string>('all');
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
+  const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
   const languageMenuRef = useRef<HTMLDivElement>(null);
   const langSearchInputRef = useRef<HTMLInputElement>(null);
   const templateMenuRef = useRef<HTMLDivElement>(null);
+  const saveMenuRef = useRef<HTMLDivElement>(null);
   const telemetryRef = useRef<HTMLDivElement>(null);
 
   const currentLangDef = getLanguageDefinition(language);
@@ -850,6 +865,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
       }
       if (templateMenuRef.current && !templateMenuRef.current.contains(e.target as Node)) {
         setShowTemplateMenu(false);
+      }
+      if (saveMenuRef.current && !saveMenuRef.current.contains(e.target as Node)) {
+        setShowSaveMenu(false);
       }
       if (telemetryRef.current && !telemetryRef.current.contains(e.target as Node)) {
         setShowTelemetryPopover(false);
@@ -1146,8 +1164,147 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
       </div>
 
-      {/* 2. CENTER ZONE: Execution Segmented Control */}
-      <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-1 shrink-0 z-10">
+      {/* 2. CENTER ZONE: Save Controls & Execution Segmented Control */}
+      <div className="flex items-center gap-1.5 shrink-0 z-10">
+        {/* Dedicated Save Dropdown Button */}
+        <div className="relative flex items-center bg-ide-surface border border-ide-border rounded-lg p-0.5" ref={saveMenuRef}>
+          <button
+            type="button"
+            onClick={() => {
+              if (onDownloadFile) onDownloadFile();
+              else if (onSaveFile) onSaveFile();
+              else if (onExportFile) onExportFile();
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-l-md text-xs font-medium transition-all ${
+              saveStatus === 'unsaved'
+                ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
+            }`}
+            title={`Download ${activeFileId || 'main.cpp'} to PC (Ctrl+S)`}
+            aria-label="Save File"
+          >
+            <Save size={13} className={saveStatus === 'unsaved' ? 'text-amber-400' : 'text-cyan-400'} />
+            <span className="font-semibold text-ide-text">
+              Save {activeFileId ? (activeFileId.includes('.') ? activeFileId.slice(activeFileId.lastIndexOf('.')) : '.cpp') : '.cpp'}
+            </span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                saveStatus === 'saving'
+                  ? 'bg-cyan-400 animate-ping'
+                  : saveStatus === 'unsaved'
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-emerald-400'
+              }`}
+              title={
+                saveStatus === 'unsaved'
+                  ? 'Unsaved changes'
+                  : saveStatus === 'saving'
+                  ? 'Saving...'
+                  : 'All changes saved'
+              }
+            />
+          </button>
+          <div className="w-px h-3.5 bg-ide-border/80" />
+          <button
+            type="button"
+            onClick={() => setShowSaveMenu(!showSaveMenu)}
+            className="px-1.5 py-1 rounded-r-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors"
+            title="Save Options (Download .cpp, Save As, Save Folder to Computer, Download ZIP)"
+            aria-label="Save Options"
+          >
+            <ChevronDown size={11} className={`transition-transform duration-200 ${showSaveMenu ? 'rotate-180' : ''}`} />
+          </button>
+
+          {/* Save Dropdown Options */}
+          {showSaveMenu && (
+            <div className="absolute top-full left-0 mt-1.5 w-64 rounded-2xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveMenu(false);
+                  if (onDownloadFile) onDownloadFile();
+                  else if (onSaveFile) onSaveFile();
+                  else if (onExportFile) onExportFile();
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-xs text-emerald-300 transition text-left group border border-emerald-500/30 mb-1"
+              >
+                <span className="flex items-center gap-2">
+                  <Download size={13} className="text-emerald-400" />
+                  <span className="font-semibold">
+                    Download {activeFileId ? (activeFileId.includes('.') ? activeFileId.slice(activeFileId.lastIndexOf('.')) : '.cpp') : '.cpp'} (For Assignment)
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono text-emerald-400/80">📥</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveMenu(false);
+                  if (onSaveFile) onSaveFile();
+                  else if (onExportFile) onExportFile();
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left group"
+              >
+                <span className="flex items-center gap-2">
+                  <Save size={13} className="text-cyan-400" />
+                  <span className="font-medium">Save to Local Disk</span>
+                </span>
+                <kbd className="text-[9px] font-mono text-ide-muted bg-ide-surface px-1.5 py-0.5 rounded border border-ide-border">
+                  Ctrl+S
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveMenu(false);
+                  if (onSaveFileAs) onSaveFileAs();
+                  else if (onExportFile) onExportFile();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left"
+              >
+                <Download size={13} className="text-purple-400" />
+                <span className="font-medium">Save File As...</span>
+              </button>
+
+              <div className="my-1 border-t border-ide-border" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveMenu(false);
+                  if (onSaveFolderToDisk) onSaveFolderToDisk();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-500/15 text-xs text-emerald-400 transition text-left"
+              >
+                <FolderDown size={14} className="text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-semibold block truncate">Save Code Folder to PC...</span>
+                  <span className="text-[10px] text-ide-muted block truncate">Pick folder on local machine</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveMenu(false);
+                  if (onExportZip) onExportZip();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left"
+              >
+                <Archive size={13} className="text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-medium block truncate">Download Folder as ZIP</span>
+                  <span className="text-[10px] text-ide-muted block truncate">All files (.zip archive)</span>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Execution Segmented Control */}
+        <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-1">
         {/* ▶ Run Button */}
         <button
           onClick={onRun}
@@ -1198,6 +1355,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* 3. RIGHT ZONE: Network Badge + Search + Share + Theme + Settings + AI Toggle */}

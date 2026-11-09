@@ -7,6 +7,8 @@ import {
   saveDirectToDisk,
   saveWorkspaceCache,
   loadWorkspaceCache,
+  saveCodeFolderUniversal,
+  downloadFolderAsZip,
   WORKSPACE_CACHE_KEY,
   SUPPORTED_EXTENSIONS,
 } from '../src/utils/fileSystem';
@@ -168,5 +170,10 @@ describe('Universal 3-Tier File & Folder System Utility', () => {
     setBubbleSoundEnabled(false);
     expect(getBubbleSoundEnabled()).toBe(false);
     expect(localStorage.getItem(BUBBLE_SFX_STORAGE_KEY)).toBe('false');
+  });
+
+  it('handles saveCodeFolderUniversal with empty file list gracefully', async () => {
+    const result = await saveCodeFolderUniversal([]);
+    expect(result).toBeNull();
   });
 });

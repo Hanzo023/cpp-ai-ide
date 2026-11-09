@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Editor, { Monaco, loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
-import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save } from 'lucide-react';
+import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save, FileCode, Download } from 'lucide-react';
 import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
 import { parseDropEvent } from '../../utils/fileSystem';
 import {
@@ -21,8 +21,11 @@ loader.config({ monaco });
 
 interface CodeEditorProps {
   code: string;
+  activeFileName?: string;
   onChange: (value: string) => void;
   onSave?: () => void;
+  onDownloadFile?: () => void;
+  onSaveAs?: () => void;
   onRun?: () => void;
   onFilesDropped?: (files: ProjectFile[]) => void;
   diagnostics: CompilerDiagnostic[];
@@ -40,8 +43,11 @@ interface CodeEditorProps {
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   code,
+  activeFileName = 'main.cpp',
   onChange,
   onSave,
+  onDownloadFile,
+  onSaveAs,
   onRun,
   onFilesDropped,
   diagnostics,
@@ -343,6 +349,43 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           onDrop={handleDrop}
           className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
         >
+      {/* Top File Tab & Direct Save / Download Action Bar */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-ide-header/80 border-b border-ide-border shrink-0 select-none z-10 min-h-[36px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-cyan-200">
+            <FileCode size={13} className="text-cyan-400 shrink-0" />
+            <span className="font-semibold truncate">{activeFileName}</span>
+          </div>
+          <span className="text-[10px] font-mono text-ide-muted hidden sm:inline">
+            UTF-8
+          </span>
+        </div>
+
+        {/* Clear 1-Click Save / Download Button for Assignments */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onDownloadFile || onSave}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition shadow-sm active:scale-95 cursor-pointer"
+            title={`Download ${activeFileName} to your computer so you can upload it and finish your assignment`}
+          >
+            <Download size={13} />
+            <span>Save {activeFileName.includes('.') ? activeFileName.slice(activeFileName.lastIndexOf('.')) : '.cpp'}</span>
+          </button>
+
+          {onSaveAs && (
+            <button
+              type="button"
+              onClick={onSaveAs}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08]"
+              title="Save with a different name or format (e.g. .cpp, .h, .txt)"
+            >
+              <span>Save As...</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Zero-Flash Loading Skeleton */}
       {!isEditorReady && (
         <div className="absolute inset-0 bg-[#060910] flex flex-col p-4 animate-pulse z-10">

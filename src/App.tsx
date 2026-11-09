@@ -90,8 +90,11 @@ import {
   openFolderWithUniversalPicker,
   saveDirectToDisk,
   exportFileUniversal,
+  downloadFileDirect,
   saveWorkspaceCache,
   loadWorkspaceCache,
+  saveCodeFolderUniversal,
+  downloadFolderAsZip,
 } from './utils/fileSystem';
 import { runHeuristicGrammarCheck } from './utils/grammarChecker';
 import { getStoredTheme, applyTheme, toggleTheme, StudioTheme } from './utils/theme';
@@ -985,19 +988,19 @@ export const App: React.FC = () => {
     }
   };
 
-  // Save File (Supports direct File System Access API disk save or In-memory/IndexedDB cache fallback)
-  const handleSaveFile = async () => {
+  // Save File (Supports direct File System Access API disk save or Save As fallback so user can choose folder on PC)
+  const handleSaveFile = async (forceSaveAs = false) => {
     if (!activeFileId) return;
     setSaveStatus('saving');
 
     const currentFile = files.find((f) => f.id === activeFileId);
 
-    // 1. Direct native disk write if opened with FileSystemFileHandle
-    if (currentFile?.fileHandle && 'createWritable' in currentFile.fileHandle) {
+    // 1. Direct native disk write if opened with FileSystemFileHandle and not explicitly forcing Save As
+    if (!forceSaveAs && currentFile?.fileHandle && 'createWritable' in currentFile.fileHandle) {
       const success = await saveDirectToDisk(currentFile.fileHandle, activeCode);
       if (success) {
         setSaveStatus('saved');
-        toast.success(`Saved ${activeFileId || 'file'}`);
+        toast.success(`Saved ${currentFile.name} to disk`);
         setFiles((prev) => {
           const updated = prev.map((f) =>
             f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
@@ -1009,7 +1012,29 @@ export const App: React.FC = () => {
       }
     }
 
-    // 2. In-memory / localStorage workspace cache fallback (Brave / Firefox)
+    // 2. If no fileHandle, or forceSaveAs is requested: trigger native Save As so user picks destination on machine!
+    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
+    try {
+      const newHandle = await exportFileUniversal(fileName, activeCode);
+      if (newHandle) {
+        setFiles((prev) => {
+          const updated = prev.map((f) =>
+            f.id === activeFileId ? { ...f, fileHandle: newHandle, isDirty: false, content: activeCode } : f
+          );
+          saveWorkspaceCache(updated);
+          return updated;
+        });
+        setSaveStatus('saved');
+        toast.success(`Saved ${fileName} to your computer`);
+        return;
+      }
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        console.error('exportFileUniversal failed:', err);
+      }
+    }
+
+    // 3. In-memory / localStorage workspace cache fallback (Brave / Firefox)
     setFiles((prev) => {
       const updated = prev.map((f) =>
         f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
@@ -1020,7 +1045,7 @@ export const App: React.FC = () => {
 
     toast.success(`Saved ${activeFileId || 'file'}`);
 
-    // 3. Cloud backend save attempt (silent synchronization)
+    // 4. Cloud backend save attempt (silent synchronization)
     try {
       const res = await fetch('/api/workspace/files', {
         method: 'POST',
@@ -1034,6 +1059,50 @@ export const App: React.FC = () => {
       }
     } catch {
       setSaveStatus('saved');
+    }
+  };
+
+  // Save entire code folder to local machine (Directory Picker -> select folder on PC, with ZIP fallback)
+  const handleSaveFolderToDisk = async () => {
+    if (files.length === 0) {
+      toast.error('No files in workspace to save');
+      return;
+    }
+
+    try {
+      const result = await saveCodeFolderUniversal(files);
+      if (result) {
+        if (result.method === 'disk') {
+          toast.success(`Saved all ${result.count} files into folder "${result.name}" on your computer!`);
+        } else {
+          toast.success(`Downloaded all ${result.count} files as ${result.name}!`);
+        }
+      }
+    } catch (err) {
+      console.error('handleSaveFolderToDisk failed:', err);
+      toast.error('Failed to save folder to machine');
+    }
+  };
+
+  // Direct 1-click Download for active file (.cpp or whatever format) so student can submit assignment
+  const handleDownloadActiveFile = () => {
+    const currentFile = files.find((f) => f.id === activeFileId);
+    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
+    downloadFileDirect(fileName, activeCode);
+    setSaveStatus('saved');
+    toast.success(`Downloaded ${fileName} to your computer! Ready to upload for your assignment.`);
+  };
+  const handleExportWorkspaceZip = async () => {
+    if (files.length === 0) {
+      toast.error('No files in workspace to export');
+      return;
+    }
+    try {
+      await downloadFolderAsZip(files, 'cpp-code-workspace.zip');
+      toast.success(`Downloaded all ${files.length} files as cpp-code-workspace.zip`);
+    } catch (err) {
+      console.error('handleExportWorkspaceZip failed:', err);
+      toast.error('Failed to export ZIP');
     }
   };
 
@@ -2159,6 +2228,11 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         }}
         onShareCode={handleShareCode}
         onExportFile={handleExportFile}
+        onDownloadFile={handleDownloadActiveFile}
+        onSaveFile={handleSaveFile}
+        onSaveFileAs={() => handleSaveFile(true)}
+        onSaveFolderToDisk={handleSaveFolderToDisk}
+        onExportZip={handleExportWorkspaceZip}
         onOpenSettings={() => setIsSettingsOpen(true)}
         tier={agentSettings.selectedTier || 'auto'}
         keyCount={1}
@@ -2202,6 +2276,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                 onClearWorkspace={handleClearWorkspace}
                 onRenameFile={handleRenameFile}
                 onExport={handleExportFile}
+                onSaveFile={handleSaveFile}
+                onSaveFileAs={() => handleSaveFile(true)}
+                onSaveFolderToDisk={handleSaveFolderToDisk}
+                onExportZip={handleExportWorkspaceZip}
                 onOpenFiles={handleOpenFiles}
                 onOpenLocalFolder={handleOpenLocalFolder}
                 onFilesLoaded={(loaded, targetId) => {
@@ -2232,6 +2310,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               ) : (
                 <CodeEditor
                   code={activeCode}
+                  activeFileName={activeFileId || 'main.cpp'}
                   onChange={handleCodeChange}
                   diagnostics={diagnostics}
                   activeLine={activeStepLine}
@@ -2240,6 +2319,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   activeExplanation={activeStepSnapshot?.explanation}
                   onExplainWithAI={handleExplainWithAI}
                   onSave={handleSaveFile}
+                  onDownloadFile={handleDownloadActiveFile}
+                  onSaveAs={() => handleSaveFile(true)}
                   onRun={() => {
                     handleRun();
                     setMobileTab('output');
@@ -2518,6 +2599,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onClearWorkspace={handleClearWorkspace}
                   onRenameFile={handleRenameFile}
                   onExport={handleExportFile}
+                  onSaveFile={handleSaveFile}
+                  onSaveFileAs={() => handleSaveFile(true)}
+                  onSaveFolderToDisk={handleSaveFolderToDisk}
+                  onExportZip={handleExportWorkspaceZip}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
@@ -2549,6 +2634,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               ) : (
                 <CodeEditor
                   code={activeCode}
+                  activeFileName={activeFileId || 'main.cpp'}
                   onChange={handleCodeChange}
                   diagnostics={diagnostics}
                   activeLine={activeStepLine}
@@ -2557,6 +2643,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   activeExplanation={activeStepSnapshot?.explanation}
                   onExplainWithAI={handleExplainWithAI}
                   onSave={handleSaveFile}
+                  onDownloadFile={handleDownloadActiveFile}
+                  onSaveAs={() => handleSaveFile(true)}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
                   files={files}
@@ -2764,6 +2852,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onClearWorkspace={handleClearWorkspace}
                   onRenameFile={handleRenameFile}
                   onExport={handleExportFile}
+                  onSaveFile={handleSaveFile}
+                  onSaveFileAs={() => handleSaveFile(true)}
+                  onSaveFolderToDisk={handleSaveFolderToDisk}
+                  onExportZip={handleExportWorkspaceZip}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
@@ -2825,6 +2917,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               ) : (
                 <CodeEditor
                   code={activeCode}
+                  activeFileName={activeFileId || 'main.cpp'}
                   onChange={handleCodeChange}
                   diagnostics={diagnostics}
                   activeLine={activeStepLine}
@@ -2833,6 +2926,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   activeExplanation={activeStepSnapshot?.explanation}
                   onExplainWithAI={handleExplainWithAI}
                   onSave={handleSaveFile}
+                  onDownloadFile={handleDownloadActiveFile}
+                  onSaveAs={() => handleSaveFile(true)}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
                   files={files}

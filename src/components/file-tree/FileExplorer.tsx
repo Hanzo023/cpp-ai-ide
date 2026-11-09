@@ -44,6 +44,10 @@ interface FileExplorerProps {
   onDeleteFile: (fileName: string) => void;
   onRenameFile: (oldName: string, newName: string) => void;
   onExport: () => void;
+  onSaveFile?: () => void;
+  onSaveFileAs?: () => void;
+  onSaveFolderToDisk?: () => void;
+  onExportZip?: () => void;
   onOpenFiles?: () => void;
   onOpenLocalFolder?: () => void;
   onFilesLoaded?: (files: ProjectFile[], targetActiveId?: string) => void;
@@ -65,6 +69,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onDeleteFile,
   onRenameFile,
   onExport,
+  onSaveFile,
+  onSaveFileAs,
+  onSaveFolderToDisk,
+  onExportZip,
   onOpenFiles,
   onOpenLocalFolder,
   onFilesLoaded,
@@ -294,7 +302,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <FolderOpen size={14} />
           </button>
 
-          {/* 3. Collapse Sidebar («) */}
+          {/* 3. Save Code Folder to Computer (💾) */}
+          <button
+            onClick={() => {
+              if (onSaveFolderToDisk) onSaveFolderToDisk();
+              else onExport();
+            }}
+            className="p-1.5 hover:bg-ide-hover rounded-md text-emerald-400 hover:text-emerald-300 transition-colors"
+            title="Save Code Folder to Computer (Pick Folder on PC)"
+            aria-label="Save Code Folder"
+          >
+            <FolderDown size={14} />
+          </button>
+
+          {/* 4. Collapse Sidebar («) */}
           {(onMinimize || onClose) && (
             <button
               onClick={onMinimize || onClose}
@@ -456,14 +477,39 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                   </ContextMenuItem>
                   <ContextMenuItem
                     onClick={() => {
-                      onExport();
-                      toast.success(`Exported ${file.name}`);
+                      if (onSaveFile) onSaveFile();
+                      else onExport();
                     }}
                     shortcut="Ctrl+S"
                   >
-                    <Download size={13} className="text-ide-muted" />
-                    <span>Download File</span>
+                    <Download size={13} className="text-cyan-400" />
+                    <span>Save File to PC</span>
                   </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => {
+                      if (onSaveFileAs) onSaveFileAs();
+                      else onExport();
+                    }}
+                  >
+                    <Download size={13} className="text-purple-400" />
+                    <span>Save File As...</span>
+                  </ContextMenuItem>
+                  {onSaveFolderToDisk && (
+                    <ContextMenuItem
+                      onClick={() => onSaveFolderToDisk()}
+                    >
+                      <FolderDown size={13} className="text-emerald-400" />
+                      <span>Save Code Folder to PC...</span>
+                    </ContextMenuItem>
+                  )}
+                  {onExportZip && (
+                    <ContextMenuItem
+                      onClick={() => onExportZip()}
+                    >
+                      <Download size={13} className="text-amber-400" />
+                      <span>Download Folder as ZIP</span>
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuSeparator />
                   <ContextMenuItem
                     onClick={() => setFileToDelete(file)}
@@ -480,9 +526,24 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         )}
       </div>
 
-      {/* Footer Quick Controls (Admin Only) */}
-      {isAdmin && (
-        <div className="p-2 border-t border-ide-border bg-ide-header/40">
+      {/* Footer Quick Controls */}
+      <div className="p-2 border-t border-ide-border bg-ide-header/40 space-y-1">
+        <button
+          onClick={() => {
+            if (onSaveFolderToDisk) onSaveFolderToDisk();
+            else onExport();
+          }}
+          className="w-full text-left px-2.5 py-1.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] text-emerald-300 transition-colors flex items-center justify-between group border border-emerald-500/20"
+          title="Save all workspace code files to a folder on your computer"
+        >
+          <span className="flex items-center gap-1.5 font-medium">
+            <FolderDown size={12} className="text-emerald-400" />
+            <span>Save Folder to PC</span>
+          </span>
+          <span className="text-[10px] text-emerald-400/80 font-mono">??</span>
+        </button>
+
+        {isAdmin && (
           <button
             onClick={onOpenBridgeModal}
             className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-ide-hover text-[11px] text-ide-muted hover:text-ide-text transition-colors flex items-center justify-between group"
@@ -493,8 +554,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             </span>
             {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Dedicated Liquid Glass Delete Confirmation Modal */}
       {fileToDelete && typeof document !== 'undefined' && createPortal(
