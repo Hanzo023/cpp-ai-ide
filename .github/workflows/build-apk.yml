@@ -29,9 +29,10 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Install Dependencies
         run: npm ci
@@ -70,8 +71,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-apk
-          name: "C++ AI Studio - Standalone Offline Android APK v1.0.0"
+          tag_name: v1.0.${{ github.run_number }}-apk
+          name: "C++ AI Studio - Standalone Offline Android APK v1.0.${{ github.run_number }}"
           body: |
             ## 📱 C++ AI Studio - Standalone Offline Android APK
 
