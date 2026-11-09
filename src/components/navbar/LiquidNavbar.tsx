@@ -35,6 +35,8 @@ import {
   Save,
   FolderDown,
   Archive,
+  FileText,
+  Printer,
 } from 'lucide-react';
 import { UserAITier, SupportedLanguageId, PseudocodeDialectId } from '../../types';
 import { NetworkStatusBadge } from '../NetworkStatusBadge';
@@ -755,6 +757,10 @@ export interface LiquidNavbarProps {
   onSaveFileAs?: () => void;
   onSaveFolderToDisk?: () => void;
   onExportZip?: () => void;
+  onExportPdf?: () => void;
+  onExportDocx?: () => void;
+  onExportDoc?: () => void;
+  onPrintCode?: () => void;
   onOpenSettings: () => void;
   tier: UserAITier;
   keyCount?: number;
@@ -801,6 +807,10 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onSaveFileAs,
   onSaveFolderToDisk,
   onExportZip,
+  onExportPdf,
+  onExportDocx,
+  onExportDoc,
+  onPrintCode,
   onOpenSettings,
   tier,
   keyCount = 1,
@@ -1235,7 +1245,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                 <span className="flex items-center gap-2">
                   <Download size={13} className="text-emerald-400" />
                   <span className="font-semibold">
-                    Download {activeFileId ? (activeFileId.includes('.') ? activeFileId.slice(activeFileId.lastIndexOf('.')) : '.cpp') : '.cpp'} (For Assignment)
+                    Download {targetInfo.extension} ({targetInfo.fileName})
                   </span>
                 </span>
                 <span className="text-[10px] font-mono text-emerald-400/80">📥</span>
@@ -1303,6 +1313,84 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                   <span className="text-[10px] text-ide-muted block truncate">All files (.zip archive)</span>
                 </div>
               </button>
+
+              {(onExportPdf || onExportDocx || onExportDoc || onPrintCode) && (
+                <>
+                  <div className="my-1.5 border-t border-ide-border" />
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-ide-muted flex items-center justify-between">
+                    <span>School Document Export</span>
+                    <span className="text-[9px] text-cyan-400 font-mono lowercase">{targetInfo.languageName}</span>
+                  </div>
+
+                  {onExportPdf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSaveMenu(false);
+                        onExportPdf();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <FileText size={13} className="text-red-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-medium block truncate text-white">Export as PDF (.pdf)</span>
+                        <span className="text-[10px] text-ide-muted block truncate">Formatted document with line numbers</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {onExportDocx && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSaveMenu(false);
+                        onExportDocx();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <FileCode size={13} className="text-blue-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-medium block truncate text-white">Export as Word (.docx)</span>
+                        <span className="text-[10px] text-ide-muted block truncate">Microsoft Word & Google Docs table</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {onExportDoc && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSaveMenu(false);
+                        onExportDoc();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <FileText size={13} className="text-cyan-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-medium block truncate text-white">Export as Word (.doc)</span>
+                        <span className="text-[10px] text-ide-muted block truncate">Classic Word format</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {onPrintCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSaveMenu(false);
+                        onPrintCode();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-ide-hover text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <Printer size={13} className="text-amber-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-medium block truncate text-white">Print Code / PDF</span>
+                        <span className="text-[10px] text-ide-muted block truncate">Browser print preview dialog</span>
+                      </div>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Editor, { Monaco, loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
-import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save, FileCode, Download } from 'lucide-react';
+import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save, FileCode, Download, FileDown, Printer, ChevronDown } from 'lucide-react';
 import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
 import { parseDropEvent } from '../../utils/fileSystem';
 import {
@@ -26,6 +26,10 @@ interface CodeEditorProps {
   onSave?: () => void;
   onDownloadFile?: () => void;
   onSaveAs?: () => void;
+  onExportPdf?: () => void;
+  onExportDocx?: () => void;
+  onExportDoc?: () => void;
+  onPrintCode?: () => void;
   onRun?: () => void;
   onFilesDropped?: (files: ProjectFile[]) => void;
   diagnostics: CompilerDiagnostic[];
@@ -48,6 +52,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   onSave,
   onDownloadFile,
   onSaveAs,
+  onExportPdf,
+  onExportDocx,
+  onExportDoc,
+  onPrintCode,
   onRun,
   onFilesDropped,
   diagnostics,
@@ -71,6 +79,22 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isEditorReady, setIsEditorReady] = useState(false);
   const dragCounterRef = useRef(0);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setShowExportMenu(false);
+      }
+    };
+    if (showExportMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showExportMenu]);
 
   const targetInfo = React.useMemo(() => {
     return resolveTargetFileInfo(activeFileName, code, language);
@@ -371,21 +395,122 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             type="button"
             onClick={onDownloadFile || onSave}
             className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition shadow-sm active:scale-95 cursor-pointer"
-            title={`Download ${activeFileName} to your computer so you can upload it and finish your assignment`}
+            title={`Save ${targetInfo.fileName} to your computer so you can upload it and finish your assignment`}
           >
             <Download size={13} />
-            <span>Save {activeFileName.includes('.') ? activeFileName.slice(activeFileName.lastIndexOf('.')) : '.cpp'}</span>
+            <span>Save {targetInfo.extension}</span>
           </button>
 
           {onSaveAs && (
             <button
               type="button"
               onClick={onSaveAs}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08]"
-              title="Save with a different name or format (e.g. .cpp, .h, .txt)"
+              className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08]"
+              title="Save with a different name or format"
             >
               <span>Save As...</span>
             </button>
+          )}
+
+          {/* Export As Dropdown (PDF, Word docx/doc, Print for School Assignments) */}
+          {(onExportPdf || onExportDocx || onExportDoc || onPrintCode) && (
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowExportMenu((prev) => !prev)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-blue-100 text-xs font-semibold transition border border-blue-500/30 shadow-sm active:scale-95 cursor-pointer"
+                title="Export code as PDF or Word document (.docx/.doc) for school assignments"
+              >
+                <FileDown size={13} className="text-blue-400" />
+                <span>Export As</span>
+                <ChevronDown size={11} className={`transition-transform duration-200 ${showExportMenu ? 'rotate-180' : ''}`} />
+              </button>
+
+              {showExportMenu && (
+                <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-[#0b111e]/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 font-sans">
+                  <div className="px-2.5 py-1.5 text-[10px] uppercase font-bold text-ide-muted tracking-wider border-b border-white/5 flex items-center justify-between">
+                    <span>School Assignment Export</span>
+                    <span className="text-[9px] text-cyan-400 font-mono lowercase">{targetInfo.languageName}</span>
+                  </div>
+
+                  {onExportPdf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        onExportPdf();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <span className="w-7 h-7 rounded-md bg-red-500/10 text-red-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-red-500/20 group-hover:bg-red-500/20">
+                        PDF
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">Export as PDF (.pdf)</div>
+                        <div className="text-[10px] text-ide-muted truncate">A4 formatted with line numbers</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {onExportDocx && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        onExportDocx();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <span className="w-7 h-7 rounded-md bg-blue-500/10 text-blue-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-blue-500/20 group-hover:bg-blue-500/20">
+                        DOCX
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">Export as Word (.docx)</div>
+                        <div className="text-[10px] text-ide-muted truncate">Microsoft Word & Google Docs</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {onExportDoc && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        onExportDoc();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
+                    >
+                      <span className="w-7 h-7 rounded-md bg-cyan-500/10 text-cyan-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-cyan-500/20 group-hover:bg-cyan-500/20">
+                        DOC
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">Export as Word (.doc)</div>
+                        <div className="text-[10px] text-ide-muted truncate">Classic Word format</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {onPrintCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExportMenu(false);
+                        onPrintCode();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group border-t border-white/5 mt-0.5"
+                    >
+                      <span className="w-7 h-7 rounded-md bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/20 group-hover:bg-amber-500/20">
+                        <Printer size={13} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">Print Code / PDF</div>
+                        <div className="text-[10px] text-ide-muted truncate">Browser print preview</div>
+                      </div>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

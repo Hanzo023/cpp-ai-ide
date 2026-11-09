@@ -639,3 +639,320 @@ export async function saveCodeFolderUniversal(
   await downloadFolderAsZip(files, `${defaultFolderName}.zip`);
   return { method: 'zip', name: `${defaultFolderName}.zip`, count: files.length };
 }
+
+/**
+ * Escapes HTML characters for safe document embedding
+ */
+function escapeDocumentHtml(str: string): string {
+  return (str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Export code as a formatted, printable PDF with line numbers and header (ideal for school assignment submissions)
+ */
+export async function exportCodeAsPdf(
+  fileName: string,
+  content: string,
+  languageName = 'C++'
+): Promise<void> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 40;
+  const contentWidth = pageWidth - margin * 2;
+  const lineHeight = 13;
+  let y = margin;
+  let pageNum = 1;
+
+  const drawHeader = (pNum: number) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(30, 41, 59);
+    doc.text(fileName, margin, y);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    const subtitle = `Language: ${languageName}   |   Exported: ${new Date().toLocaleDateString()}   |   Page ${pNum}`;
+    doc.text(subtitle, margin, y + 14);
+
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.75);
+    doc.line(margin, y + 22, pageWidth - margin, y + 22);
+    y += 36;
+  };
+
+  drawHeader(pageNum);
+
+  const lines = (content || '').split('\n');
+  const lineNumWidth = 35;
+  const codeX = margin + lineNumWidth;
+  const maxCodeWidth = contentWidth - lineNumWidth;
+
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(8.5);
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNum = String(i + 1);
+    const lineText = lines[i];
+
+    if (y > pageHeight - margin - 20) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`Page ${pageNum}`, pageWidth / 2, pageHeight - 20, { align: 'center' });
+
+      doc.addPage();
+      pageNum++;
+      y = margin;
+      drawHeader(pageNum);
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(8.5);
+    }
+
+    doc.setTextColor(148, 163, 184);
+    doc.text(lineNum, margin + lineNumWidth - 8, y, { align: 'right' });
+
+    doc.setTextColor(15, 23, 42);
+    const splitLines = doc.splitTextToSize(lineText || ' ', maxCodeWidth);
+    for (let s = 0; s < splitLines.length; s++) {
+      if (s > 0) {
+        y += lineHeight;
+        if (y > pageHeight - margin - 20) {
+          doc.addPage();
+          pageNum++;
+          y = margin;
+          drawHeader(pageNum);
+          doc.setFont('courier', 'normal');
+          doc.setFontSize(8.5);
+        }
+      }
+      doc.text(splitLines[s], codeX, y);
+    }
+
+    y += lineHeight;
+  }
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8);
+  doc.setTextColor(148, 163, 184);
+  doc.text(`Page ${pageNum}`, pageWidth / 2, pageHeight - 20, { align: 'center' });
+
+  const baseName = fileName.replace(/\.[^/.]+$/, '');
+  doc.save(`${baseName}.pdf`);
+}
+
+/**
+ * Export code as a genuine Microsoft Word (.docx) document (compatible with Word, Google Docs, Turnitin)
+ */
+export async function exportCodeAsDocx(
+  fileName: string,
+  content: string,
+  languageName = 'C++'
+): Promise<void> {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle } = await import('docx');
+
+  const lines = (content || '').split('\n');
+
+  const tableRows = lines.map((line, idx) => {
+    return new TableRow({
+      children: [
+        new TableCell({
+          width: { size: 600, type: WidthType.DXA },
+          borders: {
+            top: { style: BorderStyle.NONE },
+            bottom: { style: BorderStyle.NONE },
+            left: { style: BorderStyle.NONE },
+            right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+          },
+          children: [
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: String(idx + 1),
+                  font: 'Consolas',
+                  size: 17,
+                  color: '94A3B8',
+                }),
+              ],
+            }),
+          ],
+        }),
+        new TableCell({
+          width: { size: 8500, type: WidthType.DXA },
+          borders: {
+            top: { style: BorderStyle.NONE },
+            bottom: { style: BorderStyle.NONE },
+            left: { style: BorderStyle.NONE },
+            right: { style: BorderStyle.NONE },
+          },
+          children: [
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: line || ' ',
+                  font: 'Consolas',
+                  size: 17,
+                  color: '0F172A',
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  });
+
+  const doc = new Document({
+    sections: [
+      {
+        children: [
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: fileName,
+                bold: true,
+                size: 28,
+                font: 'Arial',
+                color: '0F172A',
+              }),
+            ],
+          }),
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `Language: ${languageName}   |   Exported: ${new Date().toLocaleString()}   |   Lines: ${lines.length}`,
+                size: 18,
+                font: 'Arial',
+                color: '64748B',
+              }),
+            ],
+          }),
+          new Paragraph({ text: '' }),
+          new Table({
+            width: { size: 9100, type: WidthType.DXA },
+            rows: tableRows,
+          }),
+        ],
+      },
+    ],
+  });
+
+  const blob = await Packer.toBlob(doc);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const baseName = fileName.replace(/\.[^/.]+$/, '');
+  a.download = `${baseName}.docx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Export code as classic Word Document (.doc) via HTML MIME type
+ */
+export function exportCodeAsDoc(
+  fileName: string,
+  content: string,
+  languageName = 'C++'
+): void {
+  const lines = (content || '').split('\n');
+  const rows = lines
+    .map(
+      (line, i) =>
+        `<tr><td style="color:#94a3b8;text-align:right;padding-right:12px;font-family:Consolas,monospace;font-size:9pt;border-right:1px solid #cbd5e1;user-select:none;">${
+          i + 1
+        }</td><td style="padding-left:12px;font-family:Consolas,monospace;font-size:9pt;white-space:pre-wrap;color:#0f172a;">${escapeDocumentHtml(
+          line || ' '
+        )}</td></tr>`
+    )
+    .join('');
+
+  const html = `
+<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+<head><meta charset='utf-8'><title>${escapeDocumentHtml(fileName)}</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 30px; }
+.header { font-size: 16pt; font-weight: bold; color: #0f172a; margin-bottom: 4px; }
+.meta { font-size: 9pt; color: #64748b; margin-bottom: 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; }
+table { border-collapse: collapse; width: 100%; }
+</style>
+</head>
+<body>
+<div class="header">${escapeDocumentHtml(fileName)}</div>
+<div class="meta">Language: ${escapeDocumentHtml(languageName)} | Exported: ${new Date().toLocaleString()} | Lines: ${lines.length}</div>
+<table>${rows}</table>
+</body>
+</html>`;
+
+  const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const baseName = fileName.replace(/\.[^/.]+$/, '');
+  a.download = `${baseName}.doc`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Opens formatted code in browser's native Print dialog (Save as PDF)
+ */
+export function printCodeFormatted(
+  fileName: string,
+  content: string,
+  languageName = 'C++'
+): void {
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) return;
+  const lines = (content || '').split('\n');
+  const rows = lines
+    .map(
+      (line, i) =>
+        `<tr><td class="num">${i + 1}</td><td class="code">${escapeDocumentHtml(line || ' ')}</td></tr>`
+    )
+    .join('');
+
+  printWindow.document.write(`
+<!DOCTYPE html>
+<html>
+<head>
+<title>${escapeDocumentHtml(fileName)} - Print</title>
+<style>
+  @page { size: A4; margin: 15mm; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 10px; }
+  .header { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
+  .meta { font-size: 11px; color: #64748b; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 12px; }
+  table { border-collapse: collapse; width: 100%; font-family: 'Consolas', 'Courier New', monospace; font-size: 11px; line-height: 1.4; }
+  td.num { width: 35px; color: #94a3b8; text-align: right; padding-right: 10px; border-right: 1px solid #e2e8f0; vertical-align: top; user-select: none; }
+  td.code { padding-left: 10px; white-space: pre-wrap; word-break: break-all; vertical-align: top; }
+</style>
+</head>
+<body>
+  <div class="header">${escapeDocumentHtml(fileName)}</div>
+  <div class="meta">Language: ${escapeDocumentHtml(languageName)} | Exported: ${new Date().toLocaleString()} | Lines: ${lines.length}</div>
+  <table>${rows}</table>
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 200);
+    };
+  </script>
+</body>
+</html>
+  `);
+  printWindow.document.close();
+}

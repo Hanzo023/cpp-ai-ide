@@ -92,6 +92,10 @@ import {
   saveDirectToDisk,
   exportFileUniversal,
   downloadFileDirect,
+  exportCodeAsPdf,
+  exportCodeAsDocx,
+  exportCodeAsDoc,
+  printCodeFormatted,
   saveWorkspaceCache,
   loadWorkspaceCache,
   saveCodeFolderUniversal,
@@ -1088,10 +1092,63 @@ export const App: React.FC = () => {
   // Direct 1-click Download for active file (.cpp or whatever format) so student can submit assignment
   const handleDownloadActiveFile = () => {
     const currentFile = files.find((f) => f.id === activeFileId);
-    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
-    downloadFileDirect(fileName, activeCode);
+    const target = resolveTargetFileInfo(currentFile ? currentFile.name : activeFileId, activeCode, language);
+    downloadFileDirect(target.fileName, activeCode);
     setSaveStatus('saved');
-    toast.success(`Downloaded ${fileName} to your computer! Ready to upload for your assignment.`);
+    toast.success(`Downloaded ${target.fileName} to your computer! Ready to upload for your assignment.`);
+  };
+
+  // Export as Formatted PDF (School / Assignment submission)
+  const handleExportPdf = async () => {
+    try {
+      const currentFile = files.find((f) => f.id === activeFileId);
+      const target = resolveTargetFileInfo(currentFile ? currentFile.name : activeFileId, activeCode, language);
+      toast.loading(`Generating PDF for ${target.fileName}...`, { id: 'export-pdf' });
+      await exportCodeAsPdf(target.fileName, activeCode, target.languageName);
+      toast.success(`Exported ${target.fileName.replace(/\.[^/.]+$/, '')}.pdf successfully!`, { id: 'export-pdf' });
+    } catch (err: any) {
+      console.error('Failed to export PDF:', err);
+      toast.error(`PDF export failed: ${err?.message || 'Unknown error'}`, { id: 'export-pdf' });
+    }
+  };
+
+  // Export as Microsoft Word Document (.docx)
+  const handleExportDocx = async () => {
+    try {
+      const currentFile = files.find((f) => f.id === activeFileId);
+      const target = resolveTargetFileInfo(currentFile ? currentFile.name : activeFileId, activeCode, language);
+      toast.loading(`Generating Word (.docx) document...`, { id: 'export-docx' });
+      await exportCodeAsDocx(target.fileName, activeCode, target.languageName);
+      toast.success(`Exported ${target.fileName.replace(/\.[^/.]+$/, '')}.docx successfully!`, { id: 'export-docx' });
+    } catch (err: any) {
+      console.error('Failed to export DOCX:', err);
+      toast.error(`Word export failed: ${err?.message || 'Unknown error'}`, { id: 'export-docx' });
+    }
+  };
+
+  // Export as Word Document (.doc)
+  const handleExportDoc = () => {
+    try {
+      const currentFile = files.find((f) => f.id === activeFileId);
+      const target = resolveTargetFileInfo(currentFile ? currentFile.name : activeFileId, activeCode, language);
+      exportCodeAsDoc(target.fileName, activeCode, target.languageName);
+      toast.success(`Exported ${target.fileName.replace(/\.[^/.]+$/, '')}.doc successfully!`);
+    } catch (err: any) {
+      console.error('Failed to export DOC:', err);
+      toast.error(`Document export failed: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  // Print Formatted Code / Save as PDF via native print preview
+  const handlePrintCode = () => {
+    try {
+      const currentFile = files.find((f) => f.id === activeFileId);
+      const target = resolveTargetFileInfo(currentFile ? currentFile.name : activeFileId, activeCode, language);
+      printCodeFormatted(target.fileName, activeCode, target.languageName);
+    } catch (err: any) {
+      console.error('Failed to print code:', err);
+      toast.error(`Print failed: ${err?.message || 'Unknown error'}`);
+    }
   };
   const handleExportWorkspaceZip = async () => {
     if (files.length === 0) {
@@ -2234,6 +2291,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         onSaveFileAs={() => handleSaveFile(true)}
         onSaveFolderToDisk={handleSaveFolderToDisk}
         onExportZip={handleExportWorkspaceZip}
+        onExportPdf={handleExportPdf}
+        onExportDocx={handleExportDocx}
+        onExportDoc={handleExportDoc}
+        onPrintCode={handlePrintCode}
         onOpenSettings={() => setIsSettingsOpen(true)}
         tier={agentSettings.selectedTier || 'auto'}
         keyCount={1}
@@ -2322,6 +2383,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onSave={handleSaveFile}
                   onDownloadFile={handleDownloadActiveFile}
                   onSaveAs={() => handleSaveFile(true)}
+                  onExportPdf={handleExportPdf}
+                  onExportDocx={handleExportDocx}
+                  onExportDoc={handleExportDoc}
+                  onPrintCode={handlePrintCode}
                   onRun={() => {
                     handleRun();
                     setMobileTab('output');
@@ -2646,6 +2711,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onSave={handleSaveFile}
                   onDownloadFile={handleDownloadActiveFile}
                   onSaveAs={() => handleSaveFile(true)}
+                  onExportPdf={handleExportPdf}
+                  onExportDocx={handleExportDocx}
+                  onExportDoc={handleExportDoc}
+                  onPrintCode={handlePrintCode}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
                   files={files}
@@ -2929,6 +2998,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onSave={handleSaveFile}
                   onDownloadFile={handleDownloadActiveFile}
                   onSaveAs={() => handleSaveFile(true)}
+                  onExportPdf={handleExportPdf}
+                  onExportDocx={handleExportDocx}
+                  onExportDoc={handleExportDoc}
+                  onPrintCode={handlePrintCode}
                   onRun={() => handleRun()}
                   onFilesDropped={handleFilesLoaded}
                   files={files}
