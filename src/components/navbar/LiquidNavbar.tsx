@@ -765,6 +765,7 @@ export interface LiquidNavbarProps {
   onToggleAutoOutput?: () => void;
   onOpenCommandPalette?: () => void;
   onTriggerGrammarCheck?: () => void;
+  isAdmin?: boolean;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -805,6 +806,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onToggleAutoOutput,
   onOpenCommandPalette,
   onTriggerGrammarCheck,
+  isAdmin = false,
 }) => {
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [langSearch, setLangSearch] = useState('');

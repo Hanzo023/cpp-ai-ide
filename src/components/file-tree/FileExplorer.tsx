@@ -51,6 +51,7 @@ interface FileExplorerProps {
   onClearWorkspace?: () => void;
   storageMode?: 'cloud' | 'local_fs' | 'bridge';
   bridgeConnected?: boolean;
+  isAdmin?: boolean;
   onClose?: () => void;
   onMinimize?: () => void;
 }
@@ -71,6 +72,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onClearWorkspace,
   storageMode = 'cloud',
   bridgeConnected = false,
+  isAdmin = false,
   onClose,
   onMinimize,
 }) => {
@@ -472,19 +474,21 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         )}
       </div>
 
-      {/* Footer Quick Controls */}
-      <div className="p-2 border-t border-ide-border bg-ide-header/40">
-        <button
-          onClick={onOpenBridgeModal}
-          className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-ide-hover text-[11px] text-ide-muted hover:text-ide-text transition-colors flex items-center justify-between group"
-        >
-          <span className="flex items-center gap-1.5">
-            <Radio size={12} className={bridgeConnected ? 'text-emerald-400' : 'text-cyan-400'} />
-            <span>{bridgeConnected ? 'Local Bridge Paired' : 'Pair Local PC'}</span>
-          </span>
-          {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
-        </button>
-      </div>
+      {/* Footer Quick Controls (Admin Only) */}
+      {isAdmin && (
+        <div className="p-2 border-t border-ide-border bg-ide-header/40">
+          <button
+            onClick={onOpenBridgeModal}
+            className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-ide-hover text-[11px] text-ide-muted hover:text-ide-text transition-colors flex items-center justify-between group"
+          >
+            <span className="flex items-center gap-1.5">
+              <Radio size={12} className={bridgeConnected ? 'text-emerald-400' : 'text-cyan-400'} />
+              <span>{bridgeConnected ? 'Local Bridge Paired' : 'Pair Local PC'}</span>
+            </span>
+            {bridgeConnected && <CheckCircle2 size={11} className="text-emerald-400" />}
+          </button>
+        </div>
+      )}
 
       {/* Dedicated Liquid Glass Delete Confirmation Modal */}
       {fileToDelete && typeof document !== 'undefined' && createPortal(

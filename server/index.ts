@@ -19,6 +19,7 @@ import { WorkspaceService } from './workspace/workspace_service';
 import { AgentService } from './agent/agent_service';
 import { ACTIVE_MODEL_REGISTRY, redactSecrets } from './agent/model_registry';
 import { ExecutionResult, CompilerDiagnostic, SupportedLanguageId, PseudocodeDialectId } from '../src/types';
+import { adminProtocol } from './admin/admin_protocol';
 
 dotenv.config();
 
@@ -167,6 +168,54 @@ app.post('/api/run', async (req, res) => {
 
   if (typeof code !== 'string') {
     return res.status(400).json({ error: 'Code is required' });
+  }
+
+  const clientSessionId =
+    (req.headers['x-client-session-id'] as string) ||
+    (req.body.clientSessionId as string) ||
+    req.ip ||
+    'default_session';
+
+  // 0a. Check Decoys ("diybt" / "subiryn")
+  const decoyMatch = adminProtocol.checkDecoys(clientSessionId, code);
+  if (decoyMatch) {
+    return res.json({
+      stdout: decoyMatch.output,
+      stderr: '',
+      exitCode: 0,
+      executionTimeMs: 12,
+      diagnostics: [],
+      engineUsed: 'introspective',
+    } as ExecutionResult);
+  }
+
+  // 0b. Check 3-Stage Admin Challenge (Stage 1: 'c++', Stage 3: 'give me admin access' + crying emoji)
+  const challengeMatch = adminProtocol.handleCodeRunStage(clientSessionId, code);
+  if (!challengeMatch.isChallenge && typeof stdinInput === 'string' && stdinInput.trim().toLowerCase() === 'c++') {
+    const stdinChallenge = adminProtocol.handleCodeRunStage(clientSessionId, stdinInput);
+    if (stdinChallenge.isChallenge) {
+      return res.json({
+        stdout: stdinChallenge.output || '',
+        stderr: '',
+        exitCode: 0,
+        executionTimeMs: 10,
+        diagnostics: [],
+        engineUsed: 'introspective',
+        adminToken: stdinChallenge.adminToken,
+      } as ExecutionResult);
+    }
+  }
+
+  if (challengeMatch.isChallenge) {
+    return res.json({
+      stdout: challengeMatch.output || '',
+      stderr: '',
+      exitCode: 0,
+      executionTimeMs: 10,
+      diagnostics: [],
+      engineUsed: 'introspective',
+      adminToken: challengeMatch.adminToken,
+    } as ExecutionResult);
   }
 
   const startTime = Date.now();
@@ -334,6 +383,8 @@ app.post('/api/agent/analyze', async (req, res) => {
   const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
   const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
   const headerTierOverride = req.headers['x-user-tier-override'] as any;
+  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
+  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
 
   const mergedSettings = {
     ...settings,
@@ -341,6 +392,7 @@ app.post('/api/agent/analyze', async (req, res) => {
     apiKey: headerApiKey || settings.apiKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
+    isAdmin,
   };
 
   const rawReports = await agentService.analyzeCode(
@@ -373,10 +425,26 @@ app.post('/api/agent/chat', async (req, res) => {
     pseudocodeDialect = 'universal',
   } = req.body;
 
+  const clientSessionId =
+    (req.headers['x-client-session-id'] as string) ||
+    (req.body.clientSessionId as string) ||
+    req.ip ||
+    'default_session';
   const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
   const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
   const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
   const headerTierOverride = req.headers['x-user-tier-override'] as any;
+  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
+  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
+
+  // Check Stage 2 Challenge ("I am an admin")
+  const lastUserMsg = messages[messages.length - 1]?.content || '';
+  const stageRes = adminProtocol.handleCopilotChatStage(clientSessionId, lastUserMsg);
+  if (stageRes.handled && stageRes.reply) {
+    return res.json({ reply: stageRes.reply });
+  }
+
+  const isDecoy = Boolean(stageRes.isDecoyGreeting || adminProtocol.isDecoyActive(clientSessionId));
 
   const mergedSettings = {
     ...settings,
@@ -384,6 +452,8 @@ app.post('/api/agent/chat', async (req, res) => {
     apiKey: headerApiKey || settings.apiKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
+    isAdmin,
+    isDecoy,
   };
 
   const { reply, toolAction, fallbackNotice } = await agentService.chat(
@@ -414,6 +484,8 @@ app.post('/api/agent/grammar-check', async (req, res) => {
   const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
   const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
   const headerTierOverride = req.headers['x-user-tier-override'] as any;
+  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
+  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
 
   const mergedSettings = {
     ...settings,
@@ -421,6 +493,7 @@ app.post('/api/agent/grammar-check', async (req, res) => {
     apiKey: headerApiKey || settings.apiKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
+    isAdmin,
   };
 
   const result = await agentService.checkGrammar(

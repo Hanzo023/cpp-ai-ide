@@ -43,6 +43,7 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AgentSettings;
   onSaveSettings: (newSettings: AgentSettings) => void;
+  isAdmin?: boolean;
 }
 
 export interface ModelOption {
@@ -186,6 +187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onSaveSettings,
+  isAdmin = false,
 }) => {
   const [provider, setProvider] = useState<LLMProvider>(settings.provider || 'gemini');
   const [model, setModel] = useState<string>(settings.model || 'gemini-3.5-flash-lite');
@@ -928,29 +930,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
           </div>
 
-          {/* Remote Control Consent Toggle */}
-          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
-                <Bot size={17} />
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-white">Agent Remote Control Takeover</div>
-                <div className="text-[11px] text-[#94a3b8]">
-                  Allow AI Agent to propose and execute editor edits or compiler runs
+          {/* Remote Control Consent Toggle (Admin Only) */}
+          {isAdmin && (
+            <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
+                  <Bot size={17} />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-white">Agent Remote Control Takeover</div>
+                  <div className="text-[11px] text-[#94a3b8]">
+                    Allow AI Agent to propose and execute editor edits or compiler runs
+                  </div>
                 </div>
               </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={remoteControlEnabled}
+                  onChange={(e) => setRemoteControlEnabled(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+              </label>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={remoteControlEnabled}
-                onChange={(e) => setRemoteControlEnabled(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-10 h-5 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
-            </label>
-          </div>
+          )}
         </div>
       )}
     </div>

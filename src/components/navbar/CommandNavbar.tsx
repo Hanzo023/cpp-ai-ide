@@ -241,6 +241,7 @@ interface CommandNavbarProps {
   keyCount?: number;
   zenMode: boolean;
   onToggleZenMode: () => void;
+  isAdmin?: boolean;
 }
 
 export const CommandNavbar: React.FC<CommandNavbarProps> = ({
@@ -266,6 +267,7 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
   keyCount = 1,
   zenMode,
   onToggleZenMode,
+  isAdmin = false,
 }) => {
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
@@ -527,24 +529,26 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
                 </button>
               </div>
 
-              {/* Remote Control Takeover */}
-              <div className="flex items-center justify-between pt-1 border-t border-white/[0.04]">
-                <span className="text-[#94a3b8] flex items-center gap-1.5">
-                  <Bot size={13} className={isRemoteControlGranted ? 'text-purple-400 animate-pulse' : 'text-[#64748b]'} />
-                  Remote Takeover
-                </span>
-                <button
-                  type="button"
-                  onClick={onToggleRemoteControl}
-                  className={`px-2 py-0.5 rounded-lg font-mono text-[10px] border transition ${
-                    isRemoteControlGranted
-                      ? 'bg-purple-500/20 text-purple-300 border-purple-400/40'
-                      : 'bg-white/[0.04] text-[#94a3b8] border-white/[0.06] hover:text-white'
-                  }`}
-                >
-                  {isRemoteControlGranted ? 'Granted' : 'Off'}
-                </button>
-              </div>
+              {/* Remote Control Takeover (Admin Only) */}
+              {isAdmin && (
+                <div className="flex items-center justify-between pt-1 border-t border-white/[0.04]">
+                  <span className="text-[#94a3b8] flex items-center gap-1.5">
+                    <Bot size={13} className={isRemoteControlGranted ? 'text-purple-400 animate-pulse' : 'text-[#64748b]'} />
+                    Remote Takeover
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleRemoteControl}
+                    className={`px-2 py-0.5 rounded-lg font-mono text-[10px] border transition ${
+                      isRemoteControlGranted
+                        ? 'bg-purple-500/20 text-purple-300 border-purple-400/40'
+                        : 'bg-white/[0.04] text-[#94a3b8] border-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    {isRemoteControlGranted ? 'Granted' : 'Off'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

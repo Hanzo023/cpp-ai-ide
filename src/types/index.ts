@@ -146,6 +146,7 @@ export interface ExecutionResult {
   executionSteps?: ExecutionStepSnapshot[];
   peakMemoryKb?: number;
   language?: string;
+  adminToken?: string;
 }
 
 export interface AIBugReport {
@@ -226,6 +227,8 @@ export interface AgentSettings {
   debounceMs: number;
   remoteControlEnabled?: boolean;
   autoSkipIntro?: boolean;
+  isAdmin?: boolean;
+  isDecoy?: boolean;
 }
 
 export type RemoteControlAction =

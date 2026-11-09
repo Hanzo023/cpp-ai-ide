@@ -220,6 +220,29 @@ export const App: React.FC = () => {
   const [bridgeConnected, setBridgeConnected] = useState<boolean>(false);
   const [storageMode, setStorageMode] = useState<'cloud' | 'local_fs' | 'bridge'>('cloud');
 
+  // Admin & Secret Passphrase Challenge State
+  const [adminToken, setAdminToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem('cpp_ide_admin_token') || '';
+    } catch {
+      return '';
+    }
+  });
+  const hasServerAdminAccess = Boolean(adminToken);
+
+  const clientSessionId = useMemo(() => {
+    try {
+      let sid = sessionStorage.getItem('cpp_client_session_id');
+      if (!sid) {
+        sid = `cs_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        sessionStorage.setItem('cpp_client_session_id', sid);
+      }
+      return sid;
+    } catch {
+      return 'fallback_session';
+    }
+  }, []);
+
   // Polyglot Language & Compiler State
   const [language, setLanguage] = useState<SupportedLanguageId>('cpp');
   const [dialect, setDialect] = useState<PseudocodeDialectId>('universal');
@@ -694,6 +717,8 @@ export const App: React.FC = () => {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-client-session-id': clientSessionId,
+            'x-admin-token': adminToken,
             'x-ai-provider': agentSettings.provider,
             'x-ai-api-key': apiKey,
             'x-ai-endpoint': customEndpoint || '',
@@ -876,6 +901,11 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleOpenBridge = () => {
+    if (!hasServerAdminAccess) return;
+    setIsBridgeModalOpen(true);
+  };
+
   // Create File
   const handleCreateFile = async (name: string, customContent?: string) => {
     const detected = detectLanguageFromFilename(name);
@@ -1031,7 +1061,11 @@ export const App: React.FC = () => {
 
       const res = await fetch('/api/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-client-session-id': clientSessionId,
+          'x-admin-token': adminToken,
+        },
         body: JSON.stringify({
           code: activeCode,
           files: payloadFiles,
@@ -1040,10 +1074,19 @@ export const App: React.FC = () => {
           language,
           dialect,
           autoOutput,
+          clientSessionId,
+          adminToken,
         }),
       });
       const data: ExecutionResult = await res.json();
       setExecutionResult(data);
+
+      if (data.adminToken) {
+        try {
+          localStorage.setItem('cpp_ide_admin_token', data.adminToken);
+        } catch {}
+        setAdminToken(data.adminToken);
+      }
 
       if (data.diagnostics) {
         setDiagnostics(data.diagnostics);
@@ -1504,6 +1547,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-client-session-id': clientSessionId,
+          'x-admin-token': adminToken,
           'x-ai-provider': agentSettings.provider,
           'x-ai-api-key': apiKey,
           'x-ai-endpoint': customEndpoint || '',
@@ -1624,6 +1669,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-client-session-id': clientSessionId,
+          'x-admin-token': adminToken,
           'x-ai-provider': agentSettings.provider,
           'x-ai-api-key': apiKey,
           'x-ai-endpoint': customEndpoint || '',
@@ -1802,6 +1849,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
 
       {/* 3. 21st.dev FLOATING COMMAND NAVBAR */}
       <LiquidNavbar
+        isAdmin={hasServerAdminAccess}
         activeFileId={activeFileId}
         saveStatus={saveStatus}
         onSelectTemplate={handleSelectTemplate}
@@ -1874,10 +1922,11 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   handleFilesLoaded(loaded, targetId);
                   setMobileTab('editor');
                 }}
-                onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                onOpenBridgeModal={handleOpenBridge}
                 onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                 storageMode={storageMode}
                 bridgeConnected={bridgeConnected}
+                isAdmin={hasServerAdminAccess}
               />
             </div>
           )}
@@ -1889,9 +1938,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
-                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onOpenBridge={handleOpenBridge}
                   onFilesDropped={handleFilesLoaded}
                   onSelectTemplate={handleSelectTemplate}
+                  isAdmin={hasServerAdminAccess}
                 />
               ) : (
                 <CodeEditor
@@ -1984,6 +2034,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           {mobileTab === 'ai' && (
             <div className="flex-1 overflow-hidden">
               <AIAgentPanel
+                isAdmin={hasServerAdminAccess}
                 diagnostics={diagnostics}
                 bugReports={bugReports}
                 isAnalyzing={isAnalyzing}
@@ -2182,10 +2233,11 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
-                  onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  onOpenBridgeModal={handleOpenBridge}
                   onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
+                  isAdmin={hasServerAdminAccess}
                   onClose={() => setShowFileExplorer(false)}
                   onMinimize={() => setShowFileExplorer(false)}
                 />
@@ -2201,9 +2253,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
-                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onOpenBridge={handleOpenBridge}
                   onFilesDropped={handleFilesLoaded}
                   onSelectTemplate={handleSelectTemplate}
+                  isAdmin={hasServerAdminAccess}
                 />
               ) : (
                 <CodeEditor
@@ -2312,6 +2365,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               />
               <aside className="relative z-50 w-80 sm:w-96 h-full bg-ide-surface/95 backdrop-blur-2xl border-l border-ide-border shadow-2xl animate-in slide-in-from-right duration-200">
                 <AIAgentPanel
+                  isAdmin={hasServerAdminAccess}
                   diagnostics={diagnostics}
                   bugReports={bugReports}
                   isAnalyzing={isAnalyzing}
@@ -2423,10 +2477,11 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
                   onFilesLoaded={handleFilesLoaded}
-                  onOpenBridgeModal={() => setIsBridgeModalOpen(true)}
+                  onOpenBridgeModal={handleOpenBridge}
                   onOpenNewFileModal={() => setIsNewFileModalOpen(true)}
                   storageMode={storageMode}
                   bridgeConnected={bridgeConnected}
+                  isAdmin={hasServerAdminAccess}
                   onClose={() => setShowFileExplorer(false)}
                   onMinimize={() => setShowFileExplorer(false)}
                 />
@@ -2472,9 +2527,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onNewFile={() => setIsNewFileModalOpen(true)}
                   onOpenFiles={handleOpenFiles}
                   onOpenLocalFolder={handleOpenLocalFolder}
-                  onOpenBridge={() => setIsBridgeModalOpen(true)}
+                  onOpenBridge={handleOpenBridge}
                   onFilesDropped={handleFilesLoaded}
                   onSelectTemplate={handleSelectTemplate}
+                  isAdmin={hasServerAdminAccess}
                 />
               ) : (
                 <CodeEditor
@@ -2588,6 +2644,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                 className="shrink-0 min-w-[300px] max-w-[520px] h-full overflow-hidden flex flex-col bg-ide-surface/95 border-l border-ide-border"
               >
                 <AIAgentPanel
+                  isAdmin={hasServerAdminAccess}
                   diagnostics={diagnostics}
                   bugReports={bugReports}
                   isAnalyzing={isAnalyzing}
@@ -2733,7 +2790,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
       />
 
       <LocalBridgeModal
-        isOpen={isBridgeModalOpen}
+        isOpen={isBridgeModalOpen && hasServerAdminAccess}
         onClose={() => setIsBridgeModalOpen(false)}
         onFilesLoaded={handleBridgeFilesLoaded}
         onBridgeStatusChange={setBridgeConnected}
@@ -2743,6 +2800,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={agentSettings}
+        isAdmin={hasServerAdminAccess}
         onSaveSettings={(newSettings) => {
           setAgentSettings(newSettings);
           localStorage.setItem('cpp_studio_settings', JSON.stringify(newSettings));

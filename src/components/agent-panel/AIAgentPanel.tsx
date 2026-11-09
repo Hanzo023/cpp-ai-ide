@@ -92,6 +92,7 @@ interface AIAgentPanelProps {
   grammarResult?: GrammarCheckResult | null;
   isGrammarChecking?: boolean;
   onClearChat?: () => void;
+  isAdmin?: boolean;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -135,6 +136,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   grammarResult,
   isGrammarChecking = false,
   onClearChat,
+  isAdmin = false,
 }) => {
   const [internalTab, setInternalTab] = useState<'chat' | 'doctor' | 'grammar'>('chat');
   const activeTab = externalTab || internalTab;
@@ -1573,8 +1575,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}
       {activeTab === 'chat' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-          {/* Remote Control Autonomous Status Banner */}
-          {isRemoteControlActive && (
+          {/* Remote Control Autonomous Status Banner (Admin Only) */}
+          {isAdmin && isRemoteControlActive && (
             <div className="shrink-0 px-3 py-1.5 mx-3 mt-2 rounded-xl bg-ide-surface/90 border border-cyan-500/30 text-[11px] font-mono text-ide-text flex items-center justify-between gap-2 shadow-sm backdrop-blur-md">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="relative flex h-2 w-2 shrink-0">
@@ -1992,22 +1994,24 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     )}
                   </button>
 
-                  {/* Autonomous remote control toggle */}
-                  <button
-                    type="button"
-                    onClick={onToggleRemoteControl || (isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl)}
-                    title={isRemoteControlActive ? 'Disable Autonomous AI Remote Control' : 'Enable Autonomous AI Remote Control'}
-                    className={`p-1.5 rounded-lg text-[10px] font-mono flex items-center gap-1.5 transition ${
-                      isRemoteControlActive
-                        ? 'text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
-                        : 'text-[#64748b] hover:text-[#94a3b8] hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <Bot size={13} className={isRemoteControlActive ? 'text-emerald-400' : ''} />
-                    <span className="hidden sm:inline font-sans text-[10px] font-medium">
-                      {isRemoteControlActive ? 'Remote ON' : 'Remote'}
-                    </span>
-                  </button>
+                  {/* Autonomous remote control toggle (Admin Only) */}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={onToggleRemoteControl || (isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl)}
+                      title={isRemoteControlActive ? 'Disable Autonomous AI Remote Control' : 'Enable Autonomous AI Remote Control'}
+                      className={`p-1.5 rounded-lg text-[10px] font-mono flex items-center gap-1.5 transition ${
+                        isRemoteControlActive
+                          ? 'text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                          : 'text-[#64748b] hover:text-[#94a3b8] hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <Bot size={13} className={isRemoteControlActive ? 'text-emerald-400' : ''} />
+                      <span className="hidden sm:inline font-sans text-[10px] font-medium">
+                        {isRemoteControlActive ? 'Remote ON' : 'Remote'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Send Button */}

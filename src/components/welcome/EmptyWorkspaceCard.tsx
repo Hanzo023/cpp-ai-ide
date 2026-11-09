@@ -18,6 +18,7 @@ interface EmptyWorkspaceCardProps {
   onOpenBridge: () => void;
   onFilesDropped?: (files: ProjectFile[]) => void;
   onSelectTemplate?: (templateCode: string, name: string) => void;
+  isAdmin?: boolean;
 }
 
 export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
@@ -27,6 +28,7 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
   onOpenBridge,
   onFilesDropped,
   onSelectTemplate,
+  isAdmin = false,
 }) => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dragCounterRef = useRef(0);
@@ -145,20 +147,22 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
             </kbd>
           </button>
 
-          {/* Action 3: Pair Local PC Bridge */}
-          <button
-            type="button"
-            onClick={onOpenBridge}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-ide-border bg-ide-surface/60 hover:bg-ide-hover hover:border-emerald-500/40 transition-colors text-left group"
-          >
-            <div className="flex items-center gap-3">
-              <Radio size={15} className="text-emerald-500 group-hover:scale-105 transition-transform" />
-              <span className="text-xs font-medium text-ide-text">Pair Local PC Bridge</span>
-            </div>
-            <kbd className="text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
-              Ctrl+Shift+B
-            </kbd>
-          </button>
+          {/* Action 3: Pair Local PC Bridge (Admin Only) */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenBridge}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-ide-border bg-ide-surface/60 hover:bg-ide-hover hover:border-emerald-500/40 transition-colors text-left group"
+            >
+              <div className="flex items-center gap-3">
+                <Radio size={15} className="text-emerald-500 group-hover:scale-105 transition-transform" />
+                <span className="text-xs font-medium text-ide-text">Pair Local PC Bridge</span>
+              </div>
+              <kbd className="text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
+                Ctrl+Shift+B
+              </kbd>
+            </button>
+          )}
         </div>
 
         {/* Compact Starter Template Chips */}

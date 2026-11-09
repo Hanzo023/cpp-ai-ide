@@ -155,6 +155,11 @@ export class AgentService {
       return this.runHeuristicAnalysis(code, diagnostics);
     }
 
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin);
+    if (!hasKeyAccess) {
+      return this.runHeuristicAnalysis(code, diagnostics);
+    }
+
     if (apiKey) {
       this.initClients(apiKey, provider);
     }
@@ -384,6 +389,33 @@ ${astSummary.slice(0, 500)}`;
       return { reply: 'Error: The configured Custom Endpoint was rejected by the SSRF security policy.' };
     }
 
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || settings?.isDecoy);
+    if (!hasKeyAccess) {
+      return {
+        reply: `<explanation>
+### 🔑 No AI API Key Configured
+
+To enable real-time cloud AI assistance, code explanations, and automatic code fixes, you can obtain a **100% free Gemini API key** from Google AI Studio in about 30 seconds (no credit card required).
+
+#### Steps to get your free key:
+1. Open **[Google AI Studio (aistudio.google.com/app/apikey)](https://aistudio.google.com/app/apikey)** and sign in with your Google account.
+2. Click the **"Create API key"** button.
+3. Copy your generated key (starts with \`AIzaSy...\`).
+4. In this IDE, click ⚙️ **Settings** in the top-right navbar (or press \`Ctrl+,\`).
+5. Paste your key into the **API Key Vault** and click **Save Settings**.
+
+*Your key is securely encrypted inside your local browser using AES-GCM-256 and is never stored on the server.*
+</explanation>`,
+      };
+    }
+
+    const finalizeReply = (res: { reply: string; toolAction?: RemoteControlAction; fallbackNotice?: string }) => {
+      if (settings?.isDecoy && res.reply) {
+        res.reply = `wow congrate on getting the fake admin key\n\n${res.reply}`;
+      }
+      return res;
+    };
+
     const systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect)}
 
 Active ${langUpper} Code in Editor (${fileName}):
@@ -494,7 +526,7 @@ or
 
         const result = await generativeModel.generateContent({ contents });
         const rawText = result.response.text();
-        return this.extractReplyAndToolAction(rawText);
+        return finalizeReply(this.extractReplyAndToolAction(rawText));
       };
 
       try {
@@ -505,18 +537,18 @@ or
           console.log(`[Chat Silent Fallback] Model ${model} unavailable (${err.message}). Retrying with ${fallbackModel}...`);
           try {
             const fallbackRes = await attemptChat(fallbackModel);
-            return {
+            return finalizeReply({
               ...fallbackRes,
               fallbackNotice: `Switched silently to ${fallbackModel} due to high traffic on ${model}.`,
-            };
+            });
           } catch (err2: any) {
             console.error(`[Chat Fallback Failed]: ${err2.message}`);
           }
         }
 
-        return {
+        return finalizeReply({
           reply: `Notice: The requested model (${model}) is currently experiencing high demand or rate limits. Please try again in a few seconds or switch to **Gemini 3.5 Flash-Lite** in Settings.`,
-        };
+        });
       }
     }
 
@@ -556,7 +588,7 @@ or
         });
 
         const rawText = res.content[0].type === 'text' ? res.content[0].text : '';
-        return this.extractReplyAndToolAction(rawText);
+        return finalizeReply(this.extractReplyAndToolAction(rawText));
       };
 
       try {
@@ -568,7 +600,7 @@ or
             return await attemptClaude(fallback);
           } catch {}
         }
-        return { reply: `Anthropic Copilot notice: ${err.message}` };
+        return finalizeReply({ reply: `Anthropic Copilot notice: ${err.message}` });
       }
     }
 
@@ -610,7 +642,7 @@ or
         if (!res.ok) throw new Error(`OpenAI API returned status ${res.status}`);
         const data: any = await res.json();
         const rawText = data.choices?.[0]?.message?.content || '';
-        return this.extractReplyAndToolAction(rawText);
+        return finalizeReply(this.extractReplyAndToolAction(rawText));
       };
 
       try {
@@ -622,7 +654,7 @@ or
             return await attemptOpenAI(fallback);
           } catch {}
         }
-        return { reply: `OpenAI Copilot notice: ${err.message}` };
+        return finalizeReply({ reply: `OpenAI Copilot notice: ${err.message}` });
       }
     }
 
@@ -847,6 +879,11 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
     const apiKey = settings?.apiKey;
     const endpoint = settings?.customEndpoint;
     const model = settings?.model || 'gemini-3.5-flash-lite';
+
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin);
+    if (!hasKeyAccess) {
+      return this.runHeuristicGrammarCheck(code, fileName, activeLanguage, userMessage);
+    }
 
     if (apiKey) {
       this.initClients(apiKey, provider);
