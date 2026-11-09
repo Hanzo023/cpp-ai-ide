@@ -88,6 +88,12 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const folderInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
 
+  const isMobileDevice =
+    typeof window !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      window.innerWidth < 768);
+
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newFileName.trim();
@@ -307,7 +313,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         <form onSubmit={handleCreateSubmit} className="p-2 border-b border-ide-border bg-ide-surface/60">
           <input
             type="text"
-            autoFocus
+            autoFocus={!isMobileDevice}
             placeholder="filename.cpp"
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
@@ -364,7 +370,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                       {isRenaming ? (
                         <input
                           type="text"
-                          autoFocus
+                          autoFocus={!isMobileDevice}
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
                           onBlur={() => handleRenameSubmit(file.name)}

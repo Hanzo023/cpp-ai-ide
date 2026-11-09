@@ -85,6 +85,26 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       onMount(editor, m);
     }
 
+    // On mobile / touch devices, prevent Monaco from automatically stealing focus and popping up virtual keyboard on mount
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+        window.innerWidth < 768);
+
+    if (isMobile) {
+      setTimeout(() => {
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      }, 50);
+      setTimeout(() => {
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      }, 200);
+    }
+
     // Register Custom Pseudocode Language & Cross-File IntelliSense
     registerPseudocodeLanguage(m);
     registerCrossFileIntelliSense(m, () => filesRef.current);

@@ -200,6 +200,13 @@ export const App: React.FC = () => {
   );
   const [mobileTab, setMobileTab] = useState<'editor' | 'output' | 'ai' | 'files'>('editor');
 
+  // Dismiss virtual keyboard on mobile whenever tabs switch (e.g. code tab, output tab, files, ai)
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, [mobileTab]);
+
   useEffect(() => {
     const handleWinResize = () => {
       setWindowWidth(window.innerWidth);

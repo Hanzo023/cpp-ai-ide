@@ -255,12 +255,20 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
         setBaseName('main');
       }
       setSearchFilter('');
-      setTimeout(() => {
-        if (inputRef.current) {
-          inputRef.current.focus();
-          inputRef.current.select();
-        }
-      }, 60);
+      const isMobile =
+        typeof window !== 'undefined' &&
+        (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+          window.innerWidth < 768);
+
+      if (!isMobile) {
+        setTimeout(() => {
+          if (inputRef.current) {
+            inputRef.current.focus();
+            inputRef.current.select();
+          }
+        }, 60);
+      }
     }
   }, [isOpen, activeLanguage]);
 
@@ -322,17 +330,24 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
     if (existing) {
       setBaseName(baseName.slice(0, -existing.ext.length));
     }
-    inputRef.current?.focus();
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+        window.innerWidth < 768);
+    if (!isMobile) {
+      inputRef.current?.focus();
+    }
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!finalFileName.trim()) return;
 
-    let starterCode: string | undefined = undefined;
+    let starterCode = '';
     if (useStarterTemplate) {
       const detectedLang = detectLanguageFromFilename(finalFileName);
-      starterCode = POLYGLOT_STARTERS[detectedLang];
+      starterCode = POLYGLOT_STARTERS[detectedLang] || '';
       if (!starterCode) {
         if (finalFileName.endsWith('.h') || finalFileName.endsWith('.hpp')) {
           const guard = finalFileName.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase();
@@ -345,9 +360,11 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
           starterCode = '';
         }
       }
+    } else {
+      starterCode = '';
     }
 
-    onCreateFile(finalFileName, starterCode);
+    onCreateFile(finalFileName, useStarterTemplate ? starterCode : '');
     onClose();
   };
 

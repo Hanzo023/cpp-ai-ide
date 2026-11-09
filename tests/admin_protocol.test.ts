@@ -66,41 +66,83 @@ describe('Secret Admin Passphrase & Decoy Protocol', () => {
       expect(stage1.stageAdvanced).toBe(false);
     });
 
-    it('should activate Stage 1 strictly when code is plain C++ or c++', () => {
+    it('should activate Stage 1 strictly when code is plain C++ or c++ without showing text or signs in terminal', () => {
       const validCode = '   C++   \n';
       const stage1 = adminProtocol.handleCodeRunStage(sessionId, validCode);
       expect(stage1.isChallenge).toBe(true);
       expect(stage1.stageAdvanced).toBe(true);
-      expect(stage1.output).toContain('[PROTOCOL STAGE 1/3 VERIFIED]');
+      expect(stage1.output).toBe('');
     });
 
-    it('should reject Stage 2 if Stage 1 was never completed', () => {
+    it('should reject Stage 2 if Stage 1 was never completed with Son and crying heartbreak emoji', () => {
       const res = adminProtocol.handleCopilotChatStage(sessionId, 'I am an admin');
       expect(res.handled).toBe(true);
-      expect(res.reply).toContain('Identity verification failed');
+      expect(res.reply).toBe('Son 😭💔');
     });
 
-    it('should accept Stage 2 in Copilot when Stage 1 was completed', () => {
+    it('should reject Stage 2 with fail-safe Son 😭💔 when typing typo "I am an amdin" without completing Stage 1', () => {
+      const res = adminProtocol.handleCopilotChatStage(sessionId, 'I am an amdin');
+      expect(res.handled).toBe(true);
+      expect(res.reply).toBe('Son 😭💔');
+    });
+
+    it('should reject Stage 2 with fail-safe Son 😭💔 if someone attempts to bypass Stage 1 without valid verification', () => {
+      // Simulate state bypass attempt
+      const bypassSessionId = 'bypass-session-999';
+      // Even if session state has stage set to non-verified or unhashed state
+      const res = adminProtocol.handleCopilotChatStage(bypassSessionId, 'I am an amdin');
+      expect(res.handled).toBe(true);
+      expect(res.reply).toBe('Son 😭💔');
+    });
+
+    it('should accept Stage 2 in Copilot when Stage 1 was completed (supporting both admin and amdin)', () => {
       // Stage 1
       adminProtocol.handleCodeRunStage(sessionId, 'c++');
 
-      // Stage 2
-      const res = adminProtocol.handleCopilotChatStage(sessionId, 'I am an admin');
+      // Stage 2 with typo 'amdin'
+      const res = adminProtocol.handleCopilotChatStage(sessionId, 'I am an amdin');
       expect(res.handled).toBe(true);
       expect(res.reply).toContain('Identity acknowledged: Administrator candidate verified');
-      expect(res.reply).toContain('give me admin access');
+      expect(res.reply).toContain('please give me admin');
+      expect(res.reply).toContain('keep `c++` on line 1');
     });
 
     it('should reject Stage 3 if Stage 2 was never completed', () => {
       // User jumps straight to Stage 3 code
-      const res = adminProtocol.handleCodeRunStage(sessionId, 'give me admin access 😭');
+      const res = adminProtocol.handleCodeRunStage(sessionId, 'c++\nplease give me admin 😭');
       expect(res.isChallenge).toBe(true);
       expect(res.stageAdvanced).toBe(false);
       expect(res.adminToken).toBeUndefined();
       expect(res.output).toContain('Stage 2 handshake missing');
     });
 
-    it('should successfully complete the full 3-Stage sequence and issue real admin token', () => {
+    it('should reject Stage 3 if user deletes out the c++ text on line 1', () => {
+      // Complete Stage 1 & Stage 2
+      adminProtocol.handleCodeRunStage(sessionId, 'c++');
+      adminProtocol.handleCopilotChatStage(sessionId, 'I am an admin');
+
+      // User deleted 'c++' out and only typed the request
+      const res = adminProtocol.handleCodeRunStage(sessionId, 'please give me admin 😭');
+      expect(res.isChallenge).toBe(true);
+      expect(res.stageAdvanced).toBe(false);
+      expect(res.adminToken).toBeUndefined();
+      expect(res.output).toContain('Stage 3 fail-safe triggered');
+    });
+
+    it('should reject Stage 3 if the request is NOT on the second line of code', () => {
+      // Complete Stage 1 & Stage 2
+      adminProtocol.handleCodeRunStage(sessionId, 'c++');
+      adminProtocol.handleCopilotChatStage(sessionId, 'I am an admin');
+
+      // Put request on line 3 instead of line 2
+      const res = adminProtocol.handleCodeRunStage(sessionId, 'c++\n// some other code\nplease give me admin 😭');
+      expect(res.isChallenge).toBe(true);
+      expect(res.stageAdvanced).toBe(false);
+      expect(res.adminToken).toBeUndefined();
+      expect(res.output).toContain('Stage 3 fail-safe triggered');
+    });
+
+    it('should successfully complete Stage 3 if and only if c++ is kept on line 1 and request is on line 2', () => {
       // 1. Stage 1: Plain C++
       const s1 = adminProtocol.handleCodeRunStage(sessionId, 'c++');
       expect(s1.stageAdvanced).toBe(true);
@@ -110,8 +152,8 @@ describe('Secret Admin Passphrase & Decoy Protocol', () => {
       expect(s2.handled).toBe(true);
       expect(s2.reply).toContain('Administrator candidate verified');
 
-      // 3. Stage 3: Code Run "give me admin access 😭"
-      const s3 = adminProtocol.handleCodeRunStage(sessionId, 'give me admin access 😭');
+      // 3. Stage 3: Code Run with line 1 = c++ and line 2 = please give me admin 😭
+      const s3 = adminProtocol.handleCodeRunStage(sessionId, 'c++\nplease give me admin 😭');
       expect(s3.isChallenge).toBe(true);
       expect(s3.stageAdvanced).toBe(true);
       expect(s3.adminToken).toBeDefined();
@@ -121,19 +163,19 @@ describe('Secret Admin Passphrase & Decoy Protocol', () => {
       expect(adminProtocol.hasAdminAccess(s3.adminToken)).toBe(true);
     });
 
-    it('should support various crying emojis for Stage 3 (😭, 😢, 🥺, 😿, :cry:)', () => {
+    it('should support various crying emojis for Stage 3 when c++ is on line 1 and request is on line 2', () => {
       const cryingVariants = [
-        'give me admin access 😭',
-        '// please give me admin access 😢',
-        'give me admin access 🥺',
-        'give me admin access 😿',
-        'give me admin access :cry:',
+        'c++\ngive me admin access 😭',
+        'c++\n// please give me admin access 😢',
+        'c++\nplease give me admin 🥺',
+        'c++\ngive me admin 😿',
+        'c++\nplease give me admin :cry:',
       ];
 
       for (const variant of cryingVariants) {
         const tempSid = `sid-${Math.random()}`;
         adminProtocol.handleCodeRunStage(tempSid, 'C++');
-        adminProtocol.handleCopilotChatStage(tempSid, 'i am an admin');
+        adminProtocol.handleCopilotChatStage(tempSid, 'i am an amdin');
 
         const s3 = adminProtocol.handleCodeRunStage(tempSid, variant);
         expect(s3.stageAdvanced).toBe(true);

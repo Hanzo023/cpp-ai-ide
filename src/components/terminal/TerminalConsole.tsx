@@ -97,13 +97,21 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
 
   const isWaitingForInput = executionResult?.status === 'waiting_for_input';
 
-  // Auto-focus interactive input when waiting for cin
+  // Auto-focus interactive input when waiting for cin (desktop only, to prevent mobile keyboard from popping up unexpectedly)
   useEffect(() => {
     if (isWaitingForInput) {
-      setActiveTab('console');
-      setTimeout(() => {
-        interactiveInputRef.current?.focus();
-      }, 50);
+      const isMobile =
+        typeof window !== 'undefined' &&
+        (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+          window.innerWidth < 768);
+
+      if (!isMobile) {
+        setActiveTab('console');
+        setTimeout(() => {
+          interactiveInputRef.current?.focus();
+        }, 50);
+      }
     }
   }, [isWaitingForInput]);
 
@@ -549,7 +557,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
                   }}
                   placeholder="Type input..."
                   className="bg-cyan-500/10 border-b-2 border-cyan-400 text-cyan-200 font-mono text-xs focus:outline-none px-2 py-0.5 rounded-t min-w-[90px] shadow-[0_0_8px_rgba(6,182,212,0.3)]"
-                  autoFocus
+                  autoFocus={false}
                 />
                 <button
                   type="button"
