@@ -1432,7 +1432,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
   const handleUpdateTier = async (tier: UserAITier) => {
     setAgentSettings((prev) => {
       const updated = { ...prev, selectedTier: tier };
-      localStorage.setItem('cpp_studio_settings', JSON.stringify(updated));
+      const { apiKey: _k, apiKeys: _ks, ...safeUpdated } = updated as any;
+      localStorage.setItem('cpp_studio_settings', JSON.stringify(safeUpdated));
       return updated;
     });
     try {
@@ -2919,7 +2920,9 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         isAdmin={hasServerAdminAccess}
         onSaveSettings={(newSettings) => {
           setAgentSettings(newSettings);
-          localStorage.setItem('cpp_studio_settings', JSON.stringify(newSettings));
+          // Defensive SAST Hardening: Strip plain API keys before saving to unencrypted localStorage
+          const { apiKey: _k, apiKeys: _ks, ...safeSettings } = newSettings as any;
+          localStorage.setItem('cpp_studio_settings', JSON.stringify(safeSettings));
           if (newSettings.remoteControlEnabled) {
             setIsRemoteControlGranted(true);
             setIsRemoteControlActive(true);

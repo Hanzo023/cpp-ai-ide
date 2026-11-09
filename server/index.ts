@@ -605,9 +605,9 @@ app.post('/api/workspace/clear', (_req, res) => {
   res.json({ success: true, files: [] });
 });
 
-// Bridge Pairing Token Generation
+// Bridge Pairing Token Generation (CWE-330 hardened with crypto.randomBytes)
 app.get('/api/bridge/token', (_req, res) => {
-  const token = Math.floor(100000 + Math.random() * 900000).toString();
+  const token = crypto.randomBytes(16).toString('hex');
   bridgeSessions.set(token, {
     token,
     createdAt: Date.now(),

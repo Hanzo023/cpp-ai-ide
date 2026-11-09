@@ -129,6 +129,17 @@ function connect() {
     }
   });
 
+  // Path Traversal Sanitizer for Bridge File System Operations
+  const resolveSafePath = (target, userPath) => {
+    if (!userPath || typeof userPath !== 'string') return null;
+    const normalizedTarget = path.resolve(target);
+    const resolved = path.resolve(normalizedTarget, userPath);
+    if (!resolved.startsWith(normalizedTarget + path.sep) && resolved !== normalizedTarget) {
+      return null;
+    }
+    return resolved;
+  };
+
   ws.on('message', async (data) => {
     try {
       const msg = JSON.parse(data.toString());
@@ -161,7 +172,11 @@ function connect() {
         }
 
         case 'fs:read': {
-          const targetFile = path.resolve(targetDir, payload.path);
+          const targetFile = resolveSafePath(targetDir, payload.path);
+          if (!targetFile) {
+            ws.send(JSON.stringify({ id, action: 'fs:read:res', success: false, error: 'Path traversal forbidden' }));
+            break;
+          }
           if (fs.existsSync(targetFile)) {
             const content = fs.readFileSync(targetFile, 'utf8');
             ws.send(JSON.stringify({ id, action: 'fs:read:res', success: true, content, path: payload.path }));
@@ -172,7 +187,11 @@ function connect() {
         }
 
         case 'fs:write': {
-          const targetFile = path.resolve(targetDir, payload.path);
+          const targetFile = resolveSafePath(targetDir, payload.path);
+          if (!targetFile) {
+            ws.send(JSON.stringify({ id, action: 'fs:write:res', success: false, error: 'Path traversal forbidden' }));
+            break;
+          }
           fs.mkdirSync(path.dirname(targetFile), { recursive: true });
           fs.writeFileSync(targetFile, payload.content, 'utf8');
           ws.send(JSON.stringify({ id, action: 'fs:write:res', success: true, path: payload.path }));
@@ -180,7 +199,11 @@ function connect() {
         }
 
         case 'fs:create': {
-          const targetFile = path.resolve(targetDir, payload.name);
+          const targetFile = resolveSafePath(targetDir, payload.name);
+          if (!targetFile) {
+            ws.send(JSON.stringify({ id, action: 'fs:create:res', success: false, error: 'Path traversal forbidden' }));
+            break;
+          }
           if (!fs.existsSync(targetFile)) {
             fs.writeFileSync(targetFile, payload.content || '', 'utf8');
             ws.send(JSON.stringify({ id, action: 'fs:create:res', success: true, name: payload.name }));
@@ -191,7 +214,11 @@ function connect() {
         }
 
         case 'fs:delete': {
-          const targetFile = path.resolve(targetDir, payload.name);
+          const targetFile = resolveSafePath(targetDir, payload.name);
+          if (!targetFile) {
+            ws.send(JSON.stringify({ id, action: 'fs:delete:res', success: false, error: 'Path traversal forbidden' }));
+            break;
+          }
           if (fs.existsSync(targetFile)) {
             fs.unlinkSync(targetFile);
             ws.send(JSON.stringify({ id, action: 'fs:delete:res', success: true, name: payload.name }));
@@ -202,7 +229,11 @@ function connect() {
         }
 
         case 'exec:local_compile': {
-          const sourcePath = path.resolve(targetDir, payload.file || 'main.cpp');
+          const sourcePath = resolveSafePath(targetDir, payload.file || 'main.cpp');
+          if (!sourcePath) {
+            ws.send(JSON.stringify({ id, action: 'exec:local_compile:res', success: false, error: 'Path traversal forbidden' }));
+            break;
+          }
           const isWindows = process.platform === 'win32';
           const outBinary = path.resolve(targetDir, isWindows ? 'local_out.exe' : 'local_out');
 

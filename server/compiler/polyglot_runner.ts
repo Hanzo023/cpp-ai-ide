@@ -181,11 +181,17 @@ export class PolyglotRunner {
   ): Promise<ExecutionResult> {
     const tmpDir = path.join(os.tmpdir(), `ide_${langName}_${Date.now()}_${Math.random().toString(36).substring(7)}`);
     fs.mkdirSync(tmpDir, { recursive: true });
+    const resolvedTmpDir = path.resolve(tmpDir);
 
     try {
-      // Write workspace files
+      // Write workspace files with path traversal boundary check
       for (const file of files) {
-        const filePath = path.join(tmpDir, file.name);
+        if (!file.name) continue;
+        const cleanName = path.normalize(file.name).replace(/^(\.\.[\/\\])+/, '');
+        const filePath = path.resolve(tmpDir, cleanName);
+        if (!filePath.startsWith(resolvedTmpDir + path.sep)) {
+          continue; // Block directory traversal
+        }
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, file.content, 'utf8');
       }
@@ -226,10 +232,16 @@ export class PolyglotRunner {
   ): Promise<ExecutionResult> {
     const tmpDir = path.join(os.tmpdir(), `ide_java_${Date.now()}_${Math.random().toString(36).substring(7)}`);
     fs.mkdirSync(tmpDir, { recursive: true });
+    const resolvedTmpDir = path.resolve(tmpDir);
 
     try {
       for (const file of files) {
-        const filePath = path.join(tmpDir, file.name);
+        if (!file.name) continue;
+        const cleanName = path.normalize(file.name).replace(/^(\.\.[\/\\])+/, '');
+        const filePath = path.resolve(tmpDir, cleanName);
+        if (!filePath.startsWith(resolvedTmpDir + path.sep)) {
+          continue; // Block directory traversal
+        }
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, file.content, 'utf8');
       }
@@ -275,6 +287,13 @@ export class PolyglotRunner {
   }
 
   private static async runSqlViaPython(pythonCmd: string, sqlCode: string, startTime: number): Promise<ExecutionResult> {
+    const tmpDir = path.join(os.tmpdir(), `ide_sql_${Date.now()}_${Math.random().toString(36).substring(7)}`);
+    fs.mkdirSync(tmpDir, { recursive: true });
+
+    // Safely write SQL script to a separate file to prevent Python string escaping/code injection
+    const sqlFilePath = path.join(tmpDir, 'script.sql');
+    fs.writeFileSync(sqlFilePath, sqlCode, 'utf8');
+
     const script = `
 import sqlite3
 import sys
@@ -282,9 +301,10 @@ import sys
 con = sqlite3.connect(":memory:")
 cur = con.cursor()
 
-sql_script = """${sqlCode.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"""
-
 try:
+    with open("script.sql", "r", encoding="utf-8") as f:
+        sql_script = f.read()
+
     for statement in sql_script.split(";"):
         stmt = statement.strip()
         if not stmt:
@@ -303,8 +323,6 @@ except Exception as e:
     sys.stderr.write(f"SQLite Error: {e}\\n")
     sys.exit(1)
 `;
-    const tmpDir = path.join(os.tmpdir(), `ide_sql_${Date.now()}`);
-    fs.mkdirSync(tmpDir, { recursive: true });
     const scriptPath = path.join(tmpDir, 'run_sql.py');
     fs.writeFileSync(scriptPath, script, 'utf8');
 

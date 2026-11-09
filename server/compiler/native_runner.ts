@@ -1,11 +1,11 @@
-import { exec, spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { CompilerDiagnostic, ExecutionResult } from '../../src/types';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export class NativeRunner {
   private static detectedCompiler: string | null = null;
@@ -20,7 +20,7 @@ export class NativeRunner {
     const candidates = ['g++', 'clang++', 'cl'];
     for (const cmd of candidates) {
       try {
-        await execAsync(`${cmd} --version`);
+        await execFileAsync(cmd, ['--version']);
         this.detectedCompiler = cmd;
         return cmd;
       } catch {
@@ -59,19 +59,24 @@ export class NativeRunner {
 
     const tmpDir = path.join(os.tmpdir(), `cpp_ide_${Date.now()}_${Math.random().toString(36).substring(7)}`);
     fs.mkdirSync(tmpDir, { recursive: true });
+    const resolvedTmpDir = path.resolve(tmpDir);
 
-    // Write all project files into temp directory
+    // Write all project files into temp directory with path traversal guard
     const writtenFiles = new Set<string>();
     for (const f of files) {
       if (!f.name) continue;
-      const targetPath = path.join(tmpDir, f.name);
+      const cleanName = path.normalize(f.name).replace(/^(\.\.[\/\\])+/, '');
+      const targetPath = path.resolve(tmpDir, cleanName);
+      if (!targetPath.startsWith(resolvedTmpDir + path.sep)) {
+        continue; // Block directory traversal
+      }
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       fs.writeFileSync(targetPath, f.content, 'utf8');
-      writtenFiles.add(f.name);
+      writtenFiles.add(cleanName);
     }
 
     // Ensure main entry file exists with sourceCode
-    const srcFile = path.join(tmpDir, 'main.cpp');
+    const srcFile = path.resolve(tmpDir, 'main.cpp');
     if (!writtenFiles.has('main.cpp')) {
       fs.writeFileSync(srcFile, sourceCode, 'utf8');
       writtenFiles.add('main.cpp');
@@ -87,23 +92,31 @@ export class NativeRunner {
         lower.endsWith('.cxx') ||
         lower.endsWith('.c')
       ) {
-        translationUnits.push(`"${path.join(tmpDir, fileName)}"`);
+        translationUnits.push(path.resolve(tmpDir, fileName));
       }
     }
 
     // If somehow empty, fallback to main.cpp
     if (translationUnits.length === 0) {
-      translationUnits.push(`"${srcFile}"`);
+      translationUnits.push(srcFile);
     }
 
     const exeFile = path.join(tmpDir, process.platform === 'win32' ? 'main.exe' : 'main');
     const startTime = Date.now();
 
     try {
-      // 1. Multi-File Compile & Link with Include Path -I.
-      const compileCmd = `${compiler} -std=c++20 -O2 -Wall -I"${tmpDir}" ${translationUnits.join(' ')} -o "${exeFile}"`;
+      // 1. Multi-File Compile & Link without shell interpolation
+      const compileArgs = [
+        '-std=c++20',
+        '-O2',
+        '-Wall',
+        `-I${tmpDir}`,
+        ...translationUnits,
+        '-o',
+        exeFile,
+      ];
       try {
-        await execAsync(compileCmd, { timeout: 15000 });
+        await execFileAsync(compiler, compileArgs, { timeout: 15000 });
       } catch (compileErr: any) {
         const stderr = compileErr.stderr || compileErr.message;
         const diagnostics = this.parseCompilerOutput(stderr);

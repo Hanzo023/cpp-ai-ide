@@ -128,11 +128,11 @@ export function isIgnoredPath(filePath: string): boolean {
 export function sanitizeRelativePath(rawPath: string): string {
   if (!rawPath) return '';
   const normalized = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const parts = normalized.split('/');
+  const parts = normalized.split('/').filter((p) => p && p !== '.' && p !== '..');
   if (parts.length > 1) {
     return parts.slice(1).join('/');
   }
-  return parts[0] || rawPath;
+  return parts[0] || '';
 }
 
 /**

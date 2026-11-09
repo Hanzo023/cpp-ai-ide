@@ -29,8 +29,21 @@ export class WorkspaceService {
       });
   }
 
+  private resolveSafeName(name: string): string {
+    const trimmed = (name || '').trim();
+    const base = path.basename(trimmed);
+    if (!base || base === '.' || base === '..' || trimmed.includes('/') || trimmed.includes('\\')) {
+      throw new Error(`Invalid file name: "${name}" violates workspace boundary.`);
+    }
+    const resolved = path.resolve(this.workspaceDir, base);
+    if (!resolved.startsWith(this.workspaceDir + path.sep)) {
+      throw new Error(`Access denied: "${name}" resolves outside workspace.`);
+    }
+    return base;
+  }
+
   public saveFile(name: string, content: string): ProjectFile {
-    const safeName = path.basename(name);
+    const safeName = this.resolveSafeName(name);
     const filePath = path.join(this.workspaceDir, safeName);
     fs.writeFileSync(filePath, content, 'utf8');
     return {
@@ -42,7 +55,7 @@ export class WorkspaceService {
   }
 
   public deleteFile(name: string): boolean {
-    const safeName = path.basename(name);
+    const safeName = this.resolveSafeName(name);
     const filePath = path.join(this.workspaceDir, safeName);
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
@@ -52,8 +65,10 @@ export class WorkspaceService {
   }
 
   public renameFile(oldName: string, newName: string): boolean {
-    const oldPath = path.join(this.workspaceDir, path.basename(oldName));
-    const newPath = path.join(this.workspaceDir, path.basename(newName));
+    const safeOld = this.resolveSafeName(oldName);
+    const safeNew = this.resolveSafeName(newName);
+    const oldPath = path.join(this.workspaceDir, safeOld);
+    const newPath = path.join(this.workspaceDir, safeNew);
     if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
       fs.renameSync(oldPath, newPath);
       return true;

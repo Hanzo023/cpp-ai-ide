@@ -180,12 +180,8 @@ export async function decryptSecret(encryptedBase64: string): Promise<string> {
 
     return new TextDecoder().decode(decrypted);
   } catch {
-    // If decryption fails, attempt legacy PBKDF2 decryption for backwards compatibility
-    try {
-      return await decryptLegacySecret(encryptedBase64);
-    } catch {
-      return '';
-    }
+    // Return empty string on decryption failure (e.g. invalid key or corrupted payload)
+    return '';
   }
 }
 
@@ -414,54 +410,9 @@ export function redactSecrets(text: string): string {
 }
 
 // -------------------------------------------------------------
-// Legacy PBKDF2 Fallback Helpers
+// Legacy PBKDF2 Fallback Deprecated for OWASP MASVS Compliance
+// Static hardcoded seeds removed. All secrets strictly managed via IndexedDB master key.
 // -------------------------------------------------------------
-
-const VAULT_SALT = new Uint8Array([78, 66, 76, 77, 105, 109, 105, 99, 67, 112, 112, 73, 68, 69, 50, 48]);
-const DEVICE_SEED = 'cpp-studio-vault-device-key-v1';
-
-async function deriveLegacyKey(): Promise<CryptoKey> {
-  const subtle = getCryptoSubtle();
-  const enc = new TextEncoder();
-  const keyMaterial = await subtle.importKey(
-    'raw',
-    enc.encode(DEVICE_SEED),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveKey']
-  );
-
-  return subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: VAULT_SALT,
-      iterations: 100000,
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
-
-async function decryptLegacySecret(encryptedBase64: string): Promise<string> {
-  const bytes = base64ToUint8Array(encryptedBase64);
-  if (bytes.length <= 12) return '';
-
-  const iv = bytes.slice(0, 12);
-  const ciphertext = bytes.slice(12);
-
-  const subtle = getCryptoSubtle();
-  const key = await deriveLegacyKey();
-  const decrypted = await subtle.decrypt(
-    { name: 'AES-GCM', iv: iv as BufferSource },
-    key,
-    ciphertext as BufferSource
-  );
-
-  return new TextDecoder().decode(decrypted);
-}
 
 // -------------------------------------------------------------
 // Utilities: Base64 <-> Uint8Array

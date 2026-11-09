@@ -212,6 +212,43 @@ export function redactSecrets(text: string): string {
 /**
  * Validates an API key against the provider and returns supported vs disabled models.
  */
+// Comprehensive SSRF Validation: Disallows internal loopback, private networks, cloud metadata, and integer IPs
+export function isSafeEndpoint(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return false;
+    }
+    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '0.0.0.0' ||
+      hostname === '::1' ||
+      hostname === '::' ||
+      hostname === 'metadata.google.internal' ||
+      hostname === 'instance-data' ||
+      hostname.startsWith('127.') ||
+      hostname.startsWith('10.') ||
+      hostname.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) ||
+      hostname.startsWith('169.254.') ||
+      hostname.startsWith('fe80:') ||
+      hostname.startsWith('fc00:') ||
+      hostname.startsWith('fd00:') ||
+      /^\d+$/.test(hostname)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function validateProviderKey(
   provider: LLMProvider,
   apiKey?: string,
@@ -235,6 +272,22 @@ export async function validateProviderKey(
 
   const cleanKey = apiKey.trim();
 
+  // Validate custom endpoint against SSRF
+  if (customEndpoint && customEndpoint.trim()) {
+    if (!isSafeEndpoint(customEndpoint.trim())) {
+      return {
+        valid: false,
+        provider,
+        tier: 'unverified',
+        tierName: 'Unverified',
+        supportedModels: [],
+        disabledModels: models.map((m) => ({ id: m.id, reason: 'Restricted custom endpoint' })),
+        defaultModel,
+        error: 'Custom endpoint rejected: private/internal addresses are not allowed.',
+      };
+    }
+  }
+
   // Fast format validation: Gemini keys are at least 15 chars unless custom proxy is used
   if (provider === 'gemini' && cleanKey.length < 15 && !customEndpoint) {
     return {
@@ -254,10 +307,17 @@ export async function validateProviderKey(
     try {
       const isCustom = Boolean(customEndpoint && customEndpoint.trim());
       const endpoint = isCustom
-        ? `${customEndpoint!.trim().replace(/\/+$/, '')}/v1beta/models?key=${cleanKey}`
-        : `https://generativelanguage.googleapis.com/v1beta/models?key=${cleanKey}`;
+        ? `${customEndpoint!.trim().replace(/\/+$/, '')}/v1beta/models`
+        : `https://generativelanguage.googleapis.com/v1beta/models`;
 
-      const res = await fetch(endpoint, { method: 'GET', signal: AbortSignal.timeout(6000) });
+      // Pass API key via x-goog-api-key header to prevent query parameter URL leakage
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          'x-goog-api-key': cleanKey,
+        },
+        signal: AbortSignal.timeout(6000),
+      });
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
