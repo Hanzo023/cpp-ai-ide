@@ -54,6 +54,7 @@ interface CommandPaletteProps {
   onOpenFiles: () => void;
   onOpenFolder: () => void;
   onShare: () => void;
+  onShareCodeContext?: () => void;
   onExport: () => void;
 }
 
@@ -83,6 +84,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenFiles,
   onOpenFolder,
   onShare,
+  onShareCodeContext,
   onExport,
 }) => {
   const [soundEnabled, setSoundState] = useState<boolean>(getBubbleSoundEnabled);
@@ -342,6 +344,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <span>Share Workspace URL</span>
                 </div>
               </Command.Item>
+
+              {onShareCodeContext && (
+                <Command.Item
+                  onSelect={() => {
+                    onShareCodeContext();
+                    onClose();
+                  }}
+                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer text-ide-text hover:bg-ide-hover aria-selected:bg-ide-hover transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Code2 size={14} className="text-cyan-400" />
+                    <span>Share Code Context with AI (Direct JSON)</span>
+                  </div>
+                </Command.Item>
+              )}
 
               {onClearWorkspace && (
                 <Command.Item

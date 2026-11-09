@@ -30,8 +30,12 @@ import {
   PanelRightClose,
   Trash2,
   Minus,
+  ChevronDown,
+  ChevronRight,
+  Square,
 } from 'lucide-react';
 import { playBubblePop } from '../navbar/LiquidNavbar';
+import { parseStreamPayload } from '../../utils/streamParser';
 import {
   CompilerDiagnostic,
   AIBugReport,
@@ -63,7 +67,15 @@ interface AIAgentPanelProps {
   isChatLoading: boolean;
   activeCode: string;
   activeFileName: string;
+  editorInstance?: any;
+  compilerStdout?: string;
+  compilerStderr?: string;
   isRemoteControlGranted: boolean;
+  isRemoteControlActive?: boolean;
+  remoteControlStatus?: 'idle' | 'analyzing' | 'editing' | 'compiling' | 'auto_healing';
+  remoteTargetFile?: string;
+  onToggleRemoteControl?: () => void;
+  onStopRemoteControl?: () => void;
   onRequestRemoteControl: () => void;
   onRevokeRemoteControl: () => void;
   isLiveVoiceActive: boolean;
@@ -98,7 +110,15 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   isChatLoading,
   activeCode,
   activeFileName,
+  editorInstance,
+  compilerStdout = '',
+  compilerStderr = '',
   isRemoteControlGranted,
+  isRemoteControlActive = false,
+  remoteControlStatus = 'idle',
+  remoteTargetFile = '',
+  onToggleRemoteControl,
+  onStopRemoteControl,
   onRequestRemoteControl,
   onRevokeRemoteControl,
   isLiveVoiceActive,
@@ -141,10 +161,12 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   const [isScreenCapturing, setIsScreenCapturing] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [appliedCodeId, setAppliedCodeId] = useState<string | null>(null);
+  const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const speechFailedRef = useRef<boolean>(false);
   const isHoldModeRef = useRef(false);
   const holdTimeoutRef = useRef<any>(null);
   const timerIntervalRef = useRef<any>(null);
@@ -291,17 +313,21 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             if (final) {
               accumulatedTranscriptRef.current +=
                 (accumulatedTranscriptRef.current ? ' ' : '') + final.trim();
+              setInputMessage(accumulatedTranscriptRef.current);
               setInterimSpeech(accumulatedTranscriptRef.current);
             } else if (interim) {
-              setInterimSpeech(
-                (accumulatedTranscriptRef.current ? accumulatedTranscriptRef.current + ' ' : '') + interim
-              );
+              const liveText = (accumulatedTranscriptRef.current ? accumulatedTranscriptRef.current + ' ' : '') + interim;
+              setInputMessage(liveText);
+              setInterimSpeech(liveText);
             }
           };
 
           // NEVER abort on SpeechRecognition error: In Brave or without Google Speech, MediaRecorder continues smoothly
           recognition.onerror = (e: any) => {
             console.warn('SpeechRecognition notification (MediaRecorder captures audio):', e?.error || e);
+            if (e?.error === 'network' || e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+              speechFailedRef.current = true;
+            }
           };
 
           recognition.onend = () => {
@@ -397,8 +423,37 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       if (audioBlob.size > 800) {
         setIsTranscribing(true);
-        toast.loading('✨ Transcribing voice with Gemini AI...', { id: 'transcribe-status' });
+        toast.loading('🎙️ Transcribing voice...', { id: 'transcribe-status' });
 
+        // Tier 2: Attempt keyless client-side Web Whisper (WASM/WebAudio via CDN)
+        let localTranscript = '';
+        try {
+          const loadModule = new Function('url', 'return import(url)');
+          const { pipeline } = await loadModule('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+          const transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { quantized: true });
+          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
+          const arrayBuffer = await audioBlob.arrayBuffer();
+          const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+          const channelData = audioBuffer.getChannelData(0);
+          const out = await transcriber(channelData);
+          if (out && typeof out.text === 'string' && out.text.trim()) {
+            localTranscript = out.text.trim();
+          }
+        } catch (whisperErr) {
+          console.warn('Local Whisper unavailable, routing to transcription route:', whisperErr);
+        }
+
+        if (localTranscript) {
+          toast.dismiss('transcribe-status');
+          setInputMessage((prev) => (prev ? `${prev} ${localTranscript}` : localTranscript));
+          playBubblePop();
+          toast.success('🎙️ Spoken prompt transcribed via Whisper AI!');
+          setIsTranscribing(false);
+          setInterimSpeech('');
+          return;
+        }
+
+        // Tier 3: Route to backend /api/agent/transcribe (uses user key if available, or backend default)
         try {
           const reader = new FileReader();
           reader.onloadend = async () => {
@@ -420,17 +475,17 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                   if (encEp) customEndpoint = await decryptSecret(encEp);
                 }
               } catch (vaultErr) {
-                console.warn('Vault credentials error for transcription:', vaultErr);
+                console.warn('Vault credentials check:', vaultErr);
               }
 
               const res = await fetch('/api/agent/transcribe', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
-                  'x-ai-provider': settings.provider,
-                  'x-ai-api-key': apiKey,
+                  'x-ai-provider': settings.provider || 'gemini',
+                  'x-ai-api-key': apiKey || '',
                   'x-ai-endpoint': customEndpoint || '',
-                  'x-user-api-key': apiKey,
+                  'x-user-api-key': apiKey || '',
                   'x-user-endpoint': customEndpoint || '',
                 },
                 body: JSON.stringify({
@@ -451,7 +506,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 const text = data.transcript.trim();
                 setInputMessage((prev) => (prev ? `${prev} ${text}` : text));
                 playBubblePop();
-                toast.success('🎙️ Spoken prompt transcribed via Gemini!');
+                toast.success('🎙️ Spoken prompt transcribed!');
               } else if (data.error) {
                 toast.error(data.error);
               } else {
@@ -558,18 +613,135 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     e.preventDefault();
   };
 
-  // Screen Capture (getDisplayMedia) - Guaranteed clean snapshot without browser picker overlay
+  // Decoupled Code Sharing for AI Code Context (Bypasses Screen Capture Entirely)
+  const handleShareCodeContext = useCallback(() => {
+    try {
+      const monaco = (window as any).monaco;
+      const editor = editorInstance || (monaco?.editor?.getEditors?.()[0]);
+      const models = monaco?.editor?.getModels?.() || [];
+
+      // 1. Query Monaco Editor instance directly (or models fallback)
+      let currentCode = activeCode;
+      if (editor && typeof editor.getValue === 'function') {
+        currentCode = editor.getValue();
+      } else if (models.length > 0 && typeof models[0].getValue === 'function') {
+        currentCode = models[0].getValue();
+      }
+
+      const fileName = activeFileName || 'main.cpp';
+
+      // 2. Cursor position & text selection
+      let cursorPosition: { line: number; column: number } | null = null;
+      let selectionInfo: {
+        startLine: number;
+        startColumn: number;
+        endLine: number;
+        endColumn: number;
+        selectedText: string;
+      } | null = null;
+
+      if (editor) {
+        const pos = editor.getPosition?.();
+        if (pos) {
+          cursorPosition = { line: pos.lineNumber, column: pos.column };
+        }
+        const sel = editor.getSelection?.();
+        if (sel && (sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn)) {
+          const model = editor.getModel?.();
+          const selectedText = model ? model.getValueInRange(sel) : '';
+          if (selectedText) {
+            selectionInfo = {
+              startLine: sel.startLineNumber,
+              startColumn: sel.startColumn,
+              endLine: sel.endLineNumber,
+              endColumn: sel.endColumn,
+              selectedText,
+            };
+          }
+        }
+      }
+
+      // 3. Compiler terminal stdout & stderr
+      const stdout = (compilerStdout || '').trim();
+      const stderr = (compilerStderr || '').trim();
+
+      // 4. Build structured code context object (Zero OCR)
+      const codeContextPayload = {
+        type: 'editor_code_context',
+        fileName,
+        language: effectiveLanguage,
+        cursorPosition,
+        selection: selectionInfo,
+        compilerTerminal: {
+          stdout,
+          stderr,
+          hasErrors: Boolean(stderr && stderr.length > 0),
+        },
+        code: currentCode,
+      };
+
+      const jsonString = JSON.stringify(codeContextPayload, null, 2);
+      const base64Data = btoa(unescape(encodeURIComponent(jsonString)));
+      const dataUrl = `data:application/json;base64,${base64Data}`;
+
+      setAttachments((prev) => [
+        ...prev.filter((a) => a.name !== `${fileName}_context.json`),
+        {
+          name: `${fileName}_context.json`,
+          type: 'application/json',
+          dataUrl,
+        },
+      ]);
+
+      if (!inputMessage.trim()) {
+        if (selectionInfo?.selectedText) {
+          setInputMessage(
+            `Please analyze the selected lines (${selectionInfo.startLine}-${selectionInfo.endLine}) in \`${fileName}\` and check the compiler output.`
+          );
+        } else if (stderr) {
+          setInputMessage(
+            `Please review \`${fileName}\` to resolve the compiler error:\n${stderr.split('\n')[0]}`
+          );
+        } else {
+          setInputMessage(
+            `Please review my active code in \`${fileName}\` and terminal output.`
+          );
+        }
+      }
+
+      setActiveTab('chat');
+      toast.success(`Attached ${fileName} code & compiler context (direct raw JSON, zero OCR)!`);
+    } catch (err: any) {
+      console.error('Failed to capture code context:', err);
+      toast.error(`Failed to capture code context: ${err?.message || 'Unknown error'}`);
+    }
+  }, [
+    editorInstance,
+    activeCode,
+    activeFileName,
+    effectiveLanguage,
+    compilerStdout,
+    compilerStderr,
+    inputMessage,
+    setActiveTab,
+  ]);
+
+  // Screen Capture (getDisplayMedia) - Visual Tab Snapshot with Settle Delay & Clean Native Cleanup
   const handleCaptureScreen = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       toast.error('Screen capture API is not available on this browser.');
       return;
     }
 
+    let stream: MediaStream | null = null;
+    let video: HTMLVideoElement | null = null;
+
     try {
       setIsScreenCapturing(true);
-      toast.loading('Select screen or tab to capture...', { id: 'screen-capture-status' });
+      toast.loading('Select tab or window to capture...', { id: 'screen-capture-status' });
 
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      // 1. Await user picker selection
+      stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           displaySurface: 'browser',
           frameRate: { ideal: 30 },
@@ -581,48 +753,61 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         surfaceSwitching: 'include',
       } as any);
 
-      toast.loading('📸 Capturing clean workspace view...', { id: 'screen-capture-status' });
+      toast.loading('📸 Settling view and capturing frame...', { id: 'screen-capture-status' });
 
-      // Crucial: Wait 750ms for the browser window selection overlay and DWM animations to completely close
-      await new Promise((resolve) => setTimeout(resolve, 750));
-
-      const track = stream.getVideoTracks()[0];
-      if (!track) {
-        stream.getTracks().forEach((t) => t.stop());
-        toast.dismiss('screen-capture-status');
-        return;
-      }
-
-      // Render fresh real-time frame from video element (avoids stale t=0 buffer from ImageCapture)
-      const video = document.createElement('video');
+      video = document.createElement('video');
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
+
+      // 2. Introduce a focus/render settle delay before sampling:
+      // Wait for browser picker dismiss and backdrop removal
+      await new Promise((resolve) => setTimeout(resolve, 650));
       await video.play();
 
-      // Ensure at least 2 active video frames are delivered after the picker closed
+      // 3. Verify video.videoWidth and video.videoHeight exist and video.readyState >= 2
+      if (video.readyState < 2) {
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, 600);
+          video!.onloadeddata = () => {
+            clearTimeout(timeout);
+            resolve();
+          };
+        });
+      }
+
       if ('requestVideoFrameCallback' in video) {
         await new Promise<void>((resolve) => {
           (video as any).requestVideoFrameCallback(() => {
-            (video as any).requestVideoFrameCallback(() => resolve());
+            resolve();
           });
         });
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 400));
       }
 
-      let dataUrl = '';
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (!width || !height || video.readyState < 2) {
+        throw new Error('Video dimensions or frame data unavailable after picker dismissal.');
+      }
+
+      // 4. Render the frame onto an offscreen canvas at full resolution
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1920;
-      canvas.height = video.videoHeight || 1080;
+      canvas.width = width;
+      canvas.height = height;
       const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        dataUrl = canvas.toDataURL('image/png', 0.95);
+      if (!ctx) {
+        throw new Error('Could not get 2D canvas context.');
       }
+      ctx.drawImage(video, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/png', 1.0);
 
-      // Stop stream tracks immediately
-      stream.getTracks().forEach((t) => t.stop());
+      // 5. Clean up immediately: Call track.stop() on all tracks in the MediaStream
+      // so the native browser "Sharing this tab" indicator bar disappears immediately.
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {}
+      });
 
       if (dataUrl) {
         setAttachments((prev) => [
@@ -636,12 +821,34 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         setActiveTab('chat');
         toast.success('Screenshot captured and attached to prompt!', { id: 'screen-capture-status' });
       } else {
-        toast.error('Failed to capture frame from video stream', { id: 'screen-capture-status' });
+        throw new Error('Failed to capture frame from video stream');
       }
-    } catch {
-      // User cancelled picker dialog
-      toast.dismiss('screen-capture-status');
+    } catch (err: any) {
+      if (
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'AbortError' ||
+        err?.message?.toLowerCase().includes('permission denied') ||
+        err?.message?.toLowerCase().includes('cancel')
+      ) {
+        toast.info('Screen capture cancelled by user', { id: 'screen-capture-status' });
+      } else {
+        toast.error(`Screen capture error: ${err?.message || 'Failed to capture frame'}`, {
+          id: 'screen-capture-status',
+        });
+      }
     } finally {
+      // Guaranteed cleanup to prevent unclosed media tracks and memory leaks
+      if (stream) {
+        (stream as MediaStream).getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch {}
+        });
+      }
+      if (video) {
+        video.srcObject = null;
+        video.remove();
+      }
       setIsScreenCapturing(false);
     }
   };
@@ -1364,7 +1571,39 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}
       {activeTab === 'chat' && (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+          {/* Remote Control Autonomous Status Banner */}
+          {isRemoteControlActive && (
+            <div className="shrink-0 px-3 py-1.5 mx-3 mt-2 rounded-xl bg-purple-950/40 border border-purple-500/30 text-[11px] font-mono text-purple-200 flex items-center justify-between gap-2 shadow-sm backdrop-blur-md">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span className="font-semibold text-emerald-300 shrink-0">Remote Control:</span>
+                <span className="text-[#cbd5e1] truncate">
+                  {remoteControlStatus === 'analyzing'
+                    ? 'Analyzing...'
+                    : remoteControlStatus === 'editing'
+                    ? `Editing ${remoteTargetFile || 'code'}...`
+                    : remoteControlStatus === 'compiling'
+                    ? 'Compiling & Verifying...'
+                    : remoteControlStatus === 'auto_healing'
+                    ? 'Auto-Healing (1/1)...'
+                    : 'Idle'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onStopRemoteControl}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-[10px] font-sans font-medium transition active:scale-95 shrink-0"
+                title="Immediately abort AI Remote Control actions"
+              >
+                <Square size={10} className="fill-red-400 text-red-400" />
+                <span>Stop</span>
+              </button>
+            </div>
+          )}
           {/* Scrollable Message Stream */}
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
             {chatMessages.length === 0 ? (
@@ -1426,8 +1665,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                                   className="max-h-36 max-w-xs object-cover rounded-lg"
                                 />
                               ) : (
-                                <div className="p-2 bg-black/40 text-[10px] font-mono text-cyan-300">
-                                  📄 {att.name}
+                                <div className="px-2.5 py-1.5 bg-black/40 text-[10px] font-mono text-cyan-300 flex items-center gap-1.5 rounded-lg border border-cyan-500/30">
+                                  <Code2 size={13} className="text-cyan-400 shrink-0" />
+                                  <span className="font-semibold">{att.name}</span>
+                                  <span className="text-[9px] text-white/50">(Direct Code Context)</span>
                                 </div>
                               )}
                             </div>
@@ -1443,8 +1684,92 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                         </div>
                       )}
 
-                      {/* Message Content with Markdown Code Blocks */}
-                      {renderMessageContent(msg.content, msg.id, msg.role)}
+                      {/* Message Content with Gemini-Style Progressive Thinking & Silent Payload Interceptor */}
+                      {(() => {
+                        const parsed = parseStreamPayload(msg.content, msg.role);
+                        const hasThinking = Boolean(parsed.thinking && parsed.thinking.trim());
+                        const isThinkingOpen = !parsed.isThinkingDone || Boolean(expandedThinking[msg.id]);
+
+                        return (
+                          <>
+                            {/* 1. Progressive Thinking Accordion */}
+                            {hasThinking && (
+                              <div className="mb-2.5 rounded-xl border border-white/[0.08] bg-black/30 overflow-hidden transition-all duration-200">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedThinking((prev) => ({ ...prev, [msg.id]: !isThinkingOpen }))
+                                  }
+                                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] font-mono text-[#94a3b8] hover:text-white hover:bg-white/[0.04] transition select-none"
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    {!parsed.isThinkingDone ? (
+                                      <Sparkles size={12} className="text-purple-400 animate-spin" />
+                                    ) : (
+                                      <Sparkles size={12} className="text-cyan-400" />
+                                    )}
+                                    <span
+                                      className={
+                                        !parsed.isThinkingDone
+                                          ? 'text-purple-300 font-medium animate-pulse'
+                                          : 'text-[#94a3b8]'
+                                      }
+                                    >
+                                      {!parsed.isThinkingDone
+                                        ? 'Thinking...'
+                                        : isThinkingOpen
+                                        ? 'Hide thinking'
+                                        : 'Show thinking'}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1 text-[10px] text-[#64748b]">
+                                    {isThinkingOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                  </div>
+                                </button>
+                                {isThinkingOpen && (
+                                  <div className="px-3 py-2 border-t border-white/[0.06] bg-black/40 text-[11px] font-mono text-[#94a3b8] italic leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                                    {parsed.thinking}
+                                    {!parsed.isThinkingDone && (
+                                      <span className="inline-block w-1.5 h-3 ml-1 bg-purple-400 animate-pulse" />
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* 2. Clean Explanation (Markdown with code blocks) */}
+                            {renderMessageContent(parsed.explanation, msg.id, msg.role)}
+
+                            {/* 3. Silent Intercepted Code Patch Action Pill */}
+                            {parsed.codePatch && parsed.codePatch.replacementCode && (
+                              <div className="mt-2.5 pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-[#94a3b8] font-mono truncate">
+                                  <FileCode size={12} className="text-cyan-400 shrink-0" />
+                                  <span className="truncate">{parsed.codePatch.fileName || activeFileName || 'Code Patch'}</span>
+                                  {parsed.codePatch.startLine ? (
+                                    <span className="text-[#64748b] shrink-0">
+                                      (Lines {parsed.codePatch.startLine}-{parsed.codePatch.endLine})
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (onApplyCodeToEditor && parsed.codePatch?.replacementCode) {
+                                      onApplyCodeToEditor(parsed.codePatch.replacementCode, effectiveLanguage);
+                                      toast.success('⚡ Patch applied to editor!');
+                                    }
+                                  }}
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[10px] shadow-sm shrink-0 transition active:scale-95"
+                                >
+                                  <Zap size={11} className="text-amber-300" />
+                                  <span>⚡ Fix Code / Apply</span>
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <span className="text-[9px] text-[#64748b] mt-1 px-1 font-mono">
@@ -1499,8 +1824,9 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     {att.type.startsWith('image/') ? (
                       <img src={att.dataUrl} alt={att.name} className="w-12 h-12 object-cover" />
                     ) : (
-                      <div className="w-12 h-12 flex items-center justify-center font-mono text-[9px] text-cyan-300 p-1 text-center truncate">
-                        {att.name.slice(-4)}
+                      <div className="w-12 h-12 flex flex-col items-center justify-center font-mono text-[8px] text-cyan-300 p-1 text-center truncate bg-cyan-950/40">
+                        <Code2 size={16} className="text-cyan-400 mb-0.5" />
+                        <span className="truncate max-w-[42px]">{att.name.replace('_context.json', '')}</span>
                       </div>
                     )}
                     <button
@@ -1598,15 +1924,37 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     <Paperclip size={14} />
                   </button>
 
-                  {/* Screen capture */}
+                  {/* Share Code Context (Decoupled direct Monaco text/JSON - zero OCR) */}
+                  <button
+                    type="button"
+                    onClick={handleShareCodeContext}
+                    title="Share Code & Terminal Context with AI (Direct Monaco text/JSON, bypasses OCR)"
+                    className="p-1.5 rounded-lg text-[#94a3b8] hover:text-cyan-300 hover:bg-cyan-500/10 transition"
+                  >
+                    <Code2 size={14} />
+                  </button>
+
+                  {/* Visual Tab Capture (Full-resolution snapshot with settle delay) */}
                   <button
                     type="button"
                     onClick={handleCaptureScreen}
                     disabled={isScreenCapturing}
-                    title="Capture Screen to ask AI"
-                    className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition"
+                    title={
+                      isScreenCapturing
+                        ? 'Capturing screen (settling backdrop)...'
+                        : 'Capture Visual Screen / Tab (Visual Screenshot)'
+                    }
+                    className={`p-1.5 rounded-lg transition relative ${
+                      isScreenCapturing
+                        ? 'text-cyan-400 bg-cyan-500/20 border border-cyan-500/40'
+                        : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.08]'
+                    }`}
                   >
-                    <ScreenShare size={14} />
+                    {isScreenCapturing ? (
+                      <Loader2 size={14} className="animate-spin text-cyan-400" />
+                    ) : (
+                      <ScreenShare size={14} />
+                    )}
                   </button>
 
                   {/* Voice dictation: supports both Click-to-Toggle and Hold-to-Talk */}
@@ -1643,18 +1991,21 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     )}
                   </button>
 
-                  {/* Grant remote control toggle */}
+                  {/* Autonomous remote control toggle */}
                   <button
                     type="button"
-                    onClick={isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl}
-                    title="Grant/Revoke AI Remote Takeover"
-                    className={`p-1.5 rounded-lg text-[10px] font-mono flex items-center gap-1 transition ${
-                      isRemoteControlGranted
-                        ? 'text-purple-300 bg-purple-500/20'
-                        : 'text-[#64748b] hover:text-[#94a3b8]'
+                    onClick={onToggleRemoteControl || (isRemoteControlGranted ? onRevokeRemoteControl : onRequestRemoteControl)}
+                    title={isRemoteControlActive ? 'Disable Autonomous AI Remote Control' : 'Enable Autonomous AI Remote Control'}
+                    className={`p-1.5 rounded-lg text-[10px] font-mono flex items-center gap-1.5 transition ${
+                      isRemoteControlActive
+                        ? 'text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                        : 'text-[#64748b] hover:text-[#94a3b8] hover:bg-white/[0.04]'
                     }`}
                   >
-                    <Bot size={13} />
+                    <Bot size={13} className={isRemoteControlActive ? 'text-emerald-400' : ''} />
+                    <span className="hidden sm:inline font-sans text-[10px] font-medium">
+                      {isRemoteControlActive ? 'Remote ON' : 'Remote'}
+                    </span>
                   </button>
                 </div>
 

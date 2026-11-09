@@ -394,13 +394,20 @@ ${code}
 Current Compiler Diagnostics:
 ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.column}: ${d.message}`).join('\n') || 'None (Clean)'}
 
-Remote Control Permission: ${remoteAllowed ? 'GRANTED (You may propose remote actions via JSON blocks)' : 'DENIED'}
+Remote Control Permission: ${remoteAllowed ? 'GRANTED (You may propose remote actions via <code_patch> or JSON blocks)' : 'DENIED'}
 ${
   remoteAllowed
-    ? `You can trigger IDE actions by including a JSON block in your reply:
-\`\`\`json:action
-{"type": "edit", "fileName": "${fileName}", "startLine": 1, "endLine": 10, "replacementCode": "...", "explanation": "..."}
-\`\`\`
+    ? `You can trigger IDE actions by wrapping the patch payload in <code_patch>:
+<code_patch>
+{
+  "type": "edit",
+  "fileName": "${fileName}",
+  "startLine": 1,
+  "endLine": 10,
+  "replacementCode": "...",
+  "explanation": "..."
+}
+</code_patch>
 or
 \`\`\`json:action
 {"type": "compile", "engineMode": "introspective", "stdinInput": ""}
@@ -443,7 +450,13 @@ or
                   },
                 });
               } else {
-                parts.push({ text: `\n[Attached File: ${att.name}]\n${att.dataUrl}` });
+                let textContent = att.dataUrl;
+                if (att.dataUrl.includes(';base64,')) {
+                  try {
+                    textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+                  } catch {}
+                }
+                parts.push({ text: `\n[Attached File / Code Context: ${att.name}]\n${textContent}` });
               }
             }
           }
@@ -466,6 +479,14 @@ or
                     data: base64Data,
                   },
                 });
+              } else {
+                let textContent = att.dataUrl;
+                if (att.dataUrl.includes(';base64,')) {
+                  try {
+                    textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+                  } catch {}
+                }
+                lastTurn.parts.push({ text: `\n[Attached File / Code Context: ${att.name}]\n${textContent}` });
               }
             }
           }
@@ -506,10 +527,26 @@ or
         : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
 
       const attemptClaude = async (targetModel: string) => {
-        const claudeMessages: any[] = messages.map((m) => ({
-          role: m.role === 'assistant' ? 'assistant' : 'user',
-          content: m.content,
-        }));
+        const claudeMessages: any[] = messages.map((m) => {
+          let text = m.content;
+          if (m.attachments && m.attachments.length > 0) {
+            for (const att of m.attachments) {
+              if (!att.type.startsWith('image/')) {
+                let textContent = att.dataUrl;
+                if (att.dataUrl.includes(';base64,')) {
+                  try {
+                    textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+                  } catch {}
+                }
+                text += `\n[Attached File / Code Context: ${att.name}]\n${textContent}`;
+              }
+            }
+          }
+          return {
+            role: m.role === 'assistant' ? 'assistant' : 'user',
+            content: text,
+          };
+        });
 
         const res = await client.messages.create({
           model: targetModel,
@@ -549,7 +586,23 @@ or
             model: targetModel,
             messages: [
               { role: 'system', content: systemContext },
-              ...messages.map((m) => ({ role: m.role, content: m.content })),
+              ...messages.map((m) => {
+                let text = m.content;
+                if (m.attachments && m.attachments.length > 0) {
+                  for (const att of m.attachments) {
+                    if (!att.type.startsWith('image/')) {
+                      let textContent = att.dataUrl;
+                      if (att.dataUrl.includes(';base64,')) {
+                        try {
+                          textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+                        } catch {}
+                      }
+                      text += `\n[Attached File / Code Context: ${att.name}]\n${textContent}`;
+                    }
+                  }
+                }
+                return { role: m.role, content: text };
+              }),
             ],
           }),
         });
@@ -579,20 +632,59 @@ or
   }
 
   private extractReplyAndToolAction(rawText: string): { reply: string; toolAction?: RemoteControlAction } {
+    let toolAction: RemoteControlAction | undefined;
+
+    // 1. Extract structured patch from <code_patch>...</code_patch>
+    const patchMatch = rawText.match(/<code_patch>([\s\S]*?)<\/code_patch>/i);
+    if (patchMatch) {
+      const patchBody = patchMatch[1].trim();
+      try {
+        let jsonStr = patchBody;
+        if (jsonStr.startsWith('```json')) jsonStr = jsonStr.slice(7);
+        if (jsonStr.startsWith('```')) jsonStr = jsonStr.slice(3);
+        if (jsonStr.endsWith('```')) jsonStr = jsonStr.slice(0, -3);
+        const parsed = JSON.parse(jsonStr.trim());
+        if (parsed.type === 'edit' || parsed.replacementCode || parsed.code) {
+          toolAction = {
+            type: 'edit',
+            fileName: parsed.fileName || 'main.cpp',
+            startLine: parsed.startLine ?? 1,
+            endLine: parsed.endLine ?? 1,
+            replacementCode: parsed.replacementCode || parsed.code || '',
+            explanation: parsed.explanation || 'Applied suggested code fix',
+          };
+        } else if (parsed.type) {
+          toolAction = parsed as RemoteControlAction;
+        }
+      } catch {
+        // Fallback: extract code block inside <code_patch>
+        const codeBlock = patchBody.match(/```(?:[a-zA-Z0-9_-]+)?\n?([\s\S]*?)```/);
+        const code = codeBlock ? codeBlock[1].trim() : patchBody;
+        if (code) {
+          toolAction = {
+            type: 'edit',
+            fileName: 'main.cpp',
+            startLine: 1,
+            endLine: 1,
+            replacementCode: code,
+            explanation: 'Applied code replacement',
+          };
+        }
+      }
+    }
+
+    // 2. Also check for legacy ```json:action
     const actionMatch = rawText.match(/```json:action\s*([\s\S]*?)\s*```/);
-    if (actionMatch) {
+    if (actionMatch && !toolAction) {
       try {
         const parsed = JSON.parse(actionMatch[1].trim());
-        const cleanedReply = rawText.replace(/```json:action\s*[\s\S]*?\s*```/, '').trim();
-        return {
-          reply: cleanedReply,
-          toolAction: parsed as RemoteControlAction,
-        };
+        toolAction = parsed as RemoteControlAction;
       } catch {
         // Fall through
       }
     }
-    return { reply: rawText };
+
+    return { reply: rawText, toolAction };
   }
 
   private parseJSONBugReports(rawText: string, fullCode: string): AIBugReport[] {

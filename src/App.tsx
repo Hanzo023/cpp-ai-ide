@@ -92,6 +92,7 @@ import {
 } from './utils/fileSystem';
 import { runHeuristicGrammarCheck } from './utils/grammarChecker';
 import { getStoredTheme, applyTheme, toggleTheme, StudioTheme } from './utils/theme';
+import { parseStreamPayload } from './utils/streamParser';
 
 interface StudioLayoutConfig {
   leftWidth: number;
@@ -332,6 +333,12 @@ export const App: React.FC = () => {
   // Gemini Live Voice & Remote Control
   const [isLiveVoiceActive, setIsLiveVoiceActive] = useState<boolean>(false);
   const [isRemoteControlGranted, setIsRemoteControlGranted] = useState<boolean>(false);
+  const [isRemoteControlActive, setIsRemoteControlActive] = useState<boolean>(false);
+  const [remoteControlStatus, setRemoteControlStatus] = useState<'idle' | 'analyzing' | 'editing' | 'compiling' | 'auto_healing'>('idle');
+  const [remoteTargetFile, setRemoteTargetFile] = useState<string>('');
+  const autoHealAttemptsRef = useRef<number>(0);
+  const isRemoteControlAbortedRef = useRef<boolean>(false);
+  const monacoEditorRef = useRef<any>(null);
   const [showConsentModal, setShowConsentModal] = useState<boolean>(false);
   const [remoteActionBanner, setRemoteActionBanner] = useState<string | null>(null);
 
@@ -1051,15 +1058,18 @@ export const App: React.FC = () => {
         setActiveStepLine(data.memorySnapshot.currentLine);
         setActiveStepSnapshot(null);
       }
+      return data;
     } catch (err: any) {
-      setExecutionResult({
+      const errRes: ExecutionResult = {
         stdout: '',
         stderr: `Execution error: ${err.message || String(err)}`,
         exitCode: 1,
         executionTimeMs: 0,
         diagnostics: [],
         engineUsed: runEngine,
-      });
+      };
+      setExecutionResult(errRes);
+      return errRes;
     } finally {
       setIsRunning(false);
     }
@@ -1185,6 +1195,93 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
     }
   };
 
+  // Decoupled Code Sharing for AI Code Context (Bypasses Screen Capture Entirely)
+  const handleShareCodeContextToAI = useCallback(() => {
+    setShowAgentPanel(true);
+    if (windowWidth < 768) {
+      setMobileTab('ai');
+    }
+    const monaco = (window as any).monaco;
+    const editor = monacoEditorRef.current || (monaco?.editor?.getEditors?.()[0]);
+    const models = monaco?.editor?.getModels?.() || [];
+
+    let currentCode = activeCode;
+    if (editor && typeof editor.getValue === 'function') {
+      currentCode = editor.getValue();
+    } else if (models.length > 0 && typeof models[0].getValue === 'function') {
+      currentCode = models[0].getValue();
+    }
+
+    const currentFile = files.find((f) => f.id === activeFileId);
+    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
+
+    let cursorPosition: { line: number; column: number } | null = null;
+    let selectionInfo: {
+      startLine: number;
+      startColumn: number;
+      endLine: number;
+      endColumn: number;
+      selectedText: string;
+    } | null = null;
+
+    if (editor) {
+      const pos = editor.getPosition?.();
+      if (pos) {
+        cursorPosition = { line: pos.lineNumber, column: pos.column };
+      }
+      const sel = editor.getSelection?.();
+      if (sel && (sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn)) {
+        const model = editor.getModel?.();
+        const selectedText = model ? model.getValueInRange(sel) : '';
+        if (selectedText) {
+          selectionInfo = {
+            startLine: sel.startLineNumber,
+            startColumn: sel.startColumn,
+            endLine: sel.endLineNumber,
+            endColumn: sel.endColumn,
+            selectedText,
+          };
+        }
+      }
+    }
+
+    const stdout = (executionResult?.stdout || '').trim();
+    const stderr = (executionResult?.stderr || '').trim();
+
+    const codeContextPayload = {
+      type: 'editor_code_context',
+      fileName,
+      language: effectiveLanguage,
+      cursorPosition,
+      selection: selectionInfo,
+      compilerTerminal: {
+        stdout,
+        stderr,
+        hasErrors: Boolean(stderr && stderr.length > 0),
+      },
+      code: currentCode,
+    };
+
+    const jsonString = JSON.stringify(codeContextPayload, null, 2);
+    const base64Data = btoa(unescape(encodeURIComponent(jsonString)));
+    const dataUrl = `data:application/json;base64,${base64Data}`;
+
+    const attachment: ChatAttachment = {
+      name: `${fileName}_context.json`,
+      type: 'application/json',
+      dataUrl,
+    };
+
+    const promptText = selectionInfo?.selectedText
+      ? `Please inspect the selected lines (${selectionInfo.startLine}-${selectionInfo.endLine}) in \`${fileName}\` and check compiler status.`
+      : stderr
+      ? `Please review \`${fileName}\` to resolve the compiler error:\n${stderr.split('\n')[0]}`
+      : `Please review my active code in \`${fileName}\` and compiler status.`;
+
+    handleSendChatMessage(promptText, [attachment]);
+    toast.success('Shared clean Monaco code & terminal context with AI (direct raw JSON)!');
+  }, [activeCode, activeFileId, files, effectiveLanguage, executionResult, windowWidth]);
+
   // User AI Tier Update & Persistence
   const handleUpdateTier = async (tier: UserAITier) => {
     setAgentSettings((prev) => {
@@ -1231,34 +1328,139 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
     }, 200);
   };
 
-  // Execute Agent Remote Takeover Action (Module 5)
-  const executeRemoteAction = (action: RemoteControlAction) => {
-    if (!isRemoteControlGranted) {
+  // Execute Agent Remote Takeover Action with Step A-D Pipeline
+  const executeRemoteAction = async (action: RemoteControlAction) => {
+    if (!isRemoteControlGranted && !isRemoteControlActive) {
       setShowConsentModal(true);
       return;
     }
 
     if (action.type === 'edit') {
-      let updatedCode = activeCode;
-      const lines = updatedCode.split('\n');
-      const startIdx = Math.max(0, action.startLine - 1);
-      const endIdx = Math.min(lines.length, action.endLine);
-      lines.splice(startIdx, endIdx - startIdx, action.replacementCode);
-      updatedCode = lines.join('\n');
+      try {
+        // Step A (Switch/Select Tab): Call existing file-tab switcher if target differs
+        const targetFileName = action.fileName || activeFileId || 'main.cpp';
+        setRemoteTargetFile(targetFileName);
+        const targetFile = files.find((f) => f.name === targetFileName || f.id === targetFileName);
+        if (targetFile && targetFile.id !== activeFileId) {
+          handleSelectFile(targetFile);
+          await new Promise((r) => setTimeout(r, 200));
+        }
 
-      setActiveCode(updatedCode);
-      setSaveStatus('unsaved');
-      setRemoteActionBanner(`AI Remote Control: Edited lines ${action.startLine}-${action.endLine} (${action.explanation})`);
-      setTimeout(() => setRemoteActionBanner(null), 4500);
+        if (isRemoteControlAbortedRef.current) return;
 
-      setTimeout(() => {
-        handleCompile(updatedCode);
-        handleAnalyze(updatedCode);
-      }, 250);
+        // Step B (Non-Destructive Monaco Edit): Uses editor.executeEdits to preserve Ctrl+Z undo history
+        setRemoteControlStatus('editing');
+        const editor = monacoEditorRef.current;
+        const monacoInstance = (window as any).monaco;
+
+        if (editor && editor.getModel() && monacoInstance) {
+          const model = editor.getModel();
+          const startLine = Math.max(1, action.startLine || 1);
+          const endLine = Math.min(model.getLineCount(), action.endLine || model.getLineCount());
+          const range = new monacoInstance.Range(
+            startLine,
+            1,
+            endLine,
+            model.getLineMaxColumn(endLine)
+          );
+
+          editor.executeEdits('ai-remote-control', [
+            {
+              range,
+              text: action.replacementCode,
+              forceMoveMarkers: true,
+            },
+          ]);
+          editor.revealLineInCenter(startLine);
+
+          // Apply temporary 2-second highlight decoration
+          const linesCount = action.replacementCode.split('\n').length;
+          const decRange = new monacoInstance.Range(
+            startLine,
+            1,
+            Math.min(startLine + linesCount - 1, model.getLineCount()),
+            1
+          );
+          const decorations = editor.deltaDecorations(
+            [],
+            [
+              {
+                range: decRange,
+                options: {
+                  isWholeLine: true,
+                  className: 'bg-emerald-500/20 border-l-2 border-emerald-400',
+                },
+              },
+            ]
+          );
+          setTimeout(() => {
+            try {
+              editor.deltaDecorations(decorations, []);
+            } catch {}
+          }, 2000);
+
+          const updated = model.getValue();
+          setActiveCode(updated);
+          setSaveStatus('unsaved');
+        } else {
+          handleApplyCodeToEditor(action.replacementCode);
+        }
+
+        setRemoteActionBanner(
+          `AI Remote Control: Edited ${targetFileName} lines ${action.startLine}-${action.endLine} (${action.explanation})`
+        );
+        setTimeout(() => setRemoteActionBanner(null), 3500);
+
+        if (isRemoteControlAbortedRef.current) return;
+
+        // Step C (Auto-Compile & Verify): Automatically triggers Compile/Run after 400ms delay
+        setRemoteControlStatus('compiling');
+        await new Promise((r) => setTimeout(r, 400));
+        if (isRemoteControlAbortedRef.current) return;
+
+        const runResult = await handleRun();
+
+        // Step D (1-Step Auto-Heal Guardrail): Feeds stderr back at most 1 time to prevent infinite loops
+        if (
+          runResult &&
+          (runResult.exitCode !== 0 ||
+            runResult.stderr ||
+            runResult.diagnostics?.some((d) => d.severity === 'error'))
+        ) {
+          if (autoHealAttemptsRef.current === 0) {
+            autoHealAttemptsRef.current = 1;
+            setRemoteControlStatus('auto_healing');
+            const errDetail =
+              runResult.stderr ||
+              runResult.diagnostics?.find((d) => d.severity === 'error')?.message ||
+              'Compilation error';
+            toast.info('Auto-Heal: Sending error back to AI for 1-step automated correction...');
+
+            setTimeout(() => {
+              if (!isRemoteControlAbortedRef.current) {
+                handleSendChatMessage(
+                  `Auto-Heal: The applied fix resulted in a compilation/runtime error:\n\`\`\`\n${errDetail}\n\`\`\`\nPlease fix this error.`,
+                  undefined,
+                  true
+                );
+              }
+            }, 600);
+            return;
+          } else {
+            toast.warning('Auto-Heal limit reached (1 attempt per turn). Manual inspection recommended.');
+          }
+        }
+
+        setRemoteControlStatus('idle');
+      } catch (err: any) {
+        console.error('Remote Control execution error:', err);
+        setRemoteControlStatus('idle');
+      }
     } else if (action.type === 'compile') {
       setRemoteActionBanner(`AI Remote Control: Executing compilation & run...`);
-      handleRun(action.engineMode || engine, action.stdinInput);
+      await handleRun(action.engineMode || engine, action.stdinInput);
       setTimeout(() => setRemoteActionBanner(null), 3000);
+      setRemoteControlStatus('idle');
     } else if (action.type === 'switch_view') {
       if (action.panelName === 'memory') setBottomTab('visualize');
       else if (action.panelName === 'ast' || action.panelName === 'tokens') setBottomTab('ast');
@@ -1266,11 +1468,24 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
 
       setRemoteActionBanner(`AI Remote Control: Switched inspection dock to ${action.panelName.toUpperCase()}`);
       setTimeout(() => setRemoteActionBanner(null), 3000);
+      setRemoteControlStatus('idle');
     }
   };
 
-  // AI Copilot Chat Message Handler with Multimodal & Tool Support
-  const handleSendChatMessage = async (content: string, attachments?: ChatAttachment[]) => {
+  // AI Copilot Chat Message Handler with Progressive Streaming & Remote Control Integration
+  const handleSendChatMessage = async (
+    content: string,
+    attachments?: ChatAttachment[],
+    isAutoHeal: boolean = false
+  ) => {
+    if (!isAutoHeal) {
+      autoHealAttemptsRef.current = 0;
+    }
+    isRemoteControlAbortedRef.current = false;
+    if (isRemoteControlActive) {
+      setRemoteControlStatus('analyzing');
+    }
+
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       role: 'user',
@@ -1302,7 +1517,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           diagnostics,
           settings: {
             ...agentSettings,
-            remoteControlEnabled: isRemoteControlGranted,
+            remoteControlEnabled: isRemoteControlGranted || isRemoteControlActive,
           },
           attachments,
           activeLanguage: effectiveLanguage,
@@ -1314,30 +1529,75 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         markKeyRateLimited(apiKey);
       }
       const data = await res.json();
+      const fullReply = data.reply || 'No response received.';
+      const assistantMsgId = `msg-${Date.now() + 1}`;
 
-      const assistantMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
+      // Progressive 15ms typewriter buffer for Gemini-style smooth streaming
+      let currentPos = 0;
+      const totalLen = fullReply.length;
+      const step = Math.max(4, Math.ceil(totalLen / 45)); // ~45 ticks at 15ms = ~675ms
+
+      const streamMsg: ChatMessage = {
+        id: assistantMsgId,
         role: 'assistant',
-        content: data.reply || 'No response received.',
+        content: fullReply.slice(0, step),
         timestamp: Date.now(),
         toolCall: data.toolAction ? { name: data.toolAction.type, args: data.toolAction } : undefined,
+        isStreaming: true,
       };
-      setChatMessages((prev) => [...prev, assistantMsg]);
+      setChatMessages((prev) => [...prev, streamMsg]);
+      setIsChatLoading(false);
 
-      // If model returned a tool action and consent is granted, execute it live!
-      if (data.toolAction && isRemoteControlGranted) {
-        executeRemoteAction(data.toolAction);
-      } else if (data.toolAction && !isRemoteControlGranted) {
-        setShowConsentModal(true);
-      }
+      const streamTimer = setInterval(() => {
+        currentPos = Math.min(totalLen, currentPos + step);
+        const chunk = fullReply.slice(0, currentPos);
+        const done = currentPos >= totalLen;
 
-      // Spoken voice playback if Gemini Live Voice is active
-      if (isLiveVoiceActive && 'speechSynthesis' in window && data.reply) {
-        const utterance = new SpeechSynthesisUtterance(data.reply.slice(0, 180));
-        utterance.rate = 1.05;
-        window.speechSynthesis.speak(utterance);
-      }
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId ? { ...m, content: chunk, isStreaming: !done } : m
+          )
+        );
+
+        if (done) {
+          clearInterval(streamTimer);
+
+          // Autonomous Remote Control execution pipeline if active
+          if (isRemoteControlActive && !isRemoteControlAbortedRef.current) {
+            const parsed = parseStreamPayload(fullReply, 'assistant');
+            const patch =
+              data.toolAction ||
+              (parsed.codePatch
+                ? {
+                    type: 'edit' as const,
+                    fileName: parsed.codePatch.fileName || activeFileId || 'main.cpp',
+                    startLine: parsed.codePatch.startLine || 1,
+                    endLine: parsed.codePatch.endLine || 1,
+                    replacementCode: parsed.codePatch.replacementCode || '',
+                    explanation: parsed.codePatch.explanation || '',
+                  }
+                : undefined);
+
+            if (patch && patch.type === 'edit' && patch.replacementCode) {
+              executeRemoteAction(patch);
+            } else {
+              setRemoteControlStatus('idle');
+            }
+          }
+
+          // Spoken voice playback if Gemini Live Voice is active
+          if (isLiveVoiceActive && 'speechSynthesis' in window && fullReply) {
+            const parsed = parseStreamPayload(fullReply, 'assistant');
+            const speakText = parsed.explanation || fullReply;
+            const utterance = new SpeechSynthesisUtterance(speakText.slice(0, 180));
+            utterance.rate = 1.05;
+            window.speechSynthesis.speak(utterance);
+          }
+        }
+      }, 15);
     } catch (err: any) {
+      setIsChatLoading(false);
+      setRemoteControlStatus('idle');
       setChatMessages((prev) => [
         ...prev,
         {
@@ -1347,8 +1607,6 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           timestamp: Date.now(),
         },
       ]);
-    } finally {
-      setIsChatLoading(false);
     }
   };
 
@@ -1653,6 +1911,9 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onFilesDropped={handleFilesLoaded}
                   files={files}
                   language={getLanguageDefinition(language).monacoLang}
+                  onMount={(editor) => {
+                    monacoEditorRef.current = editor;
+                  }}
                   onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
@@ -1760,9 +2021,41 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                 isChatLoading={isChatLoading}
                 activeCode={activeCode}
                 activeFileName={activeFileId}
+                editorInstance={monacoEditorRef.current}
+                compilerStdout={executionResult?.stdout}
+                compilerStderr={executionResult?.stderr}
                 isRemoteControlGranted={isRemoteControlGranted}
-                onRequestRemoteControl={() => setShowConsentModal(true)}
-                onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                isRemoteControlActive={isRemoteControlActive}
+                remoteControlStatus={remoteControlStatus}
+                remoteTargetFile={remoteTargetFile}
+                onToggleRemoteControl={() => {
+                  setIsRemoteControlActive((prev) => {
+                    const next = !prev;
+                    setIsRemoteControlGranted(next);
+                    if (next) {
+                      toast.success('🟢 Autonomous AI Remote Control enabled!');
+                    } else {
+                      toast.info('AI Remote Control disabled');
+                    }
+                    return next;
+                  });
+                }}
+                onStopRemoteControl={() => {
+                  isRemoteControlAbortedRef.current = true;
+                  setRemoteControlStatus('idle');
+                  toast.info('Remote Control stopped.');
+                }}
+                onRequestRemoteControl={() => {
+                  setIsRemoteControlActive(true);
+                  setIsRemoteControlGranted(true);
+                  toast.success('🟢 Autonomous AI Remote Control enabled!');
+                }}
+                onRevokeRemoteControl={() => {
+                  setIsRemoteControlActive(false);
+                  setIsRemoteControlGranted(false);
+                  setRemoteControlStatus('idle');
+                  toast.info('AI Remote Control disabled');
+                }}
                 isLiveVoiceActive={isLiveVoiceActive}
                 onToggleLiveVoice={handleToggleLiveVoice}
                 fileCount={files.length}
@@ -1927,6 +2220,9 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onFilesDropped={handleFilesLoaded}
                   files={files}
                   language={getLanguageDefinition(language).monacoLang}
+                  onMount={(editor) => {
+                    monacoEditorRef.current = editor;
+                  }}
                   onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
@@ -2052,9 +2348,41 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   isChatLoading={isChatLoading}
                   activeCode={activeCode}
                   activeFileName={activeFileId}
+                  editorInstance={monacoEditorRef.current}
+                  compilerStdout={executionResult?.stdout}
+                  compilerStderr={executionResult?.stderr}
                   isRemoteControlGranted={isRemoteControlGranted}
-                  onRequestRemoteControl={() => setShowConsentModal(true)}
-                  onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                  isRemoteControlActive={isRemoteControlActive}
+                  remoteControlStatus={remoteControlStatus}
+                  remoteTargetFile={remoteTargetFile}
+                  onToggleRemoteControl={() => {
+                    setIsRemoteControlActive((prev) => {
+                      const next = !prev;
+                      setIsRemoteControlGranted(next);
+                      if (next) {
+                        toast.success('🟢 Autonomous AI Remote Control enabled!');
+                      } else {
+                        toast.info('AI Remote Control disabled');
+                      }
+                      return next;
+                    });
+                  }}
+                  onStopRemoteControl={() => {
+                    isRemoteControlAbortedRef.current = true;
+                    setRemoteControlStatus('idle');
+                    toast.info('Remote Control stopped.');
+                  }}
+                  onRequestRemoteControl={() => {
+                    setIsRemoteControlActive(true);
+                    setIsRemoteControlGranted(true);
+                    toast.success('🟢 Autonomous AI Remote Control enabled!');
+                  }}
+                  onRevokeRemoteControl={() => {
+                    setIsRemoteControlActive(false);
+                    setIsRemoteControlGranted(false);
+                    setRemoteControlStatus('idle');
+                    toast.info('AI Remote Control disabled');
+                  }}
                   isLiveVoiceActive={isLiveVoiceActive}
                   onToggleLiveVoice={handleToggleLiveVoice}
                   fileCount={files.length}
@@ -2163,6 +2491,9 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onFilesDropped={handleFilesLoaded}
                   files={files}
                   language={getLanguageDefinition(language).monacoLang}
+                  onMount={(editor) => {
+                    monacoEditorRef.current = editor;
+                  }}
                   onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 />
               )}
@@ -2293,9 +2624,41 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   isChatLoading={isChatLoading}
                   activeCode={activeCode}
                   activeFileName={activeFileId}
+                  editorInstance={monacoEditorRef.current}
+                  compilerStdout={executionResult?.stdout}
+                  compilerStderr={executionResult?.stderr}
                   isRemoteControlGranted={isRemoteControlGranted}
-                  onRequestRemoteControl={() => setShowConsentModal(true)}
-                  onRevokeRemoteControl={() => setIsRemoteControlGranted(false)}
+                  isRemoteControlActive={isRemoteControlActive}
+                  remoteControlStatus={remoteControlStatus}
+                  remoteTargetFile={remoteTargetFile}
+                  onToggleRemoteControl={() => {
+                    setIsRemoteControlActive((prev) => {
+                      const next = !prev;
+                      setIsRemoteControlGranted(next);
+                      if (next) {
+                        toast.success('🟢 Autonomous AI Remote Control enabled!');
+                      } else {
+                        toast.info('AI Remote Control disabled');
+                      }
+                      return next;
+                    });
+                  }}
+                  onStopRemoteControl={() => {
+                    isRemoteControlAbortedRef.current = true;
+                    setRemoteControlStatus('idle');
+                    toast.info('Remote Control stopped.');
+                  }}
+                  onRequestRemoteControl={() => {
+                    setIsRemoteControlActive(true);
+                    setIsRemoteControlGranted(true);
+                    toast.success('🟢 Autonomous AI Remote Control enabled!');
+                  }}
+                  onRevokeRemoteControl={() => {
+                    setIsRemoteControlActive(false);
+                    setIsRemoteControlGranted(false);
+                    setRemoteControlStatus('idle');
+                    toast.info('AI Remote Control disabled');
+                  }}
                   isLiveVoiceActive={isLiveVoiceActive}
                   onToggleLiveVoice={handleToggleLiveVoice}
                   fileCount={files.length}
@@ -2365,6 +2728,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         onOpenFiles={handleOpenFiles}
         onOpenFolder={handleOpenLocalFolder}
         onShare={handleShareCode}
+        onShareCodeContext={handleShareCodeContextToAI}
         onExport={handleExportFile}
       />
 

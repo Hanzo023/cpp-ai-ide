@@ -171,6 +171,18 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: number;
+  thinking?: string;
+  isThinkingOpen?: boolean;
+  explanation?: string;
+  codePatch?: {
+    type?: string;
+    fileName?: string;
+    startLine?: number;
+    endLine?: number;
+    replacementCode?: string;
+    explanation?: string;
+  };
+  isStreaming?: boolean;
   bugReport?: AIBugReport;
   grammarResult?: GrammarCheckResult;
   attachments?: ChatAttachment[];

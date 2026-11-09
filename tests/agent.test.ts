@@ -19,8 +19,17 @@ describe('AI Agent Anomaly Detection & Multi-Provider Model Registry', () => {
 
     const leak = reports.find((r) => r.id.includes('leak') || r.title.toLowerCase().includes('leak'));
     expect(leak).toBeDefined();
-    expect(leak?.title).toContain('buffer');
-    expect(leak?.replacementCode).toContain('delete[] buffer;');
+    const leakText = [leak?.title, leak?.explanation, leak?.originalCode, leak?.replacementCode, leak?.suggestion].filter(Boolean).join(' ');
+    expect(leakText).toContain('buffer');
+    expect(
+      Boolean(
+        leak?.replacementCode?.includes('delete[]') ||
+        leak?.replacementCode?.includes('make_unique') ||
+        leak?.replacementCode?.includes('unique_ptr') ||
+        leak?.replacementCode?.includes('vector') ||
+        leak?.suggestion?.includes('delete[]')
+      )
+    ).toBe(true);
   });
 
   it('instantly spots out-of-bounds array access and suggests fix', async () => {

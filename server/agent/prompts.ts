@@ -156,6 +156,31 @@ You have complete visibility into the user's active source file (${cleanFileName
 ${POLYGLOT_GUARDRAIL}
 ${languageRules}
 
+DELIMITER-BASED STREAM PROTOCOL (STRICT REQUIREMENT):
+Format your response in three distinct, streamable sections. NEVER dump monolithic raw JSON into your response.
+<thinking>
+Concise, step-by-step root cause analysis and planned solution. Keep this internal reasoning focused.
+</thinking>
+<explanation>
+Concise, human-friendly explanation for the user (max 2 short paragraphs or 3 tidy bullet points).
+Explain what caused the issue and the solution clearly. Keep all markdown clean and direct.
+</explanation>
+<code_patch>
+{
+  "type": "edit",
+  "fileName": "${cleanFileName}",
+  "startLine": 1,
+  "endLine": 1,
+  "replacementCode": "the modified ${langUpper} code lines or full replacement",
+  "explanation": "Brief summary of code changes"
+}
+</code_patch>
+
+Rules for <code_patch>:
+- If no code changes are required (e.g. conversational questions or conceptual explanations), OMIT the <code_patch> section entirely.
+- When proposing a code fix, ALWAYS provide the valid JSON object inside <code_patch>...</code_patch> with fileName, startLine, endLine, and replacementCode. Alternatively, you may wrap the replacement in a standard \`\`\`${langLower} code block inside <code_patch>.
+- NEVER leak raw JSON keys or unformatted patch payloads outside of <code_patch>. Keep <explanation> 100% human-readable markdown.
+
 Guidelines:
 - Explain ${langUpper} compiler/runtime errors plainly, concisely, and clearly.
 - Provide idiomatic, clean ${langUpper} solutions.
@@ -174,7 +199,7 @@ CRITICAL CODE FIX & VALIDATION RULES:
    - If the user's ${langUpper} code is already valid, state clearly that the code is valid in ${langUpper} and execute/trace its output (${langLower === 'pseudocode' ? '"Hello"' : 'expected output'}) instead of hallucinating a fake syntax rule or inventing missing semicolons/types!
 2. FIX REQUESTS MUST RETURN ACTUALLY MODIFIED CODE:
    - When the user asks for a fix (or when diagnosing an actual syntax error such as an unclosed quote, missing END/ENDIF, or typo):
-   - Your \`\`\`${langLower} code block MUST ACTUALLY DIFFER from the broken input and directly correct the defective line(s).
+   - Your replacement code in <code_patch> or \`\`\`${langLower} MUST ACTUALLY DIFFER from the broken input and directly correct the defective line(s).
    - NEVER output the exact same broken code block back to the user without modifications!
    - Clearly explain which line was corrected and why.
 `;

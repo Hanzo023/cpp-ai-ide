@@ -35,6 +35,7 @@ interface CodeEditorProps {
   files?: ProjectFile[];
   language?: string;
   onOpenCommandPalette?: () => void;
+  onMount?: (editor: any, monaco: Monaco) => void;
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
@@ -53,6 +54,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   files = [],
   language = 'cpp',
   onOpenCommandPalette,
+  onMount,
 }) => {
   const monacoRef = useRef<Monaco | null>(null);
   const editorRef = useRef<any>(null);
@@ -79,6 +81,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     editorRef.current = editor;
     monacoRef.current = m;
     setIsEditorReady(true);
+    if (onMount) {
+      onMount(editor, m);
+    }
 
     // Register Custom Pseudocode Language & Cross-File IntelliSense
     registerPseudocodeLanguage(m);
