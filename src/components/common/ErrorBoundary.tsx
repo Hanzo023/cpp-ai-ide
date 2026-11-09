@@ -109,7 +109,7 @@ export class ErrorBoundary extends Component<Props, State> {
               </button>
               <button
                 onClick={this.handleAutoRepairAndReset}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-xs text-white font-semibold transition shadow-lg shadow-red-900/30"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs text-white font-semibold transition shadow-sm border border-red-500/30 active:scale-95"
               >
                 <Wrench size={13} />
                 Auto-Repair &amp; Reset State

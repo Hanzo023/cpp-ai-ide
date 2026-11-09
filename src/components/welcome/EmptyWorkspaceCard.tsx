@@ -4,6 +4,7 @@ import {
   FolderOpen,
   FolderDown,
   Radio,
+  Zap,
 } from 'lucide-react';
 import { BackgroundBeams } from '../effects/BackgroundBeams';
 import { ProjectFile } from '../../types';
@@ -81,8 +82,8 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
     >
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-6 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-ide-surface/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-[0_0_50px_rgba(6,182,212,0.45)] animate-in fade-in zoom-in-95 duration-150">
-          <div className="w-14 h-14 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.5)] animate-bounce">
+        <div className="absolute inset-6 z-50 rounded-2xl border border-dashed border-cyan-500/40 bg-ide-surface/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-14 h-14 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm animate-bounce">
             <FolderDown size={28} />
           </div>
           <div className="text-center px-4">
@@ -101,8 +102,8 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
       <div className="relative z-10 w-full max-w-md flex flex-col items-center animate-in fade-in zoom-in-95 duration-200">
         {/* Subtle Watermark & Title */}
         <div className="text-center space-y-1.5 mb-6">
-          <div className="w-11 h-11 rounded-2xl bg-ide-surface border border-ide-border flex items-center justify-center text-lg mx-auto shadow-inner text-ide-text">
-            ⚡
+          <div className="w-11 h-11 rounded-2xl bg-ide-surface border border-ide-border flex items-center justify-center mx-auto shadow-sm text-cyan-400">
+            <Zap size={20} className="text-cyan-400" />
           </div>
           <h2 className="text-base font-semibold tracking-tight text-ide-text">
             C++ AI Studio

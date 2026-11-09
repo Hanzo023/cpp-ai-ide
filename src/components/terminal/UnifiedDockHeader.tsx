@@ -180,7 +180,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
           })}
         </div>
 
-        {/* Compact 🔊 / 🔇 Bubble Sound Mute Button */}
+        {/* Compact Bubble Sound Mute Button */}
         <button
           type="button"
           onClick={handleToggleBubbleSound}

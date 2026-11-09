@@ -313,7 +313,7 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
       case 'ai-pro-trial':
       default:
         return (
-          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-500/20 to-purple-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-mono">
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             Google AI Pro (Trial)
           </span>
@@ -326,8 +326,8 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
       {/* 1. LEFT ZONE: Brand + Breadcrumb + Template Picker */}
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500/20 via-purple-500/20 to-blue-500/20 border border-white/20 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]">
-            ⚡
+          <div className="w-7 h-7 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]">
+            <Zap size={13} className="text-cyan-400" />
           </div>
           <span className="font-extrabold text-xs tracking-tight text-white hidden sm:flex items-center gap-1.5">
             C++ AI Studio
@@ -412,15 +412,14 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
         </div>
       </div>
 
-      {/* 2. CENTER ZONE: Aceternity Moving Border Glow on Compile & Run + Visualize */}
+      {/* 2. CENTER ZONE: Clean Tactile Compile & Run + Visualize */}
       <div className="flex items-center gap-2">
-        {/* Primary Aceternity Moving Border Beam Compile & Run Button */}
+        {/* Primary Compile & Run Button */}
         <div className="relative group">
-          <div className="absolute -inset-0.5 bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 rounded-xl blur-[2px] opacity-40 group-hover:opacity-100 transition duration-300 animate-pulse pointer-events-none" />
           <button
             onClick={() => onRun()}
             disabled={isRunning || !activeCode}
-            className="relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs transition shadow-lg shadow-blue-900/30 disabled:opacity-50 cursor-pointer active:scale-95"
+            className="relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition shadow-sm border border-cyan-500/30 disabled:opacity-50 cursor-pointer active:scale-95"
             title="Compile &amp; Run C++ Program (Ctrl+Enter)"
           >
             {isRunning ? (

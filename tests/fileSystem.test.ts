@@ -156,17 +156,17 @@ describe('Universal 3-Tier File & Folder System Utility', () => {
   });
 
   it('manages persistent bubble sound effect preference via localStorage', () => {
-    // Defaults to true when unset
+    // Defaults to false when unset (whisper-quiet by default)
+    expect(getBubbleSoundEnabled()).toBe(false);
+
+    // Enable sound
+    setBubbleSoundEnabled(true);
     expect(getBubbleSoundEnabled()).toBe(true);
+    expect(localStorage.getItem(BUBBLE_SFX_STORAGE_KEY)).toBe('true');
 
     // Disable sound
     setBubbleSoundEnabled(false);
     expect(getBubbleSoundEnabled()).toBe(false);
     expect(localStorage.getItem(BUBBLE_SFX_STORAGE_KEY)).toBe('false');
-
-    // Re-enable sound
-    setBubbleSoundEnabled(true);
-    expect(getBubbleSoundEnabled()).toBe(true);
-    expect(localStorage.getItem(BUBBLE_SFX_STORAGE_KEY)).toBe('true');
   });
 });

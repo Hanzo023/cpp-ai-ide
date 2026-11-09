@@ -284,9 +284,9 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
               } catch {}
               onSkip();
             }}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow-lg shadow-purple-900/40"
+            className="flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow-sm border border-cyan-500/30"
           >
-            <Zap size={13} className="text-amber-300" />
+            <Zap size={13} className="text-white" />
             <span>Always Auto-Skip</span>
           </button>
         </div>
@@ -320,7 +320,7 @@ export const PerspectiveTunnel: React.FC<PerspectiveTunnelProps> = ({ onComplete
             </div>
             <div className="w-full h-2 rounded-full bg-white/[0.08] overflow-hidden p-0.5 border border-white/[0.08]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-500 transition-all duration-100 shadow-[0_0_12px_rgba(56,189,248,0.5)]"
+                className="h-full rounded-full bg-cyan-400 transition-all duration-100 shadow-[0_0_8px_rgba(34,211,238,0.4)]"
                 style={{ width: `${warpProgress}%` }}
               />
             </div>

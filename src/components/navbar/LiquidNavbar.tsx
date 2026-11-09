@@ -50,11 +50,11 @@ export const BUBBLE_SFX_STORAGE_KEY = 'cpp_ide_bubble_sfx';
 
 export function getBubbleSoundEnabled(): boolean {
   try {
-    if (typeof localStorage === 'undefined') return true;
+    if (typeof localStorage === 'undefined') return false;
     const val = localStorage.getItem(BUBBLE_SFX_STORAGE_KEY);
-    return val !== null ? JSON.parse(val) : true;
+    return val !== null ? JSON.parse(val) : false;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -893,7 +893,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
       case 'ai-pro-trial':
       default:
         return (
-          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-500/20 to-purple-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-mono">
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span className="hidden xl:inline">Google AI Pro (Trial)</span>
             <span className="xl:hidden">AI Pro</span>
@@ -923,7 +923,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         )}
 
         <div className="flex items-center gap-1.5 shrink-0 mr-1">
-          <span className="text-sm">⚡</span>
+          <Zap size={13} className="text-cyan-400" />
           <span className="font-semibold text-xs tracking-tight text-ide-text hidden sm:inline">
             C++ Studio
           </span>

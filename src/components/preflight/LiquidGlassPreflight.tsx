@@ -217,8 +217,8 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060911] text-[#e2e8f0] p-3 sm:p-6 overflow-y-auto select-none">
       {/* Dynamic Background Refractive Glow */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-gradient-to-tr from-cyan-500/10 via-purple-600/15 to-blue-500/10 blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-10 right-10 w-[400px] h-[400px] rounded-full bg-blue-600/10 blur-[100px] pointer-events-none" />
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-gradient-to-tr from-cyan-500/10 to-blue-500/10 blur-[120px] pointer-events-none" />
+      <div className="absolute bottom-10 right-10 w-[400px] h-[400px] rounded-full bg-cyan-600/10 blur-[100px] pointer-events-none" />
 
       {/* Main Liquid Glass Diagnostic Container */}
       <div className="relative max-w-lg w-full max-h-[94dvh] overflow-y-auto custom-scrollbar liquid-glass rounded-2xl sm:rounded-3xl p-4 sm:p-7 border border-white/[0.12] shadow-2xl backdrop-blur-2xl my-auto">
@@ -313,7 +313,7 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
               disabled={!allPassed}
               className={`flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-medium text-xs transition-all duration-300 ${
                 allPassed
-                  ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg shadow-purple-900/30 cursor-pointer scale-100 hover:scale-[1.02]'
+                  ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-sm border border-cyan-400/30 cursor-pointer scale-100 hover:scale-[1.02]'
                   : 'bg-white/[0.05] text-[#64748b] cursor-not-allowed border border-white/[0.05]'
               }`}
             >

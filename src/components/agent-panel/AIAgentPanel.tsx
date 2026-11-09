@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import {
   Sparkles,
   MessageSquare,
+  Stethoscope,
   Settings as SettingsIcon,
   Check,
   AlertTriangle,
@@ -409,7 +410,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       audioChunksRef.current = [];
       setRecordingDuration(0);
       playBubblePop();
-      toast.success('🎙️ Spoken prompt transcribed!');
+      toast.success('Spoken prompt transcribed!');
       return;
     }
 
@@ -423,7 +424,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       if (audioBlob.size > 800) {
         setIsTranscribing(true);
-        toast.loading('🎙️ Transcribing voice...', { id: 'transcribe-status' });
+        toast.loading('Transcribing voice...', { id: 'transcribe-status' });
 
         // Tier 2: Attempt keyless client-side Web Whisper (WASM/WebAudio via CDN)
         let localTranscript = '';
@@ -447,7 +448,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           toast.dismiss('transcribe-status');
           setInputMessage((prev) => (prev ? `${prev} ${localTranscript}` : localTranscript));
           playBubblePop();
-          toast.success('🎙️ Spoken prompt transcribed via Whisper AI!');
+          toast.success('Spoken prompt transcribed via Whisper AI!');
           setIsTranscribing(false);
           setInterimSpeech('');
           return;
@@ -506,7 +507,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 const text = data.transcript.trim();
                 setInputMessage((prev) => (prev ? `${prev} ${text}` : text));
                 playBubblePop();
-                toast.success('🎙️ Spoken prompt transcribed!');
+                toast.success('Spoken prompt transcribed!');
               } else if (data.error) {
                 toast.error(data.error);
               } else {
@@ -753,7 +754,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         surfaceSwitching: 'include',
       } as any);
 
-      toast.loading('📸 Settling view and capturing frame...', { id: 'screen-capture-status' });
+      toast.loading('Settling view and capturing frame...', { id: 'screen-capture-status' });
 
       video = document.createElement('video');
       video.muted = true;
@@ -979,19 +980,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       if (effectiveLanguage === 'python') {
         return [
           {
-            label: '✨ Generate a clean Python 3 script',
+            label: 'Generate a clean Python 3 script',
             prompt: 'Generate an idiomatic PEP 8 Python 3 starter script with main guard, clean function definitions, and helpful comments.',
           },
           {
-            label: '🎯 Build a Python algorithms & data structures template',
+            label: 'Build a Python algorithms & data structures template',
             prompt: 'Create a Python template with common algorithms, list/dict manipulations, and optimized input/output.',
           },
           {
-            label: '🚀 Scaffold a Python OOP class hierarchy',
+            label: 'Scaffold a Python OOP class hierarchy',
             prompt: 'Build a clean object-oriented Python class structure with type hints, dataclasses, and inheritance.',
           },
           {
-            label: '🔍 Python standard library & debugging tips',
+            label: 'Python standard library & debugging tips',
             prompt: 'Explain the most useful Python standard library modules (collections, itertools, math) and debugging best practices.',
           },
         ];
@@ -1000,19 +1001,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       if (effectiveLanguage === 'pseudocode') {
         return [
           {
-            label: '✨ Generate an auto-tolerant pseudocode template',
+            label: 'Generate an auto-tolerant pseudocode template',
             prompt: 'Generate a clean algorithmic pseudocode template with BEGIN, DECLARE, ACCEPT/INPUT, and DISPLAY/OUTPUT.',
           },
           {
-            label: '🎯 Build a textbook ACCEPT / DISPLAY algorithm',
+            label: 'Build a textbook ACCEPT / DISPLAY algorithm',
             prompt: 'Create a classic CS textbook algorithm solving sum, average, and search using ACCEPT and DISPLAY.',
           },
           {
-            label: '🚀 Scaffold Cambridge IGCSE loops & arrays',
+            label: 'Scaffold Cambridge IGCSE loops & arrays',
             prompt: 'Build an IGCSE-style algorithm with DECLARE, FOR TO NEXT, and array processing.',
           },
           {
-            label: '🔍 How do I use the step-by-step visualizer?',
+            label: 'How do I use the step-by-step visualizer?',
             prompt: 'Explain how to run and step-debug pseudocode in the time-travel memory inspector.',
           },
         ];
@@ -1020,19 +1021,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       return [
         {
-          label: `✨ Generate a ${langName} starter template`,
+          label: `Generate a ${langName} starter template`,
           prompt: `Generate a clean, modern ${langName} starter template with standard library headers/imports, clean main function, and helpful comments.`,
         },
         {
-          label: `🎯 Build a ${langName} algorithm template`,
+          label: `Build a ${langName} algorithm template`,
           prompt: `Create a fast I/O algorithm template in ${langName} with core data structures and standard patterns.`,
         },
         {
-          label: `🚀 Scaffold a ${langName} class / module hierarchy`,
+          label: `Scaffold a ${langName} class / module hierarchy`,
           prompt: `Build an idiomatic modular design in ${langName} adhering to clean architecture.`,
         },
         {
-          label: `🔍 How do I debug and optimize in ${langName}?`,
+          label: `How do I debug and optimize in ${langName}?`,
           prompt: `Explain best practices for compiling, testing, and debugging ${langName} code.`,
         },
       ];
@@ -1048,34 +1049,31 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       const lineNum = firstError.line || 1;
       const cleanMsg = firstError.message.slice(0, 36);
       chips.push({
-        label: `🔧 Fix Line ${lineNum}: "${cleanMsg}${firstError.message.length > 36 ? '...' : ''}"`,
+        label: `Fix Line ${lineNum}: "${cleanMsg}${firstError.message.length > 36 ? '...' : ''}"`,
         prompt: `Please examine and fix the diagnostic on Line ${lineNum} in ${fileName}: "${firstError.message}". Explain why this failed and provide the full corrected ${langName} code.`,
       });
     }
 
     // 2. Language-aware action chips (strictly matching requirements):
-    // "🧠 Explain ${activeFile.name} step-by-step"
     chips.push({
-      label: `🧠 Explain ${fileName} step-by-step`,
+      label: `Explain ${fileName} step-by-step`,
       prompt: `Explain the architecture, logic, and step-by-step execution of ${fileName} line-by-line (Lines 1 to ${lineCount}) in ${langName}.`,
     });
 
-    // "⚡ Optimize ${activeLanguage.toUpperCase()} code for speed & clean style"
     chips.push({
-      label: `⚡ Optimize ${langName} code for speed & clean style`,
+      label: `Optimize ${langName} code for speed & clean style`,
       prompt: `Analyze ${fileName} and provide idiomatic ${langName} refactoring suggestions, performance optimizations, and clean style improvements.`,
     });
 
-    // "🛡️ Check for ${activeLanguage.toUpperCase()} bugs & edge cases"
     chips.push({
-      label: `🛡️ Check for ${langName} bugs & edge cases`,
+      label: `Check for ${langName} bugs & edge cases`,
       prompt: `Perform an in-depth code quality and bug audit of ${fileName} in ${langName}. Check for logic flaws, off-by-one errors, and unhandled edge cases.`,
     });
 
     // 3. Grammar Checker roast chip
     chips.push({
-      label: `💀 Roast & Check Grammar in ${fileName}`,
-      prompt: `Scan ${fileName} for cursed variable names, typos, and broken comments using Grammar Checker 💀.`,
+      label: `Roast & Check Grammar in ${fileName}`,
+      prompt: `Scan ${fileName} for cursed variable names, typos, and broken comments using Grammar Checker.`,
     });
 
     return chips;
@@ -1386,12 +1384,12 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                       className={`flex items-center gap-1 px-2.5 py-0.5 rounded-lg font-semibold transition text-[10px] shadow-sm ${
                         isApplied
                           ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50'
-                          : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white'
+                          : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)] active:scale-95'
                       }`}
                       title={`Apply this ${codePart.lang || effectiveLanguage} code directly into Monaco editor`}
                     >
-                      <Zap size={11} className={isApplied ? 'text-emerald-300' : 'text-amber-300'} />
-                      <span>{isApplied ? 'Applied ✓' : '⚡ Apply to Editor'}</span>
+                      <Zap size={11} className={isApplied ? 'text-emerald-300' : 'text-cyan-400 dark:text-cyan-600'} />
+                      <span>{isApplied ? 'Applied ✓' : 'Apply to Editor'}</span>
                     </button>
                   )}
                 </div>
@@ -1436,8 +1434,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1">
-              <span>💬</span>
+            <span className="relative z-10 flex items-center gap-1.5">
+              <MessageSquare size={13} strokeWidth={1.5} className="shrink-0" />
               <span>Copilot</span>
             </span>
           </button>
@@ -1461,8 +1459,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1">
-              <span>🩺</span>
+            <span className="relative z-10 flex items-center gap-1.5">
+              <Stethoscope size={13} strokeWidth={1.5} className="shrink-0" />
               <span>Code Doctor</span>
               {totalIssues > 0 && (
                 <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
@@ -1478,12 +1476,12 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               setActiveTab('grammar');
               playBubblePop();
             }}
-            className={`relative z-10 flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'grammar'
                 ? 'text-amber-400 font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
             }`}
-            title="Grammar Checker 💀: Scan code for cursed variable names, typos & broken English"
+            title="Grammar Roast: Scan code for cursed variable names, typos & broken English"
           >
             {activeTab === 'grammar' && (
               <motion.div
@@ -1492,9 +1490,9 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1">
-              <span>💀</span>
-              <span>Grammar</span>
+            <span className="relative z-10 flex items-center gap-1.5">
+              <Sparkles size={13} strokeWidth={1.5} className="shrink-0" />
+              <span>Grammar Roast</span>
               {grammarResult && grammarResult.items.length > 0 && (
                 <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
                   {grammarResult.items.length}
@@ -1538,7 +1536,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
       {/* Live Voice Active Banner */}
       {isLiveVoiceActive && (
-        <div className="px-3 py-1.5 bg-gradient-to-r from-cyan-950/70 to-purple-950/70 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md flex-shrink-0">
+        <div className="px-3 py-1.5 bg-ide-surface/90 border-b border-cyan-500/30 flex items-center justify-between backdrop-blur-md flex-shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
             <span className="text-[11px] font-bold text-white tracking-wide">
@@ -1557,7 +1555,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       {/* Single Compact Context Bar */}
       <div className="text-[11px] text-ide-muted flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-surface/40 flex-shrink-0">
         <div className="flex items-center gap-1.5 truncate">
-          <span>📄</span>
+          <FileCode size={13} className="text-ide-muted shrink-0" />
           <span className="truncate font-mono text-ide-text">
             {activeFileName || 'No file open'}
           </span>
@@ -1565,7 +1563,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-ide-muted">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-          <span>⚡ {settings.model || 'gemini-3.5-flash-lite'} · {settings.selectedTier === 'paid' ? 'Paid' : settings.selectedTier === 'free' ? 'Free' : 'Pro Trial'}</span>
+          <span className="flex items-center gap-1">
+            <Zap size={11} className="text-cyan-400 shrink-0" />
+            <span>{settings.model || 'gemini-3.5-flash-lite'} · {settings.selectedTier === 'paid' ? 'Paid' : settings.selectedTier === 'free' ? 'Free' : 'Pro Trial'}</span>
+          </span>
         </div>
       </div>
 
@@ -1574,14 +1575,14 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
           {/* Remote Control Autonomous Status Banner */}
           {isRemoteControlActive && (
-            <div className="shrink-0 px-3 py-1.5 mx-3 mt-2 rounded-xl bg-purple-950/40 border border-purple-500/30 text-[11px] font-mono text-purple-200 flex items-center justify-between gap-2 shadow-sm backdrop-blur-md">
+            <div className="shrink-0 px-3 py-1.5 mx-3 mt-2 rounded-xl bg-ide-surface/90 border border-cyan-500/30 text-[11px] font-mono text-ide-text flex items-center justify-between gap-2 shadow-sm backdrop-blur-md">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
                 </span>
-                <span className="font-semibold text-emerald-300 shrink-0">Remote Control:</span>
-                <span className="text-[#cbd5e1] truncate">
+                <span className="font-semibold text-cyan-400 shrink-0">Remote Control:</span>
+                <span className="text-ide-muted truncate">
                   {remoteControlStatus === 'analyzing'
                     ? 'Analyzing...'
                     : remoteControlStatus === 'editing'
@@ -1596,7 +1597,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               <button
                 type="button"
                 onClick={onStopRemoteControl}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-[10px] font-sans font-medium transition active:scale-95 shrink-0"
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-[10px] font-sans font-medium transition active:scale-95 shrink-0"
                 title="Immediately abort AI Remote Control actions"
               >
                 <Square size={10} className="fill-red-400 text-red-400" />
@@ -1610,7 +1611,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               <div className="space-y-4 py-4">
                 {/* Welcome Card */}
                 <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-300 mx-auto">
+                  <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400 mx-auto">
                     <Bot size={20} />
                   </div>
                   <h3 className="font-semibold text-xs text-white">
@@ -1649,7 +1650,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     <div
                       className={`max-w-[92%] p-3.5 rounded-2xl text-xs leading-relaxed ${
                         isUser
-                          ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
+                          ? 'bg-cyan-600/90 text-white shadow-sm border border-cyan-500/30'
                           : 'bg-white/[0.035] border border-white/[0.08] text-[#e2e8f0] shadow-sm'
                       }`}
                     >
@@ -1678,7 +1679,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
                       {/* Tool Call Notification */}
                       {msg.toolCall && (
-                        <div className="mb-2 p-2 rounded-xl bg-purple-950/60 border border-purple-400/40 text-[11px] font-mono text-purple-200 flex items-center gap-1.5">
+                        <div className="mb-2 p-2 rounded-xl bg-ide-surface/80 border border-cyan-500/30 text-[11px] font-mono text-ide-text flex items-center gap-1.5">
                           <Bot size={13} className="text-cyan-400 flex-shrink-0" />
                           <span className="truncate">Action: {msg.toolCall.name}</span>
                         </div>
@@ -1757,13 +1758,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                                   onClick={() => {
                                     if (onApplyCodeToEditor && parsed.codePatch?.replacementCode) {
                                       onApplyCodeToEditor(parsed.codePatch.replacementCode, effectiveLanguage);
-                                      toast.success('⚡ Patch applied to editor!');
+                                      toast.success('Patch applied to editor!');
                                     }
                                   }}
-                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[10px] shadow-sm shrink-0 transition active:scale-95"
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)] font-medium text-[10px] shrink-0 transition active:scale-95"
                                 >
-                                  <Zap size={11} className="text-amber-300" />
-                                  <span>⚡ Fix Code / Apply</span>
+                                  <Zap size={11} className="text-cyan-400 dark:text-cyan-600" />
+                                  <span>Fix Code / Apply</span>
                                 </button>
                               </div>
                             )}
@@ -1781,9 +1782,9 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             )}
 
             {isChatLoading && (
-              <div className="flex items-center gap-2 text-purple-300 text-xs py-2 px-1">
-                <Sparkles size={14} className="animate-spin text-purple-400" />
-                <span>AI is thinking &amp; analyzing {activeLanguageName} context...</span>
+              <div className="flex items-center gap-2 text-cyan-400 text-xs py-2 px-1">
+                <Sparkles size={14} className="animate-spin text-cyan-400" />
+                <span className="text-ide-muted">AI is thinking &amp; analyzing {activeLanguageName} context...</span>
               </div>
             )}
             <div ref={chatBottomRef} />
@@ -2014,7 +2015,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                   type="button"
                   onClick={() => handleSendChat()}
                   disabled={(!inputMessage.trim() && attachments.length === 0) || isChatLoading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition shadow-md active:scale-95"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs disabled:opacity-40 disabled:cursor-not-allowed transition shadow-sm active:scale-95"
                 >
                   <span>Send</span>
                   <Send size={12} />
@@ -2101,7 +2102,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
                         {diag.suggestedFix && (
                           <div className="mb-2 p-2 rounded-xl bg-cyan-950/30 border border-cyan-500/20 text-[11px] font-mono text-cyan-200">
-                            💡 Fix: {diag.suggestedFix}
+                            <span className="font-semibold text-cyan-300">Fix:</span> {diag.suggestedFix}
                           </div>
                         )}
 
@@ -2114,19 +2115,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                                 `Please explain why Line ${diag.line} produces '${diag.message}' and show me the full corrected ${activeLanguageName} code block.`
                               );
                             }}
-                            className="text-[11px] text-purple-300 hover:text-white flex items-center gap-1 font-medium transition"
+                            className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 font-medium transition"
                           >
-                            <HelpCircle size={12} />
-                            <span>💬 Ask AI Why</span>
+                            <MessageSquare size={12} />
+                            <span>Ask AI Why</span>
                           </button>
 
                           {onApplyDiagnosticFix && (
                             <button
                               onClick={() => onApplyDiagnosticFix(diag)}
-                              className="flex items-center gap-1 px-3 py-1 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[11px] transition shadow-md shadow-purple-900/30 active:scale-95"
+                              className="flex items-center gap-1 px-3 py-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)] font-medium text-[11px] transition active:scale-95"
                             >
                               <Wand2 size={11} />
-                              <span>✨ 1-Click AI Fix</span>
+                              <span>1-Click AI Fix</span>
                             </button>
                           )}
                         </div>
@@ -2152,7 +2153,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                         onClick={() => onSelectBugReport(isSelected ? null : report)}
                         className={`p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer ${
                           isSelected
-                            ? 'bg-purple-950/30 border-purple-500/60 shadow-lg shadow-purple-950/40'
+                            ? 'bg-cyan-950/20 border-cyan-500/50 shadow-sm'
                             : isCritical
                             ? 'bg-red-950/20 border-red-500/30 hover:border-red-500/50'
                             : 'bg-white/[0.02] border-white/[0.08] hover:border-white/[0.15]'
@@ -2190,7 +2191,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                                 e.stopPropagation();
                                 onApplyFix(report);
                               }}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-[11px] transition shadow-md shadow-purple-900/30 flex-shrink-0 cursor-pointer active:scale-95"
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)] font-medium text-[11px] transition flex-shrink-0 cursor-pointer active:scale-95"
                             >
                               <Wand2 size={12} />
                               <span>Apply Fix</span>
@@ -2207,18 +2208,18 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         </div>
       )}
 
-      {/* 4. TAB 3: GRAMMAR CHECKER 💀 (Specialized scan for cursed variables, typos & broken English) */}
+      {/* 4. TAB 3: GRAMMAR ROAST (Specialized scan for cursed variables, typos & broken English) */}
       {activeTab === 'grammar' && (
         <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar">
           {/* Header Action Bar */}
           <div className="flex items-center justify-between p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 backdrop-blur-md">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-base">
-                💀
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <Sparkles size={16} />
               </div>
               <div>
                 <h4 className="font-semibold text-xs text-amber-200">
-                  Grammar Checker 💀
+                  Grammar Roast
                 </h4>
                 <p className="text-[10px] text-ide-muted">
                   Scans for cursed variable names, typos & broken phrasing in {effectiveLanguage.toUpperCase()}
@@ -2229,9 +2230,9 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               <button
                 onClick={onTriggerGrammarCheck}
                 disabled={isGrammarChecking}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-semibold text-xs transition shadow-md shadow-amber-950/40 active:scale-95 disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition shadow-sm active:scale-95 disabled:opacity-50"
               >
-                <span>{isGrammarChecking ? '💀 Scanning...' : '💀 Scan Now'}</span>
+                <span>{isGrammarChecking ? 'Scanning...' : 'Scan Now'}</span>
               </button>
             )}
           </div>
@@ -2239,7 +2240,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           {/* Active Diagnostic Scan Loading */}
           {isGrammarChecking && (
             <div className="p-8 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-3 animate-pulse">
-              <div className="text-3xl animate-bounce">💀</div>
+              <Sparkles size={28} className="text-amber-400 mx-auto animate-pulse" />
               <h4 className="font-semibold text-xs text-amber-300">
                 Inspecting Code Grammar & Variable Crimes...
               </h4>
@@ -2253,13 +2254,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           {!isGrammarChecking && grammarResult && (
             <div className="space-y-3 animate-in fade-in duration-200">
               {/* 1. Skull Damage Meter */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-950/30 via-orange-950/20 to-black/40 border border-amber-500/30 shadow-lg">
+              <div className="p-3.5 rounded-2xl bg-ide-surface/80 border border-ide-border shadow-sm">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-bold">
-                    Skull Damage Meter
+                    Damage Meter
                   </span>
-                  <span className="text-sm font-bold tracking-widest">
-                    {'💀'.repeat(grammarResult.skullDamageScore)}
+                  <span className="text-xs font-mono font-semibold text-amber-400">
+                    Level {grammarResult.skullDamageScore} / 5
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden mb-2">
@@ -2288,9 +2289,10 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               </div>
 
               {/* 2. Overall Roast */}
-              <div className="p-3.5 rounded-2xl bg-purple-950/20 border border-purple-500/30">
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-purple-300 uppercase tracking-wider mb-1.5">
-                  <span>🔥 The Roast</span>
+              <div className="p-3.5 rounded-2xl bg-ide-surface/60 border border-ide-border">
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ide-text uppercase tracking-wider mb-1.5">
+                  <Sparkles size={11} className="text-amber-400" />
+                  <span>The Roast</span>
                 </div>
                 <p className="text-xs text-[#cbd5e1] leading-relaxed italic">
                   "{grammarResult.overallRoast}"
@@ -2313,7 +2315,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                           <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-amber-300">
                             {item.line ? `L${item.line}` : 'General'}
                           </span>
-                          <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/30">
+                          <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-white/[0.06] text-ide-text border border-white/[0.08]">
                             {item.category.replace('_', ' ')}
                           </span>
                         </div>
@@ -2338,7 +2340,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               {grammarResult.translatedIntent && (
                 <div className="p-3.5 rounded-2xl bg-cyan-950/20 border border-cyan-500/30 space-y-1.5">
                   <div className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">
-                    🧠 Smart Intent Translator
+                    Smart Intent Translator
                   </div>
                   <p className="text-[11px] text-cyan-100 leading-relaxed">
                     {grammarResult.translatedIntent}
@@ -2346,7 +2348,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 </div>
               )}
 
-              {/* 5. 1-Click "Fix My Grammar & Code 💀" Button */}
+              {/* 5. 1-Click "Fix Code & Apply to Editor" Button */}
               {grammarResult.fixedCode && onApplyCodeToEditor && (
                 <button
                   onClick={() => {
@@ -2354,16 +2356,16 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                     setAppliedCodeId('grammar-fixed');
                     setTimeout(() => setAppliedCodeId(null), 3000);
                   }}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl font-semibold text-xs transition shadow-lg ${
+                  className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl font-medium text-xs transition shadow-sm ${
                     appliedCodeId === 'grammar-fixed'
                       ? 'bg-emerald-500/30 border border-emerald-400 text-emerald-200'
-                      : 'bg-gradient-to-r from-amber-600 via-orange-600 to-purple-600 hover:from-amber-500 hover:to-purple-500 text-white shadow-amber-950/40 active:scale-98'
+                      : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)] active:scale-95'
                   }`}
                 >
                   <span>
                     {appliedCodeId === 'grammar-fixed'
                       ? 'Fixed & Applied to Editor! ✓'
-                      : 'Fix My Grammar & Code 💀'}
+                      : 'Fix Grammar & Apply to Editor'}
                   </span>
                 </button>
               )}
@@ -2373,8 +2375,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           {/* Empty State before first scan */}
           {!isGrammarChecking && !grammarResult && (
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] text-center space-y-3 my-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-2xl mx-auto">
-                💀
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto text-amber-400">
+                <Sparkles size={22} />
               </div>
               <h4 className="font-semibold text-xs text-white">
                 Ready to Scan for Cursed Syntax
@@ -2385,9 +2387,9 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               {onTriggerGrammarCheck && (
                 <button
                   onClick={onTriggerGrammarCheck}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-semibold text-xs transition shadow-md shadow-amber-950/40 active:scale-95"
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition shadow-sm active:scale-95"
                 >
-                  💀 Start Grammar Diagnostic Scan
+                  Start Grammar Diagnostic Scan
                 </button>
               )}
             </div>

@@ -240,8 +240,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-2 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#090d16]/95 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 text-cyan-200 pointer-events-none shadow-[0_0_40px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
-          <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.4)] animate-bounce">
+        <div className="absolute inset-2 z-50 rounded-2xl border border-dashed border-cyan-500/40 bg-[#090d16]/95 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 text-cyan-200 pointer-events-none shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm animate-bounce">
             <FolderDown size={24} />
           </div>
           <div className="text-center px-4">
@@ -503,16 +503,16 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           tabIndex={-1}
         >
           <div
-            className="relative max-w-sm w-full liquid-glass rounded-3xl p-6 border border-red-500/30 shadow-[0_25px_60px_rgba(0,0,0,0.8),0_0_30px_rgba(239,68,68,0.2)] backdrop-blur-2xl text-ide-text animate-in zoom-in-95 duration-150 space-y-4"
+            className="relative max-w-sm w-full liquid-glass rounded-3xl p-6 border border-red-500/30 shadow-2xl backdrop-blur-2xl text-ide-text animate-in zoom-in-95 duration-150 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Top ambient glow */}
-            <div className="absolute top-0 right-1/4 w-32 h-32 bg-red-500/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute top-0 right-1/4 w-32 h-32 bg-red-500/10 rounded-full blur-3xl pointer-events-none" />
 
             {/* Header with icon and title */}
             <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-500/20 to-rose-600/10 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0 shadow-[0_0_15px_rgba(239,68,68,0.3)]">
-                <Trash2 size={20} className="text-red-400 animate-pulse" />
+              <div className="w-11 h-11 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0 shadow-sm">
+                <Trash2 size={20} className="text-red-400" />
               </div>
               <div className="space-y-1 min-w-0">
                 <h3 className="text-sm font-bold text-ide-text tracking-tight flex items-center gap-2">
@@ -546,7 +546,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                   onDeleteFile(fileToDelete.name);
                   setFileToDelete(null);
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-500 text-white text-xs font-semibold transition shadow-lg shadow-red-950/50 border border-red-400/40 active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition shadow-sm border border-red-500/30 active:scale-95 cursor-pointer"
               >
                 <Trash2 size={13} />
                 <span>Delete</span>
@@ -601,7 +601,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                   onClearWorkspace();
                   setShowClearModal(false);
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-500 text-white text-xs font-semibold transition shadow-lg shadow-red-950/50 border border-red-400/40 active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition shadow-sm border border-red-500/30 active:scale-95 cursor-pointer"
               >
                 <Trash2 size={13} />
                 <span>Reset All Files</span>

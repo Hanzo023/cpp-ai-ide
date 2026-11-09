@@ -627,7 +627,20 @@ or
     }
 
     return {
-      reply: 'AI Chat is running in Offline Mode. Provide your Gemini or Claude API Key in Settings to enable real-time cloud reasoning.',
+      reply: `<explanation>
+### 🔑 No AI API Key Configured
+
+To enable real-time cloud AI assistance, code explanations, and automatic code fixes, you can obtain a **100% free Gemini API key** from Google AI Studio in about 30 seconds (no credit card required).
+
+#### Steps to get your free key:
+1. Open **[Google AI Studio (aistudio.google.com/app/apikey)](https://aistudio.google.com/app/apikey)** and sign in with your Google account.
+2. Click the **"Create API key"** button.
+3. Copy your generated key (starts with \`AIzaSy...\`).
+4. In this IDE, click ⚙️ **Settings** in the top-right navbar (or press \`Ctrl+,\`).
+5. Paste your key into the **API Key Vault** and click **Save Settings**.
+
+*Your key is securely encrypted inside your local browser using AES-GCM-256 and is never stored on the server.*
+</explanation>`,
     };
   }
 

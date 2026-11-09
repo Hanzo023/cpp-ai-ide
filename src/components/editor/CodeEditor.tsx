@@ -353,8 +353,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (
-        <div className="absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-cyan-400 bg-[#060910]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-[0_0_50px_rgba(6,182,212,0.4)] animate-in fade-in zoom-in-95 duration-150">
-          <div className="w-14 h-14 rounded-2xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shadow-[0_0_20px_rgba(6,182,212,0.4)] animate-bounce">
+        <div className="absolute inset-3 z-50 rounded-2xl border border-dashed border-cyan-500/40 bg-[#060910]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-14 h-14 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm animate-bounce">
             <FolderDown size={28} />
           </div>
           <div className="text-center px-4">
@@ -395,9 +395,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
           <button
             onClick={() => onExplainWithAI(firstError.message, firstError.line)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-md shadow-purple-950/40 active:scale-95 flex-shrink-0 min-h-[36px]"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-sm active:scale-95 flex-shrink-0 min-h-[36px]"
           >
-            <Sparkles size={12} className="text-cyan-300" />
+            <Sparkles size={12} className="text-cyan-400 dark:text-cyan-600" />
             <span>Explain &amp; Fix with AI</span>
           </button>
         </div>

@@ -1790,7 +1790,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   setRemoteActionBanner('Agent Remote Takeover granted! Press Esc anytime to stop.');
                   setTimeout(() => setRemoteActionBanner(null), 4000);
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-xs font-semibold text-white shadow-lg shadow-purple-900/40 transition active:scale-95"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-sm transition active:scale-95"
               >
                 <Check size={14} />
                 <span>Grant Remote Control</span>
@@ -2115,7 +2115,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               onClick={() => setMobileTab('ai')}
               className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
                 mobileTab === 'ai'
-                  ? 'text-purple-500 dark:text-purple-400 font-semibold'
+                  ? 'text-cyan-500 dark:text-cyan-400 font-semibold'
                   : 'text-ide-muted hover:text-ide-text'
               }`}
             >
@@ -2129,7 +2129,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               </div>
               <span className="text-[10px] tracking-tight mt-0.5">Copilot</span>
               {mobileTab === 'ai' && (
-                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.8)]" />
+                <span className="absolute bottom-0.5 w-6 h-0.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
               )}
             </button>
 

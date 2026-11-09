@@ -375,7 +375,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
         aria-labelledby="new-file-dialog-title"
       >
         {/* Glow corner accent */}
-        <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-br from-cyan-500/10 via-purple-500/10 to-transparent rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-br from-cyan-500/10 to-transparent rounded-full blur-2xl pointer-events-none" />
 
         {/* Modal Header */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-ide-border">
@@ -571,7 +571,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
             type="button"
             onClick={() => handleSubmit()}
             disabled={!finalFileName.trim()}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-xs font-semibold text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-sm border border-cyan-500/30 transition active:scale-95 disabled:opacity-50"
           >
             <FilePlus size={13} />
             <span>Create {finalFileName}</span>

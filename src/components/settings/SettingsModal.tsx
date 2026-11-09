@@ -24,6 +24,7 @@ import {
   Moon,
   Palette,
   FastForward,
+  ExternalLink,
 } from 'lucide-react';
 import { AgentSettings, LLMProvider, UserAITier } from '../../types';
 import {
@@ -58,7 +59,7 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-3.5-flash-lite',
       name: 'Gemini 3.5 Flash-Lite',
-      badge: '⚡ Ultra-Fast (~300ms) • Free & Pro Trial',
+      badge: 'Ultra-Fast (~300ms) • Free & Pro Trial',
       speed: 'ultra-fast',
       description: 'Sub-second real-time code watcher & snappy copilot. Recommended default for all users.',
       requiresPaidTier: false,
@@ -66,7 +67,7 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-3.8-flash',
       name: 'Gemini 3.8 Flash',
-      badge: '🚀 Flagship Workhorse',
+      badge: 'Flagship Workhorse',
       speed: 'fast',
       description: 'Balanced frontier intelligence for complex code generation, refactoring, and multi-file debugging.',
       requiresPaidTier: false,
@@ -74,7 +75,7 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-3.6-flash',
       name: 'Gemini 3.6 Flash',
-      badge: '🛡️ Stable Production',
+      badge: 'Stable Production',
       speed: 'fast',
       description: 'Rock-solid stable production model with deterministic tool execution.',
       requiresPaidTier: false,
@@ -82,7 +83,7 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gemini-4-argon',
       name: 'Gemini 4 Argon',
-      badge: '🧠 Frontier Reasoning (Pro / Paid)',
+      badge: 'Frontier Reasoning (Pro / Paid)',
       speed: 'standard',
       description: 'Flagship deep reasoning model. Supported on Google AI Pro Trial & Paid Cloud billing.',
       requiresPaidTier: true,
@@ -92,28 +93,28 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'claude-haiku-5-5',
       name: 'Claude Haiku 5.5',
-      badge: '⚡ Ultra-Fast (~250ms)',
+      badge: 'Ultra-Fast (~250ms)',
       speed: 'ultra-fast',
       description: 'Latest 2026/2027 ultra-low latency code generation and snappy conversational responses.',
     },
     {
       id: 'claude-sonnet-5-5',
       name: 'Claude Sonnet 5.5',
-      badge: '🚀 Frontier Coding Flagship',
+      badge: 'Frontier Coding Flagship',
       speed: 'fast',
       description: 'Top-tier code architecture, introspective refactoring, and deep debugging.',
     },
     {
       id: 'claude-sonnet-4-6',
       name: 'Claude Sonnet 4.6',
-      badge: '🛡️ Stable Production',
+      badge: 'Stable Production',
       speed: 'fast',
       description: 'High-stability pinned snapshot generation.',
     },
     {
       id: 'claude-opus-5-5',
       name: 'Claude Opus 5.5',
-      badge: '🧠 Deep System Architecture',
+      badge: 'Deep System Architecture',
       speed: 'standard',
       description: 'Complex multi-step engineering and difficult algorithm design.',
     },
@@ -122,21 +123,21 @@ export const PROVIDER_MODELS: Record<LLMProvider, ModelOption[]> = {
     {
       id: 'gpt-4o-mini',
       name: 'GPT-4o Mini',
-      badge: '⚡ Ultra-Fast (~300ms)',
+      badge: 'Ultra-Fast (~300ms)',
       speed: 'ultra-fast',
       description: 'Rapid inference and high concurrency for code diagnostics.',
     },
     {
       id: 'o3-mini',
       name: 'OpenAI o3-mini',
-      badge: '🧠 High-Speed STEM Reasoning',
+      badge: 'High-Speed STEM Reasoning',
       speed: 'fast',
       description: 'Specialized reasoning model for C++ algorithms, competitive programming, and math.',
     },
     {
       id: 'gpt-4o',
       name: 'GPT-4o',
-      badge: '🚀 Frontier Multimodal Flagship',
+      badge: 'Frontier Multimodal Flagship',
       speed: 'fast',
       description: 'Advanced multimodal reasoning and full-spectrum coding.',
     },
@@ -715,7 +716,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => setSelectedTier(tierOpt.id as UserAITier)}
                     className={`py-1.5 px-2 rounded-xl text-center transition flex flex-col items-center ${
                       isCurrent
-                        ? 'bg-gradient-to-r from-purple-600/40 to-cyan-600/40 border border-cyan-400/50 text-white shadow-sm'
+                        ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 shadow-sm'
                         : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.04]'
                     }`}
                   >
@@ -810,6 +811,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               )}
             </div>
+
+            {/* Free Google AI Studio Key Helper Box */}
+            <div className="mt-2.5 p-3 rounded-2xl bg-cyan-950/30 border border-cyan-500/30 flex flex-col gap-1.5 text-xs text-cyan-200">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-white flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-cyan-400" />
+                  Need a free Gemini API key?
+                </span>
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 font-mono text-[10px] border border-cyan-400/40 transition active:scale-95"
+                >
+                  <span>Get Free Key</span>
+                  <ExternalLink size={10} />
+                </a>
+              </div>
+              <p className="text-[11px] text-cyan-200/80 leading-relaxed">
+                Google AI Studio provides 100% free API keys (15 RPM, zero credit card required).
+                1) Sign in at <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">aistudio.google.com</a>, 2) Click &quot;Create API key&quot;, 3) Paste your key above and click Save.
+              </p>
+            </div>
           </div>
 
           {/* Zero-Downtime Silent Fallback Notice */}
@@ -860,9 +884,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { ms: 350, label: '⚡ Turbo (350ms)' },
-                { ms: 600, label: '⚖️ Balanced (600ms)' },
-                { ms: 1200, label: '🔋 Battery (1.2s)' },
+                { ms: 350, label: 'Turbo (350ms)' },
+                { ms: 600, label: 'Balanced (600ms)' },
+                { ms: 1200, label: 'Battery (1.2s)' },
               ].map((preset) => (
                 <button
                   key={preset.ms}
@@ -946,7 +970,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
             <button
               onClick={handleSave}
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 hover:from-cyan-400 hover:to-purple-500 text-xs font-semibold text-white shadow-lg shadow-purple-900/40 transition active:scale-95"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-sm border border-cyan-500/30 transition active:scale-95"
             >
               {isSaved ? <Check size={14} /> : null}
               <span>{isSaved ? 'Encrypted & Saved!' : 'Save & Encrypt'}</span>

@@ -577,9 +577,9 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
                   </span>
                   <button
                     onClick={() => onExplainWithAI(executionResult.stderr)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-md shadow-purple-900/40 active:scale-95"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 font-medium text-xs transition shadow-sm active:scale-95"
                   >
-                    <Sparkles size={13} className="text-cyan-300" />
+                    <Sparkles size={13} className="text-cyan-400 dark:text-cyan-600" />
                     <span>Explain &amp; Fix with AI</span>
                   </button>
                 </div>
@@ -668,7 +668,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
                   onClick={() => executeCommand(item.text)}
                   className={`flex items-center justify-between p-2 rounded-xl text-xs cursor-pointer transition ${
                     isSelected
-                      ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border border-cyan-400/50 shadow-md text-white'
+                      ? 'bg-cyan-500/15 border border-cyan-500/40 shadow-xs text-white'
                       : 'hover:bg-white/[0.05] text-[#cbd5e1]'
                   }`}
                 >
