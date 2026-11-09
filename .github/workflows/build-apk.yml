@@ -1,0 +1,94 @@
+name: Build Standalone Offline Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Compile Android APK (Standalone & Offline)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Test Suites
+        run: npx vitest run
+
+      - name: Build Web Production Bundle
+        run: npm run client:build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Grant Execute Permission for Gradlew
+        run: chmod +x android/gradlew
+
+      - name: Build Standalone Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Locate & Rename APK
+        run: |
+          mkdir -p release-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/cpp-ai-studio-offline.apk
+          echo "APK successfully built:"
+          ls -lh release-apk/cpp-ai-studio-offline.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpp-ai-studio-offline-apk
+          path: release-apk/cpp-ai-studio-offline.apk
+          retention-days: 30
+
+      - name: Publish Automated Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-apk
+          name: "C++ AI Studio - Standalone Offline Android APK v1.0.0"
+          body: |
+            ## 📱 C++ AI Studio - Standalone Offline Android APK
+
+            ### 🚀 Features Included in this Build:
+            - **100% Offline C++ Engine**: Runs local Lexer, AST Parser, Semantic Analyzer, and Introspective Virtual Machine.
+            - **Step-by-Step Memory Debugger**: Stack frames and heap allocations inspected live on your Android device.
+            - **In-App Offline AI Doctor**: Heuristic memory leak detector and instant auto-fix without internet.
+            - **Dynamic Online / Offline Auto-Switching**: Automatically activates Online Mode (Cloud Gemini / Claude / GPT) when connected to Wi-Fi or cellular network.
+            - **Multi-Language Polyglot Support**: C, C++, Pseudocode, Python, Java, JavaScript, TypeScript, and SQL.
+            - **Hardened Mobile Security**: Strict Content Security Policy (CSP), encrypted Web Crypto vault, zero cleartext HTTP, and disabled ADB backup extraction.
+
+            ### 📥 Installation:
+            1. Download `cpp-ai-studio-offline.apk` below.
+            2. Open on your Android phone or tablet.
+            3. Enjoy full offline C++ compilation and local AI!
+          files: release-apk/cpp-ai-studio-offline.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

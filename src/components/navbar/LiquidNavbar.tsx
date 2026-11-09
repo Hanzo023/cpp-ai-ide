@@ -34,6 +34,7 @@ import {
   PanelRight,
 } from 'lucide-react';
 import { UserAITier, SupportedLanguageId, PseudocodeDialectId } from '../../types';
+import { NetworkStatusBadge } from '../NetworkStatusBadge';
 import {
   SUPPORTED_LANGUAGES,
   PSEUDOCODE_DIALECTS,
@@ -1199,8 +1200,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         )}
       </div>
 
-      {/* 3. RIGHT ZONE: Search + Share + Theme + Settings + AI Toggle (5 Clean Controls Only) */}
-      <div className="flex items-center gap-1 shrink-0 z-10">
+      {/* 3. RIGHT ZONE: Network Badge + Search + Share + Theme + Settings + AI Toggle */}
+      <div className="flex items-center gap-1.5 shrink-0 z-10">
+        {/* Dynamic Online / Offline Status Badge */}
+        <NetworkStatusBadge />
+
         {/* Command Palette Button (Ctrl+K) */}
         {onOpenCommandPalette && (
           <button

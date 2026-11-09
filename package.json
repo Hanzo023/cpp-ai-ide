@@ -19,10 +19,15 @@
     "21st:add": "npx 21st@latest add",
     "21dev": "npx 21st@latest",
     "21dev:add": "npx 21st@latest add",
-    "test": "vitest run"
+    "test": "vitest run",
+    "apk:sync": "npx cap sync android",
+    "apk:build": "npm run client:build && npx cap sync android"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/cli": "^8.6.0",
+    "@capacitor/core": "^8.6.0",
     "@google/generative-ai": "^0.24.1",
     "@monaco-editor/react": "^4.7.0",
     "@radix-ui/react-context-menu": "^2.4.1",

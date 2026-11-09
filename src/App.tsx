@@ -48,6 +48,9 @@ import { UnifiedDockHeader, DockTab } from './components/terminal/UnifiedDockHea
 import { CommandPalette } from './components/common/CommandPalette';
 import { ResizableSplitter } from './components/common/ResizableSplitter';
 import { Toaster, toast } from 'sonner';
+import { networkManager } from './services/networkManager';
+import { OfflineEngine } from './services/offlineEngine';
+import { OfflineAIService } from './services/offlineAIService';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
 
 import {
@@ -504,6 +507,24 @@ export const App: React.FC = () => {
     };
   }, [connectWebSocket]);
 
+  // Dynamic Online/Offline Network Status Listener & Notifications
+  useEffect(() => {
+    let initialMount = true;
+    const unsubscribe = networkManager.subscribe((status) => {
+      if (initialMount) {
+        initialMount = false;
+        return;
+      }
+      if (status.isOnline) {
+        toast.success('🟢 Online Mode Active: Cloud AI & Compiler Server connected');
+        connectWebSocket();
+      } else {
+        toast.info('⚡ Offline Mode Active: Running Local C++ VM & In-App AI Doctor');
+      }
+    });
+    return () => unsubscribe();
+  }, [connectWebSocket]);
+
   // Load Workspace Files or Instant Shared Code from URL hash (#code=...) on Mount
   useEffect(() => {
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#code=')) {
@@ -726,15 +747,36 @@ export const App: React.FC = () => {
     }, 50);
   };
 
-  // Compile Code with Multi-File Linking
+  // Compile Code with Multi-File Linking & Offline Engine Fallback
   const handleCompile = useCallback(
     async (codeToCompile: string = activeCode) => {
       setIsCompiling(true);
+      const payloadFiles = files.map((f) => ({
+        name: f.name,
+        content: f.id === activeFileId ? codeToCompile : f.content,
+      }));
+
+      // If offline, compile directly using in-app client OfflineEngine
+      if (!networkManager.getStatus().isOnline) {
+        try {
+          const offlineRes = await OfflineEngine.compile(
+            codeToCompile,
+            effectiveLanguage,
+            payloadFiles,
+            dialect
+          );
+          setTokens(offlineRes.tokens || []);
+          setAst(offlineRes.ast || null);
+          setScopes(offlineRes.scopes || []);
+          setSymbolTable(offlineRes.symbolTable || []);
+          setDiagnostics(offlineRes.diagnostics || []);
+          return offlineRes;
+        } finally {
+          setIsCompiling(false);
+        }
+      }
+
       try {
-        const payloadFiles = files.map((f) => ({
-          name: f.name,
-          content: f.id === activeFileId ? codeToCompile : f.content,
-        }));
         const res = await fetch('/api/compile', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -753,18 +795,70 @@ export const App: React.FC = () => {
         setDiagnostics(data.diagnostics || []);
         return data;
       } catch (err) {
-        console.error('Compilation request failed:', err);
+        // Transparent fallback to offline engine if server is unreachable
+        try {
+          const offlineRes = await OfflineEngine.compile(
+            codeToCompile,
+            effectiveLanguage,
+            payloadFiles,
+            dialect
+          );
+          setTokens(offlineRes.tokens || []);
+          setAst(offlineRes.ast || null);
+          setScopes(offlineRes.scopes || []);
+          setSymbolTable(offlineRes.symbolTable || []);
+          setDiagnostics(offlineRes.diagnostics || []);
+          return offlineRes;
+        } catch {}
       } finally {
         setIsCompiling(false);
       }
     },
-    [activeCode, activeFileId, files, effectiveLanguage]
+    [activeCode, activeFileId, files, effectiveLanguage, dialect]
   );
 
-  // AI Anomaly Analysis with Encrypted Vault Key Headers
+  // AI Anomaly Analysis with Encrypted Vault Key Headers & Offline Heuristic Doctor
   const handleAnalyze = useCallback(
     async (codeToAnalyze: string = activeCode, currentDiags: CompilerDiagnostic[] = diagnostics) => {
       setIsAnalyzing(true);
+
+      // Fast Offline Code Doctor Execution if device is offline
+      if (!networkManager.getStatus().isOnline) {
+        try {
+          const reports = OfflineAIService.analyzeCode(codeToAnalyze, effectiveLanguage, currentDiags);
+          setBugReports(reports);
+
+          const isRemoteEnabled = (isRemoteControlGranted || isRemoteControlActive) && !isRemoteControlAbortedRef.current;
+          if (isRemoteEnabled && reports.length > 0) {
+            const actionable = reports.find(
+              (r: AIBugReport) => r.replacementCode && (r.severity === 'critical' || r.severity === 'warning')
+            );
+            if (actionable && actionable.replacementCode) {
+              const fixKey = `${actionable.id}:${actionable.lineStart}:${actionable.replacementCode}`;
+              const now = Date.now();
+              if (lastAutoFixKeyRef.current !== fixKey || (now - lastAutoFixTimeRef.current) > 3000) {
+                lastAutoFixKeyRef.current = fixKey;
+                lastAutoFixTimeRef.current = now;
+                if (executeRemoteActionRef.current) {
+                  executeRemoteActionRef.current({
+                    type: 'edit',
+                    fileName: activeFileId || 'main.cpp',
+                    startLine: actionable.lineStart,
+                    endLine: actionable.lineEnd || actionable.lineStart,
+                    replacementCode: actionable.replacementCode,
+                    explanation: actionable.suggestion || actionable.explanation || 'Auto-fixed syntax error',
+                  });
+                  toast.success(`⚡ Offline Doctor auto-fixed ${actionable.title || 'syntax error'} on line ${actionable.lineStart}`);
+                }
+              }
+            }
+          }
+        } finally {
+          setIsAnalyzing(false);
+        }
+        return;
+      }
+
       try {
         const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
 
@@ -1156,12 +1250,41 @@ export const App: React.FC = () => {
     await handleSaveFile();
     await handleCompile();
 
-    try {
-      const payloadFiles = files.map((f) => ({
-        name: f.name,
-        content: f.id === activeFileId ? activeCode : f.content,
-      }));
+    const payloadFiles = files.map((f) => ({
+      name: f.name,
+      content: f.id === activeFileId ? activeCode : f.content,
+    }));
 
+    // If device is offline, execute completely within client-side OfflineEngine
+    if (!networkManager.getStatus().isOnline) {
+      try {
+        const data = await OfflineEngine.run(
+          activeCode,
+          (effectiveLanguage || language) as SupportedLanguageId,
+          runStdin,
+          payloadFiles,
+          dialect
+        );
+        setExecutionResult(data);
+        if (data.diagnostics) {
+          setDiagnostics(data.diagnostics);
+        }
+        if (data.executionSteps && data.executionSteps.length > 0) {
+          const lastIdx = data.executionSteps.length - 1;
+          setActiveStepIndex(lastIdx);
+          setActiveStepSnapshot(data.executionSteps[lastIdx]);
+          setActiveStepLine(data.executionSteps[lastIdx].line);
+        } else if (data.memorySnapshot) {
+          setActiveStepLine(data.memorySnapshot.currentLine);
+          setActiveStepSnapshot(null);
+        }
+        return data;
+      } finally {
+        setIsRunning(false);
+      }
+    }
+
+    try {
       const res = await fetch('/api/run', {
         method: 'POST',
         headers: {
@@ -1206,6 +1329,22 @@ export const App: React.FC = () => {
       }
       return data;
     } catch (err: any) {
+      // Graceful offline fallback if server is unreachable
+      try {
+        const fallbackData = await OfflineEngine.run(
+          activeCode,
+          (effectiveLanguage || language) as SupportedLanguageId,
+          runStdin,
+          payloadFiles,
+          dialect
+        );
+        setExecutionResult(fallbackData);
+        if (fallbackData.diagnostics) {
+          setDiagnostics(fallbackData.diagnostics);
+        }
+        return fallbackData;
+      } catch {}
+
       const errRes: ExecutionResult = {
         stdout: '',
         stderr: `Execution error: ${err.message || String(err)}`,
@@ -1646,40 +1785,58 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
     setIsChatLoading(true);
 
     try {
-      const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
+      let fullReply = '';
+      let toolAction: any = undefined;
 
-      const res = await fetch('/api/agent/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-client-session-id': clientSessionId,
-          'x-admin-token': adminToken,
-          'x-ai-provider': agentSettings.provider,
-          'x-ai-api-key': apiKey,
-          'x-ai-endpoint': customEndpoint || '',
-          'x-user-api-key': apiKey,
-          'x-user-endpoint': customEndpoint || '',
-          'x-user-tier-override': agentSettings.selectedTier || 'auto',
-        },
-        body: JSON.stringify({
-          messages: [...chatMessages, userMsg],
-          code: activeCode,
-          diagnostics,
-          settings: {
-            ...agentSettings,
-            remoteControlEnabled: isRemoteControlGranted || isRemoteControlActive,
-          },
-          attachments,
-          activeLanguage: effectiveLanguage,
-          fileName: activeFileId || 'main.cpp',
-          pseudocodeDialect: dialect,
-        }),
-      });
-      if (res.status === 429 && apiKey) {
-        markKeyRateLimited(apiKey);
+      if (!networkManager.getStatus().isOnline) {
+        // 100% Offline Local Copilot Response
+        fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+      } else {
+        try {
+          const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
+
+          const res = await fetch('/api/agent/chat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-client-session-id': clientSessionId,
+              'x-admin-token': adminToken,
+              'x-ai-provider': agentSettings.provider,
+              'x-ai-api-key': apiKey,
+              'x-ai-endpoint': customEndpoint || '',
+              'x-user-api-key': apiKey,
+              'x-user-endpoint': customEndpoint || '',
+              'x-user-tier-override': agentSettings.selectedTier || 'auto',
+            },
+            body: JSON.stringify({
+              messages: [...chatMessages, userMsg],
+              code: activeCode,
+              diagnostics,
+              settings: {
+                ...agentSettings,
+                remoteControlEnabled: isRemoteControlGranted || isRemoteControlActive,
+              },
+              attachments,
+              activeLanguage: effectiveLanguage,
+              fileName: activeFileId || 'main.cpp',
+              pseudocodeDialect: dialect,
+            }),
+          });
+          if (res.status === 429 && apiKey) {
+            markKeyRateLimited(apiKey);
+          }
+          if (res.ok) {
+            const data = await res.json();
+            fullReply = data.reply || 'No response received.';
+            toolAction = data.toolAction;
+          } else {
+            fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+          }
+        } catch {
+          // Graceful fallback to offline copilot when network fails
+          fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+        }
       }
-      const data = await res.json();
-      const fullReply = data.reply || 'No response received.';
       const assistantMsgId = `msg-${Date.now() + 1}`;
 
       // Progressive 15ms typewriter buffer for Gemini-style smooth streaming
@@ -1692,7 +1849,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         role: 'assistant',
         content: fullReply.slice(0, step),
         timestamp: Date.now(),
-        toolCall: data.toolAction ? { name: data.toolAction.type, args: data.toolAction } : undefined,
+        toolCall: toolAction ? { name: toolAction.type, args: toolAction } : undefined,
         isStreaming: true,
       };
       setChatMessages((prev) => [...prev, streamMsg]);
@@ -1716,7 +1873,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           if ((isRemoteControlActive || isRemoteControlGranted) && !isRemoteControlAbortedRef.current) {
             const parsed = parseStreamPayload(fullReply, 'assistant');
             const patch =
-              data.toolAction ||
+              toolAction ||
               (parsed.codePatch
                 ? {
                     type: 'edit' as const,
