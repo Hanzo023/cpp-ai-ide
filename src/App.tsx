@@ -77,6 +77,7 @@ import {
   detectCodeLanguage,
   getLanguageDefinition,
   POLYGLOT_STARTERS,
+  resolveTargetFileInfo,
 } from './config/languages';
 import {
   decryptSecret,

@@ -44,6 +44,7 @@ import {
   POLYGLOT_STARTERS,
   LANGUAGE_CATEGORIES,
   getLanguageDefinition,
+  resolveTargetFileInfo,
 } from '../../config/languages';
 
 /* =========================================================================
@@ -835,6 +836,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   const telemetryRef = useRef<HTMLDivElement>(null);
 
   const currentLangDef = getLanguageDefinition(language);
+  const targetInfo = React.useMemo(() => {
+    return resolveTargetFileInfo(activeFileId, activeCode, language);
+  }, [activeFileId, activeCode, language]);
 
   // Global hotkeys: Ctrl+Shift+L for language menu, Ctrl+K for command palette
   useEffect(() => {

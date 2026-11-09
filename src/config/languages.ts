@@ -653,3 +653,46 @@ export function detectCodeLanguage(
   // 3. Fallback to user-selected language or 'cpp'
   return validSelected || 'cpp';
 }
+
+/**
+ * Resolves the appropriate filename and file extension based on active file name, current code content, and selected language.
+ */
+export function resolveTargetFileInfo(
+  fileName?: string,
+  code?: string,
+  selectedLanguage?: SupportedLanguageId | string
+): { fileName: string; extension: string; languageId: SupportedLanguageId; languageName: string } {
+  const langId = detectCodeLanguage(code || '', fileName, selectedLanguage);
+  const langDef = getLanguageDefinition(langId);
+  const primaryExt = langDef.extensions[0] || '.cpp';
+
+  let resolvedName = (fileName || '').trim();
+
+  if (!resolvedName) {
+    resolvedName = langDef.defaultFileName || `main${primaryExt}`;
+  } else {
+    const dotIndex = resolvedName.lastIndexOf('.');
+    if (dotIndex === -1) {
+      resolvedName = `${resolvedName}${primaryExt}`;
+    } else {
+      if (
+        (resolvedName === 'main.cpp' || resolvedName === 'untitled' || resolvedName === 'code.txt') &&
+        langId !== 'cpp' &&
+        langId !== 'c'
+      ) {
+        const baseName = langDef.defaultFileName.split('.')[0] || 'main';
+        resolvedName = `${baseName}${primaryExt}`;
+      }
+    }
+  }
+
+  const dotIndex = resolvedName.lastIndexOf('.');
+  const extension = dotIndex !== -1 ? resolvedName.slice(dotIndex) : primaryExt;
+
+  return {
+    fileName: resolvedName,
+    extension,
+    languageId: langId,
+    languageName: langDef.name,
+  };
+}

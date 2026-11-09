@@ -8,7 +8,7 @@ import {
   registerPseudocodeLanguage,
   registerCrossFileIntelliSense,
 } from './intellisense';
-import { getLanguageDefinition } from '../../config/languages';
+import { getLanguageDefinition, resolveTargetFileInfo } from '../../config/languages';
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -71,6 +71,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isEditorReady, setIsEditorReady] = useState(false);
   const dragCounterRef = useRef(0);
+
+  const targetInfo = React.useMemo(() => {
+    return resolveTargetFileInfo(activeFileName, code, language);
+  }, [activeFileName, code, language]);
 
   const monacoLanguage = React.useMemo(() => {
     try {
