@@ -13,6 +13,8 @@ import {
   GrammarRoastItem,
 } from '../../src/types';
 import { runHeuristicGrammarCheck } from '../../src/utils/grammarChecker';
+import { PseudocodeRunner } from '../compiler/pseudocode_runner';
+import { PolyglotValidator } from '../compiler/polyglot_validator';
 import {
   ACTIVE_MODEL_REGISTRY,
   SILENT_FALLBACK_CHAINS,
@@ -152,12 +154,12 @@ export class AgentService {
     // SSRF Check
     if (endpoint && !isSafeEndpoint(endpoint)) {
       console.warn('[SSRF Guard] Blocked unsafe custom endpoint');
-      return this.runHeuristicAnalysis(code, diagnostics);
+      return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
 
     const hasKeyAccess = Boolean(apiKey || settings?.isAdmin);
     if (!hasKeyAccess) {
-      return this.runHeuristicAnalysis(code, diagnostics);
+      return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
 
     if (apiKey) {
@@ -191,7 +193,7 @@ export class AgentService {
     }
 
     // Default Fallback: Instant local rule-based introspective analyzer (0ms)
-    const localReports = this.runHeuristicAnalysis(code, diagnostics);
+    const localReports = this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     this.setCachedAnalysis(cacheKey, localReports);
     return localReports;
   }
@@ -238,7 +240,7 @@ ${astSummary.slice(0, 500)}`;
 
       const res: any = await Promise.race([generatePromise, timeoutPromise]);
       const text = res.response.text();
-      return this.parseJSONBugReports(text, code);
+      return this.parseJSONBugReports(text, code, activeLanguage);
     };
 
     try {
@@ -271,7 +273,7 @@ ${astSummary.slice(0, 500)}`;
         } catch {}
       }
 
-      return this.runHeuristicAnalysis(code, diagnostics);
+      return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
   }
 
@@ -299,7 +301,7 @@ ${astSummary.slice(0, 500)}`;
         ],
       });
       const text = response.content[0].type === 'text' ? response.content[0].text : '';
-      return this.parseJSONBugReports(text, code);
+      return this.parseJSONBugReports(text, code, activeLanguage);
     };
 
     try {
@@ -312,7 +314,7 @@ ${astSummary.slice(0, 500)}`;
           return await attempt(fallback);
         } catch {}
       }
-      return this.runHeuristicAnalysis(code, diagnostics);
+      return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
   }
 
@@ -349,7 +351,7 @@ ${astSummary.slice(0, 500)}`;
       if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
       const data: any = await res.json();
       const text = data.choices?.[0]?.message?.content || '{}';
-      return this.parseJSONBugReports(text, code);
+      return this.parseJSONBugReports(text, code, activeLanguage);
     };
 
     try {
@@ -362,7 +364,7 @@ ${astSummary.slice(0, 500)}`;
           return await attempt(fallback);
         } catch {}
       }
-      return this.runHeuristicAnalysis(code, diagnostics);
+      return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
   }
 
@@ -732,7 +734,11 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
     return { reply: rawText, toolAction };
   }
 
-  private parseJSONBugReports(rawText: string, fullCode: string): AIBugReport[] {
+  private parseJSONBugReports(
+    rawText: string,
+    fullCode: string,
+    activeLanguage: string = 'cpp'
+  ): AIBugReport[] {
     try {
       let jsonStr = rawText.trim();
       if (jsonStr.startsWith('```json')) {
@@ -761,101 +767,121 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
     } catch (e) {
       // Fall through to heuristic analysis
     }
-    return this.runHeuristicAnalysis(fullCode, []);
+    return this.runHeuristicAnalysis(fullCode, [], activeLanguage);
   }
 
   // Fast local offline heuristic anomaly detector (0ms runtime)
-  public runHeuristicAnalysis(code: string, diagnostics: CompilerDiagnostic[]): AIBugReport[] {
+  public runHeuristicAnalysis(
+    code: string,
+    diagnostics: CompilerDiagnostic[] = [],
+    activeLanguage: string = 'cpp'
+  ): AIBugReport[] {
     const reports: AIBugReport[] = [];
     const lines = code.split('\n');
+    const langLower = (activeLanguage || 'cpp').toLowerCase();
+
+    // If diagnostics are empty, run the appropriate offline language validator
+    let effectiveDiags = [...diagnostics];
+    if (effectiveDiags.length === 0) {
+      if (langLower === 'pseudocode') {
+        effectiveDiags = PseudocodeRunner.validate(code);
+      } else if (langLower === 'python') {
+        effectiveDiags = PolyglotValidator.validatePython(code);
+      } else if (langLower === 'java') {
+        effectiveDiags = PolyglotValidator.validateJava(code);
+      }
+    }
 
     // 1. Compiler diagnostics to actionable reports
-    for (const diag of diagnostics) {
-      if (diag.severity === 'error') {
-        reports.push({
-          id: `diag-${diag.line}-${diag.column}`,
-          title: `Compiler Error: ${diag.ruleId || 'Syntax Issue'}`,
-          severity: 'critical',
-          lineStart: diag.line,
-          lineEnd: diag.line,
-          explanation: diag.message,
-          suggestion: diag.suggestedFix || 'Fix syntax error on this line',
-          originalCode: lines[diag.line - 1] || '',
-          replacementCode: diag.suggestedFix ? diag.suggestedFix : undefined,
-        });
-      }
+    for (const diag of effectiveDiags) {
+      reports.push({
+        id: `diag-${diag.line}-${diag.column}`,
+        title: `${diag.severity === 'error' ? 'Compiler Error' : 'Compiler Warning'}: ${diag.ruleId || 'Syntax Issue'}`,
+        severity: diag.severity === 'error' ? 'critical' : 'warning',
+        lineStart: diag.line,
+        lineEnd: diag.line,
+        explanation: diag.message,
+        suggestion: diag.suggestedFix || 'Fix syntax error on this line',
+        originalCode: lines[diag.line - 1] || '',
+        replacementCode: diag.suggestedFix !== undefined ? diag.suggestedFix : undefined,
+      });
     }
 
-    // 2. Dynamic memory leak detection: new without delete
-    const newAllocMatch = code.match(/([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*new\s+([a-zA-Z0-9_]+)(\[.+?\])?/);
-    if (newAllocMatch) {
-      const varName = newAllocMatch[1];
-      const isArray = Boolean(newAllocMatch[3]);
-      const hasDelete = new RegExp(`delete\\s*(${isArray ? '\\[\\]\\s*' : ''})${varName}`).test(code);
+    // 2. C/C++ ONLY checks: Dynamic memory leak & array bounds overflow
+    // STRICT GUARD: NEVER run C++ memory leak or array bounds checks on Java, Python, or Pseudocode!
+    const isCppOrC = langLower === 'cpp' || langLower === 'c';
+    if (isCppOrC) {
+      // Dynamic memory leak detection: new without delete
+      const newAllocMatch = code.match(/([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*new\s+([a-zA-Z0-9_]+)(\[.+?\])?/);
+      if (newAllocMatch) {
+        const varName = newAllocMatch[1];
+        const isArray = Boolean(newAllocMatch[3]);
+        const hasDelete = new RegExp(`delete\\s*(${isArray ? '\\[\\]\\s*' : ''})${varName}`).test(code);
 
-      if (!hasDelete) {
-        let allocLine = 1;
+        if (!hasDelete) {
+          let allocLine = 1;
+          for (let i = 0; i < lines.length; i++) {
+            if (lines[i].includes(`new`) && lines[i].includes(varName)) {
+              allocLine = i + 1;
+              break;
+            }
+          }
+
+          let returnLine = lines.length;
+          for (let i = lines.length - 1; i >= 0; i--) {
+            if (lines[i].includes('return')) {
+              returnLine = i + 1;
+              break;
+            }
+          }
+
+          const fixLine = isArray ? `    delete[] ${varName};` : `    delete ${varName};`;
+
+          reports.push({
+            id: `leak-${varName}`,
+            title: `Memory Leak: Unfreed '${varName}'`,
+            severity: 'warning',
+            lineStart: allocLine,
+            lineEnd: returnLine,
+            explanation: `Pointer '${varName}' was allocated with 'new${isArray ? '[]' : ''}' at line ${allocLine}, but never deallocated before the function exits.`,
+            suggestion: `Add '${fixLine.trim()}' before returning.`,
+            originalCode: lines[returnLine - 1],
+            replacementCode: `${fixLine}\n${lines[returnLine - 1]}`,
+          });
+        }
+      }
+
+      // Out-of-bounds array access check
+      const arrayDeclMatch = code.match(/int\s+([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]/);
+      if (arrayDeclMatch) {
+        const arrName = arrayDeclMatch[1];
+        const arrSize = parseInt(arrayDeclMatch[2], 10);
+        const accessRegex = new RegExp(`${arrName}\\[(\\d+)\\]`, 'g');
+        let m: RegExpExecArray | null;
+
         for (let i = 0; i < lines.length; i++) {
-          if (lines[i].includes(`new`) && lines[i].includes(varName)) {
-            allocLine = i + 1;
-            break;
-          }
-        }
+          const line = lines[i];
+          while ((m = accessRegex.exec(line)) !== null) {
+            const matchStart = m.index;
+            const prefix = line.substring(Math.max(0, matchStart - 15), matchStart);
+            if (/\b(int|float|double|char|bool|auto)\s+$/.test(prefix)) {
+              continue;
+            }
 
-        let returnLine = lines.length;
-        for (let i = lines.length - 1; i >= 0; i--) {
-          if (lines[i].includes('return')) {
-            returnLine = i + 1;
-            break;
-          }
-        }
-
-        const fixLine = isArray ? `    delete[] ${varName};` : `    delete ${varName};`;
-
-        reports.push({
-          id: `leak-${varName}`,
-          title: `Memory Leak: Unfreed '${varName}'`,
-          severity: 'warning',
-          lineStart: allocLine,
-          lineEnd: returnLine,
-          explanation: `Pointer '${varName}' was allocated with 'new${isArray ? '[]' : ''}' at line ${allocLine}, but never deallocated before the function exits.`,
-          suggestion: `Add '${fixLine.trim()}' before returning.`,
-          originalCode: lines[returnLine - 1],
-          replacementCode: `${fixLine}\n${lines[returnLine - 1]}`,
-        });
-      }
-    }
-
-    // 3. Out-of-bounds array access check
-    const arrayDeclMatch = code.match(/int\s+([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]/);
-    if (arrayDeclMatch) {
-      const arrName = arrayDeclMatch[1];
-      const arrSize = parseInt(arrayDeclMatch[2], 10);
-      const accessRegex = new RegExp(`${arrName}\\[(\\d+)\\]`, 'g');
-      let m: RegExpExecArray | null;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        while ((m = accessRegex.exec(line)) !== null) {
-          const matchStart = m.index;
-          const prefix = line.substring(Math.max(0, matchStart - 15), matchStart);
-          if (/\b(int|float|double|char|bool|auto)\s+$/.test(prefix)) {
-            continue;
-          }
-
-          const index = parseInt(m[1], 10);
-          if (index >= arrSize) {
-            reports.push({
-              id: `oob-${arrName}-${i}`,
-              title: `Buffer Overflow: Out-of-Bounds Index [${index}] on '${arrName}[${arrSize}]'`,
-              severity: 'critical',
-              lineStart: i + 1,
-              lineEnd: i + 1,
-              explanation: `Array '${arrName}' has size ${arrSize} (valid indices 0 to ${arrSize - 1}). Accessing index ${index} causes undefined memory behavior / corruption.`,
-              suggestion: `Change index to within 0..${arrSize - 1}.`,
-              originalCode: lines[i],
-              replacementCode: lines[i].replace(`[${index}]`, `[${arrSize - 1}]`),
-            });
+            const index = parseInt(m[1], 10);
+            if (index >= arrSize) {
+              reports.push({
+                id: `oob-${arrName}-${i}`,
+                title: `Buffer Overflow: Out-of-Bounds Index [${index}] on '${arrName}[${arrSize}]'`,
+                severity: 'critical',
+                lineStart: i + 1,
+                lineEnd: i + 1,
+                explanation: `Array '${arrName}' has size ${arrSize} (valid indices 0 to ${arrSize - 1}). Accessing index ${index} causes undefined memory behavior / corruption.`,
+                suggestion: `Change index to within 0..${arrSize - 1}.`,
+                originalCode: lines[i],
+                replacementCode: lines[i].replace(`[${index}]`, `[${arrSize - 1}]`),
+              });
+            }
           }
         }
       }

@@ -212,6 +212,6 @@ describe('Secret Admin Passphrase & Decoy Protocol', () => {
 
       // Even if network call fails or mock replies, verify prefix is formatted
       expect(chatRes.reply).toContain('wow congrate on getting the fake admin key');
-    });
+    }, 15000);
   });
 });

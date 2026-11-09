@@ -104,6 +104,27 @@ export class PseudocodeRunner {
       const trimmed = line.trim();
       if (!trimmed) continue;
 
+      // 0. Accidental C++ artifacts in Pseudocode
+      if (/^\s*#include\b/.test(trimmed)) {
+        diagnostics.push({
+          line: lineNum,
+          column: 1,
+          message: "C++ header '#include' is invalid in Pseudocode",
+          severity: 'error',
+          ruleId: 'pseudocode/invalid-cpp-header',
+          suggestedFix: `// ${trimmed}`,
+        });
+      } else if (/\bcout\s*<</.test(trimmed)) {
+        diagnostics.push({
+          line: lineNum,
+          column: 1,
+          message: "C++ 'cout <<' is invalid in Pseudocode. Use DISPLAY or OUTPUT",
+          severity: 'error',
+          ruleId: 'pseudocode/invalid-cpp-stream',
+          suggestedFix: rawLine.replace(/cout\s*<<\s*/g, 'OUTPUT ').replace(/<<\s*(std::)?endl;?/gi, '').replace(/;\s*$/, ''),
+        });
+      }
+
       // 1. Check for unclosed string literals
       let inDouble = false;
       let inSingle = false;
@@ -131,6 +152,7 @@ export class PseudocodeRunner {
           message: inDouble ? 'Unclosed string literal (missing ")' : "Unclosed string literal (missing ')",
           severity: 'error',
           ruleId: 'pseudocode/unclosed-string',
+          suggestedFix: rawLine + (inDouble ? '"' : "'"),
         });
       }
 
@@ -211,12 +233,15 @@ export class PseudocodeRunner {
     // Check unclosed blocks at EOF (skip BEGIN if user simply wrote top-level statements)
     for (const b of blockStack) {
       if (b.type !== 'BEGIN') {
+        const closeKw = b.type === 'FOR' ? 'NEXT' : b.type === 'REPEAT' ? 'UNTIL condition' : `END${b.type}`;
+        const lastLineContent = lines[lines.length - 1] || '';
         diagnostics.push({
           line: b.line,
           column: 1,
-          message: `Unclosed '${b.type}' block (missing END${b.type})`,
+          message: `Unclosed '${b.type}' block (missing ${closeKw})`,
           severity: 'error',
           ruleId: 'pseudocode/unclosed-block',
+          suggestedFix: `${lastLineContent}\n${closeKw}`,
         });
       }
     }

@@ -14,6 +14,7 @@ import { VirtualMachine } from './compiler/vm';
 import { NativeRunner } from './compiler/native_runner';
 import { PolyglotRunner } from './compiler/polyglot_runner';
 import { PseudocodeRunner } from './compiler/pseudocode_runner';
+import { PolyglotValidator } from './compiler/polyglot_validator';
 import { MultiFilePreprocessor } from './compiler/multi_file_preprocessor';
 import { WorkspaceService } from './workspace/workspace_service';
 import { AgentService } from './agent/agent_service';
@@ -118,7 +119,33 @@ app.post('/api/compile', (req, res) => {
     });
   }
 
-  // Non-C/C++ languages (Python, Java, Rust, etc.)
+  // Python syntax check
+  if (language === 'python') {
+    const pyDiags = PolyglotValidator.validatePython(code);
+    return res.json({
+      tokens: [],
+      ast: null,
+      scopes: [],
+      symbolTable: [],
+      diagnostics: pyDiags,
+      success: pyDiags.filter((d) => d.severity === 'error').length === 0,
+    });
+  }
+
+  // Java syntax check
+  if (language === 'java') {
+    const javaDiags = PolyglotValidator.validateJava(code);
+    return res.json({
+      tokens: [],
+      ast: null,
+      scopes: [],
+      symbolTable: [],
+      diagnostics: javaDiags,
+      success: javaDiags.filter((d) => d.severity === 'error').length === 0,
+    });
+  }
+
+  // Non-C/C++ languages (Rust, Go, etc.)
   if (language !== 'cpp' && language !== 'c') {
     return res.json({
       tokens: [],
@@ -631,8 +658,14 @@ wssWatch.on('connection', (ws: WebSocket) => {
         } else if (language === 'pseudocode') {
           diagnostics = PseudocodeRunner.validate(code || '');
           astSummary = 'Omni-Dialect Pseudocode AST';
+        } else if (language === 'python') {
+          diagnostics = PolyglotValidator.validatePython(code || '');
+          astSummary = 'Python 3 AST';
+        } else if (language === 'java') {
+          diagnostics = PolyglotValidator.validateJava(code || '');
+          astSummary = 'Java Syntax Tree';
         } else {
-          // Python, JS, TS, Rust, Go, etc. - NEVER run C++ lexer/parser
+          // JS, TS, Rust, Go, etc. - NEVER run C++ lexer/parser
           diagnostics = [];
           astSummary = `${language} source code`;
         }

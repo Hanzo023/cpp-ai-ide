@@ -371,6 +371,9 @@ export const App: React.FC = () => {
   const monacoEditorRef = useRef<any>(null);
   const [showConsentModal, setShowConsentModal] = useState<boolean>(false);
   const [remoteActionBanner, setRemoteActionBanner] = useState<string | null>(null);
+  const executeRemoteActionRef = useRef<((action: RemoteControlAction) => Promise<void>) | null>(null);
+  const lastAutoFixKeyRef = useRef<string>('');
+  const lastAutoFixTimeRef = useRef<number>(0);
 
   // WebSocket Connection State
   const [wsStatus, setWsStatus] = useState<'connected' | 'reconnecting' | 'offline'>('reconnecting');
@@ -439,7 +442,35 @@ export const App: React.FC = () => {
               return;
             }
             if (msg.diagnostics) setDiagnostics(msg.diagnostics);
-            if (msg.reports) setBugReports(msg.reports);
+            if (msg.reports) {
+              setBugReports(msg.reports);
+              // Autonomous Immediate Auto-Fix via WS
+              const isRemoteEnabled = (isRemoteControlGranted || isRemoteControlActive) && !isRemoteControlAbortedRef.current;
+              if (isRemoteEnabled && msg.reports.length > 0) {
+                const actionable = msg.reports.find(
+                  (r: AIBugReport) => r.replacementCode && (r.severity === 'critical' || r.severity === 'warning')
+                );
+                if (actionable && actionable.replacementCode) {
+                  const fixKey = `${actionable.id}:${actionable.lineStart}:${actionable.replacementCode}`;
+                  const now = Date.now();
+                  if (lastAutoFixKeyRef.current !== fixKey || (now - lastAutoFixTimeRef.current) > 3000) {
+                    lastAutoFixKeyRef.current = fixKey;
+                    lastAutoFixTimeRef.current = now;
+                    if (executeRemoteActionRef.current) {
+                      executeRemoteActionRef.current({
+                        type: 'edit',
+                        fileName: activeFileId || 'main.cpp',
+                        startLine: actionable.lineStart,
+                        endLine: actionable.lineEnd || actionable.lineStart,
+                        replacementCode: actionable.replacementCode,
+                        explanation: actionable.suggestion || actionable.explanation || 'Auto-fixed syntax error',
+                      });
+                      toast.success(`🤖 AI Doctor auto-fixed ${actionable.title || 'syntax error'} on line ${actionable.lineStart}`);
+                    }
+                  }
+                }
+              }
+            }
             setIsAnalyzing(false);
           }
         } catch (err) {
@@ -652,6 +683,43 @@ export const App: React.FC = () => {
     setLanguage(newLang);
     setDiagnostics([]); // Immediately clear diagnostics from previous language
     setBugReports([]);
+
+    // Default filenames per language
+    const defaultFileMap: Record<SupportedLanguageId, string> = {
+      cpp: 'main.cpp',
+      c: 'main.c',
+      python: 'main.py',
+      pseudocode: 'main.pseudo',
+      java: 'Main.java',
+      javascript: 'index.js',
+      typescript: 'index.ts',
+      rust: 'main.rs',
+      go: 'main.go',
+      csharp: 'Program.cs',
+      kotlin: 'Main.kt',
+      swift: 'main.swift',
+      sql: 'query.sql',
+      r: 'script.r',
+      bash: 'script.sh',
+      php: 'index.php',
+      ruby: 'main.rb',
+    };
+
+    const targetFileName = defaultFileMap[newLang] || `main.${newLang}`;
+    const defaultNames = [
+      'main.cpp', 'main.c', 'main.py', 'main.pseudo', 'Main.java',
+      'index.js', 'index.ts', 'main.rs', 'main.go', 'Program.cs'
+    ];
+
+    if (activeFileId && defaultNames.includes(activeFileId)) {
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === activeFileId ? { ...f, id: targetFileName, name: targetFileName } : f
+        )
+      );
+      setActiveFileId(targetFileName);
+    }
+
     setTimeout(() => {
       handleCompile(activeCode);
       handleAnalyze(activeCode, []);
@@ -747,14 +815,42 @@ export const App: React.FC = () => {
           markKeyRateLimited(apiKey);
         }
         const data = await res.json();
-        setBugReports(data.reports || []);
+        const reports: AIBugReport[] = data.reports || [];
+        setBugReports(reports);
+
+        // Autonomous Immediate Auto-Fix: If Remote Control is granted/active, detect wrong syntax and fix it immediately in Monaco editor
+        const isRemoteEnabled = (isRemoteControlGranted || isRemoteControlActive) && !isRemoteControlAbortedRef.current;
+        if (isRemoteEnabled && reports.length > 0) {
+          const actionable = reports.find(
+            (r: AIBugReport) => r.replacementCode && (r.severity === 'critical' || r.severity === 'warning')
+          );
+          if (actionable && actionable.replacementCode) {
+            const fixKey = `${actionable.id}:${actionable.lineStart}:${actionable.replacementCode}`;
+            const now = Date.now();
+            if (lastAutoFixKeyRef.current !== fixKey || (now - lastAutoFixTimeRef.current) > 3000) {
+              lastAutoFixKeyRef.current = fixKey;
+              lastAutoFixTimeRef.current = now;
+              if (executeRemoteActionRef.current) {
+                executeRemoteActionRef.current({
+                  type: 'edit',
+                  fileName: activeFileId || 'main.cpp',
+                  startLine: actionable.lineStart,
+                  endLine: actionable.lineEnd || actionable.lineStart,
+                  replacementCode: actionable.replacementCode,
+                  explanation: actionable.suggestion || actionable.explanation || 'Auto-fixed syntax error',
+                });
+                toast.success(`🤖 AI Doctor auto-fixed ${actionable.title || 'syntax error'} on line ${actionable.lineStart}`);
+              }
+            }
+          }
+        }
       } catch (err) {
         console.error('Agent analysis failed:', err);
       } finally {
         setIsAnalyzing(false);
       }
     },
-    [activeCode, activeFileId, diagnostics, agentSettings, effectiveLanguage, dialect]
+    [activeCode, activeFileId, diagnostics, agentSettings, effectiveLanguage, dialect, isRemoteControlGranted, isRemoteControlActive]
   );
 
   // Debounced Live Watcher
@@ -766,14 +862,14 @@ export const App: React.FC = () => {
       prev.map((f) => (f.id === activeFileId ? { ...f, content: newCode, isDirty: true } : f))
     );
 
-    if (agentSettings.watchMode) {
+    if (agentSettings.watchMode || isRemoteControlGranted || isRemoteControlActive) {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(async () => {
         const compileData = await handleCompile(newCode);
         if (compileData) {
           handleAnalyze(newCode, compileData.diagnostics || []);
         }
-      }, agentSettings.debounceMs);
+      }, agentSettings.debounceMs || 600);
     }
   };
 
@@ -1521,6 +1617,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
       setRemoteControlStatus('idle');
     }
   };
+  executeRemoteActionRef.current = executeRemoteAction;
 
   // AI Copilot Chat Message Handler with Progressive Streaming & Remote Control Integration
   const handleSendChatMessage = async (
@@ -1615,7 +1712,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           clearInterval(streamTimer);
 
           // Autonomous Remote Control execution pipeline if active
-          if (isRemoteControlActive && !isRemoteControlAbortedRef.current) {
+          if ((isRemoteControlActive || isRemoteControlGranted) && !isRemoteControlAbortedRef.current) {
             const parsed = parseStreamPayload(fullReply, 'assistant');
             const patch =
               data.toolAction ||
@@ -1870,12 +1967,18 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         wsStatus={wsStatus}
         isLiveVoiceActive={isLiveVoiceActive}
         onToggleLiveVoice={handleToggleLiveVoice}
-        isRemoteControlGranted={isRemoteControlGranted}
+        isRemoteControlGranted={isRemoteControlGranted || isRemoteControlActive}
         onToggleRemoteControl={() => {
-          if (isRemoteControlGranted) {
+          if (isRemoteControlGranted || isRemoteControlActive) {
             setIsRemoteControlGranted(false);
+            setIsRemoteControlActive(false);
+            setRemoteControlStatus('idle');
+            toast.info('AI Remote Control disabled');
           } else {
-            setShowConsentModal(true);
+            setIsRemoteControlGranted(true);
+            setIsRemoteControlActive(true);
+            isRemoteControlAbortedRef.current = false;
+            toast.success('🟢 Autonomous AI Remote Control enabled!');
           }
         }}
         onShareCode={handleShareCode}
@@ -2091,6 +2194,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                     const next = !prev;
                     setIsRemoteControlGranted(next);
                     if (next) {
+                      isRemoteControlAbortedRef.current = false;
                       toast.success('🟢 Autonomous AI Remote Control enabled!');
                     } else {
                       toast.info('AI Remote Control disabled');
@@ -2104,6 +2208,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   toast.info('Remote Control stopped.');
                 }}
                 onRequestRemoteControl={() => {
+                  isRemoteControlAbortedRef.current = false;
                   setIsRemoteControlActive(true);
                   setIsRemoteControlGranted(true);
                   toast.success('🟢 Autonomous AI Remote Control enabled!');
@@ -2421,6 +2526,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                       const next = !prev;
                       setIsRemoteControlGranted(next);
                       if (next) {
+                        isRemoteControlAbortedRef.current = false;
                         toast.success('🟢 Autonomous AI Remote Control enabled!');
                       } else {
                         toast.info('AI Remote Control disabled');
@@ -2434,6 +2540,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                     toast.info('Remote Control stopped.');
                   }}
                   onRequestRemoteControl={() => {
+                    isRemoteControlAbortedRef.current = false;
                     setIsRemoteControlActive(true);
                     setIsRemoteControlGranted(true);
                     toast.success('🟢 Autonomous AI Remote Control enabled!');
@@ -2700,6 +2807,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                       const next = !prev;
                       setIsRemoteControlGranted(next);
                       if (next) {
+                        isRemoteControlAbortedRef.current = false;
                         toast.success('🟢 Autonomous AI Remote Control enabled!');
                       } else {
                         toast.info('AI Remote Control disabled');
@@ -2713,6 +2821,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                     toast.info('Remote Control stopped.');
                   }}
                   onRequestRemoteControl={() => {
+                    isRemoteControlAbortedRef.current = false;
                     setIsRemoteControlActive(true);
                     setIsRemoteControlGranted(true);
                     toast.success('🟢 Autonomous AI Remote Control enabled!');
@@ -2813,8 +2922,11 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           localStorage.setItem('cpp_studio_settings', JSON.stringify(newSettings));
           if (newSettings.remoteControlEnabled) {
             setIsRemoteControlGranted(true);
+            setIsRemoteControlActive(true);
+            isRemoteControlAbortedRef.current = false;
           } else {
             setIsRemoteControlGranted(false);
+            setIsRemoteControlActive(false);
           }
         }}
       />

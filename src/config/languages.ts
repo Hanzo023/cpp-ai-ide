@@ -564,8 +564,12 @@ export function detectCodeLanguage(
   selectedLang?: SupportedLanguageId | string
 ): SupportedLanguageId {
   const lowerFile = (fileName || '').toLowerCase().trim();
+  const trimmed = (code || '').trim();
+  const validSelected = (selectedLang && SUPPORTED_LANGUAGES.some((l) => l.id === selectedLang))
+    ? (selectedLang as SupportedLanguageId)
+    : undefined;
 
-  // 1. Direct file extension check
+  // 1. Direct non-default file extension check (e.g. script.py, algo.pseudo, Main.java)
   if (lowerFile.endsWith('.py')) return 'python';
   if (lowerFile.endsWith('.pseudo') || lowerFile.endsWith('.algo')) return 'pseudocode';
   if (lowerFile.endsWith('.js') || lowerFile.endsWith('.mjs') || lowerFile.endsWith('.jsx')) return 'javascript';
@@ -583,8 +587,22 @@ export function detectCodeLanguage(
   if (lowerFile.endsWith('.rb')) return 'ruby';
   if (lowerFile.endsWith('.c') && !lowerFile.endsWith('.cpp')) return 'c';
 
-  // 2. Content-based detection guard (inspect code structure)
-  const trimmed = (code || '').trim();
+  // If user explicitly selected a non-C/C++ language (e.g. Python, Pseudocode, Java),
+  // NEVER let residual C++ cues or default 'main.cpp' filename override their explicit intent!
+  if (validSelected && validSelected !== 'cpp' && validSelected !== 'c') {
+    // Check if the user pasted complete code from another distinct language
+    if (trimmed.length > 0) {
+      if (validSelected !== 'python' && (/^\s*def\s+\w+\s*\(.*?\)\s*:/m.test(trimmed) || /^\s*import\s+\w+/m.test(trimmed))) {
+        return 'python';
+      }
+      if (validSelected !== 'pseudocode' && (/\b(BEGIN|START|DEBUT|ALGORITHME)\b/i.test(trimmed) && /\b(END|STOP|FIN)\b/i.test(trimmed))) {
+        return 'pseudocode';
+      }
+    }
+    return validSelected;
+  }
+
+  // 2. Content-based detection guard (inspect code structure when selectedLang is cpp or unspecified)
   if (trimmed.length > 0) {
     // Strong Python cues: def ...:, elif ...:, from ... import, print(...) without semicolons, __name__ ==
     const hasPythonDefs = /^\s*def\s+\w+\s*\(.*?\)\s*:/m.test(trimmed);
@@ -597,16 +615,17 @@ export function detectCodeLanguage(
     }
 
     // Strong Pseudocode cues: BEGIN/END, ACCEPT, DISPLAY, INPUT, OUTPUT, DECLARE, <-, LIRE, AFFICHER
-    const hasPseudoBlocks = /\b(BEGIN|START|DEBUT|ALGORITHME)\b/i.test(trimmed) && /\b(END|STOP|FIN)\b/i.test(trimmed);
-    const hasPseudoIO = /\b(ACCEPT|INPUT|DISPLAY|OUTPUT|READ|GET|LIRE|AFFICHER|ECRIRE)\b/i.test(trimmed) || /^(DISPLAY|OUTPUT|PRINT|WRITE|SHOW|PUT|AFFICHER|ECRIRE)["']/i.test(trimmed);
+    const hasPseudoBlocks = /\b(BEGIN|START|DEBUT|ALGORITHME|ALGORITHM)\b/i.test(trimmed);
+    const hasPseudoIO = /\b(ACCEPT|INPUT|DISPLAY|OUTPUT|READ|GET|LIRE|AFFICHER|ECRIRE)\b/i.test(trimmed) || /^(DISPLAY|OUTPUT|PRINT|WRITE|SHOW|PUT|AFFICHER|ECRIRE)\b/i.test(trimmed);
     const hasPseudoDeclare = /\bDECLARE\s+\w+\s*:\s*(INTEGER|REAL|STRING|BOOLEAN)/i.test(trimmed);
     const hasPseudoArrow = /<-/.test(trimmed);
-    if (hasPseudoBlocks || hasPseudoIO || hasPseudoDeclare || hasPseudoArrow) {
+    const hasPseudoAssign = /\bSET\s+\w+\s+TO\b/i.test(trimmed);
+    if (hasPseudoBlocks || hasPseudoIO || hasPseudoDeclare || hasPseudoArrow || hasPseudoAssign) {
       return 'pseudocode';
     }
 
-    // Java cues: public class, System.out.println
-    if (/\bpublic\s+class\s+\w+/.test(trimmed) || /\bSystem\.out\.(println|print)/.test(trimmed)) {
+    // Java cues: public class, System.out.println, Scanner
+    if (/\b(public\s+)?class\s+\w+/.test(trimmed) && (/\bSystem\.out\.(println|print)/.test(trimmed) || /\bpublic\s+static\s+void\s+main\b/.test(trimmed) || /\bScanner\b/.test(trimmed))) {
       return 'java';
     }
 
@@ -632,6 +651,5 @@ export function detectCodeLanguage(
   }
 
   // 3. Fallback to user-selected language or 'cpp'
-  const fallback = (selectedLang as SupportedLanguageId) || 'cpp';
-  return SUPPORTED_LANGUAGES.some((l) => l.id === fallback) ? fallback : 'cpp';
+  return validSelected || 'cpp';
 }
