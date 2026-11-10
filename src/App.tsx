@@ -995,6 +995,11 @@ export const App: React.FC = () => {
 
   // Debounced Live Watcher
   const handleCodeChange = (newCode: string) => {
+    if (activeStepLine !== null) {
+      setActiveStepLine(null);
+      setActiveStepIndex(0);
+      setActiveStepSnapshot(null);
+    }
     setActiveCode(newCode);
     setSaveStatus('unsaved');
 
@@ -1208,6 +1213,12 @@ export const App: React.FC = () => {
       const detected = detectLanguageFromFilename(active.name || active.id);
       setLanguage(detected);
     }
+    setActiveStepLine(null);
+    setActiveStepIndex(0);
+    setActiveStepSnapshot(null);
+    setDiagnostics([]);
+    setBugReports([]);
+    setExecutionResult(null);
     setStorageMode('local_fs');
     setRemoteActionBanner(`Loaded ${newFiles.length} file(s) into workspace`);
     setTimeout(() => setRemoteActionBanner(null), 3000);
@@ -1265,12 +1276,22 @@ export const App: React.FC = () => {
   };
 
   const handleOpenBridge = () => {
-    if (!hasServerAdminAccess) return;
+    if (!hasServerAdminAccess) {
+      toast.error('🔒 Admin privilege required to pair local PC bridge', { id: 'admin-bridge-error' });
+      return;
+    }
     setIsBridgeModalOpen(true);
   };
 
   // Create File
   const handleCreateFile = async (name: string, customContent?: string) => {
+    setActiveStepLine(null);
+    setActiveStepIndex(0);
+    setActiveStepSnapshot(null);
+    setDiagnostics([]);
+    setBugReports([]);
+    setExecutionResult(null);
+
     const detected = detectLanguageFromFilename(name);
     setLanguage(detected);
     const template =
@@ -1340,27 +1361,40 @@ export const App: React.FC = () => {
 
   // Delete File
   const handleDeleteFile = async (name: string) => {
+    setActiveStepLine(null);
+    setActiveStepIndex(0);
+    setActiveStepSnapshot(null);
+
+    // Optimistically remove from state and cache immediately
+    setFiles((prev) => {
+      const target = prev.find((f) => f.name === name || f.id === name);
+      const updated = prev.filter((f) => f.name !== name && f.id !== name);
+      saveWorkspaceCache(updated);
+
+      if (updated.length === 0) {
+        setActiveFileId('');
+        setActiveCode('');
+        setDiagnostics([]);
+        setBugReports([]);
+        setExecutionResult(null);
+      } else if (activeFileId === name || (target && activeFileId === target.id)) {
+        setActiveFileId(updated[0].id);
+        setActiveCode(updated[0].content);
+        const detected = detectLanguageFromFilename(updated[0].name || updated[0].id);
+        setLanguage(detected);
+        setDiagnostics([]);
+        setBugReports([]);
+        setExecutionResult(null);
+      }
+      return updated;
+    });
+
+    toast.success(`Deleted ${name}`, { duration: 2000 });
+
     try {
       await fetch(`/api/workspace/files/${encodeURIComponent(name)}`, { method: 'DELETE' });
-      setFiles((prev) => {
-        const updated = prev.filter((f) => f.name !== name);
-        saveWorkspaceCache(updated);
-        if (updated.length === 0) {
-          setActiveFileId('');
-          setActiveCode('');
-          setDiagnostics([]);
-          setBugReports([]);
-          setExecutionResult(null);
-        } else if (activeFileId === name) {
-          setActiveFileId(updated[0].id);
-          setActiveCode(updated[0].content);
-          const detected = detectLanguageFromFilename(updated[0].name || updated[0].id);
-          setLanguage(detected);
-        }
-        return updated;
-      });
     } catch (err) {
-      console.error('Delete file failed:', err);
+      console.warn('Backend file deletion failed, removed locally:', err);
     }
   };
 
@@ -1435,13 +1469,19 @@ export const App: React.FC = () => {
         if (data.diagnostics) {
           setDiagnostics(data.diagnostics);
         }
-        if (data.executionSteps && data.executionSteps.length > 0) {
-          const lastIdx = data.executionSteps.length - 1;
-          setActiveStepIndex(lastIdx);
-          setActiveStepSnapshot(data.executionSteps[lastIdx]);
-          setActiveStepLine(data.executionSteps[lastIdx].line);
-        } else if (data.memorySnapshot) {
-          setActiveStepLine(data.memorySnapshot.currentLine);
+        if (runEngine === 'introspective' || bottomTab === 'visualize') {
+          if (data.executionSteps && data.executionSteps.length > 0) {
+            const lastIdx = data.executionSteps.length - 1;
+            setActiveStepIndex(lastIdx);
+            setActiveStepSnapshot(data.executionSteps[lastIdx]);
+            setActiveStepLine(data.executionSteps[lastIdx].line);
+          } else if (data.memorySnapshot) {
+            setActiveStepLine(data.memorySnapshot.currentLine);
+            setActiveStepSnapshot(null);
+          }
+        } else {
+          setActiveStepLine(null);
+          setActiveStepIndex(0);
           setActiveStepSnapshot(null);
         }
         return data;
@@ -1484,13 +1524,19 @@ export const App: React.FC = () => {
         setDiagnostics(data.diagnostics);
       }
 
-      if (data.executionSteps && data.executionSteps.length > 0) {
-        const lastIdx = data.executionSteps.length - 1;
-        setActiveStepIndex(lastIdx);
-        setActiveStepSnapshot(data.executionSteps[lastIdx]);
-        setActiveStepLine(data.executionSteps[lastIdx].line);
-      } else if (data.memorySnapshot) {
-        setActiveStepLine(data.memorySnapshot.currentLine);
+      if (runEngine === 'introspective' || bottomTab === 'visualize') {
+        if (data.executionSteps && data.executionSteps.length > 0) {
+          const lastIdx = data.executionSteps.length - 1;
+          setActiveStepIndex(lastIdx);
+          setActiveStepSnapshot(data.executionSteps[lastIdx]);
+          setActiveStepLine(data.executionSteps[lastIdx].line);
+        } else if (data.memorySnapshot) {
+          setActiveStepLine(data.memorySnapshot.currentLine);
+          setActiveStepSnapshot(null);
+        }
+      } else {
+        setActiveStepLine(null);
+        setActiveStepIndex(0);
         setActiveStepSnapshot(null);
       }
       return data;
@@ -1782,6 +1828,10 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
 
   // Execute Agent Remote Takeover Action with Step A-D Pipeline
   const executeRemoteAction = async (action: RemoteControlAction) => {
+    if (!hasServerAdminAccess) {
+      console.warn('Blocked unauthorized remote action: admin privilege required');
+      return;
+    }
     if (!isRemoteControlGranted && !isRemoteControlActive) {
       setShowConsentModal(true);
       return;
@@ -1980,7 +2030,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               diagnostics,
               settings: {
                 ...agentSettings,
-                remoteControlEnabled: isRemoteControlGranted || isRemoteControlActive,
+                remoteControlEnabled: (isRemoteControlGranted || isRemoteControlActive) && hasServerAdminAccess,
               },
               attachments,
               activeLanguage: effectiveLanguage,
@@ -3273,6 +3323,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
 
       <LocalBridgeModal
         isOpen={isBridgeModalOpen && hasServerAdminAccess}
+        adminToken={adminToken}
         onClose={() => setIsBridgeModalOpen(false)}
         onFilesLoaded={handleBridgeFilesLoaded}
         onBridgeStatusChange={setBridgeConnected}
@@ -3284,11 +3335,15 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         settings={agentSettings}
         isAdmin={hasServerAdminAccess}
         onSaveSettings={(newSettings) => {
-          setAgentSettings(newSettings);
+          const sanitizedSettings = {
+            ...newSettings,
+            remoteControlEnabled: hasServerAdminAccess ? Boolean(newSettings.remoteControlEnabled) : false,
+          };
+          setAgentSettings(sanitizedSettings);
           // Defensive SAST Hardening: Strip plain API keys before saving to unencrypted localStorage
-          const { apiKey: _k, apiKeys: _ks, ...safeSettings } = newSettings as any;
+          const { apiKey: _k, apiKeys: _ks, ...safeSettings } = sanitizedSettings as any;
           localStorage.setItem('cpp_studio_settings', JSON.stringify(safeSettings));
-          if (newSettings.remoteControlEnabled) {
+          if (sanitizedSettings.remoteControlEnabled && hasServerAdminAccess) {
             setIsRemoteControlGranted(true);
             setIsRemoteControlActive(true);
             isRemoteControlAbortedRef.current = false;

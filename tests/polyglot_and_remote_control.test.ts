@@ -149,3 +149,27 @@ public class Main {
     expect(coutDiag?.suggestedFix).toContain('System.out.println');
   });
 });
+
+describe('Admin Privilege Enforcement for Remote Control & Bridge', () => {
+  it('denies remote control permissions to non-admin users even if remoteControlEnabled is true', async () => {
+    const agentService = new AgentService();
+    // Non-admin settings with remoteControlEnabled: true
+    const settings = {
+      provider: 'gemini' as const,
+      apiKey: 'dummy_key',
+      isAdmin: false,
+      remoteControlEnabled: true,
+    };
+    const res = await agentService.chat(
+      [{ id: 'msg_1', role: 'user', content: 'Fix line 1', timestamp: Date.now() }],
+      'int x = 10',
+      [],
+      settings,
+      [],
+      'cpp',
+      'main.cpp'
+    );
+    // Since isAdmin is false, remote control actions should not be returned
+    expect(res.toolAction).toBeUndefined();
+  });
+});

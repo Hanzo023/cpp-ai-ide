@@ -493,7 +493,7 @@ app.post('/api/agent/chat', async (req, res) => {
     fileName,
     pseudocodeDialect
   );
-  res.json({ reply: redactSecrets(reply), toolAction, fallbackNotice });
+  res.json({ reply: redactSecrets(reply), toolAction: isAdmin ? toolAction : undefined, fallbackNotice });
 });
 
 // "Grammar Checker 💀" Diagnostic Scan (Active Code & Comments / Broken English)
@@ -605,8 +605,12 @@ app.post('/api/workspace/clear', (_req, res) => {
   res.json({ success: true, files: [] });
 });
 
-// Bridge Pairing Token Generation (CWE-330 hardened with crypto.randomBytes)
-app.get('/api/bridge/token', (_req, res) => {
+// Bridge Pairing Token Generation (CWE-330 hardened with crypto.randomBytes, Admin Restricted)
+app.get('/api/bridge/token', (req, res) => {
+  const adminToken = (req.headers['x-admin-token'] || req.query.adminToken || (req.body && req.body.adminToken)) as string;
+  if (!adminProtocol.hasAdminAccess(adminToken)) {
+    return res.status(403).json({ error: 'Admin privilege required for local bridge pairing' });
+  }
   const token = crypto.randomBytes(16).toString('hex');
   bridgeSessions.set(token, {
     token,
@@ -615,8 +619,12 @@ app.get('/api/bridge/token', (_req, res) => {
   res.json({ token });
 });
 
-// Download Local Machine Bridge Node Script
-app.get('/api/bridge/download', (_req, res) => {
+// Download Local Machine Bridge Node Script (Admin Restricted)
+app.get('/api/bridge/download', (req, res) => {
+  const adminToken = (req.headers['x-admin-token'] || req.query.adminToken) as string;
+  if (!adminProtocol.hasAdminAccess(adminToken)) {
+    return res.status(403).json({ error: 'Admin privilege required to download local machine bridge' });
+  }
   const scriptPath = path.resolve(process.cwd(), 'local-cpp-bridge.mjs');
   if (fs.existsSync(scriptPath)) {
     res.setHeader('Content-Disposition', 'attachment; filename="local-cpp-bridge.mjs"');

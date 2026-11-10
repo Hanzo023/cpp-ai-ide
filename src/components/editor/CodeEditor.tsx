@@ -218,6 +218,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       if (onOpenCommandPalette) onOpenCommandPalette();
     });
 
+    // Escape clears any active debugger/diagnostic decorations
+    editor.addCommand(m.KeyCode.Escape, () => {
+      if (editorRef.current && decorationsRef.current.length > 0) {
+        decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
+      }
+    });
+
     // Quote handling: step over closing quote if cursor is directly in front of one, avoiding duplicate quotes
     editor.onKeyDown((e: any) => {
       const browserEvent = e.browserEvent;
@@ -316,6 +323,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         options: {
           isWholeLine: true,
           className: 'bg-cyan-500/25 border-l-4 border-cyan-400',
+          stickiness: m.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
         },
       });
       editor.revealLineInCenter(activeLine);
@@ -333,6 +341,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         options: {
           isWholeLine: true,
           className: 'bg-red-500/15 border-l-4 border-red-500',
+          stickiness: m.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
           hoverMessage: {
             value: `**AI Doctor**: ${activeBugReport.title}\n\n${activeBugReport.explanation}`,
           },
@@ -342,7 +351,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     }
 
     decorationsRef.current = editor.deltaDecorations(decorationsRef.current, newDecorations);
-  }, [activeLine, activeBugReport]);
+  }, [activeLine, activeBugReport, activeFileName]);
+
+  // Clean up decorations immediately when active file changes
+  useEffect(() => {
+    if (editorRef.current && decorationsRef.current.length > 0) {
+      decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
+    }
+  }, [activeFileName]);
 
   // Drag and drop handlers for code editor
   const handleDragEnter = (e: React.DragEvent) => {
@@ -620,7 +636,12 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           height="100%"
           language={monacoLanguage}
           value={code}
-          onChange={(val) => onChange(val || '')}
+          onChange={(val) => {
+            if (editorRef.current && decorationsRef.current.length > 0) {
+              decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
+            }
+            onChange(val || '');
+          }}
           onMount={handleEditorDidMount}
           options={{
             readOnly,

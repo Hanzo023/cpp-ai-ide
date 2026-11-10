@@ -357,7 +357,7 @@ ${astSummary.slice(0, 500)}`;
     const apiKey = settings?.apiKey;
     const endpoint = settings?.customEndpoint;
     const model = settings?.model || 'gemini-3.5-flash-lite';
-    const remoteAllowed = settings?.remoteControlEnabled ?? false;
+    const remoteAllowed = Boolean(settings?.remoteControlEnabled) && Boolean(settings?.isAdmin);
     const langLower = (activeLanguage || 'cpp').toLowerCase();
     const langUpper = (activeLanguage || 'cpp').toUpperCase();
 

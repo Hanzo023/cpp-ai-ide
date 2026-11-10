@@ -413,25 +413,29 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     </div>
 
                     {!isRenaming && (
-                      <div className="hidden group-hover:flex items-center gap-1 ml-1 flex-shrink-0">
+                      <div className={`${isActive ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 ml-1 flex-shrink-0`}>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setRenamingId(file.id);
                             setRenameValue(file.name);
                           }}
-                          className="p-1 hover:text-cyan-400 text-[#64748b] rounded"
+                          className="p-1 hover:text-cyan-400 text-[#64748b] rounded hover:bg-white/[0.06] transition"
                           title="Rename"
+                          aria-label={`Rename ${file.name}`}
                         >
                           <Edit2 size={11} />
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setFileToDelete(file);
                           }}
-                          className="p-1 hover:text-red-400 text-[#64748b] rounded"
+                          className="p-1 hover:text-red-400 text-[#64748b] rounded hover:bg-red-500/10 transition"
                           title="Delete File"
+                          aria-label={`Delete ${file.name}`}
                         >
                           <Trash2 size={11} />
                         </button>

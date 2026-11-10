@@ -392,7 +392,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       selectedTier,
       watchMode,
       debounceMs,
-      remoteControlEnabled,
+      remoteControlEnabled: isAdmin ? remoteControlEnabled : false,
       autoSkipIntro,
     });
 

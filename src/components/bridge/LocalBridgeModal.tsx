@@ -17,6 +17,7 @@ import { ProjectFile } from '../../types';
 
 interface LocalBridgeModalProps {
   isOpen: boolean;
+  adminToken?: string;
   onClose: () => void;
   onFilesLoaded: (files: ProjectFile[], targetDir: string) => void;
   onBridgeStatusChange?: (connected: boolean) => void;
@@ -24,6 +25,7 @@ interface LocalBridgeModalProps {
 
 export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
   isOpen,
+  adminToken,
   onClose,
   onFilesLoaded,
   onBridgeStatusChange,
@@ -47,8 +49,13 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
     }
 
     setLoadingToken(true);
-    fetch('/api/bridge/token')
-      .then((res) => res.json())
+    fetch('/api/bridge/token', {
+      headers: adminToken ? { 'x-admin-token': adminToken } : {},
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then((data) => {
         if (data.token) {
           setToken(data.token);
@@ -57,9 +64,6 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
       })
       .catch((err) => {
         console.error('Failed to get bridge token:', err);
-        const fallback = Math.floor(100000 + Math.random() * 900000).toString();
-        setToken(fallback);
-        initBridgeSocket(fallback);
       })
       .finally(() => setLoadingToken(false));
 
@@ -212,7 +216,7 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
             Save <code className="text-cyan-300 bg-white/[0.05] px-1 py-0.5 rounded">local-cpp-bridge.mjs</code> inside any folder you want to work on.
           </p>
           <a
-            href="/api/bridge/download"
+            href={adminToken ? `/api/bridge/download?adminToken=${encodeURIComponent(adminToken)}` : '/api/bridge/download'}
             download="local-cpp-bridge.mjs"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-xs font-semibold transition active:scale-98"
           >
