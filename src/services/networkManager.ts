@@ -18,7 +18,11 @@ type NetworkListener = (status: NetworkStatus) => void;
 
 class NetworkManager {
   private preference: NetworkMode = 'auto';
-  private isDeviceOnline: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  private isDeviceOnline: boolean =
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true;
+  private lastReportedOnline: boolean =
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true;
+  private lastReportedPreference: NetworkMode = 'auto';
   private latencyMs: number | null = null;
   private lastChecked: number = Date.now();
   private listeners: Set<NetworkListener> = new Set();
@@ -77,7 +81,7 @@ class NetworkManager {
     try {
       localStorage.setItem('cpp_studio_network_pref', mode);
     } catch {}
-    this.notify();
+    this.notify(true);
     if (mode !== 'force-offline') {
       this.checkConnection();
     }
@@ -92,17 +96,28 @@ class NetworkManager {
       return status;
     }
 
+    const browserOnline =
+      typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true;
+    if (!browserOnline) {
+      this.isDeviceOnline = false;
+      this.latencyMs = null;
+      this.lastChecked = Date.now();
+      const status = this.getStatus();
+      this.notify();
+      return status;
+    }
+
     const startTime = performance.now();
     try {
       // Test lightweight connection: first try local server health, then fallback to public DNS
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
 
       const targetUrl = typeof window !== 'undefined' && window.location.origin
         ? `${window.location.origin}/api/health?_t=${Date.now()}`
         : `https://www.gstatic.com/generate_204?_t=${Date.now()}`;
 
-      const res = await fetch(targetUrl, {
+      await fetch(targetUrl, {
         method: 'HEAD',
         mode: 'no-cors',
         cache: 'no-store',
@@ -114,8 +129,9 @@ class NetworkManager {
       this.latencyMs = Math.round(performance.now() - startTime);
       this.isDeviceOnline = true;
     } catch {
+      // If ping check threw or timed out but browser reports online, maintain online to avoid flapping
       if (this.preference === 'auto') {
-        this.isDeviceOnline = typeof navigator !== 'undefined' ? navigator.onLine : false;
+        this.isDeviceOnline = browserOnline;
       }
       this.latencyMs = null;
     }
@@ -134,8 +150,15 @@ class NetworkManager {
     };
   }
 
-  private notify() {
+  private notify(force = false) {
     const status = this.getStatus();
+    const isOnlineChanged = status.isOnline !== this.lastReportedOnline;
+    const prefChanged = status.preference !== this.lastReportedPreference;
+    if (!force && !isOnlineChanged && !prefChanged) {
+      return;
+    }
+    this.lastReportedOnline = status.isOnline;
+    this.lastReportedPreference = status.preference;
     for (const listener of this.listeners) {
       try {
         listener(status);

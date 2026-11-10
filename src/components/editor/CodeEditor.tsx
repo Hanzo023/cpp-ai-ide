@@ -217,6 +217,25 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyK, () => {
       if (onOpenCommandPalette) onOpenCommandPalette();
     });
+
+    // Quote handling: step over closing quote if cursor is directly in front of one, avoiding duplicate quotes
+    editor.onKeyDown((e: any) => {
+      const browserEvent = e.browserEvent;
+      if (browserEvent && (browserEvent.key === '"' || browserEvent.key === "'")) {
+        const quoteChar = browserEvent.key;
+        const model = editor.getModel();
+        const pos = editor.getPosition();
+        if (model && pos) {
+          const lineContent = model.getLineContent(pos.lineNumber);
+          const nextChar = lineContent.charAt(pos.column - 1);
+          if (nextChar === quoteChar) {
+            e.preventDefault();
+            e.stopPropagation();
+            editor.setPosition({ lineNumber: pos.lineNumber, column: pos.column + 1 });
+          }
+        }
+      }
+    });
   };
 
   // Re-register cross-file symbols whenever workspace files change
@@ -623,6 +642,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             bracketPairColorization: { enabled: true },
             guides: { bracketPairs: true, indentation: true },
             parameterHints: { enabled: true },
+            acceptSuggestionOnEnter: 'off',
+            tabCompletion: 'on',
+            acceptSuggestionOnCommitCharacter: false,
+            autoClosingQuotes: 'never',
+            autoClosingOvertype: 'always',
+            autoSurround: 'never',
+            quickSuggestions: { other: true, comments: false, strings: false },
             suggest: {
               showWords: true,
               showSnippets: true,

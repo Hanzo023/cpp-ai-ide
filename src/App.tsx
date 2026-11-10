@@ -408,6 +408,7 @@ export const App: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<any>(null);
   const reconnectAttemptsRef = useRef<number>(0);
+  const lastNotifiedOnlineRef = useRef<boolean | null>(null);
 
   // Agent Settings with Encrypted Vault (Default: Gemini 3.5 Flash-Lite for sub-second speed)
   const [agentSettings, setAgentSettings] = useState<AgentSettings>({
@@ -533,19 +534,23 @@ export const App: React.FC = () => {
     };
   }, [connectWebSocket]);
 
-  // Dynamic Online/Offline Network Status Listener & Notifications
+  // Dynamic Online/Offline Network Status Listener & Notifications (Strictly transition-based to prevent popup spam)
   useEffect(() => {
-    let initialMount = true;
     const unsubscribe = networkManager.subscribe((status) => {
-      if (initialMount) {
-        initialMount = false;
-        return;
+      if (lastNotifiedOnlineRef.current === null) {
+        lastNotifiedOnlineRef.current = status.isOnline;
+        return; // Initial mount, quiet
       }
+      if (lastNotifiedOnlineRef.current === status.isOnline) {
+        return; // No state change, skip completely
+      }
+      lastNotifiedOnlineRef.current = status.isOnline;
+
       if (status.isOnline) {
-        toast.success('🟢 Online Mode Active: Cloud AI & Compiler Server connected');
+        toast.success('🟢 Online Mode Connected', { id: 'network-status', duration: 2500 });
         connectWebSocket();
       } else {
-        toast.info('⚡ Offline Mode Active: Running Local C++ VM & In-App AI Doctor');
+        toast.info('⚡ Offline Mode Active (Local C++ VM)', { id: 'network-status', duration: 2500 });
       }
     });
     return () => unsubscribe();
@@ -706,7 +711,22 @@ export const App: React.FC = () => {
   // Select File with Language Auto-Detection
   const handleSelectFile = (file: ProjectFile) => {
     if (activeFileId && activeCode) {
-      handleSaveFile();
+      const current = files.find((f) => f.id === activeFileId);
+      if (current?.fileHandle && 'createWritable' in current.fileHandle) {
+        saveDirectToDisk(current.fileHandle, activeCode).catch(() => {});
+      }
+      setFiles((prev) => {
+        const updated = prev.map((f) =>
+          f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
+        );
+        saveWorkspaceCache(updated);
+        return updated;
+      });
+      fetch('/api/workspace/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: activeFileId, content: activeCode }),
+      }).catch(() => {});
     }
     setActiveFileId(file.id);
     setActiveCode(file.content);
@@ -993,8 +1013,8 @@ export const App: React.FC = () => {
     }
   };
 
-  // Save File (Supports direct File System Access API disk save or Save As fallback so user can choose folder on PC)
-  const handleSaveFile = async (forceSaveAs = false) => {
+  // Save File (Supports direct File System Access API disk save or explicit Save As fallback)
+  const handleSaveFile = async (forceSaveAs = false, silent = false) => {
     if (!activeFileId) return;
     setSaveStatus('saving');
 
@@ -1005,7 +1025,7 @@ export const App: React.FC = () => {
       const success = await saveDirectToDisk(currentFile.fileHandle, activeCode);
       if (success) {
         setSaveStatus('saved');
-        toast.success(`Saved ${currentFile.name} to disk`);
+        if (!silent) toast.success(`Saved ${currentFile.name} to disk`);
         setFiles((prev) => {
           const updated = prev.map((f) =>
             f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
@@ -1017,29 +1037,34 @@ export const App: React.FC = () => {
       }
     }
 
-    // 2. If no fileHandle, or forceSaveAs is requested: trigger native Save As so user picks destination on machine!
-    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
-    try {
-      const newHandle = await exportFileUniversal(fileName, activeCode);
-      if (newHandle) {
-        setFiles((prev) => {
-          const updated = prev.map((f) =>
-            f.id === activeFileId ? { ...f, fileHandle: newHandle, isDirty: false, content: activeCode } : f
-          );
-          saveWorkspaceCache(updated);
-          return updated;
-        });
-        setSaveStatus('saved');
-        toast.success(`Saved ${fileName} to your computer`);
-        return;
+    // 2. Explicit Save As: user deliberately chose "Save File As..." so pick location on machine
+    if (forceSaveAs) {
+      const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
+      try {
+        const newHandle = await exportFileUniversal(fileName, activeCode);
+        if (newHandle) {
+          setFiles((prev) => {
+            const updated = prev.map((f) =>
+              f.id === activeFileId ? { ...f, fileHandle: newHandle, isDirty: false, content: activeCode } : f
+            );
+            saveWorkspaceCache(updated);
+            return updated;
+          });
+          setSaveStatus('saved');
+          toast.success(`Saved ${fileName} to your computer`);
+          return;
+        }
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          console.error('exportFileUniversal failed:', err);
+        }
       }
-    } catch (err: any) {
-      if (err.name !== 'AbortError') {
-        console.error('exportFileUniversal failed:', err);
-      }
+      setSaveStatus('saved');
+      return;
     }
 
-    // 3. In-memory / localStorage workspace cache fallback (Brave / Firefox)
+    // 3. Normal in-memory / localStorage workspace cache save (no popup dialogs)
+    const fileName = currentFile ? currentFile.name : (activeFileId || 'main.cpp');
     setFiles((prev) => {
       const updated = prev.map((f) =>
         f.id === activeFileId ? { ...f, isDirty: false, content: activeCode } : f
@@ -1048,22 +1073,18 @@ export const App: React.FC = () => {
       return updated;
     });
 
-    toast.success(`Saved ${activeFileId || 'file'}`);
+    setSaveStatus('saved');
+    if (!silent) toast.success(`Saved ${fileName}`);
 
     // 4. Cloud backend save attempt (silent synchronization)
     try {
-      const res = await fetch('/api/workspace/files', {
+      await fetch('/api/workspace/files', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: activeFileId, content: activeCode }),
       });
-      if (res.ok) {
-        setSaveStatus('saved');
-      } else {
-        setSaveStatus('saved');
-      }
     } catch {
-      setSaveStatus('saved');
+      // Ignore background sync errors
     }
   };
 
@@ -1392,7 +1413,7 @@ export const App: React.FC = () => {
       setMobileTab('output');
     }
 
-    await handleSaveFile();
+    await handleSaveFile(false, true);
     await handleCompile();
 
     const payloadFiles = files.map((f) => ({

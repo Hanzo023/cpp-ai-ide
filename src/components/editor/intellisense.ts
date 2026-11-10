@@ -28,15 +28,11 @@ export function registerPseudocodeLanguage(monaco: Monaco) {
       { open: '{', close: '}' },
       { open: '[', close: ']' },
       { open: '(', close: ')' },
-      { open: '"', close: '"' },
-      { open: "'", close: "'" },
     ],
     surroundingPairs: [
       { open: '{', close: '}' },
       { open: '[', close: ']' },
       { open: '(', close: ')' },
-      { open: '"', close: '"' },
-      { open: "'", close: "'" },
     ],
   });
 
