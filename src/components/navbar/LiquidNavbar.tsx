@@ -938,14 +938,14 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   };
 
   return (
-    <header className="flex items-center justify-between gap-2 px-3 py-1.5 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border select-none z-30 transition-all min-h-[44px]">
+    <header className="flex items-center justify-between gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 bg-ide-header/90 dark:bg-[#090d16]/85 backdrop-blur-2xl border-b border-ide-border select-none z-30 transition-all min-h-[44px] w-full max-w-full">
       {/* 1. LEFT ZONE: Sidebar Toggle + Brand + Unified Language/Template Bar */}
-      <div className="flex items-center gap-2 shrink-0 z-10">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0 z-10">
         {onToggleFileExplorer && (
           <button
             type="button"
             onClick={onToggleFileExplorer}
-            className={`p-1.5 rounded-md transition-colors flex items-center justify-center shrink-0 ${
+            className={`p-1.5 rounded-md transition-colors hidden md:flex items-center justify-center shrink-0 ${
               showFileExplorer
                 ? 'text-cyan-400 bg-ide-hover'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
@@ -957,7 +957,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </button>
         )}
 
-        <div className="flex items-center gap-1.5 shrink-0 mr-1">
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0 mr-1">
           <Zap size={13} className="text-cyan-400" />
           <span className="font-semibold text-xs tracking-tight text-ide-text hidden sm:inline">
             C++ Studio
@@ -974,11 +974,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                 setTimeout(() => langSearchInputRef.current?.focus(), 50);
               }
             }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
             title="Switch Compiler / Language (Ctrl+Shift+L)"
             aria-label="Language Selector"
           >
-            <span className="font-semibold text-ide-text">{currentLangDef.name}</span>
+            <span className="font-semibold text-ide-text truncate max-w-[65px] sm:max-w-none">{currentLangDef.name}</span>
             <ChevronDown
               size={11}
               className={`transition-transform duration-200 text-ide-muted ${showLanguageMenu ? 'rotate-180' : ''}`}
@@ -1179,9 +1179,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
       </div>
 
       {/* 2. CENTER ZONE: Save Controls & Execution Segmented Control */}
-      <div className="flex items-center gap-1.5 shrink-0 z-10">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 z-10">
         {/* Dedicated Save Dropdown Button */}
-        <div className="relative flex items-center bg-ide-surface border border-ide-border rounded-lg p-0.5" ref={saveMenuRef}>
+        <div className="relative hidden sm:flex items-center bg-ide-surface border border-ide-border rounded-lg p-0.5" ref={saveMenuRef}>
           <button
             type="button"
             onClick={() => {
@@ -1396,15 +1396,15 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
 
         {/* Execution Segmented Control */}
-        <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-1">
+        <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-0.5 sm:gap-1">
         {/* ▶ Run Button */}
         <button
           onClick={onRun}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm"
+          className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm"
           title="Compile and Execute Workspace (Ctrl+Enter)"
         >
-          <Play size={12} className="fill-white" />
+          <Play size={12} className="fill-white shrink-0" />
           <span>{isRunning ? 'Running...' : 'Run'}</span>
           <span className="text-[10px] font-mono text-cyan-200/80 hidden sm:inline ml-0.5">Ctrl+↵</span>
         </button>
@@ -1413,19 +1413,19 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           onClick={onStepDebug}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
           title="Step-by-step Time Travel Variable & Memory Visualizer"
         >
-          <Sparkles size={12} className="text-purple-400" />
+          <Sparkles size={12} className="text-purple-400 shrink-0" />
           <span className="hidden sm:inline">Visualize</span>
         </button>
 
         {/* VM | g++ Segmented Toggle (For C/C++) */}
         {(language === 'cpp' || language === 'c') && (
-          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[11px] font-mono border border-ide-border/60 shrink-0">
+          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0">
             <button
               onClick={() => onToggleEngine('introspective')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
                 engine === 'introspective'
                   ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
                   : 'text-ide-muted hover:text-ide-text'
@@ -1436,7 +1436,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
             </button>
             <button
               onClick={() => onToggleEngine('native')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
                 engine === 'native'
                   ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
                   : 'text-ide-muted hover:text-ide-text'
@@ -1450,30 +1450,28 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
       </div>
 
-      {/* 3. RIGHT ZONE: Network Badge + Search + Share + Theme + Settings + AI Toggle */}
-      <div className="flex items-center gap-1.5 shrink-0 z-10">
+      {/* 3. RIGHT ZONE: Network Badge + Settings + Theme + Share + Search + AI Toggle */}
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 z-10">
         {/* Dynamic Online / Offline Status Badge */}
         <NetworkStatusBadge />
 
-        {/* Command Palette Button (Ctrl+K) */}
-        {onOpenCommandPalette && (
-          <button
-            onClick={onOpenCommandPalette}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
-            title="Search Commands (Ctrl+K)"
-          >
-            <Search size={13} />
-            <span className="text-[10px] font-mono opacity-70 hidden sm:inline">⌘K</span>
-          </button>
-        )}
-
-        {/* Share Compressed Link Button */}
+        {/* Settings with Tiny Status Dot for Tier - Placed right next to status so it NEVER vanishes on mobile */}
         <button
-          onClick={onShareCode}
-          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
-          title="Copy Instant Shareable Code Link"
+          onClick={onOpenSettings}
+          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          title="Vault Settings & Model Config (Ctrl+,)"
+          aria-label="Settings"
         >
-          <Share2 size={15} />
+          <SettingsIcon size={15} />
+          <span
+            className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
+              tier === 'paid'
+                ? 'bg-amber-400'
+                : tier === 'free'
+                ? 'bg-blue-400'
+                : 'bg-emerald-400'
+            }`}
+          />
         </button>
 
         {/* Theme Toggle (Light / Dark) */}
@@ -1491,30 +1489,35 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           )}
         </button>
 
-        {/* Settings with Tiny Status Dot for Tier */}
+        {/* Share Compressed Link Button */}
         <button
-          onClick={onOpenSettings}
-          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
-          title="Vault Settings & Model Config (Ctrl+,)"
+          onClick={onShareCode}
+          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          title="Copy Instant Shareable Code Link"
+          aria-label="Share Code"
         >
-          <SettingsIcon size={15} />
-          <span
-            className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
-              tier === 'paid'
-                ? 'bg-amber-400'
-                : tier === 'free'
-                ? 'bg-blue-400'
-                : 'bg-emerald-400'
-            }`}
-          />
+          <Share2 size={15} />
         </button>
+
+        {/* Command Palette Button (Ctrl+K) */}
+        {onOpenCommandPalette && (
+          <button
+            onClick={onOpenCommandPalette}
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            title="Search Commands (Ctrl+K)"
+            aria-label="Command Palette"
+          >
+            <Search size={13} />
+            <span className="text-[10px] font-mono opacity-70 hidden sm:inline">⌘K</span>
+          </button>
+        )}
 
         {/* AI Assistant Sidebar Toggle Button */}
         {onToggleAgentPanel && (
           <button
             type="button"
             onClick={onToggleAgentPanel}
-            className={`p-1.5 rounded-md transition-colors shrink-0 ${
+            className={`p-1.5 rounded-md transition-colors shrink-0 hidden md:flex ${
               showAgentPanel
                 ? 'text-cyan-400 bg-ide-hover'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
