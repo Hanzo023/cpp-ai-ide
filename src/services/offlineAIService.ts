@@ -127,6 +127,29 @@ export class OfflineAIService {
           });
         }
       }
+
+      // 5. Invalid conversion from 'const char*' to 'char': char g = "A";
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const charAssignMatch = line.match(/\bchar\s+([a-zA-Z0-9_]+)\s*=\s*"([^"]*)";/);
+        if (charAssignMatch) {
+          const varName = charAssignMatch[1];
+          const strVal = charAssignMatch[2];
+          const replacementChar = strVal.length > 0 ? `'${strVal[0]}'` : `'\\0'`;
+          const corrected = line.replace(`"${strVal}"`, replacementChar);
+          reports.push({
+            id: `char_string_assign_${i + 1}`,
+            title: `Type Error: invalid conversion from 'const char*' to 'char'`,
+            severity: 'critical',
+            lineStart: i + 1,
+            lineEnd: i + 1,
+            explanation: `String literals enclosed in double quotes ("...") have type 'const char*'. Variable '${varName}' is declared as a single 'char', which requires single quotes ('...').`,
+            suggestion: `Change "${strVal}" to ${replacementChar}.`,
+            originalCode: line,
+            replacementCode: corrected,
+          });
+        }
+      }
     }
 
     return reports;

@@ -189,6 +189,7 @@ app.post('/api/run', async (req, res) => {
     activeFileName,
     fileName,
     buildMode = 'single',
+    cppStandard = 'gnu++20',
     stdinInput = '',
     engine = 'introspective',
     language = 'cpp',
@@ -272,6 +273,7 @@ app.post('/api/run', async (req, res) => {
     const result = await NativeRunner.compileAndRun(code, stdinInput, files, {
       activeFileName: targetFile,
       buildMode,
+      cppStandard,
     });
     return res.json(result);
   }

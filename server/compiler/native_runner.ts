@@ -8,6 +8,7 @@ import { CompilerDiagnostic, ExecutionResult } from '../../src/types';
 export interface NativeRunnerOptions {
   activeFileName?: string;
   buildMode?: 'single' | 'multi';
+  cppStandard?: string;
 }
 
 interface CacheEntry {
@@ -19,6 +20,8 @@ interface CacheEntry {
 export class NativeRunner {
   private static detectedCompiler: string | null = null;
   private static detectionAttempted: boolean = false;
+  private static supportedStd: string = 'gnu++20';
+  private static stdDetectionAttempted: boolean = false;
   private static pchReady: boolean = false;
   private static pchDir: string = path.join(os.tmpdir(), 'cpp_pch');
   private static cacheDir: string = path.join(os.tmpdir(), 'cpp_cache');
@@ -39,12 +42,56 @@ export class NativeRunner {
       const isAvailable = await this.testCompilerCommand(cmd);
       if (isAvailable) {
         this.detectedCompiler = cmd;
+        await this.detectSupportedStandard(cmd);
         return cmd;
       }
     }
 
     this.detectedCompiler = null;
     return null;
+  }
+
+  /**
+   * Auto-detect highest supported GNU standard at server startup
+   */
+  public static async detectSupportedStandard(compiler: string): Promise<string> {
+    if (this.stdDetectionAttempted) {
+      return this.supportedStd;
+    }
+    this.stdDetectionAttempted = true;
+
+    for (const std of ['gnu++20', 'gnu++17', 'gnu++14']) {
+      const ok = await this.testCompileFlag(compiler, `-std=${std}`);
+      if (ok) {
+        this.supportedStd = std;
+        console.log(`[NativeRunner] Auto-detected highest C++ standard: -std=${std}`);
+        return std;
+      }
+    }
+    this.supportedStd = 'gnu++14';
+    return 'gnu++14';
+  }
+
+  private static testCompileFlag(compiler: string, flag: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      try {
+        const child = spawn(compiler, [flag, '-E', '-x', 'c++', os.devNull || 'NUL'], { windowsHide: true });
+        const timer = setTimeout(() => {
+          try { child.kill(); } catch {}
+          resolve(false);
+        }, 2000);
+        child.on('close', (code) => {
+          clearTimeout(timer);
+          resolve(code === 0);
+        });
+        child.on('error', () => {
+          clearTimeout(timer);
+          resolve(false);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
   }
 
   private static testCompilerCommand(cmd: string): Promise<boolean> {
@@ -116,8 +163,9 @@ export class NativeRunner {
 
       if (needsRecompile) {
         fs.writeFileSync(headerPath, pchContent, 'utf8');
+        const defaultStd = await this.detectSupportedStandard(compiler);
         const pchArgs = [
-          '-std=c++20',
+          `-std=${defaultStd}`,
           '-O0',
           '-pipe',
           '-x',
@@ -405,8 +453,10 @@ export class NativeRunner {
     const exeFile = path.join(tmpDir, isWin ? 'program.exe' : 'program');
     const startTime = Date.now();
 
-    // 3. Fast Optimization Flags: -O0 -pipe instead of -O2
-    const baseFlags = ['-std=c++20', '-O0', '-pipe', '-Wall'];
+    // 3. Fast Optimization Flags: -O0 -pipe instead of -O2, universal GNU++20 standard
+    const defaultStd = await this.detectSupportedStandard(compiler);
+    const chosenStd = options?.cppStandard || defaultStd || 'gnu++20';
+    const baseFlags = [`-std=${chosenStd}`, '-O0', '-pipe', '-Wall'];
 
     // Check PCH availability
     const pchHeader = path.join(this.pchDir, 'std_headers.h');

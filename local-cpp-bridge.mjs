@@ -152,7 +152,8 @@ async function compileAndExecute(options) {
     fileName = 'main.cpp',
     activeFileName = options.fileName || 'main.cpp',
     buildMode = 'single',
-    compilerArgs = ['-O0', '-pipe', '-std=c++20'],
+    cppStandard = options.cppStandard || 'gnu++20',
+    compilerArgs = ['-O0', '-pipe', `-std=${options.cppStandard || 'gnu++20'}`],
     stdin = '',
   } = options;
 

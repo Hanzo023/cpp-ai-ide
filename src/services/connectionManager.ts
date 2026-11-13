@@ -55,6 +55,7 @@ export interface CompileRequest {
   fileName?: string;
   activeFileName?: string;
   buildMode?: 'single' | 'multi';
+  cppStandard?: string;
   dialect?: PseudocodeDialectId;
   compilerArgs?: string[];
   stdin?: string;
@@ -502,7 +503,8 @@ class ConnectionManager {
         fileName: req.fileName || req.activeFileName || 'main.cpp',
         activeFileName: req.activeFileName || req.fileName || 'main.cpp',
         buildMode: req.buildMode || 'single',
-        compilerArgs: req.compilerArgs || ['-O0', '-pipe', '-std=c++20'],
+        cppStandard: req.cppStandard || 'gnu++20',
+        compilerArgs: req.compilerArgs || ['-O0', '-pipe', `-std=${req.cppStandard || 'gnu++20'}`],
         stdin: req.stdin || '',
       }),
       signal: controller.signal,
@@ -549,6 +551,9 @@ class ConnectionManager {
         fileName: req.fileName || req.activeFileName || 'main.cpp',
         activeFileName: req.activeFileName || req.fileName || 'main.cpp',
         buildMode: req.buildMode || 'single',
+        cppStandard: req.cppStandard || 'gnu++20',
+        engine: 'native',
+        stdinInput: req.stdin || '',
       }),
       signal: controller.signal,
     });
@@ -577,6 +582,7 @@ class ConnectionManager {
    * Tier 3 Fallback: Public Wandbox API -> Piston API -> Offline Engine
    */
   private async executeFallbackCompile(req: CompileRequest): Promise<CompileResponse> {
+    const chosenStd = req.cppStandard || 'gnu++20';
     // 1. Immediately extract client-side AST, tokens, and local syntax diagnostics
     const offlineMeta = await OfflineEngine.compile(
       req.code,
@@ -618,8 +624,8 @@ class ConnectionManager {
           compiler: req.language === 'c' ? 'gcc-head-c' : 'gcc-head',
           code: req.code,
           codes: extraFiles,
-          options: 'warning,c++20',
-          'compiler-option-raw': '-O0\n-pipe\n-std=c++20',
+          options: 'warning',
+          'compiler-option-raw': `-O0\n-pipe\n-std=${chosenStd}`,
           stdin: req.stdin || '',
         }),
         signal: wandboxController.signal,
@@ -684,6 +690,7 @@ class ConnectionManager {
           version: '*',
           files: pistonFiles,
           stdin: req.stdin || '',
+          args: ['-O0', '-pipe', `-std=${chosenStd}`],
         }),
         signal: pistonController.signal,
       });

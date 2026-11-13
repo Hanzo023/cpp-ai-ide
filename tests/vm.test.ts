@@ -269,4 +269,110 @@ describe('C++ Virtual Machine', () => {
     expect(snapshot.status).toBe('terminated');
     expect(snapshot.stdout).toBe('A 32 B EQ LT\n');
   });
+
+  it('correctly executes combined Legacy and Modern C++ test suite', () => {
+    const code = `
+      #include <iostream>
+      #include <string>
+      #include <cmath>
+      #include <iomanip>
+      using namespace std;
+
+      int main() {
+          // Legacy C-style & implicit char-to-int
+          char g = 'A';
+          int ascii1 = g;
+          int ascii2 = (int)g;
+
+          // Modern C++11/17 style
+          auto ascii3 = static_cast<int>(g);
+          double r{5.0};
+          constexpr double PI = 3.14159;
+
+          cout << "Char: " << g << endl;
+          cout << "ASCII: " << ascii1 << " " << ascii2 << " " << ascii3 << endl;
+          cout << fixed << setprecision(2) << "Area: " << pow(r, 2) * PI << endl;
+          return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+
+    const vm = new VirtualMachine(ast!);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toBe(
+      'Char: A\nASCII: 65 65 65\nArea: 78.54\n'
+    );
+  });
+
+  it('executes do-while, switch-case, range-for, string methods, and printf correctly', () => {
+    const code = `
+      #include <iostream>
+      #include <string>
+      #include <vector>
+      #include <cstdio>
+      using namespace std;
+
+      int main() {
+          // Do-while
+          int d = 0;
+          do {
+            d++;
+          } while (d < 3);
+
+          // Switch-case with break
+          int swVal = 2;
+          string swRes = "none";
+          switch (swVal) {
+            case 1:
+              swRes = "one";
+              break;
+            case 2:
+              swRes = "two";
+              break;
+            default:
+              swRes = "other";
+              break;
+          }
+
+          // String methods & concatenation
+          string hello = "Hello";
+          string sub = hello.substr(1, 3);
+          int len = hello.length();
+
+          // Range-based for
+          vector<string> words = {"alpha", "beta"};
+          string joined = "";
+          for (const auto& w : words) {
+            joined = joined + w + "-";
+          }
+
+          cout << d << " " << swRes << " " << sub << " " << len << " " << joined << endl;
+          printf("Printf: %d %.2f %s\\n", 42, 3.14159, "OK");
+          return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+
+    const vm = new VirtualMachine(ast!);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toBe(
+      '3 two ell 5 alpha-beta-\nPrintf: 42 3.14 OK\n'
+    );
+  });
 });

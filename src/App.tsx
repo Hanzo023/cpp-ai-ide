@@ -331,6 +331,7 @@ export const App: React.FC = () => {
 
   // Compiler & Runtime
   const [engine, setEngine] = useState<'introspective' | 'native'>('introspective');
+  const [cppStandard, setCppStandard] = useState<string>('gnu++20');
   const [diagnostics, setDiagnostics] = useState<CompilerDiagnostic[]>([]);
   const [tokens, setTokens] = useState<Token[]>([]);
   const [ast, setAst] = useState<ASTNode | null>(null);
@@ -847,6 +848,7 @@ export const App: React.FC = () => {
           fileName: activeFileName,
           activeFileName,
           buildMode,
+          cppStandard,
           dialect,
         });
 
@@ -883,7 +885,7 @@ export const App: React.FC = () => {
         setIsCompiling(false);
       }
     },
-    [activeCode, activeFileId, files, effectiveLanguage, dialect, buildMode]
+    [activeCode, activeFileId, files, effectiveLanguage, dialect, buildMode, cppStandard]
   );
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers & 3-Tier Multi-Backend Doctor
@@ -1509,6 +1511,7 @@ export const App: React.FC = () => {
           fileName: activeFileName,
           activeFileName,
           buildMode,
+          cppStandard,
           dialect,
           stdin: runStdin,
         });
@@ -1544,6 +1547,7 @@ export const App: React.FC = () => {
           files: payloadFiles,
           activeFileName,
           buildMode,
+          cppStandard,
           stdinInput: runStdin,
           engine: runEngine,
           language,
@@ -2403,6 +2407,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         onStepDebug={handleStepDebug}
         engine={engine}
         onToggleEngine={setEngine}
+        cppStandard={cppStandard}
+        onSelectCppStandard={setCppStandard}
         buildMode={buildMode}
         onToggleBuildMode={handleToggleBuildMode}
         fps={fps}

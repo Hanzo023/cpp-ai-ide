@@ -785,6 +785,8 @@ export interface LiquidNavbarProps {
   isAdmin?: boolean;
   buildMode?: 'single' | 'multi';
   onToggleBuildMode?: (mode: 'single' | 'multi') => void;
+  cppStandard?: string;
+  onSelectCppStandard?: (std: string) => void;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -837,8 +839,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onOpenCommandPalette,
   onTriggerGrammarCheck,
   isAdmin = false,
+  cppStandard = 'gnu++20',
+  onSelectCppStandard,
 }) => {
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
+  const [isStdMenuOpen, setIsStdMenuOpen] = useState(false);
   const [langSearch, setLangSearch] = useState('');
   const [selectedLangCategory, setSelectedLangCategory] = useState<string>('all');
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
@@ -1450,6 +1455,51 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
             >
               g++
             </button>
+          </div>
+        )}
+
+        {/* C++ Standard Selector (Universal GNU++20, C++98, C++17, C++20) */}
+        {(language === 'cpp' || language === 'c') && (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsStdMenuOpen(!isStdMenuOpen)}
+              className="flex items-center gap-1 bg-ide-bg hover:bg-ide-hover text-ide-text px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-mono border border-ide-border/60 transition-colors"
+              title="Select C++ Standard (-std= flag)"
+            >
+              <span className="text-cyan-400 font-bold">
+                {cppStandard === 'c++98' ? 'C++98' : cppStandard === 'gnu++17' || cppStandard === 'c++17' ? 'C++17' : cppStandard === 'c++20' ? 'C++20' : 'GNU++20'}
+              </span>
+              <ChevronDown size={10} className="text-ide-muted" />
+            </button>
+            {isStdMenuOpen && (
+              <div
+                className="absolute top-full left-0 mt-1 w-52 bg-ide-surface border border-ide-border rounded-lg shadow-xl z-50 py-1 text-xs"
+                onMouseLeave={() => setIsStdMenuOpen(false)}
+              >
+                {[
+                  { id: 'gnu++20', label: 'Universal (GNU++20 - Default)', desc: 'Modern C++20 with GNU extensions' },
+                  { id: 'c++98', label: 'C++98 (Legacy / School)', desc: 'Classic C++ university curriculum' },
+                  { id: 'gnu++17', label: 'C++17 (Modern Standard)', desc: 'Standard C++17 with extensions' },
+                  { id: 'c++20', label: 'C++20 (Strict Standard)', desc: 'Strict modern ISO C++20' },
+                ].map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      if (onSelectCppStandard) onSelectCppStandard(s.id);
+                      setIsStdMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 hover:bg-ide-hover transition-colors flex flex-col ${
+                      (cppStandard || 'gnu++20') === s.id ? 'bg-cyan-500/10 text-cyan-400 font-semibold' : 'text-ide-text'
+                    }`}
+                  >
+                    <span>{s.label}</span>
+                    <span className="text-[10px] text-ide-muted font-normal">{s.desc}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

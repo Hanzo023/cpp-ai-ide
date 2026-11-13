@@ -22,6 +22,10 @@ import {
   DeleteExprNode,
   IOStreamExprNode,
   CastExprNode,
+  DoWhileStatementNode,
+  SwitchStatementNode,
+  SwitchCaseNode,
+  BreakStatementNode,
 } from './ast';
 import { CompilerDiagnostic, ScopeInfo, SymbolEntry } from '../../src/types';
 
@@ -92,6 +96,19 @@ export class SemanticAnalyzer {
       'max',
       'min',
       'sort',
+      'fixed',
+      'setprecision',
+      'setw',
+      'pow',
+      'sqrt',
+      'abs',
+      'round',
+      'ceil',
+      'floor',
+      'M_PI',
+      'nullptr',
+      'true',
+      'false',
     ];
     for (const name of builtins) {
       this.globalScope.define({
@@ -318,6 +335,19 @@ export class SemanticAnalyzer {
       this.analyzeExpression(node.initializer);
       this.initializedVars.add(node.name);
 
+      // Check for type mismatch: e.g. char g = "A";
+      if (node.dataType.baseType === 'char' && !node.dataType.isPointer && !node.dataType.isArray) {
+        if (node.initializer.type === 'LiteralExpr' && (node.initializer as LiteralExprNode).literalType === 'string') {
+          this.diagnostics.push({
+            severity: 'error',
+            message: `invalid conversion from 'const char*' to 'char'`,
+            line: node.initializer.line || node.line,
+            column: node.initializer.column || node.column,
+            ruleId: 'analyzer/type-mismatch',
+          });
+        }
+      }
+
       // Check for new allocation
       if (node.initializer.type === 'NewExpr') {
         this.allocatedPointers.set(node.name, node.line);
@@ -360,6 +390,25 @@ export class SemanticAnalyzer {
         this.analyzeStatement(whileStmt.body);
         break;
       }
+      case 'DoWhileStatement': {
+        const doWhile = node as DoWhileStatementNode;
+        this.analyzeStatement(doWhile.body);
+        this.analyzeExpression(doWhile.condition);
+        break;
+      }
+      case 'SwitchStatement': {
+        const sw = node as SwitchStatementNode;
+        this.analyzeExpression(sw.discriminant);
+        for (const c of sw.cases) {
+          if (c.test) this.analyzeExpression(c.test);
+          for (const s of c.consequent) {
+            this.analyzeStatement(s);
+          }
+        }
+        break;
+      }
+      case 'BreakStatement':
+        break;
       case 'ForStatement': {
         const forStmt = node as ForStatementNode;
         this.enterScope('ForLoop');
@@ -425,6 +474,19 @@ export class SemanticAnalyzer {
           const id = (assign.target as IdentifierExprNode).name;
           this.initializedVars.add(id);
 
+          const sym = this.currentScope.resolve(id);
+          if (sym && sym.dataType === 'char' && !sym.isPointer && !sym.isArray) {
+            if (assign.value.type === 'LiteralExpr' && (assign.value as LiteralExprNode).literalType === 'string') {
+              this.diagnostics.push({
+                severity: 'error',
+                message: `invalid conversion from 'const char*' to 'char'`,
+                line: assign.value.line || assign.line,
+                column: assign.value.column || assign.column,
+                ruleId: 'analyzer/type-mismatch',
+              });
+            }
+          }
+
           if (assign.value.type === 'NewExpr') {
             this.allocatedPointers.set(id, assign.line);
           }
@@ -465,8 +527,23 @@ export class SemanticAnalyzer {
       }
       case 'CallExpr': {
         const call = node as CallExprNode;
+        const isMemberCall = Boolean(call.calleeExpr && call.calleeExpr.type === 'MemberAccessExpr');
         const fnSym = this.currentScope.resolve(call.callee);
-        if (!fnSym && !['printf', 'scanf', 'malloc', 'free', 'sqrt', 'pow', 'abs'].includes(call.callee)) {
+        const builtins = [
+          'printf',
+          'scanf',
+          'malloc',
+          'free',
+          'sqrt',
+          'pow',
+          'abs',
+          'round',
+          'ceil',
+          'floor',
+          'setprecision',
+          'setw',
+        ];
+        if (!isMemberCall && !fnSym && !builtins.includes(call.callee)) {
           this.diagnostics.push({
             severity: 'warning',
             message: `Call to undeclared function '${call.callee}'`,
