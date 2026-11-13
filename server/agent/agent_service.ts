@@ -197,15 +197,21 @@ export class AgentService {
         },
       });
 
-      const prompt = `Active File: ${fileName} (${activeLanguage.toUpperCase()})
-Code:
+      const lines = (code || '').split('\n');
+      const totalLines = Math.max(1, lines.length);
+      const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+
+      const prompt = `Active File: ${fileName} (Total Lines: ${totalLines})
+Code (with 1-based line numbers):
 \`\`\`${langLower}
-${code.slice(0, 4000)}
+${numberedCode.slice(0, 8000)}
 \`\`\`
 Compiler Diagnostics:
 ${JSON.stringify(diagnostics.slice(0, 10))}
 AST Summary:
-${astSummary.slice(0, 500)}`;
+${astSummary.slice(0, 500)}
+
+STRICT INSTRUCTION: Every reported issue must reference a valid line number strictly between 1 and ${totalLines} from this exact file (${fileName}). NEVER cite line numbers outside this range.`;
 
       // 6-second timeout to prevent stalling
       const generatePromise = generativeModel.generateContent(prompt);
@@ -263,6 +269,10 @@ ${astSummary.slice(0, 500)}`;
     pseudocodeDialect: string = 'universal'
   ): Promise<AIBugReport[]> {
     const langLower = (activeLanguage || 'cpp').toLowerCase();
+    const lines = (code || '').split('\n');
+    const totalLines = Math.max(1, lines.length);
+    const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+
     const attempt = async (targetModel: string): Promise<AIBugReport[]> => {
       const response = await client.messages.create({
         model: targetModel,
@@ -271,7 +281,7 @@ ${astSummary.slice(0, 500)}`;
         messages: [
           {
             role: 'user',
-            content: `Active File: ${fileName} (${activeLanguage.toUpperCase()})\n\`\`\`${langLower}\n${code}\n\`\`\`\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}`,
+            content: `Active File: ${fileName} (Total Lines: ${totalLines})\nCode (with 1-based line numbers):\n\`\`\`${langLower}\n${numberedCode}\n\`\`\`\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}\nSTRICT INSTRUCTION: All reported line numbers must be between 1 and ${totalLines} in ${fileName}.`,
           },
         ],
       });
@@ -306,6 +316,9 @@ ${astSummary.slice(0, 500)}`;
   ): Promise<AIBugReport[]> {
     const baseUrl = customEndpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
     const langLower = (activeLanguage || 'cpp').toLowerCase();
+    const lines = (code || '').split('\n');
+    const totalLines = Math.max(1, lines.length);
+    const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
 
     const attempt = async (targetModel: string) => {
       const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -318,7 +331,7 @@ ${astSummary.slice(0, 500)}`;
           model: targetModel,
           messages: [
             { role: 'system', content: buildSystemPrompt(activeLanguage, fileName, 'doctor', pseudocodeDialect) },
-            { role: 'user', content: `Active File: ${fileName} (${activeLanguage.toUpperCase()})\n\`\`\`${langLower}\n${code}\n\`\`\`\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}` },
+            { role: 'user', content: `Active File: ${fileName} (Total Lines: ${totalLines})\nCode (with 1-based line numbers):\n\`\`\`${langLower}\n${numberedCode}\n\`\`\`\nDiagnostics: ${JSON.stringify(diagnostics)}\nAST: ${astSummary}\nSTRICT INSTRUCTION: All reported line numbers must be between 1 and ${totalLines} in ${fileName}.` },
           ],
           response_format: { type: 'json_object' },
         }),
@@ -393,15 +406,22 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
       });
     }
 
+    const lines = (code || '').split('\n');
+    const totalLines = Math.max(1, lines.length);
+    const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+
     const systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect)}
 
-Active ${langUpper} Code in Editor (${fileName}):
+Active File: ${fileName} (Total Lines: ${totalLines})
+Active ${langUpper} Code in Editor (with 1-based line numbers):
 \`\`\`${langLower}
-${code}
+${numberedCode}
 \`\`\`
 
 Current Compiler Diagnostics:
 ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.column}: ${d.message}`).join('\n') || 'None (Clean)'}
+
+STRICT INSTRUCTION: Every reported issue, diagnostic, explanation, or code patch MUST reference a valid line number strictly between 1 and ${totalLines} from this exact file (${fileName}). NEVER cite line numbers outside this range.
 
 Remote Control Permission: ${remoteAllowed ? 'GRANTED (You may propose remote actions via <code_patch> or JSON blocks)' : 'DENIED'}
 ${
@@ -725,19 +745,27 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
         jsonStr = jsonStr.slice(0, -3);
       }
 
+      const lines = fullCode.split('\n');
+      const maxLines = Math.max(1, lines.length);
       const parsed = JSON.parse(jsonStr.trim());
       if (Array.isArray(parsed.reports)) {
-        return parsed.reports.map((r: any, idx: number) => ({
-          id: r.id || `bug-${Date.now()}-${idx}`,
-          title: r.title || 'Code Anomaly Spotted',
-          severity: r.severity || 'warning',
-          lineStart: r.lineStart || 1,
-          lineEnd: r.lineEnd || r.lineStart || 1,
-          explanation: r.explanation || '',
-          suggestion: r.suggestion || '',
-          originalCode: r.originalCode || '',
-          replacementCode: r.replacementCode || '',
-        }));
+        return parsed.reports.map((r: any, idx: number) => {
+          const rawStart = Number(r.lineStart) || 1;
+          const rawEnd = Number(r.lineEnd) || rawStart;
+          const lineStart = Math.min(Math.max(1, rawStart), maxLines);
+          const lineEnd = Math.min(Math.max(lineStart, rawEnd), maxLines);
+          return {
+            id: r.id || `bug-${Date.now()}-${idx}`,
+            title: r.title || 'Code Anomaly Spotted',
+            severity: r.severity || 'warning',
+            lineStart,
+            lineEnd,
+            explanation: r.explanation || '',
+            suggestion: r.suggestion || '',
+            originalCode: r.originalCode || '',
+            replacementCode: r.replacementCode || '',
+          };
+        });
       }
     } catch (e) {
       // Fall through to heuristic analysis

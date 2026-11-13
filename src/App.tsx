@@ -105,6 +105,7 @@ import {
 import { runHeuristicGrammarCheck } from './utils/grammarChecker';
 import { getStoredTheme, applyTheme, toggleTheme, StudioTheme } from './utils/theme';
 import { parseStreamPayload } from './utils/streamParser';
+import { getLiveEditorContext } from './utils/editorContext';
 
 interface StudioLayoutConfig {
   leftWidth: number;
@@ -769,6 +770,7 @@ export const App: React.FC = () => {
     setActiveStepLine(null);
     setDiagnostics([]); // Immediately clear diagnostics from previous file
     setBugReports([]);
+    setSelectedBugReport(null);
 
     // Auto-detect and switch compiler/language based on extension
     const detected = detectLanguageFromFilename(file.name || file.id);
@@ -890,13 +892,20 @@ export const App: React.FC = () => {
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers & 3-Tier Multi-Backend Doctor
   const handleAnalyze = useCallback(
-    async (codeToAnalyze: string = activeCode, currentDiags: CompilerDiagnostic[] = diagnostics) => {
+    async (codeToAnalyze?: string, currentDiags?: CompilerDiagnostic[]) => {
       setIsAnalyzing(true);
+
+      // Read live Monaco editor buffer directly on click / trigger
+      const live = getLiveEditorContext(monacoEditorRef.current, activeCode, activeFileId || 'main.cpp');
+      const targetCode = typeof codeToAnalyze === 'string' ? codeToAnalyze : live.code;
+      const targetDiags = currentDiags !== undefined ? currentDiags : diagnostics;
+      const targetFileName = activeFileId || live.fileName || 'main.cpp';
+      const targetLineCount = targetCode === live.code ? live.lineCount : Math.max(1, targetCode.split('\n').length);
 
       // Fast Offline Code Doctor Execution if device is offline
       if (!networkManager.getStatus().isOnline) {
         try {
-          const reports = OfflineAIService.analyzeCode(codeToAnalyze, effectiveLanguage, currentDiags);
+          const reports = OfflineAIService.analyzeCode(targetCode, effectiveLanguage, targetDiags);
           setBugReports(reports);
 
           const isRemoteEnabled = (isRemoteControlGranted || isRemoteControlActive) && !isRemoteControlAbortedRef.current;
@@ -913,7 +922,7 @@ export const App: React.FC = () => {
                 if (executeRemoteActionRef.current) {
                   executeRemoteActionRef.current({
                     type: 'edit',
-                    fileName: activeFileId || 'main.cpp',
+                    fileName: targetFileName,
                     startLine: actionable.lineStart,
                     endLine: actionable.lineEnd || actionable.lineStart,
                     replacementCode: actionable.replacementCode,
@@ -938,9 +947,10 @@ export const App: React.FC = () => {
           wsRef.current.send(
             JSON.stringify({
               type: 'watch',
-              code: codeToAnalyze,
+              code: targetCode,
               language: effectiveLanguage,
-              fileName: activeFileId || 'main.cpp',
+              fileName: targetFileName,
+              totalLines: targetLineCount,
               dialect,
               settings: {
                 ...agentSettings,
@@ -954,12 +964,14 @@ export const App: React.FC = () => {
 
         // Route via connectionManager failover dispatcher
         const reports = await connectionManager.analyze(
-          codeToAnalyze,
+          targetCode,
           effectiveLanguage,
-          currentDiags,
+          targetDiags,
           agentSettings,
           apiKey,
-          customEndpoint
+          customEndpoint,
+          targetFileName,
+          targetLineCount
         );
         setBugReports(reports);
 
@@ -978,7 +990,7 @@ export const App: React.FC = () => {
               if (executeRemoteActionRef.current) {
                 executeRemoteActionRef.current({
                   type: 'edit',
-                  fileName: activeFileId || 'main.cpp',
+                  fileName: targetFileName,
                   startLine: actionable.lineStart,
                   endLine: actionable.lineEnd || actionable.lineStart,
                   replacementCode: actionable.replacementCode,
@@ -991,7 +1003,7 @@ export const App: React.FC = () => {
         }
       } catch (err) {
         console.error('Agent analysis failed:', err);
-        const reports = OfflineAIService.analyzeCode(codeToAnalyze, effectiveLanguage, currentDiags);
+        const reports = OfflineAIService.analyzeCode(targetCode, effectiveLanguage, targetDiags);
         setBugReports(reports);
       } finally {
         setIsAnalyzing(false);
@@ -2082,13 +2094,19 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
     setChatMessages((prev) => [...prev, userMsg]);
     setIsChatLoading(true);
 
+    // Read live Monaco editor buffer at the exact moment message is sent
+    const live = getLiveEditorContext(monacoEditorRef.current, activeCode, activeFileId || 'main.cpp');
+    const liveCode = live.code;
+    const currentFileName = activeFileId || live.fileName || 'main.cpp';
+    const currentLineCount = live.lineCount;
+
     try {
       let fullReply = '';
       let toolAction: any = undefined;
 
       if (!networkManager.getStatus().isOnline) {
         // 100% Offline Local Copilot Response
-        fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+        fullReply = await OfflineAIService.chat(content, liveCode, effectiveLanguage, diagnostics);
       } else {
         try {
           const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
@@ -2096,7 +2114,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           const chatRes = await connectionManager.chat(
             {
               messages: [...chatMessages, userMsg],
-              code: activeCode,
+              code: liveCode,
+              totalLines: currentLineCount,
               diagnostics,
               settings: {
                 ...agentSettings,
@@ -2104,7 +2123,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               },
               attachments,
               activeLanguage: effectiveLanguage,
-              fileName: activeFileId || 'main.cpp',
+              fileName: currentFileName,
               pseudocodeDialect: dialect,
               clientSessionId,
               adminToken,
@@ -2120,7 +2139,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           }
         } catch {
           // Graceful fallback to offline copilot when network fails
-          fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+          fullReply = await OfflineAIService.chat(content, liveCode, effectiveLanguage, diagnostics);
         }
       }
       const assistantMsgId = `msg-${Date.now() + 1}`;

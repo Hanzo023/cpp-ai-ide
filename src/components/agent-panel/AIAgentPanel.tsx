@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { playBubblePop } from '../navbar/LiquidNavbar';
 import { parseStreamPayload } from '../../utils/streamParser';
+import { getLiveEditorContext } from '../../utils/editorContext';
 import {
   CompilerDiagnostic,
   AIBugReport,
@@ -157,6 +158,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
   const [inputMessage, setInputMessage] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+
+  // Clear stale code context attachments when active file tab switches
+  useEffect(() => {
+    setAttachments((prev) => prev.filter((a) => !a.name.endsWith('_context.json')));
+  }, [activeFileName]);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -619,19 +625,13 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   // Decoupled Code Sharing for AI Code Context (Bypasses Screen Capture Entirely)
   const handleShareCodeContext = useCallback(() => {
     try {
-      const monaco = (window as any).monaco;
-      const editor = editorInstance || (monaco?.editor?.getEditors?.()[0]);
-      const models = monaco?.editor?.getModels?.() || [];
+      const live = getLiveEditorContext(editorInstance, activeCode, activeFileName || 'main.cpp');
+      const currentCode = live.code;
+      const fileName = live.fileName;
+      const totalLines = live.lineCount;
+      const numberedCode = live.numberedCode;
 
-      // 1. Query Monaco Editor instance directly (or models fallback)
-      let currentCode = activeCode;
-      if (editor && typeof editor.getValue === 'function') {
-        currentCode = editor.getValue();
-      } else if (models.length > 0 && typeof models[0].getValue === 'function') {
-        currentCode = models[0].getValue();
-      }
-
-      const fileName = activeFileName || 'main.cpp';
+      const editor = editorInstance || ((window as any).monaco?.editor?.getEditors?.()[0]);
 
       // 2. Cursor position & text selection
       let cursorPosition: { line: number; column: number } | null = null;
@@ -672,6 +672,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
       const codeContextPayload = {
         type: 'editor_code_context',
         fileName,
+        totalLines,
         language: effectiveLanguage,
         cursorPosition,
         selection: selectionInfo,
@@ -681,6 +682,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
           hasErrors: Boolean(stderr && stderr.length > 0),
         },
         code: currentCode,
+        numberedCode,
       };
 
       const jsonString = JSON.stringify(codeContextPayload, null, 2);
@@ -1090,7 +1092,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
 
     chips.push({
       label: `Check for ${langName} bugs & edge cases`,
-      prompt: `Perform an in-depth code quality and bug audit of ${fileName} in ${langName}. Check for logic flaws, off-by-one errors, and unhandled edge cases.`,
+      prompt: `Perform an in-depth code quality and bug audit of ${fileName} (Total Lines: ${lineCount}) in ${langName}. Check for logic flaws, off-by-one errors, and unhandled edge cases. Strict instruction: All reported issues must reference valid line numbers between 1 and ${lineCount}.`,
     });
 
     // 3. Grammar Checker roast chip

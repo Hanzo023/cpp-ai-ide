@@ -37,14 +37,16 @@ export class OfflineAIService {
           explanation = 'Unclosed string literal.';
         }
 
+        const boundedLine = Math.max(1, Math.min(lines.length, diag.line || 1));
+
         reports.push({
           id: `diag_${diag.line}_${diag.column}_${Date.now()}`,
-          title: `Syntax ${diag.severity.toUpperCase()}: Line ${diag.line}`,
+          title: `Syntax ${diag.severity.toUpperCase()}: Line ${boundedLine}`,
           severity: diag.severity === 'error' ? 'critical' : 'warning',
-          lineStart: diag.line,
-          lineEnd: diag.line,
+          lineStart: boundedLine,
+          lineEnd: boundedLine,
           explanation: `Compiler reported: ${explanation}`,
-          suggestion: `Update line ${diag.line} to resolve syntax conflict.`,
+          suggestion: `Update line ${boundedLine} to resolve syntax conflict.`,
           originalCode: originalLine,
           replacementCode: suggested !== originalLine ? suggested : undefined,
         });

@@ -176,7 +176,7 @@ export const NetworkStatusBadge: React.FC = () => {
                   </div>
                 </div>
               </div>
-              {state.mode !== 'force-local' && isLocalOnline && (
+              {state.mode !== 'force-local' && (
                 <button
                   onClick={() => handleModeChange('force-local')}
                   className="px-2 py-0.5 text-[10px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200"
@@ -203,7 +203,7 @@ export const NetworkStatusBadge: React.FC = () => {
                   </div>
                 </div>
               </div>
-              {state.mode !== 'force-cloud' && isCloudOnline && (
+              {state.mode !== 'force-cloud' && (
                 <button
                   onClick={() => handleModeChange('force-cloud')}
                   className="px-2 py-0.5 text-[10px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200"

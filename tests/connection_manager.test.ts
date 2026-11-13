@@ -152,5 +152,122 @@ describe('ConnectionManager 3-Tier Backend Failover', () => {
     expect(res.tierUsed).toBe('fallback');
     expect(res.stdout).toContain('Emergency Wandbox Output');
     expect(res.fallbackTriggered).toBe(true);
+    // Active tier remains locked to cloud
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+  });
+
+  it('Strict Force Mode Lock: failed probes never change activeTier when locked to force-cloud', async () => {
+    connectionManager.setMode('force-cloud');
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+
+    // Simulate probe failures for all endpoints (both local and cloud down)
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Render latency timeout or 503'));
+
+    await connectionManager.probeAllTiers();
+
+    const state = connectionManager.getState();
+    expect(state.mode).toBe('force-cloud');
+    // Health status updates to offline, but activeTier MUST remain locked to cloud
+    expect(state.tier2Cloud.status).toBe('offline');
+    expect(state.activeTier).toBe('cloud');
+  });
+
+  it('Strict Force Mode Lock: failed probes never change activeTier when locked to force-local', async () => {
+    connectionManager.setMode('force-local');
+    expect(connectionManager.getState().activeTier).toBe('local');
+
+    // Simulate local daemon offline
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Connection refused'));
+
+    await connectionManager.probeAllTiers();
+
+    const state = connectionManager.getState();
+    expect(state.mode).toBe('force-local');
+    expect(state.tier1Local.status).toBe('offline');
+    expect(state.activeTier).toBe('local');
+  });
+
+  it('Debounce Auto Failover: requires 3 consecutive failed health checks before downgrading tier', async () => {
+    connectionManager.setMode('auto');
+
+    // Simulate Tier 2 (cloud) online and Tier 1 offline
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/health') && !urlStr.includes('127.0.0.1')) {
+        return { ok: true, status: 200 } as any;
+      }
+      return { ok: false, status: 500 } as any;
+    });
+
+    // Starting on Tier 1 (local):
+    // 1st failure on Tier 1: debounced, holds on local
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('local');
+
+    // 2nd failure on Tier 1: debounced, still holds on local
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('local');
+
+    // 3rd consecutive failure on Tier 1: now downgrades to Tier 2 (cloud)
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+
+    // Now simulate failed probes on Tier 2 as well
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return { ok: false, status: 502 } as any;
+    });
+
+    // 1st failure on Tier 2: should NOT downgrade yet
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+
+    // 2nd failure on Tier 2: should still NOT downgrade
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+
+    // 3rd consecutive failure on Tier 2: now it MUST downgrade to fallback
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('fallback');
+  });
+
+  it('Anti-Flapping: enforces 15-second cooldown before upgrading back up in auto mode', async () => {
+    connectionManager.setMode('auto');
+
+    // 1. Establish Tier 2 (cloud) as the active tier
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/health') && !urlStr.includes('127.0.0.1')) {
+        return { ok: true, status: 200 } as any;
+      }
+      return { ok: false, status: 500 } as any;
+    });
+
+    // Probes elevate to cloud
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('cloud');
+
+    // 2. Cause 3 consecutive failures on Tier 2 to trigger a downgrade
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return { ok: false, status: 502 } as any;
+    });
+
+    await connectionManager.probeAllTiers();
+    await connectionManager.probeAllTiers();
+    await connectionManager.probeAllTiers();
+    expect(connectionManager.getState().activeTier).toBe('fallback');
+
+    // 3. Now simulate cloud coming back online immediately (within cooldown)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/health') && !urlStr.includes('127.0.0.1')) {
+        return { ok: true, status: 200 } as any;
+      }
+      return { ok: false, status: 500 } as any;
+    });
+
+    // Probe immediately (within cooldown period)
+    await connectionManager.probeAllTiers();
+    // Cooldown holds activeTier at fallback to prevent flapping
+    expect(connectionManager.getState().activeTier).toBe('fallback');
   });
 });

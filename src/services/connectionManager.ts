@@ -83,6 +83,7 @@ export interface ChatRequest {
   settings?: Partial<AgentSettings>;
   activeLanguage?: SupportedLanguageId;
   fileName?: string;
+  totalLines?: number;
   pseudocodeDialect?: PseudocodeDialectId;
   attachments?: any[];
   clientSessionId?: string;
@@ -175,6 +176,7 @@ class ConnectionManager {
     } catch {}
     this.tier1FailureCount = 0;
     this.tier2FailureCount = 0;
+    this.lastDowngradeTime = 0;
     this.resolveActiveTier();
     this.notify();
     this.reconnectWebSocket();
@@ -239,6 +241,7 @@ class ConnectionManager {
       clearTimeout(timeoutId);
 
       if (res.ok) {
+        this.tier1FailureCount = 0;
         this.tier1Local = {
           status: 'online',
           latencyMs: Math.round(performance.now() - start),
@@ -248,6 +251,7 @@ class ConnectionManager {
       }
       throw new Error(`HTTP ${res.status}`);
     } catch (err: any) {
+      this.tier1FailureCount++;
       this.tier1Local = {
         status: 'offline',
         latencyMs: null,
@@ -258,10 +262,12 @@ class ConnectionManager {
   }
 
   /**
-   * Tier 2 (Render Cloud): Probe cloud health endpoint with 3000ms timeout
+   * Tier 2 (Render Cloud): Probe cloud health endpoint with 5000ms timeout
    */
   private async probeTier2(): Promise<void> {
-    if (typeof window === 'undefined' || !navigator.onLine) {
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isBrowserOffline) {
+      this.tier2FailureCount++;
       this.tier2Cloud = {
         status: 'offline',
         latencyMs: null,
@@ -274,9 +280,11 @@ class ConnectionManager {
     const start = performance.now();
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
 
-      const targetUrl = window.location.origin ? `${window.location.origin}/api/health?_t=${Date.now()}` : '/api/health';
+      const targetUrl = (typeof window !== 'undefined' && window.location?.origin)
+        ? `${window.location.origin}/api/health?_t=${Date.now()}`
+        : '/api/health';
       const res = await fetch(targetUrl, {
         method: 'GET',
         cache: 'no-store',
@@ -285,6 +293,7 @@ class ConnectionManager {
       clearTimeout(timeoutId);
 
       if (res.ok) {
+        this.tier2FailureCount = 0;
         this.tier2Cloud = {
           status: 'online',
           latencyMs: Math.round(performance.now() - start),
@@ -300,6 +309,7 @@ class ConnectionManager {
         errorMsg = 'Render Server Sleeping or Starting Up (HTTP 502/503)';
       }
 
+      this.tier2FailureCount++;
       this.tier2Cloud = {
         status: 'offline',
         latencyMs: null,
@@ -307,11 +317,12 @@ class ConnectionManager {
         error: errorMsg,
       };
     } catch (err: any) {
+      this.tier2FailureCount++;
       this.tier2Cloud = {
         status: 'offline',
         latencyMs: null,
         lastChecked: Date.now(),
-        error: err.name === 'AbortError' ? 'Render probe timeout (3s - sleeping or down)' : 'Cloud unreachable',
+        error: err.name === 'AbortError' ? 'Render probe timeout (5s - sleeping or down)' : 'Cloud unreachable',
       };
     }
   }
@@ -329,25 +340,71 @@ class ConnectionManager {
   }
 
   private resolveActiveTier() {
-    const previousTier = this.activeTier;
-
+    // 1. Strict Force Mode Lock: completely bypass automatic failover logic
     if (this.mode === 'force-local') {
       this.activeTier = 'local';
-    } else if (this.mode === 'force-cloud') {
+      return;
+    }
+    if (this.mode === 'force-cloud') {
       this.activeTier = 'cloud';
-    } else if (this.mode === 'force-fallback') {
+      return;
+    }
+    if (this.mode === 'force-fallback') {
       this.activeTier = 'fallback';
-    } else {
-      // Auto Mode: Priority 1 -> Priority 2 -> Priority 3
-      if (this.tier1Local.status === 'online') {
-        this.activeTier = 'local';
-      } else if (this.tier2Cloud.status === 'online') {
-        this.activeTier = 'cloud';
-      } else {
-        this.activeTier = 'fallback';
-        if (previousTier !== 'fallback') {
-          this.lastFailoverReason = this.tier2Cloud.error || 'Render sleeping/exhausted; Local daemon offline';
+      return;
+    }
+
+    // 2. Auto Failover Mode with Debouncing (3 failures) & Cooldown (15s anti-flapping)
+    const now = Date.now();
+    const isTier1Up = this.tier1Local.status === 'online' && this.tier1FailureCount === 0;
+    const isTier2Up = this.tier2Cloud.status === 'online' && this.tier2FailureCount === 0;
+
+    // Check if currently on Tier 1 (local)
+    if (this.activeTier === 'local') {
+      // Downgrade only after 3 consecutive failures
+      if (this.tier1FailureCount >= this.DEBOUNCE_FAILURES) {
+        if (isTier2Up || this.tier2FailureCount < this.DEBOUNCE_FAILURES) {
+          this.activeTier = 'cloud';
+        } else {
+          this.activeTier = 'fallback';
+          this.lastFailoverReason = this.tier2Cloud.error || 'Local daemon and Render cloud offline';
         }
+        this.lastDowngradeTime = now;
+      }
+      return;
+    }
+
+    // Check if currently on Tier 2 (cloud)
+    if (this.activeTier === 'cloud') {
+      // Check for upgrade back to Tier 1 (local)
+      if (isTier1Up) {
+        if (this.lastDowngradeTime === 0 || now - this.lastDowngradeTime >= this.COOLDOWN_MS) {
+          this.activeTier = 'local';
+          return;
+        }
+      }
+
+      // Downgrade to Tier 3 (fallback) only after 3 consecutive failures
+      if (this.tier2FailureCount >= this.DEBOUNCE_FAILURES) {
+        this.activeTier = 'fallback';
+        this.lastFailoverReason = this.tier2Cloud.error || 'Render cloud offline after 3 attempts';
+        this.lastDowngradeTime = now;
+      }
+      return;
+    }
+
+    // Currently on Tier 3 (fallback)
+    if (this.activeTier === 'fallback') {
+      // Check upgrade to Tier 1
+      if (isTier1Up && (this.lastDowngradeTime === 0 || now - this.lastDowngradeTime >= this.COOLDOWN_MS)) {
+        this.activeTier = 'local';
+        return;
+      }
+
+      // Check upgrade to Tier 2
+      if (isTier2Up && (this.lastDowngradeTime === 0 || now - this.lastDowngradeTime >= this.COOLDOWN_MS)) {
+        this.activeTier = 'cloud';
+        return;
       }
     }
   }
@@ -461,10 +518,12 @@ class ConnectionManager {
     if (targetTier === 'local') {
       try {
         const localRes = await this.executeLocalCompile(req);
+        this.tier1FailureCount = 0;
         return { ...localRes, tierUsed: 'local' };
       } catch (err: any) {
         console.warn('[Failover Router] Tier 1 failed, degrading to Tier 2/3:', err.message);
         this.tier1Local.status = 'offline';
+        this.tier1FailureCount++;
         this.resolveActiveTier();
         this.notify();
       }
@@ -474,12 +533,14 @@ class ConnectionManager {
     if (targetTier === 'cloud' || (targetTier === 'local' && this.tier2Cloud.status === 'online')) {
       try {
         const cloudRes = await this.executeCloudCompile(req);
+        this.tier2FailureCount = 0;
         return { ...cloudRes, tierUsed: 'cloud' };
       } catch (err: any) {
         console.warn('[Failover Router] Tier 2 failed (sleeping or free-tier exhausted), failing over to Tier 3:', err.message);
         this.tier2Cloud.status = 'offline';
         this.tier2Cloud.error = err.message;
         this.lastFailoverReason = err.message;
+        this.tier2FailureCount++;
         this.resolveActiveTier();
         this.notify();
       }
@@ -838,14 +899,20 @@ class ConnectionManager {
           parts: [{ text: m.content }],
         }));
 
+        const lines = (req.code || '').split('\n');
+        const totalLines = req.totalLines || Math.max(1, lines.length);
+        const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+
         const systemText = `You are an elite C++ and systems programming AI assistant in C++ AI Studio.
-Active File: ${req.fileName || 'main.cpp'} (${activeLanguage.toUpperCase()})
-Active Code:
+Active File: ${req.fileName || 'main.cpp'} (Total Lines: ${totalLines})
+Active Code (with 1-based line numbers):
 \`\`\`${activeLanguage}
-${req.code}
+${numberedCode}
 \`\`\`
 Compiler Diagnostics:
-${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\n') || 'None (Clean)'}`;
+${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\n') || 'None (Clean)'}
+
+STRICT INSTRUCTION: Every reported issue, diagnostic, explanation, or code patch MUST reference a valid line number strictly between 1 and ${totalLines} from this exact file (${req.fileName || 'main.cpp'}). NEVER cite line numbers outside this range.`;
 
         const geminiRes = await fetch(endpoint, {
           method: 'POST',
@@ -878,6 +945,10 @@ ${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\
     if (provider === 'openai' || customEndpoint) {
       try {
         const baseUrl = (customEndpoint || 'https://api.openai.com/v1').replace(/\/+$/, '');
+        const lines = (req.code || '').split('\n');
+        const totalLines = req.totalLines || Math.max(1, lines.length);
+        const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+
         const openAiRes = await fetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: {
@@ -889,7 +960,7 @@ ${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\
             messages: [
               {
                 role: 'system',
-                content: `You are an introspective C++ compiler AI assistant.\nActive Code:\n\`\`\`${activeLanguage}\n${req.code}\n\`\`\``,
+                content: `You are an introspective C++ compiler AI assistant.\nActive File: ${req.fileName || 'main.cpp'} (Total Lines: ${totalLines})\nActive Code (with 1-based line numbers):\n\`\`\`${activeLanguage}\n${numberedCode}\n\`\`\`\nSTRICT INSTRUCTION: Every reported issue or line reference must be between 1 and ${totalLines} in this exact file.`,
               },
               ...req.messages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
             ],
@@ -934,10 +1005,14 @@ ${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\
     diagnostics: CompilerDiagnostic[] = [],
     settings?: Partial<AgentSettings>,
     decryptedApiKey?: string,
-    customEndpoint?: string
+    customEndpoint?: string,
+    fileName: string = 'main.cpp',
+    totalLines?: number
   ): Promise<AIBugReport[]> {
     const targetTier = this.activeTier;
     const apiKey = decryptedApiKey || settings?.apiKey;
+    const lines = (code || '').split('\n');
+    const calculatedTotalLines = totalLines || Math.max(1, lines.length);
 
     // 1. Try Localhost Direct
     if (targetTier === 'local') {
@@ -947,7 +1022,14 @@ ${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\
         const res = await fetch(`http://127.0.0.1:${this.localPort}/api/agent/analyze`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, diagnostics, settings, activeLanguage }),
+          body: JSON.stringify({
+            code,
+            diagnostics,
+            settings,
+            activeLanguage,
+            fileName,
+            totalLines: calculatedTotalLines,
+          }),
           signal: controller.signal,
         });
         clearTimeout(timeout);
@@ -971,7 +1053,14 @@ ${diagnostics.map((d) => `[${d.severity}] Line ${d.line}: ${d.message}`).join('\
             'x-ai-api-key': apiKey || '',
             'x-ai-endpoint': customEndpoint || '',
           },
-          body: JSON.stringify({ code, diagnostics, settings, activeLanguage }),
+          body: JSON.stringify({
+            code,
+            diagnostics,
+            settings,
+            activeLanguage,
+            fileName,
+            totalLines: calculatedTotalLines,
+          }),
           signal: controller.signal,
         });
         clearTimeout(timeout);

@@ -82,6 +82,7 @@ Look for:
 CRITICAL INSTRUCTIONS:
 - Be concise, direct, and technically precise.
 - When an issue is spotted, always provide a concrete, minimal replacement diff that fixes the problem cleanly in ${langUpper}.
+- STRICT LINE BOUNDS: Every reported issue must reference valid 1-based line numbers (lineStart, lineEnd) matching the numbered lines of the active file. NEVER hallucinate line numbers beyond the total lines of the file!
 - Format your response strictly as JSON with this schema:
 {
   "reports": [
@@ -183,6 +184,7 @@ Explain what caused the issue and the solution clearly. Keep all markdown clean 
 Rules for <code_patch>:
 - If no code changes are required (e.g. conversational questions or conceptual explanations), OMIT the <code_patch> section entirely.
 - When proposing a code fix, ALWAYS provide the valid JSON object inside <code_patch>...</code_patch> with fileName, startLine, endLine, and replacementCode. Alternatively, you may wrap the replacement in a standard \`\`\`${langLower} code block inside <code_patch>.
+- STRICT LINE BOUNDS: startLine and endLine MUST be valid 1-based line numbers within the active file's total lines. NEVER hallucinate line numbers outside the active file's range!
 - NEVER leak raw JSON keys or unformatted patch payloads outside of <code_patch>. Keep <explanation> 100% human-readable markdown.
 
 Guidelines:
