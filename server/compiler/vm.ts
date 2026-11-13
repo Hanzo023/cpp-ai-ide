@@ -16,6 +16,7 @@ import {
   IdentifierExprNode,
   CallExprNode,
   IndexAccessExprNode,
+  MemberAccessExprNode,
   NewExprNode,
   DeleteExprNode,
   IOStreamExprNode,
@@ -208,10 +209,24 @@ export class VirtualMachine {
             val = this.coerceType(val, v.dataType.baseType);
           }
         }
+        let deducedType = v.dataType.baseType;
+        if (deducedType === 'auto') {
+          if (typeof val === 'number') {
+            deducedType = Number.isInteger(val) ? 'int' : 'double';
+          } else if (typeof val === 'boolean') {
+            deducedType = 'bool';
+          } else if (typeof val === 'string') {
+            deducedType = val.length === 1 ? 'char' : 'std::string';
+          } else if (Array.isArray(val)) {
+            deducedType = 'std::vector';
+          } else {
+            deducedType = 'int';
+          }
+        }
         const addr = this.allocStackAddress();
         this.globalVars.set(v.name, {
           name: v.name,
-          type: `${v.dataType.baseType}${isPtr ? '*' : ''}`,
+          type: `${deducedType}${isPtr ? '*' : ''}`,
           value: val,
           address: addr,
           isPointer: isPtr,
@@ -377,22 +392,133 @@ export class VirtualMachine {
         const whileStmt = stmt as WhileStatementNode;
         while (Boolean(this.evaluateExpression(whileStmt.condition))) {
           this.checkStepLimit();
-          yield* this.executeStatementGen(whileStmt.body);
+          try {
+            yield* this.executeStatementGen(whileStmt.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
         }
+        break;
+      }
+
+      case 'DoWhileStatement': {
+        const doWhile = stmt as DoWhileStatementNode;
+        do {
+          this.checkStepLimit();
+          try {
+            yield* this.executeStatementGen(doWhile.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
+        } while (Boolean(this.evaluateExpression(doWhile.condition)));
         break;
       }
 
       case 'ForStatement': {
         const forStmt = stmt as ForStatementNode;
+        if (forStmt.isRangeFor && forStmt.init && forStmt.condition) {
+          const varDecl = forStmt.init as VarDeclNode;
+          const collection = this.evaluateExpression(forStmt.condition);
+          let items: any[] = [];
+          if (Array.isArray(collection)) {
+            items = collection;
+          } else if (typeof collection === 'string') {
+            items = collection.split('');
+          }
+
+          for (let i = 0; i < items.length; i++) {
+            this.checkStepLimit();
+            const loopVal = items[i];
+            const frame = this.currentFrame();
+            const varVal: VariableValue = {
+              name: varDecl.name,
+              type:
+                varDecl.dataType.baseType === 'auto'
+                  ? typeof loopVal === 'string'
+                    ? loopVal.length === 1
+                      ? 'char'
+                      : 'string'
+                    : 'int'
+                  : varDecl.dataType.baseType,
+              value: loopVal,
+              address: this.allocStackAddress(),
+              isPointer: varDecl.dataType.isPointer,
+              pointsTo: null,
+            };
+            if (frame) {
+              frame.environment.set(varDecl.name, varVal);
+            } else {
+              this.globalVars.set(varDecl.name, varVal);
+            }
+            try {
+              yield* this.executeStatementGen(forStmt.body);
+            } catch (err: any) {
+              if (err && err.__isBreak) break;
+              throw err;
+            }
+            if (varDecl.dataType.isReference && Array.isArray(collection)) {
+              collection[i] = varVal.value;
+            }
+          }
+          break;
+        }
+
         if (forStmt.init) yield* this.executeStatementGen(forStmt.init);
         while (!forStmt.condition || Boolean(this.evaluateExpression(forStmt.condition))) {
           this.checkStepLimit();
-          yield* this.executeStatementGen(forStmt.body);
+          try {
+            yield* this.executeStatementGen(forStmt.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
           if (forStmt.update) {
             this.evaluateExpression(forStmt.update);
           }
         }
         break;
+      }
+
+      case 'SwitchStatement': {
+        const sw = stmt as SwitchStatementNode;
+        const discVal = this.evaluateExpression(sw.discriminant);
+        let matched = false;
+        let defaultCase: SwitchCaseNode | undefined;
+
+        try {
+          for (const c of sw.cases) {
+            if (c.test) {
+              const testVal = this.evaluateExpression(c.test);
+              if (!matched && testVal === discVal) {
+                matched = true;
+              }
+            } else {
+              defaultCase = c;
+            }
+
+            if (matched) {
+              for (const s of c.consequent) {
+                yield* this.executeStatementGen(s);
+              }
+            }
+          }
+
+          if (!matched && defaultCase) {
+            for (const s of defaultCase.consequent) {
+              yield* this.executeStatementGen(s);
+            }
+          }
+        } catch (err: any) {
+          if (err && err.__isBreak) break;
+          throw err;
+        }
+        break;
+      }
+
+      case 'BreakStatement': {
+        throw { __isBreak: true };
       }
 
       case 'ReturnStatement': {
@@ -418,7 +544,7 @@ export class VirtualMachine {
           if (io.stream === 'cout') {
             for (const arg of io.args) {
               const val = this.evaluateExpression(arg);
-              this.stdout += String(val);
+              this.stdout += this.formatOutputValue(val);
             }
             this.recordStep(expr.line, `Printed to stdout: "${this.stdout.slice(-40)}"`);
           } else if (io.stream === 'cin') {
