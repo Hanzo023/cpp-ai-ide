@@ -471,6 +471,7 @@ export class Parser {
             } as VarDeclNode,
             condition: rangeExpr,
             body,
+            isRangeFor: true,
           };
         }
 
@@ -922,11 +923,18 @@ export class Parser {
           } while (this.match(TokenType.COMMA));
         }
         this.consume(TokenType.RPAREN, "Expected ')' after function arguments");
+        const calleeName =
+          expr.type === 'IdentifierExpr'
+            ? (expr as IdentifierExprNode).name
+            : expr.type === 'MemberAccessExpr'
+            ? (expr as MemberAccessExprNode).member
+            : 'unknown';
         expr = {
           type: 'CallExpr',
           line: lparen.line,
           column: lparen.column,
-          callee: (expr as IdentifierExprNode).name || 'unknown',
+          callee: calleeName,
+          calleeExpr: expr,
           arguments: args,
         } as CallExprNode;
         continue;
