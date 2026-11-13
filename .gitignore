@@ -18,3 +18,7 @@ token.json
 *.exe
 local_out*
 a_out*
+__pycache__/
+*.pyc
+bug_report.md
+.venv/
