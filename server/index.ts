@@ -186,6 +186,9 @@ app.post('/api/run', async (req, res) => {
   const {
     code,
     files = [],
+    activeFileName,
+    fileName,
+    buildMode = 'single',
     stdinInput = '',
     engine = 'introspective',
     language = 'cpp',
@@ -265,12 +268,17 @@ app.post('/api/run', async (req, res) => {
 
   // 3. C/C++ Multi-File Native Compiler (GCC/Clang)
   if (engine === 'native') {
-    const result = await NativeRunner.compileAndRun(code, stdinInput, files);
+    const targetFile = activeFileName || fileName || 'main.cpp';
+    const result = await NativeRunner.compileAndRun(code, stdinInput, files, {
+      activeFileName: targetFile,
+      buildMode,
+    });
     return res.json(result);
   }
 
   // 4. Introspective Built-in Engine & VM execution with Multi-File Linking
-  const combinedCode = MultiFilePreprocessor.preprocess(code, files, 'main.cpp');
+  const targetEntry = activeFileName || fileName || 'main.cpp';
+  const combinedCode = MultiFilePreprocessor.preprocess(code, files, targetEntry);
   const lexer = new Lexer(combinedCode);
   const { tokens, diagnostics: lexerDiags } = lexer.tokenize();
 
@@ -828,4 +836,8 @@ app.get('*', (req, res) => {
 
 server.listen(port, host, () => {
   console.log(`[C++ AI Studio Backend] Server listening on http://${host}:${port}`);
+  // Asynchronously generate standard precompiled headers (.gch) for sub-second compilation
+  NativeRunner.initPrecompiledHeaders().catch((err: any) => {
+    console.warn('[NativeRunner] PCH background initialization notice:', err?.message || err);
+  });
 });

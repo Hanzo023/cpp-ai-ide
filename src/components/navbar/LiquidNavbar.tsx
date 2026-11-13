@@ -10,6 +10,7 @@ import {
   Maximize2,
   Minimize2,
   FileCode,
+  FolderGit2,
   FolderTree,
   ChevronRight,
   ChevronDown,
@@ -782,6 +783,8 @@ export interface LiquidNavbarProps {
   onOpenCommandPalette?: () => void;
   onTriggerGrammarCheck?: () => void;
   isAdmin?: boolean;
+  buildMode?: 'single' | 'multi';
+  onToggleBuildMode?: (mode: 'single' | 'multi') => void;
 }
 
 export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
@@ -794,6 +797,8 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   onStepDebug,
   engine,
   onToggleEngine,
+  buildMode = 'single',
+  onToggleBuildMode,
   fps,
   wsStatus,
   isLiveVoiceActive,
@@ -1444,6 +1449,38 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
               title="Native g++ Compiler Pipeline (Full C++20 standard)"
             >
               g++
+            </button>
+          </div>
+        )}
+
+        {/* Single File (Active Tab) vs Multi-File Project Scope Toggle */}
+        {(language === 'cpp' || language === 'c') && onToggleBuildMode && (
+          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0" role="group" aria-label="C++ Build Scope">
+            <button
+              type="button"
+              onClick={() => onToggleBuildMode('single')}
+              className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                buildMode === 'single'
+                  ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+              title={`Single File (Active Tab: ${activeFileId || 'main.cpp'}): Compile only the file currently open in editor`}
+            >
+              <FileCode size={11} className="shrink-0" />
+              <span className="hidden md:inline">Single</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleBuildMode('multi')}
+              className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                buildMode === 'multi'
+                  ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
+                  : 'text-ide-muted hover:text-ide-text'
+              }`}
+              title="Multi-File Project: Link all workspace C++ files together"
+            >
+              <FolderGit2 size={11} className="shrink-0" />
+              <span className="hidden md:inline">Multi</span>
             </button>
           </div>
         )}

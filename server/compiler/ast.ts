@@ -7,6 +7,7 @@ export interface TypeInfo {
   pointerDepth: number;
   isReference: boolean;
   isConst: boolean;
+  isConstexpr?: boolean;
   isArray: boolean;
   arraySize?: number;
 }
@@ -60,12 +61,35 @@ export interface WhileStatementNode extends ASTNode {
   body: ASTNode;
 }
 
+export interface DoWhileStatementNode extends ASTNode {
+  type: 'DoWhileStatement';
+  body: ASTNode;
+  condition: ASTNode;
+}
+
+export interface SwitchCaseNode extends ASTNode {
+  type: 'SwitchCase';
+  test?: ASTNode; // undefined for default
+  consequent: ASTNode[];
+}
+
+export interface SwitchStatementNode extends ASTNode {
+  type: 'SwitchStatement';
+  discriminant: ASTNode;
+  cases: SwitchCaseNode[];
+}
+
+export interface BreakStatementNode extends ASTNode {
+  type: 'BreakStatement';
+}
+
 export interface ForStatementNode extends ASTNode {
   type: 'ForStatement';
   init?: ASTNode;
   condition?: ASTNode;
   update?: ASTNode;
   body: ASTNode;
+  isRangeFor?: boolean;
 }
 
 export interface ReturnStatementNode extends ASTNode {
@@ -120,6 +144,7 @@ export interface IdentifierExprNode extends ASTNode {
 export interface CallExprNode extends ASTNode {
   type: 'CallExpr';
   callee: string;
+  calleeExpr?: ASTNode;
   arguments: ASTNode[];
 }
 

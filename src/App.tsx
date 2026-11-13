@@ -285,6 +285,23 @@ export const App: React.FC = () => {
   const [autoOutput, setAutoOutput] = useState<boolean>(true);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
 
+  // C++ Build Scope: 'single' (active file only) vs 'multi' (all workspace files)
+  const [buildMode, setBuildMode] = useState<'single' | 'multi'>(() => {
+    try {
+      const saved = localStorage.getItem('cpp_ide_build_mode');
+      return saved === 'multi' || saved === 'single' ? saved : 'single';
+    } catch {
+      return 'single';
+    }
+  });
+
+  const handleToggleBuildMode = useCallback((mode: 'single' | 'multi') => {
+    setBuildMode(mode);
+    try {
+      localStorage.setItem('cpp_ide_build_mode', mode);
+    } catch {}
+  }, []);
+
   // Grammar Checker 💀 State & Polyglot Agent Tab Sync
   const [grammarResult, setGrammarResult] = useState<GrammarCheckResult | null>(null);
   const [isGrammarChecking, setIsGrammarChecking] = useState<boolean>(false);
@@ -819,12 +836,17 @@ export const App: React.FC = () => {
         content: f.id === activeFileId ? codeToCompile : f.content,
       }));
 
+      const currentFile = files.find((f) => f.id === activeFileId);
+      const activeFileName = currentFile?.name || activeFileId || 'main.cpp';
+
       try {
         const compileRes = await connectionManager.compile({
           code: codeToCompile,
           files: payloadFiles,
           language: effectiveLanguage,
-          fileName: activeFileId || 'main.cpp',
+          fileName: activeFileName,
+          activeFileName,
+          buildMode,
           dialect,
         });
 
@@ -861,7 +883,7 @@ export const App: React.FC = () => {
         setIsCompiling(false);
       }
     },
-    [activeCode, activeFileId, files, effectiveLanguage, dialect]
+    [activeCode, activeFileId, files, effectiveLanguage, dialect, buildMode]
   );
 
   // AI Anomaly Analysis with Encrypted Vault Key Headers & 3-Tier Multi-Backend Doctor
@@ -1473,6 +1495,9 @@ export const App: React.FC = () => {
       }
     }
 
+    const currentFile = files.find((f) => f.id === activeFileId);
+    const activeFileName = currentFile?.name || activeFileId || 'main.cpp';
+
     // 2. If Localhost Daemon (Tier 1) is active and user wants native compilation, run via local daemon
     const activeTier = connectionManager.getState().activeTier;
     if (activeTier === 'local' && runEngine === 'native') {
@@ -1481,7 +1506,9 @@ export const App: React.FC = () => {
           code: activeCode,
           files: payloadFiles,
           language: (effectiveLanguage || language) as SupportedLanguageId,
-          fileName: activeFileId || 'main.cpp',
+          fileName: activeFileName,
+          activeFileName,
+          buildMode,
           dialect,
           stdin: runStdin,
         });
@@ -1515,6 +1542,8 @@ export const App: React.FC = () => {
         body: JSON.stringify({
           code: activeCode,
           files: payloadFiles,
+          activeFileName,
+          buildMode,
           stdinInput: runStdin,
           engine: runEngine,
           language,
@@ -2374,6 +2403,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         onStepDebug={handleStepDebug}
         engine={engine}
         onToggleEngine={setEngine}
+        buildMode={buildMode}
+        onToggleBuildMode={handleToggleBuildMode}
         fps={fps}
         wsStatus={wsStatus}
         isLiveVoiceActive={isLiveVoiceActive}
@@ -3371,6 +3402,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         onClose={() => setIsSettingsOpen(false)}
         settings={agentSettings}
         isAdmin={hasServerAdminAccess}
+        buildMode={buildMode}
+        onToggleBuildMode={handleToggleBuildMode}
         onSaveSettings={(newSettings) => {
           const sanitizedSettings = {
             ...newSettings,

@@ -25,6 +25,8 @@ import {
   Palette,
   FastForward,
   ExternalLink,
+  FileCode,
+  FolderGit2,
 } from 'lucide-react';
 import { AgentSettings, LLMProvider, UserAITier } from '../../types';
 import {
@@ -44,6 +46,8 @@ interface SettingsModalProps {
   settings: AgentSettings;
   onSaveSettings: (newSettings: AgentSettings) => void;
   isAdmin?: boolean;
+  buildMode?: 'single' | 'multi';
+  onToggleBuildMode?: (mode: 'single' | 'multi') => void;
 }
 
 export interface ModelOption {
@@ -188,6 +192,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onSaveSettings,
   isAdmin = false,
+  buildMode = 'single',
+  onToggleBuildMode,
 }) => {
   const [provider, setProvider] = useState<LLMProvider>(settings.provider || 'gemini');
   const [model, setModel] = useState<string>(settings.model || 'gemini-3.5-flash-lite');
@@ -596,6 +602,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                   <div className="w-11 h-6 bg-ide-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
                 </label>
+              </div>
+
+              {/* C++ Compilation Scope: Single File vs Multi-File */}
+              <div className="p-4 rounded-2xl bg-ide-surface/50 border border-ide-border space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                    <FileCode size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-ide-text flex items-center gap-2">
+                      C++ Build &amp; Compilation Scope
+                      <span className="text-[10px] font-mono px-2 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                        g++ / VM
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-ide-muted mt-0.5">
+                      Choose whether clicking Run compiles only the active tab or links all workspace source files
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onToggleBuildMode?.('single')}
+                    className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                      (buildMode || 'single') === 'single'
+                        ? 'bg-cyan-500/10 border-cyan-500/40 text-white shadow-xs'
+                        : 'bg-white/[0.02] border-ide-border text-ide-muted hover:text-ide-text hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-cyan-400 flex items-center gap-1.5">
+                        <FileCode size={14} />
+                        Single File (Active Tab)
+                      </span>
+                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
+                        Default
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-ide-muted leading-relaxed">
+                      Compiles only the file currently open. Prevents <code>multiple definition of &apos;main&apos;</code> collisions when working on separate exercises (1.cpp, 2.cpp, 6.cpp).
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleBuildMode?.('multi')}
+                    className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                      buildMode === 'multi'
+                        ? 'bg-purple-500/10 border-purple-500/40 text-white shadow-xs'
+                        : 'bg-white/[0.02] border-ide-border text-ide-muted hover:text-ide-text hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-purple-400 flex items-center gap-1.5">
+                        <FolderGit2 size={14} />
+                        Multi-File Project
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-ide-muted leading-relaxed">
+                      Compiles and links all <code>.cpp</code> files in the workspace into a single unified binary. Best for projects with shared header and implementation files.
+                    </p>
+                  </button>
+                </div>
               </div>
             </div>
           )}

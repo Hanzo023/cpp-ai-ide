@@ -8,6 +8,7 @@ import {
   Maximize2,
   Minimize2,
   FileCode,
+  FolderGit2,
   ChevronRight,
   ChevronDown,
   CheckCircle,
@@ -242,6 +243,8 @@ interface CommandNavbarProps {
   zenMode: boolean;
   onToggleZenMode: () => void;
   isAdmin?: boolean;
+  buildMode?: 'single' | 'multi';
+  onToggleBuildMode?: (mode: 'single' | 'multi') => void;
 }
 
 export const CommandNavbar: React.FC<CommandNavbarProps> = ({
@@ -254,6 +257,8 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
   onStepDebug,
   engine,
   onToggleEngine,
+  buildMode = 'single',
+  onToggleBuildMode,
   fps,
   wsStatus,
   isLiveVoiceActive,
@@ -470,6 +475,38 @@ export const CommandNavbar: React.FC<CommandNavbarProps> = ({
             g++
           </button>
         </div>
+
+        {/* Single File (Active Tab) vs Multi-File Project Scope Toggle */}
+        {onToggleBuildMode && (
+          <div className="flex items-center p-0.5 rounded-xl bg-black/50 border border-white/[0.08] text-[11px]" role="group" aria-label="C++ Build Scope">
+            <button
+              type="button"
+              onClick={() => onToggleBuildMode('single')}
+              className={`flex items-center gap-1 px-2 py-0.8 rounded-lg font-medium transition ${
+                buildMode === 'single'
+                  ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-400/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title={`Single File (Active Tab: ${activeFileId || 'main.cpp'}): Compile only the currently viewed file`}
+            >
+              <FileCode size={11} className="shrink-0" />
+              <span className="hidden md:inline">Single</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleBuildMode('multi')}
+              className={`flex items-center gap-1 px-2 py-0.8 rounded-lg font-medium transition ${
+                buildMode === 'multi'
+                  ? 'bg-purple-600/30 text-purple-200 border border-purple-400/40 shadow-sm'
+                  : 'text-[#94a3b8] hover:text-white'
+              }`}
+              title="Multi-File Project: Link all workspace C++ files together"
+            >
+              <FolderGit2 size={11} className="shrink-0" />
+              <span className="hidden md:inline">Multi</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 3. RIGHT ZONE: Consolidated Telemetry Popover + Share + Download + Settings */}

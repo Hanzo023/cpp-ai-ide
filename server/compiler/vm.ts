@@ -20,6 +20,10 @@ import {
   DeleteExprNode,
   IOStreamExprNode,
   CastExprNode,
+  DoWhileStatementNode,
+  SwitchStatementNode,
+  SwitchCaseNode,
+  BreakStatementNode,
 } from './ast';
 import {
   MemorySnapshot,
@@ -88,6 +92,11 @@ export class VirtualMachine {
   // Interactive generator
   private executionGenerator: Generator<any, void, any> | null = null;
 
+  // Stream formatting manipulators (fixed, setprecision, setw)
+  private isFixedMode: boolean = false;
+  private streamPrecision: number = -1;
+  private streamWidth: number = 0;
+
   constructor(ast: ProgramNode, stdinInput: string = '') {
     this.ast = ast;
     if (stdinInput && stdinInput.trim()) {
@@ -142,6 +151,43 @@ export class VirtualMachine {
     }
 
     return val;
+  }
+
+  public formatOutputValue(val: any): string {
+    if (val === null || val === undefined) return '';
+
+    // Handle manipulators
+    if (typeof val === 'object' && val.__isManipulator) {
+      if (val.type === 'fixed') this.isFixedMode = true;
+      if (val.type === 'setprecision') this.streamPrecision = Number(val.value);
+      if (val.type === 'setw') this.streamWidth = Number(val.value);
+      return '';
+    }
+
+    if (val === 'fixed') {
+      this.isFixedMode = true;
+      return '';
+    }
+
+    let outStr = '';
+    if (typeof val === 'number') {
+      if (this.isFixedMode && this.streamPrecision >= 0) {
+        outStr = val.toFixed(this.streamPrecision);
+      } else if (this.streamPrecision >= 0 && !Number.isInteger(val)) {
+        outStr = val.toFixed(this.streamPrecision);
+      } else {
+        outStr = String(val);
+      }
+    } else {
+      outStr = String(val);
+    }
+
+    if (this.streamWidth > 0) {
+      outStr = outStr.padStart(this.streamWidth, ' ');
+      this.streamWidth = 0;
+    }
+
+    return outStr;
   }
 
   private init() {

@@ -53,6 +53,8 @@ export interface CompileRequest {
   files?: { name: string; content: string }[];
   language?: SupportedLanguageId;
   fileName?: string;
+  activeFileName?: string;
+  buildMode?: 'single' | 'multi';
   dialect?: PseudocodeDialectId;
   compilerArgs?: string[];
   stdin?: string;
@@ -109,10 +111,18 @@ class ConnectionManager {
   private activeWs: WebSocket | null = null;
   private wsMessageHandlers: Set<(data: any) => void> = new Set();
 
+  // Failover debouncing & anti-flapping state
+  private tier1FailureCount: number = 0;
+  private tier2FailureCount: number = 0;
+  private lastDowngradeTime: number = 0;
+  private readonly DEBOUNCE_FAILURES = 3;
+  private readonly COOLDOWN_MS = 15000;
+
   constructor() {
     if (typeof window !== 'undefined') {
       try {
-        const savedMode = localStorage.getItem('cpp_studio_connection_mode') as ConnectionMode;
+        const savedMode = (localStorage.getItem('cpp_studio_connection_mode') ||
+          localStorage.getItem('cpp_studio_failover_mode')) as ConnectionMode;
         if (savedMode && ['auto', 'force-local', 'force-cloud', 'force-fallback'].includes(savedMode)) {
           this.mode = savedMode;
         }
@@ -121,6 +131,9 @@ class ConnectionManager {
           this.localPort = savedPort;
         }
       } catch {}
+
+      // Synchronously resolve initial activeTier based on restored mode (prevents initial 'fallback' flash)
+      this.resolveActiveTier();
 
       // Initial fast probe
       this.probeAllTiers();
@@ -135,6 +148,8 @@ class ConnectionManager {
         this.tier2Cloud.status = 'offline';
         this.resolveActiveTier();
       });
+    } else {
+      this.resolveActiveTier();
     }
   }
 
@@ -155,7 +170,10 @@ class ConnectionManager {
     this.mode = newMode;
     try {
       localStorage.setItem('cpp_studio_connection_mode', newMode);
+      localStorage.setItem('cpp_studio_failover_mode', newMode);
     } catch {}
+    this.tier1FailureCount = 0;
+    this.tier2FailureCount = 0;
     this.resolveActiveTier();
     this.notify();
     this.reconnectWebSocket();
@@ -481,8 +499,10 @@ class ConnectionManager {
         code: req.code,
         files: req.files,
         language: req.language || 'cpp',
-        fileName: req.fileName || 'main.cpp',
-        compilerArgs: req.compilerArgs || ['-O2', '-std=c++20'],
+        fileName: req.fileName || req.activeFileName || 'main.cpp',
+        activeFileName: req.activeFileName || req.fileName || 'main.cpp',
+        buildMode: req.buildMode || 'single',
+        compilerArgs: req.compilerArgs || ['-O0', '-pipe', '-std=c++20'],
         stdin: req.stdin || '',
       }),
       signal: controller.signal,
@@ -526,7 +546,9 @@ class ConnectionManager {
         code: req.code,
         files: req.files,
         language: req.language || 'cpp',
-        fileName: req.fileName || 'main.cpp',
+        fileName: req.fileName || req.activeFileName || 'main.cpp',
+        activeFileName: req.activeFileName || req.fileName || 'main.cpp',
+        buildMode: req.buildMode || 'single',
       }),
       signal: controller.signal,
     });
@@ -597,7 +619,7 @@ class ConnectionManager {
           code: req.code,
           codes: extraFiles,
           options: 'warning,c++20',
-          'compiler-option-raw': '-O2\n-std=c++20',
+          'compiler-option-raw': '-O0\n-pipe\n-std=c++20',
           stdin: req.stdin || '',
         }),
         signal: wandboxController.signal,

@@ -52,6 +52,15 @@ interface TerminalConsoleProps {
   language?: SupportedLanguageId | string;
 }
 
+// Helper to sanitize compiler stderr (strip Node "Command failed:" and temporary build directories)
+const formatStderr = (stderr: string): string => {
+  if (!stderr) return '';
+  return stderr
+    .replace(/^Command failed:.*?(?:\r?\n)/gm, '')
+    .replace(/(?:[a-zA-Z]:)?[\/\\](?:[^\s:\/\\]+[\/\\])*cpp_ide_[^\s:\/\\]+[\/\\]/g, '')
+    .trim();
+};
+
 export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   executionResult,
   diagnostics,
@@ -138,7 +147,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   }, []);
 
   const handleCopyOutput = () => {
-    const text = [executionResult?.stdout, executionResult?.stderr].filter(Boolean).join('\n');
+    const text = [executionResult?.stdout, formatStderr(executionResult?.stderr || '')].filter(Boolean).join('\n');
     if (text) {
       navigator.clipboard.writeText(text);
       setIsCopied(true);
@@ -575,7 +584,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
           {executionResult?.stderr && (
             <div className="bg-red-950/25 border border-red-500/30 rounded-xl p-3 my-2 space-y-2.5 shadow-lg shadow-red-950/30">
               <div className="whitespace-pre-wrap text-red-400 text-xs font-mono">
-                {executionResult.stderr}
+                {formatStderr(executionResult.stderr)}
               </div>
 
               {onExplainWithAI && (
@@ -584,7 +593,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
                     Encountered runtime or compilation failure
                   </span>
                   <button
-                    onClick={() => onExplainWithAI(executionResult.stderr)}
+                    onClick={() => onExplainWithAI(formatStderr(executionResult.stderr))}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 font-medium text-xs transition shadow-sm active:scale-95"
                   >
                     <Sparkles size={13} className="text-cyan-400 dark:text-cyan-600" />

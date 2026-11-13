@@ -25,6 +25,10 @@ import {
   NewExprNode,
   DeleteExprNode,
   CastExprNode,
+  DoWhileStatementNode,
+  SwitchStatementNode,
+  SwitchCaseNode,
+  BreakStatementNode,
 } from './ast';
 import { CompilerDiagnostic } from '../../src/types';
 
@@ -200,6 +204,48 @@ export class Parser {
     let initializer: ASTNode | undefined = undefined;
     if (this.match(TokenType.ASSIGN)) {
       initializer = this.parseExpression();
+    } else if (this.check(TokenType.LBRACE)) {
+      initializer = this.parseExpression();
+    } else if (this.match(TokenType.LPAREN)) {
+      // Constructor initialization: int a(5);
+      if (!this.check(TokenType.RPAREN)) {
+        initializer = this.parseExpression();
+      }
+      this.consume(TokenType.RPAREN, "Expected ')' after constructor initializer");
+    }
+
+    // If scalar variable is brace-initialized with single element {5.0} or empty {}, unwrap it
+    if (
+      initializer &&
+      initializer.type === 'LiteralExpr' &&
+      (initializer as any).literalType === 'array' &&
+      !typeInfo.isArray &&
+      !typeInfo.baseType.includes('vector')
+    ) {
+      const arr = (initializer as any).value as any[];
+      if (arr.length === 0) {
+        (initializer as any).value = typeInfo.baseType === 'char' ? '\0' : (typeInfo.baseType === 'bool' ? false : 0);
+        (initializer as any).literalType =
+          typeInfo.baseType === 'char'
+            ? 'char'
+            : typeInfo.baseType === 'bool'
+            ? 'bool'
+            : typeInfo.baseType === 'float' || typeInfo.baseType === 'double'
+            ? 'float'
+            : 'int';
+      } else if (arr.length === 1) {
+        (initializer as any).value = arr[0];
+        (initializer as any).literalType =
+          typeof arr[0] === 'number'
+            ? typeInfo.baseType === 'float' || typeInfo.baseType === 'double'
+              ? 'float'
+              : 'int'
+            : typeof arr[0] === 'string'
+            ? typeInfo.baseType === 'char'
+              ? 'char'
+              : 'string'
+            : 'int';
+      }
     }
 
     this.consume(TokenType.SEMICOLON, "Expected ';' after variable declaration");
@@ -245,14 +291,29 @@ export class Parser {
     if (this.match(TokenType.WHILE)) {
       return this.parseWhileStatement();
     }
+    if (this.match(TokenType.DO)) {
+      return this.parseDoWhileStatement();
+    }
     if (this.match(TokenType.FOR)) {
       return this.parseForStatement();
+    }
+    if (this.match(TokenType.SWITCH)) {
+      return this.parseSwitchStatement();
     }
     if (this.match(TokenType.RETURN)) {
       return this.parseReturnStatement();
     }
     if (this.match(TokenType.DELETE)) {
       return this.parseDeleteStatement();
+    }
+    if (this.check(TokenType.IDENTIFIER) && this.peek().value === 'break') {
+      const tok = this.advance();
+      this.consume(TokenType.SEMICOLON, "Expected ';' after 'break'");
+      return {
+        type: 'BreakStatement',
+        line: tok.line,
+        column: tok.column,
+      } as BreakStatementNode;
     }
 
     // Local variable declaration
@@ -264,6 +325,82 @@ export class Parser {
 
     // Expression statement
     return this.parseExpressionStatement();
+  }
+
+  private parseDoWhileStatement(): DoWhileStatementNode {
+    const doToken = this.previous();
+    const body = this.parseStatement()!;
+    this.consume(TokenType.WHILE, "Expected 'while' after do body");
+    this.consume(TokenType.LPAREN, "Expected '(' after 'while'");
+    const condition = this.parseExpression();
+    this.consume(TokenType.RPAREN, "Expected ')' after condition");
+    this.consume(TokenType.SEMICOLON, "Expected ';' after do-while statement");
+
+    return {
+      type: 'DoWhileStatement',
+      line: doToken.line,
+      column: doToken.column,
+      body,
+      condition,
+    };
+  }
+
+  private parseSwitchStatement(): SwitchStatementNode {
+    const switchToken = this.previous();
+    this.consume(TokenType.LPAREN, "Expected '(' after 'switch'");
+    const discriminant = this.parseExpression();
+    this.consume(TokenType.RPAREN, "Expected ')' after switch condition");
+    this.consume(TokenType.LBRACE, "Expected '{' to start switch body");
+
+    const cases: SwitchCaseNode[] = [];
+    while (!this.check(TokenType.RBRACE) && !this.isAtEnd()) {
+      if (this.match(TokenType.CASE)) {
+        const caseTok = this.previous();
+        const test = this.parseExpression();
+        this.consume(TokenType.COLON, "Expected ':' after case value");
+        const consequent: ASTNode[] = [];
+        while (!this.check(TokenType.CASE) && !this.check(TokenType.DEFAULT) && !this.check(TokenType.RBRACE) && !this.isAtEnd()) {
+          const s = this.parseStatement();
+          if (s) consequent.push(s);
+        }
+        cases.push({
+          type: 'SwitchCase',
+          line: caseTok.line,
+          column: caseTok.column,
+          test,
+          consequent,
+        });
+      } else if (this.match(TokenType.DEFAULT)) {
+        const defTok = this.previous();
+        this.consume(TokenType.COLON, "Expected ':' after default");
+        const consequent: ASTNode[] = [];
+        while (!this.check(TokenType.CASE) && !this.check(TokenType.DEFAULT) && !this.check(TokenType.RBRACE) && !this.isAtEnd()) {
+          const s = this.parseStatement();
+          if (s) consequent.push(s);
+        }
+        cases.push({
+          type: 'SwitchCase',
+          line: defTok.line,
+          column: defTok.column,
+          consequent,
+        });
+      } else {
+        const s = this.parseStatement();
+        if (cases.length > 0 && s) {
+          cases[cases.length - 1].consequent.push(s);
+        }
+      }
+    }
+
+    this.consume(TokenType.RBRACE, "Expected '}' after switch body");
+
+    return {
+      type: 'SwitchStatement',
+      line: switchToken.line,
+      column: switchToken.column,
+      discriminant,
+      cases,
+    };
   }
 
   private parseIfStatement(): IfStatementNode {
@@ -1010,7 +1147,8 @@ export class Parser {
       t === TokenType.BOOL ||
       t === TokenType.VOID ||
       t === TokenType.AUTO ||
-      t === TokenType.CONST
+      t === TokenType.CONST ||
+      t === TokenType.CONSTEXPR
     ) {
       return true;
     }
@@ -1119,7 +1257,11 @@ export class Parser {
 
   private parseType(): TypeInfo {
     let isConst = false;
-    if (this.match(TokenType.CONST)) {
+    let isConstexpr = false;
+    if (this.match(TokenType.CONSTEXPR)) {
+      isConst = true;
+      isConstexpr = true;
+    } else if (this.match(TokenType.CONST)) {
       isConst = true;
     }
 
@@ -1173,6 +1315,7 @@ export class Parser {
       pointerDepth,
       isReference,
       isConst,
+      isConstexpr,
       isArray: false,
     };
   }

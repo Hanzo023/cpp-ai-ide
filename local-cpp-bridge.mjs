@@ -22,6 +22,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -118,6 +119,30 @@ const resolveSafePath = (target, userPath) => {
   return resolved;
 };
 
+// Binary Cache & Helpers for Sub-Second Native Compilation
+const bridgeBinaryCache = [];
+const MAX_BRIDGE_CACHE = 20;
+
+function bridgeContainsMain(code) {
+  if (!code || typeof code !== 'string') return false;
+  const stripped = code
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  return /\b(?:int|auto|void)?\s*main\s*\(/m.test(stripped);
+}
+
+function bridgeSanitizeStderr(rawStderr, buildDir) {
+  if (!rawStderr || typeof rawStderr !== 'string') return '';
+  let cleaned = rawStderr.replace(/^Command failed:.*?(?:\r?\n)/gm, '');
+  if (buildDir) {
+    const escaped = buildDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`${escaped}[/\\\\]?`, 'g'), '');
+  }
+  cleaned = cleaned.replace(/(?:[a-zA-Z]:)?[\/\\](?:[^\s:\/\\]+[\/\\])*\.cpp_build_temp[\/\\]/g, '');
+  cleaned = cleaned.replace(/(?:[a-zA-Z]:)?[\/\\](?:[^\s:\/\\]+[\/\\])*cpp_ide_[^\s:\/\\]+[\/\\]/g, '');
+  return cleaned.trim();
+}
+
 // Multi-file C++ Compilation Helper
 async function compileAndExecute(options) {
   const {
@@ -125,7 +150,9 @@ async function compileAndExecute(options) {
     files = [],
     language = 'cpp',
     fileName = 'main.cpp',
-    compilerArgs = ['-O2', '-std=c++20'],
+    activeFileName = options.fileName || 'main.cpp',
+    buildMode = 'single',
+    compilerArgs = ['-O0', '-pipe', '-std=c++20'],
     stdin = '',
   } = options;
 
@@ -134,30 +161,81 @@ async function compileAndExecute(options) {
     fs.mkdirSync(buildDir, { recursive: true });
   }
 
+  const cacheDir = path.resolve(buildDir, 'cache');
+  if (!fs.existsSync(cacheDir)) {
+    fs.mkdirSync(cacheDir, { recursive: true });
+  }
+
+  const cleanActiveName = path.basename(activeFileName || fileName || 'main.cpp');
+
   // 1. Write payload files to disk
-  const writtenSourceFiles = [];
+  const fileContentMap = new Map();
   if (files && Array.isArray(files) && files.length > 0) {
     for (const f of files) {
       if (!f || !f.name) continue;
       const safeFilePath = resolveSafePath(buildDir, f.name);
       if (safeFilePath) {
         fs.mkdirSync(path.dirname(safeFilePath), { recursive: true });
-        const contentToWrite = f.name === fileName ? (code || f.content) : f.content;
+        const contentToWrite = f.name === cleanActiveName ? (code || f.content) : f.content;
         fs.writeFileSync(safeFilePath, contentToWrite || '', 'utf8');
-        if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) {
-          writtenSourceFiles.push(safeFilePath);
-        }
+        fileContentMap.set(f.name, contentToWrite || '');
+      }
+    }
+  }
+
+  // Ensure active file exists
+  const activeSafePath = resolveSafePath(buildDir, cleanActiveName);
+  if (activeSafePath) {
+    fs.writeFileSync(activeSafePath, code || '', 'utf8');
+    fileContentMap.set(cleanActiveName, code || '');
+  }
+
+  // 2. Smart Single-File vs. Multi-File Selection
+  const cppFiles = [];
+  const filesWithMain = [];
+  for (const [name, content] of fileContentMap.entries()) {
+    if (/\.(cpp|cc|cxx|c)$/i.test(name)) {
+      cppFiles.push(name);
+      if (bridgeContainsMain(content)) {
+        filesWithMain.push(name);
+      }
+    }
+  }
+
+  const shouldCompileSingle = buildMode === 'single' || filesWithMain.length > 1;
+  const writtenSourceFiles = [];
+
+  if (shouldCompileSingle) {
+    // Only compile active file + companion headers without main()
+    const activePath = path.resolve(buildDir, cleanActiveName);
+    writtenSourceFiles.push(activePath);
+
+    const localHeaders = new Set();
+    const includeRegex = /^[ \t]*#[ \t]*include[ \t]*["']([^"']+)["']/gm;
+    let match;
+    while ((match = includeRegex.exec(code)) !== null) {
+      localHeaders.add(path.parse(match[1].trim()).name.toLowerCase());
+    }
+
+    for (const name of cppFiles) {
+      if (name === cleanActiveName) continue;
+      const content = fileContentMap.get(name) || '';
+      if (bridgeContainsMain(content)) continue; // Exclude any other main()
+
+      const baseName = path.parse(name).name.toLowerCase();
+      if (localHeaders.has(baseName)) {
+        writtenSourceFiles.push(path.resolve(buildDir, name));
       }
     }
   } else {
-    // Single file
-    const safeFilePath = path.resolve(buildDir, fileName);
-    fs.writeFileSync(safeFilePath, code || '', 'utf8');
-    writtenSourceFiles.push(safeFilePath);
+    // Multi-File Project Mode
+    for (const name of cppFiles) {
+      writtenSourceFiles.push(path.resolve(buildDir, name));
+    }
   }
 
   if (writtenSourceFiles.length === 0) {
-    const mainPath = path.resolve(buildDir, 'main.cpp');
+    const mainPath = path.resolve(buildDir, cleanActiveName);
     fs.writeFileSync(mainPath, code || '', 'utf8');
     writtenSourceFiles.push(mainPath);
   }
@@ -165,9 +243,70 @@ async function compileAndExecute(options) {
   const isWindows = process.platform === 'win32';
   const outBinary = path.resolve(buildDir, isWindows ? 'local_out.exe' : 'local_out');
   const compilerBin = (language === 'c') ? 'gcc' : 'g++';
-  const finalArgs = [...writtenSourceFiles, '-o', outBinary, ...compilerArgs];
+  const finalArgs = [...compilerArgs, `-I${buildDir}`, ...writtenSourceFiles, '-o', outBinary];
+
+  // 3. Binary Caching by SHA-256 Source Hash
+  const hash = crypto.createHash('sha256');
+  hash.update(`ACTIVE:${cleanActiveName}\n${code}\n`);
+  hash.update(`ARGS:${finalArgs.join(' ')}\n`);
+  const cacheKey = hash.digest('hex');
+  const cachedExe = path.resolve(cacheDir, `bin_${cacheKey}${isWindows ? '.exe' : ''}`);
 
   const startTime = Date.now();
+
+  // Cache Hit Check (0ms compile time)
+  if (fs.existsSync(cachedExe)) {
+    return new Promise((resolve) => {
+      let execStdout = '';
+      let execStderr = '';
+      let child;
+      try {
+        child = spawn(cachedExe, [], { cwd: buildDir });
+      } catch (err) {
+        resolve({
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: `Failed to spawn cached executable: ${err.message}`,
+          executionTimeMs: Date.now() - startTime,
+        });
+        return;
+      }
+
+      const execTimeout = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        resolve({
+          success: false,
+          exitCode: 124,
+          stdout: execStdout,
+          stderr: (execStderr ? execStderr + '\n' : '') + 'Execution timed out (10s limit exceeded)',
+          executionTimeMs: Date.now() - startTime,
+        });
+      }, 10000);
+
+      if (stdin) {
+        try {
+          child.stdin.write(stdin);
+          child.stdin.end();
+        } catch {}
+      }
+
+      child.stdout.on('data', (d) => { execStdout += d.toString(); });
+      child.stderr.on('data', (d) => { execStderr += d.toString(); });
+
+      child.on('close', (code) => {
+        clearTimeout(execTimeout);
+        resolve({
+          success: code === 0,
+          exitCode: code ?? 0,
+          stdout: execStdout,
+          stderr: execStderr,
+          diagnostics: [],
+          executionTimeMs: Date.now() - startTime,
+        });
+      });
+    });
+  }
 
   return new Promise((resolve) => {
     let compileStderr = '';
@@ -212,9 +351,11 @@ async function compileAndExecute(options) {
 
     compilerProc.on('close', (code) => {
       if (code !== 0) {
+        // Sanitize compileStderr to strip buildDir and Command failed prefixes
+        const cleanedStderr = bridgeSanitizeStderr(compileStderr, buildDir);
         // Parse compiler error lines into diagnostics
         const diagnostics = [];
-        const lines = compileStderr.split('\n');
+        const lines = cleanedStderr.split('\n');
         for (const line of lines) {
           const match = line.match(/:(\d+):(\d+):\s+(error|warning):\s+(.*)$/i);
           if (match) {
@@ -231,12 +372,27 @@ async function compileAndExecute(options) {
           success: false,
           exitCode: code,
           stdout: '',
-          stderr: compileStderr,
+          stderr: cleanedStderr,
           diagnostics,
           executionTimeMs: Date.now() - startTime
         });
         return;
       }
+
+      // Cache binary for 0ms re-execution
+      try {
+        fs.copyFileSync(outBinary, cachedExe);
+        bridgeBinaryCache.push({ key: cacheKey, exePath: cachedExe, lastUsed: Date.now() });
+        if (bridgeBinaryCache.length > MAX_BRIDGE_CACHE) {
+          bridgeBinaryCache.sort((a, b) => a.lastUsed - b.lastUsed);
+          while (bridgeBinaryCache.length > MAX_BRIDGE_CACHE) {
+            const oldest = bridgeBinaryCache.shift();
+            if (oldest && fs.existsSync(oldest.exePath)) {
+              try { fs.unlinkSync(oldest.exePath); } catch {}
+            }
+          }
+        }
+      } catch {}
 
       // Execute compiled binary with 10s watchdog timeout
       let execStdout = '';
