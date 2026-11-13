@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 from google import genai
 from google.genai import types
 
-TARGET_URL = os.getenv("TARGET_URL", "https://your-website-url.com")
+TARGET_URL = os.getenv("TARGET_URL", "https://cpp-ai-ide.onrender.com")
 REPORT_FILE = "bug_report.md"
 
 IGNORE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
