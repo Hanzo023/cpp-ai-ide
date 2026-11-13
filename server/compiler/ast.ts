@@ -147,3 +147,10 @@ export interface DeleteExprNode extends ASTNode {
   target: ASTNode;
   isArray: boolean; // delete vs delete[]
 }
+
+export interface CastExprNode extends ASTNode {
+  type: 'CastExpr';
+  targetType: TypeInfo;
+  expression: ASTNode;
+  castKind: 'c-style' | 'static_cast' | 'reinterpret_cast' | 'const_cast' | 'dynamic_cast' | 'functional';
+}

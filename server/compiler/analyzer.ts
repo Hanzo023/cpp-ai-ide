@@ -21,6 +21,7 @@ import {
   NewExprNode,
   DeleteExprNode,
   IOStreamExprNode,
+  CastExprNode,
 } from './ast';
 import { CompilerDiagnostic, ScopeInfo, SymbolEntry } from '../../src/types';
 
@@ -455,6 +456,11 @@ export class SemanticAnalyzer {
       case 'UnaryExpr': {
         const un = node as UnaryExprNode;
         this.analyzeExpression(un.argument);
+        break;
+      }
+      case 'CastExpr': {
+        const cast = node as CastExprNode;
+        this.analyzeExpression(cast.expression);
         break;
       }
       case 'CallExpr': {

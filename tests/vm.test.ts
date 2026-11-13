@@ -182,4 +182,91 @@ describe('C++ Virtual Machine', () => {
     expect(snapshot.stdout).toContain('Step 3 completed');
     expect(snapshot.stdout).toContain('Ready for high-performance C++ execution!');
   });
+
+  it('handles char-to-int promotion, type casting, and char arithmetic matching real g++', () => {
+    const code = `
+      int main() {
+        char g = 'A';
+        int ascii = g;
+        cout << g << " " << ascii << " " << (int)'a' << " " << ('A' + 1) << endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+    expect(ast).not.toBeNull();
+
+    const vm = new VirtualMachine(ast!);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toBe('A 65 97 66\n');
+  });
+
+  it('supports static_cast, functional cast, and int-to-char conversions', () => {
+    const code = `
+      int main() {
+        char g = 'A';
+        int s1 = static_cast<int>(g);
+        char c1 = static_cast<char>(66);
+        int s2 = int('z');
+        char c2 = char(98);
+        char c3 = 65;
+        cout << s1 << " " << c1 << " " << s2 << " " << c2 << " " << c3 << endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+
+    const vm = new VirtualMachine(ast!);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toBe('65 B 122 b A\n');
+  });
+
+  it('evaluates char arithmetic and relational operations as integral promotion', () => {
+    const code = `
+      int main() {
+        char c = 'a';
+        char upper = c - 32;
+        int diff = 'a' - 'A';
+        char inc = 'A';
+        inc++;
+        cout << upper << " " << diff << " " << inc;
+        if ('A' == 65) {
+          cout << " EQ";
+        }
+        if ('A' < 'B') {
+          cout << " LT";
+        }
+        cout << endl;
+        return 0;
+      }
+    `;
+
+    const lexer = new Lexer(code);
+    const { tokens } = lexer.tokenize();
+    const parser = new Parser(tokens);
+    const { ast, diagnostics } = parser.parse();
+
+    expect(diagnostics).toHaveLength(0);
+
+    const vm = new VirtualMachine(ast!);
+    const snapshot = vm.run();
+
+    expect(snapshot.status).toBe('terminated');
+    expect(snapshot.stdout).toBe('A 32 B EQ LT\n');
+  });
 });

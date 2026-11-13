@@ -42,7 +42,8 @@ export type ASTNodeType =
   | 'MemberAccessExpr'
   | 'IOStreamExpr'
   | 'NewExpr'
-  | 'DeleteExpr';
+  | 'DeleteExpr'
+  | 'CastExpr';
 
 export interface ASTNode {
   type: ASTNodeType;

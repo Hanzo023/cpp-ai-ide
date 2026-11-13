@@ -19,6 +19,7 @@ import {
   NewExprNode,
   DeleteExprNode,
   IOStreamExprNode,
+  CastExprNode,
 } from './ast';
 import {
   MemorySnapshot,
@@ -28,6 +29,35 @@ import {
   ExecutionStepSnapshot,
   VariableChange,
 } from '../../src/types';
+
+export function isIntegerType(typeStr: string): boolean {
+  if (!typeStr) return false;
+  if (typeStr.includes('*')) return false;
+  const clean = typeStr.trim().toLowerCase();
+  return (
+    clean === 'int' ||
+    clean === 'short' ||
+    clean === 'long' ||
+    clean === 'long long' ||
+    clean === 'unsigned' ||
+    clean === 'signed' ||
+    clean === 'unsigned int' ||
+    clean === 'unsigned short' ||
+    clean === 'unsigned long' ||
+    clean === 'size_t' ||
+    clean.startsWith('int') ||
+    clean.startsWith('uint') ||
+    clean.startsWith('short') ||
+    clean.startsWith('long')
+  );
+}
+
+export function isCharType(typeStr: string): boolean {
+  if (!typeStr) return false;
+  if (typeStr.includes('*')) return false;
+  const clean = typeStr.trim().toLowerCase();
+  return clean === 'char' || clean === 'unsigned char' || clean === 'signed char';
+}
 
 interface VMStackFrame {
   functionName: string;
@@ -66,6 +96,54 @@ export class VirtualMachine {
     this.init();
   }
 
+  public coerceType(val: any, targetType: string): any {
+    if (!targetType) return val;
+    const cleanType = targetType.trim();
+
+    // 1. Char-to-Int promotion or general conversion to integer types
+    if (isIntegerType(cleanType)) {
+      if (typeof val === 'string') {
+        return val.length > 0 ? val.charCodeAt(0) : 0;
+      }
+      if (typeof val === 'boolean') {
+        return val ? 1 : 0;
+      }
+      const n = Number(val);
+      return isNaN(n) ? 0 : Math.trunc(n);
+    }
+
+    // 2. Int-to-Char conversion or general conversion to char type
+    if (isCharType(cleanType)) {
+      if (typeof val === 'number') {
+        return String.fromCharCode(Math.trunc(val));
+      }
+      if (typeof val === 'boolean') {
+        return String.fromCharCode(val ? 1 : 0);
+      }
+      if (typeof val === 'string') {
+        return val.length > 0 ? val[0] : '\0';
+      }
+      return '\0';
+    }
+
+    if (cleanType === 'float' || cleanType === 'double') {
+      if (typeof val === 'string') {
+        return val.length === 1 ? val.charCodeAt(0) : (parseFloat(val) || 0);
+      }
+      const n = Number(val);
+      return isNaN(n) ? 0.0 : n;
+    }
+
+    if (cleanType === 'bool') {
+      if (typeof val === 'string') {
+        return val.length > 0 && val.charCodeAt(0) !== 0 ? 1 : 0;
+      }
+      return val ? 1 : 0;
+    }
+
+    return val;
+  }
+
   private init() {
     for (const decl of this.ast.declarations) {
       if (decl.type === 'FunctionDecl') {
@@ -73,13 +151,25 @@ export class VirtualMachine {
         this.functions.set(fn.name, fn);
       } else if (decl.type === 'VarDecl') {
         const v = decl as VarDeclNode;
-        const val = v.initializer ? this.evaluateExpression(v.initializer) : 0;
+        const isPtr = v.dataType.isPointer;
+        let val: any = isPtr ? null : (isCharType(v.dataType.baseType) ? '\0' : 0);
+        if (v.dataType.isArray) {
+          const size = v.dataType.arraySize || 5;
+          val = new Array(size).fill(isCharType(v.dataType.baseType) ? '\0' : 0);
+        } else if (v.initializer) {
+          val = this.evaluateExpression(v.initializer);
+          if (!isPtr) {
+            val = this.coerceType(val, v.dataType.baseType);
+          }
+        }
         const addr = this.allocStackAddress();
         this.globalVars.set(v.name, {
           name: v.name,
-          type: v.dataType.baseType,
+          type: `${v.dataType.baseType}${isPtr ? '*' : ''}`,
           value: val,
           address: addr,
+          isPointer: isPtr,
+          pointsTo: isPtr && typeof val === 'string' ? val : null,
         });
       }
     }
@@ -173,7 +263,8 @@ export class VirtualMachine {
     // Bind parameters
     for (let i = 0; i < fn.params.length; i++) {
       const p = fn.params[i];
-      const val = i < args.length ? args[i] : 0;
+      let val = i < args.length ? args[i] : (isCharType(p.dataType.baseType) ? '\0' : 0);
+      val = this.coerceType(val, p.dataType.baseType);
       frame.environment.set(p.name, {
         name: p.name,
         type: p.dataType.baseType,
@@ -185,7 +276,7 @@ export class VirtualMachine {
     this.callStack.push(frame);
     this.recordStep(fn.line, `Entered function ${fn.name}(${args.join(', ')})`);
 
-    let returnValue: any = 0;
+    let returnValue: any = isCharType(fn.returnType.baseType) ? '\0' : 0;
     try {
       if (fn.body) {
         returnValue = yield* this.executeBlockGen(fn.body);
@@ -200,7 +291,7 @@ export class VirtualMachine {
       this.callStack.pop();
     }
 
-    return returnValue;
+    return this.coerceType(returnValue, fn.returnType.baseType);
   }
 
   private *executeBlockGen(block: BlockStatementNode): Generator<any, any, any> {
@@ -297,7 +388,14 @@ export class VirtualMachine {
                 }
 
                 const nextInput = this.stdinQueue.shift() || '0';
-                const parsedVal = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+                let parsedVal: any;
+                if (variable && isCharType(variable.type)) {
+                  parsedVal = nextInput.length > 0 ? nextInput[0] : '\0';
+                } else if (variable && isIntegerType(variable.type)) {
+                  parsedVal = isNaN(Number(nextInput)) ? (nextInput.charCodeAt(0) || 0) : Math.trunc(Number(nextInput));
+                } else {
+                  parsedVal = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+                }
                 if (variable) {
                   const oldVal = variable.value;
                   variable.value = parsedVal;
@@ -342,17 +440,20 @@ export class VirtualMachine {
   }
 
   private executeVarDecl(node: VarDeclNode) {
-    let val: any = 0;
+    const isPtr = node.dataType.isPointer;
+    let val: any = isPtr ? null : (isCharType(node.dataType.baseType) ? '\0' : 0);
     if (node.dataType.isArray) {
       const size = node.dataType.arraySize || 5;
-      val = new Array(size).fill(0);
+      val = new Array(size).fill(isCharType(node.dataType.baseType) ? '\0' : 0);
     } else if (node.initializer) {
       val = this.evaluateExpression(node.initializer);
+      if (!isPtr) {
+        val = this.coerceType(val, node.dataType.baseType);
+      }
     }
 
     const addr = this.allocStackAddress();
     const frame = this.currentFrame();
-    const isPtr = node.dataType.isPointer;
 
     const varVal: VariableValue = {
       name: node.name,
@@ -419,8 +520,44 @@ export class VirtualMachine {
 
       case 'BinaryExpr': {
         const bin = expr as BinaryExprNode;
-        const left = this.evaluateExpression(bin.left);
-        const right = this.evaluateExpression(bin.right);
+        let left = this.evaluateExpression(bin.left);
+        let right = this.evaluateExpression(bin.right);
+
+        const isStringOperand = (node: ASTNode, val: any): boolean => {
+          if (node.type === 'LiteralExpr' && (node as LiteralExprNode).literalType === 'string') {
+            return true;
+          }
+          if (node.type === 'IdentifierExpr') {
+            const v = this.lookupVariable((node as IdentifierExprNode).name);
+            if (v && (v.type === 'string' || v.type === 'std::string')) return true;
+          }
+          return typeof val === 'string' && val.length > 1;
+        };
+
+        const hasString = isStringOperand(bin.left, left) || isStringOperand(bin.right, right);
+
+        // If one operand is a string and operator is +, concatenate strings
+        if (bin.operator === '+' && hasString) {
+          return String(left) + String(right);
+        }
+
+        // Convert char operands to numeric ASCII values for arithmetic and relational operations
+        const toNumeric = (operandNode: ASTNode, val: any): any => {
+          if (typeof val === 'string') {
+            if (
+              (operandNode.type === 'LiteralExpr' && (operandNode as LiteralExprNode).literalType === 'char') ||
+              (operandNode.type === 'IdentifierExpr' && isCharType(this.lookupVariable((operandNode as IdentifierExprNode).name)?.type || '')) ||
+              (operandNode.type === 'CastExpr' && isCharType((operandNode as CastExprNode).targetType.baseType)) ||
+              val.length === 1
+            ) {
+              return val.charCodeAt(0);
+            }
+          }
+          return val;
+        };
+
+        left = toNumeric(bin.left, left);
+        right = toNumeric(bin.right, right);
 
         switch (bin.operator) {
           case '+':
@@ -501,8 +638,26 @@ export class VirtualMachine {
           return 0;
         }
 
-        if (un.operator === '!') return !this.evaluateExpression(un.argument) ? 1 : 0;
-        if (un.operator === '-') return -this.evaluateExpression(un.argument);
+        if (un.operator === '!') {
+          let val = this.evaluateExpression(un.argument);
+          if (typeof val === 'string') val = val.length > 0 ? val.charCodeAt(0) : 0;
+          return !val ? 1 : 0;
+        }
+        if (un.operator === '-') {
+          let val = this.evaluateExpression(un.argument);
+          if (typeof val === 'string') val = val.length > 0 ? val.charCodeAt(0) : 0;
+          return -val;
+        }
+        if (un.operator === '+') {
+          let val = this.evaluateExpression(un.argument);
+          if (typeof val === 'string') val = val.length > 0 ? val.charCodeAt(0) : 0;
+          return +val;
+        }
+        if (un.operator === '~') {
+          let val = this.evaluateExpression(un.argument);
+          if (typeof val === 'string') val = val.length > 0 ? val.charCodeAt(0) : 0;
+          return ~val;
+        }
 
         // Pre/post increment/decrement
         if (un.operator === '++' || un.operator === '--') {
@@ -511,11 +666,21 @@ export class VirtualMachine {
             const v = this.lookupVariable(id);
             if (v) {
               const oldVal = v.value;
-              v.value = un.operator === '++' ? oldVal + 1 : oldVal - 1;
-              this.recordStep(un.line, `${un.operator === '++' ? 'Incremented' : 'Decremented'} ${id}: ${oldVal} → ${v.value}`, [
-                { name: id, oldValue: oldVal, newValue: v.value },
-              ]);
-              return un.prefix ? v.value : oldVal;
+              if (isCharType(v.type)) {
+                const code = typeof oldVal === 'string' ? (oldVal.charCodeAt(0) || 0) : Number(oldVal);
+                const nextCode = un.operator === '++' ? code + 1 : code - 1;
+                v.value = String.fromCharCode(nextCode);
+                this.recordStep(un.line, `${un.operator === '++' ? 'Incremented' : 'Decremented'} ${id}: '${oldVal}' → '${v.value}'`, [
+                  { name: id, oldValue: oldVal, newValue: v.value },
+                ]);
+                return un.prefix ? v.value : oldVal;
+              } else {
+                v.value = un.operator === '++' ? oldVal + 1 : oldVal - 1;
+                this.recordStep(un.line, `${un.operator === '++' ? 'Incremented' : 'Decremented'} ${id}: ${oldVal} → ${v.value}`, [
+                  { name: id, oldValue: oldVal, newValue: v.value },
+                ]);
+                return un.prefix ? v.value : oldVal;
+              }
             }
           }
         }
@@ -535,19 +700,52 @@ export class VirtualMachine {
             const oldVal = variable.value;
             switch (assign.operator) {
               case '=':
-                variable.value = val;
+                if (variable.isPointer) {
+                  variable.value = val;
+                } else {
+                  variable.value = this.coerceType(val, variable.type);
+                }
                 break;
               case '+=':
-                variable.value += val;
+                if (isCharType(variable.type)) {
+                  const oldCode = typeof variable.value === 'string' ? (variable.value.charCodeAt(0) || 0) : Number(variable.value);
+                  const rhs = typeof val === 'string' ? (val.charCodeAt(0) || 0) : Number(val);
+                  variable.value = String.fromCharCode(oldCode + rhs);
+                } else {
+                  variable.value += typeof val === 'string' ? (val.charCodeAt(0) || 0) : val;
+                  variable.value = this.coerceType(variable.value, variable.type);
+                }
                 break;
               case '-=':
-                variable.value -= val;
+                if (isCharType(variable.type)) {
+                  const oldCode = typeof variable.value === 'string' ? (variable.value.charCodeAt(0) || 0) : Number(variable.value);
+                  const rhs = typeof val === 'string' ? (val.charCodeAt(0) || 0) : Number(val);
+                  variable.value = String.fromCharCode(oldCode - rhs);
+                } else {
+                  variable.value -= typeof val === 'string' ? (val.charCodeAt(0) || 0) : val;
+                  variable.value = this.coerceType(variable.value, variable.type);
+                }
                 break;
               case '*=':
-                variable.value *= val;
+                if (isCharType(variable.type)) {
+                  const oldCode = typeof variable.value === 'string' ? (variable.value.charCodeAt(0) || 0) : Number(variable.value);
+                  const rhs = typeof val === 'string' ? (val.charCodeAt(0) || 0) : Number(val);
+                  variable.value = String.fromCharCode(oldCode * rhs);
+                } else {
+                  variable.value *= typeof val === 'string' ? (val.charCodeAt(0) || 0) : val;
+                  variable.value = this.coerceType(variable.value, variable.type);
+                }
                 break;
               case '/=':
-                variable.value = Math.floor(variable.value / val);
+                if (isCharType(variable.type)) {
+                  const oldCode = typeof variable.value === 'string' ? (variable.value.charCodeAt(0) || 0) : Number(variable.value);
+                  const rhs = typeof val === 'string' ? (val.charCodeAt(0) || 0) : Number(val);
+                  variable.value = String.fromCharCode(Math.floor(oldCode / rhs));
+                } else {
+                  const divisor = typeof val === 'string' ? (val.charCodeAt(0) || 0) : val;
+                  variable.value = Math.floor(variable.value / divisor);
+                  variable.value = this.coerceType(variable.value, variable.type);
+                }
                 break;
             }
             if (variable.isPointer && typeof val === 'string') {
@@ -569,16 +767,19 @@ export class VirtualMachine {
             const variable = this.lookupVariable(id);
             const index = this.evaluateExpression(idxExpr.index);
             if (variable) {
+              const baseType = variable.type.replace(/\*|\[.*?\]/g, '').trim();
+              const elemType = isCharType(baseType) ? 'char' : (isIntegerType(baseType) ? 'int' : baseType);
+              const coercedVal = this.coerceType(val, elemType);
               if (Array.isArray(variable.value)) {
                 if (index < 0 || index >= variable.value.length) {
                   throw new Error(`Runtime Error (line ${assign.line}): Array index out of bounds: index ${index} on array of size ${variable.value.length}`);
                 }
                 const oldVal = variable.value[index];
-                variable.value[index] = val;
-                this.recordStep(assign.line, `Assigned ${id}[${index}] = ${val}`, [
-                  { name: `${id}[${index}]`, oldValue: oldVal, newValue: val },
+                variable.value[index] = coercedVal;
+                this.recordStep(assign.line, `Assigned ${id}[${index}] = ${coercedVal}`, [
+                  { name: `${id}[${index}]`, oldValue: oldVal, newValue: coercedVal },
                 ]);
-                return val;
+                return coercedVal;
               } else if (typeof variable.value === 'string' && this.heap.has(variable.value)) {
                 const block = this.heap.get(variable.value)!;
                 if (Array.isArray(block.value)) {
@@ -586,11 +787,11 @@ export class VirtualMachine {
                     throw new Error(`Runtime Error (line ${assign.line}): Array index out of bounds: index ${index} on heap array of size ${block.value.length}`);
                   }
                   const oldVal = block.value[index];
-                  block.value[index] = val;
-                  this.recordStep(assign.line, `Assigned heap ${id}[${index}] = ${val}`, [
-                    { name: `${id}[${index}]`, oldValue: oldVal, newValue: val },
+                  block.value[index] = coercedVal;
+                  this.recordStep(assign.line, `Assigned heap ${id}[${index}] = ${coercedVal}`, [
+                    { name: `${id}[${index}]`, oldValue: oldVal, newValue: coercedVal },
                   ]);
-                  return val;
+                  return coercedVal;
                 }
               }
             }
@@ -611,23 +812,34 @@ export class VirtualMachine {
             if (block.freed) {
               throw new Error(`Runtime Error (line ${assign.line}): Writing to freed memory at ${ptrAddr}`);
             }
-            block.value = val;
-            this.recordStep(assign.line, `Wrote to heap *(${ptrAddr}) = ${val}`);
-            return val;
+            const baseType = isCharType(block.type) ? 'char' : (isIntegerType(block.type) ? 'int' : block.type);
+            const coercedVal = this.coerceType(val, baseType);
+            block.value = coercedVal;
+            this.recordStep(assign.line, `Wrote to heap *(${ptrAddr}) = ${coercedVal}`);
+            return coercedVal;
           }
 
           const stackVar = this.findVariableByAddress(ptrAddr);
           if (stackVar) {
+            const baseType = stackVar.type.replace(/\*|\[.*?\]/g, '').trim();
+            const elemType = isCharType(baseType) ? 'char' : (isIntegerType(baseType) ? 'int' : baseType);
+            const coercedVal = this.coerceType(val, elemType);
             const oldVal = stackVar.value;
-            stackVar.value = val;
-            this.recordStep(assign.line, `Wrote through pointer *(${ptrAddr}) = ${val}`, [
-              { name: stackVar.name, oldValue: oldVal, newValue: val },
+            stackVar.value = coercedVal;
+            this.recordStep(assign.line, `Wrote through pointer *(${ptrAddr}) = ${coercedVal}`, [
+              { name: stackVar.name, oldValue: oldVal, newValue: coercedVal },
             ]);
-            return val;
+            return coercedVal;
           }
         }
 
         return val;
+      }
+
+      case 'CastExpr': {
+        const cast = expr as CastExprNode;
+        const val = this.evaluateExpression(cast.expression);
+        return this.coerceType(val, cast.targetType.baseType);
       }
 
       case 'IndexAccessExpr': {
@@ -684,7 +896,13 @@ export class VirtualMachine {
               const variable = this.lookupVariable(id);
               if (variable) {
                 const nextInput = this.stdinQueue.shift() || '0';
-                variable.value = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+                if (isCharType(variable.type)) {
+                  variable.value = nextInput.length > 0 ? nextInput[0] : '\0';
+                } else if (isIntegerType(variable.type)) {
+                  variable.value = isNaN(Number(nextInput)) ? (nextInput.charCodeAt(0) || 0) : Math.trunc(Number(nextInput));
+                } else {
+                  variable.value = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+                }
               }
             }
           }
@@ -731,7 +949,8 @@ export class VirtualMachine {
 
     for (let i = 0; i < fn.params.length; i++) {
       const p = fn.params[i];
-      const val = i < args.length ? args[i] : 0;
+      let val = i < args.length ? args[i] : (isCharType(p.dataType.baseType) ? '\0' : 0);
+      val = this.coerceType(val, p.dataType.baseType);
       frame.environment.set(p.name, {
         name: p.name,
         type: p.dataType.baseType,
@@ -743,7 +962,7 @@ export class VirtualMachine {
     this.callStack.push(frame);
     this.recordStep(fn.line, `Called ${fn.name}(${args.join(', ')})`);
 
-    let returnValue: any = 0;
+    let returnValue: any = isCharType(fn.returnType.baseType) ? '\0' : 0;
     try {
       if (fn.body) {
         for (const stmt of fn.body.statements) {
@@ -765,7 +984,7 @@ export class VirtualMachine {
       this.callStack.pop();
     }
 
-    return returnValue;
+    return this.coerceType(returnValue, fn.returnType.baseType);
   }
 
   private executeStatementDirect(stmt: ASTNode) {

@@ -24,6 +24,7 @@ import {
   MemberAccessExprNode,
   NewExprNode,
   DeleteExprNode,
+  CastExprNode,
 } from './ast';
 import { CompilerDiagnostic } from '../../src/types';
 
@@ -689,6 +690,46 @@ export class Parser {
   }
 
   private parseUnary(): ASTNode {
+    // C++ named casts: static_cast<type>(expr), reinterpret_cast<type>(expr), etc.
+    if (
+      this.match(TokenType.STATIC_CAST) ||
+      this.match(TokenType.REINTERPRET_CAST) ||
+      this.match(TokenType.CONST_CAST) ||
+      this.match(TokenType.DYNAMIC_CAST)
+    ) {
+      const castTok = this.previous();
+      this.consume(TokenType.LESS, "Expected '<' after cast operator");
+      const targetType = this.parseType();
+      this.consume(TokenType.GREATER, "Expected '>' after cast target type");
+      this.consume(TokenType.LPAREN, "Expected '(' after cast type");
+      const expr = this.parseExpression();
+      this.consume(TokenType.RPAREN, "Expected ')' after cast expression");
+      return {
+        type: 'CastExpr',
+        line: castTok.line,
+        column: castTok.column,
+        targetType,
+        expression: expr,
+        castKind: castTok.value as any,
+      } as CastExprNode;
+    }
+
+    // C-style cast: (type)expr
+    if (this.isCastAhead()) {
+      const lparen = this.consume(TokenType.LPAREN, "Expected '(' in cast");
+      const targetType = this.parseType();
+      this.consume(TokenType.RPAREN, "Expected ')' after cast type");
+      const expr = this.parseUnary();
+      return {
+        type: 'CastExpr',
+        line: lparen.line,
+        column: lparen.column,
+        targetType,
+        expression: expr,
+        castKind: 'c-style',
+      } as CastExprNode;
+    }
+
     if (
       this.match(TokenType.LOGICAL_NOT) ||
       this.match(TokenType.MINUS) ||
@@ -805,6 +846,32 @@ export class Parser {
   }
 
   private parsePrimary(): ASTNode {
+    // Functional cast support: int('a'), char(65), etc.
+    if (
+      (this.check(TokenType.INT) ||
+        this.check(TokenType.CHAR) ||
+        this.check(TokenType.SHORT) ||
+        this.check(TokenType.LONG) ||
+        this.check(TokenType.FLOAT) ||
+        this.check(TokenType.DOUBLE) ||
+        this.check(TokenType.BOOL)) &&
+      this.tokens[this.current + 1]?.type === TokenType.LPAREN
+    ) {
+      const typeTok = this.peek();
+      const targetType = this.parseType();
+      this.consume(TokenType.LPAREN, "Expected '(' after type name in functional cast");
+      const expr = this.parseExpression();
+      this.consume(TokenType.RPAREN, "Expected ')' after expression in functional cast");
+      return {
+        type: 'CastExpr',
+        line: typeTok.line,
+        column: typeTok.column,
+        targetType,
+        expression: expr,
+        castKind: 'functional',
+      } as CastExprNode;
+    }
+
     if (this.match(TokenType.NUMBER)) {
       const tok = this.previous();
       return {
@@ -938,6 +1005,8 @@ export class Parser {
       t === TokenType.FLOAT ||
       t === TokenType.DOUBLE ||
       t === TokenType.CHAR ||
+      t === TokenType.SHORT ||
+      t === TokenType.LONG ||
       t === TokenType.BOOL ||
       t === TokenType.VOID ||
       t === TokenType.AUTO ||
@@ -959,8 +1028,93 @@ export class Parser {
     // Treat capitalized identifiers or common type names as types
     return (
       /^[A-Z]/.test(name) ||
-      ['string', 'size_t', 'vector', 'pair', 'map', 'set', 'auto'].includes(name)
+      ['string', 'size_t', 'vector', 'pair', 'map', 'set', 'auto', 'short', 'long', 'unsigned', 'signed', 'int8_t', 'int16_t', 'int32_t', 'int64_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t'].includes(name)
     );
+  }
+
+  private isCastAhead(): boolean {
+    if (!this.check(TokenType.LPAREN)) return false;
+    let idx = this.current + 1;
+    if (idx >= this.tokens.length) return false;
+
+    // Optional const
+    if (this.tokens[idx].type === TokenType.CONST) {
+      idx++;
+    }
+
+    if (idx >= this.tokens.length) return false;
+
+    // Check if token at idx is a type
+    const tok = this.tokens[idx];
+    const isBuiltinType =
+      tok.type === TokenType.INT ||
+      tok.type === TokenType.CHAR ||
+      tok.type === TokenType.SHORT ||
+      tok.type === TokenType.LONG ||
+      tok.type === TokenType.FLOAT ||
+      tok.type === TokenType.DOUBLE ||
+      tok.type === TokenType.BOOL ||
+      tok.type === TokenType.VOID;
+
+    const isStdType =
+      tok.type === TokenType.STD &&
+      idx + 2 < this.tokens.length &&
+      this.tokens[idx + 1].type === TokenType.SCOPE_RES;
+
+    const isNamedType =
+      tok.type === TokenType.IDENTIFIER && this.isKnownTypeName(tok.value);
+
+    if (!isBuiltinType && !isStdType && !isNamedType) {
+      return false;
+    }
+
+    if (isStdType) {
+      idx += 3;
+    } else {
+      idx++;
+    }
+
+    // Optional second word for compound types like "long long" or "unsigned int"
+    if (idx < this.tokens.length) {
+      const nextTok = this.tokens[idx];
+      if (
+        nextTok.type === TokenType.INT ||
+        nextTok.type === TokenType.CHAR ||
+        nextTok.type === TokenType.SHORT ||
+        nextTok.type === TokenType.LONG
+      ) {
+        idx++;
+      }
+    }
+
+    // Optional pointer asterisks or reference
+    while (
+      idx < this.tokens.length &&
+      (this.tokens[idx].type === TokenType.MULTIPLY || this.tokens[idx].type === TokenType.BIT_AND)
+    ) {
+      idx++;
+    }
+
+    // Must be closed by RPAREN
+    if (idx >= this.tokens.length || this.tokens[idx].type !== TokenType.RPAREN) {
+      return false;
+    }
+
+    // The token after RPAREN must NOT be a delimiter where expression cannot follow
+    const afterRparen = this.tokens[idx + 1];
+    if (
+      afterRparen &&
+      (afterRparen.type === TokenType.SEMICOLON ||
+        afterRparen.type === TokenType.COMMA ||
+        afterRparen.type === TokenType.RPAREN ||
+        afterRparen.type === TokenType.RBRACKET ||
+        afterRparen.type === TokenType.RBRACE ||
+        afterRparen.type === TokenType.EOF)
+    ) {
+      return false;
+    }
+
+    return true;
   }
 
   private parseType(): TypeInfo {
@@ -980,6 +1134,15 @@ export class Parser {
     } else {
       const baseToken = this.advance();
       baseType = baseToken.value;
+      if (
+        (baseType === 'unsigned' || baseType === 'signed' || baseType === 'long') &&
+        (this.check(TokenType.INT) ||
+          this.check(TokenType.CHAR) ||
+          this.check(TokenType.SHORT) ||
+          this.check(TokenType.LONG))
+      ) {
+        baseType += ' ' + this.advance().value;
+      }
     }
 
     // Skip template argument list if present: <std::string>, <int>, etc.
