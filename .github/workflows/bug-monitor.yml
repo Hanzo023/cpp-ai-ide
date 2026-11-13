@@ -29,7 +29,7 @@ jobs:
       - name: Run AI Bug Monitor
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          TARGET_URL: https://your-website-url.com
+          TARGET_URL: https://cpp-ai-ide.onrender.com
         run: python monitor.py
 
       - name: Upload Bug Report Artifact
