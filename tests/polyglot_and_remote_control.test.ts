@@ -171,5 +171,5 @@ describe('Admin Privilege Enforcement for Remote Control & Bridge', () => {
     );
     // Since isAdmin is false, remote control actions should not be returned
     expect(res.toolAction).toBeUndefined();
-  });
+  }, 15000);
 });

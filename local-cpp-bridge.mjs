@@ -1,35 +1,45 @@
 #!/usr/bin/env node
 /**
- * C++ AI Studio — Local Reverse WebSocket Bridge Client
- * Connects your local machine's directory and compiler to the C++ AI Studio web IDE.
+ * C++ AI Studio — Dual-Mode Local Machine Daemon & Reverse Bridge
  * 
- * Works for ANY user on ANY machine (Windows, macOS, Linux).
- * Supports foreground interactive mode and silent background daemon mode.
+ * Mode 1 (Localhost Direct — Tier 1):
+ *   Spins up an HTTP & WebSocket server bound to 127.0.0.1:<LOCAL_PORT> (default 3005).
+ *   Includes Private Network Access (PNA) and CORS headers so HTTPS static frontends
+ *   (Render, GitHub Pages, Cloudflare Pages, or local files) can communicate directly.
+ * 
+ * Mode 2 (Reverse Tunnel to Render):
+ *   If a pairing token and server URL are provided, maintains an outbound reverse
+ *   WebSocket connection to Render for remote sync. If Render is down or sleeping,
+ *   the local daemon remains fully operational.
  * 
  * Usage:
- *   Foreground : node local-cpp-bridge.mjs --server wss://... --token 123456
- *   Background : node local-cpp-bridge.mjs --server wss://... --token 123456 --background
- *   Stop       : node local-cpp-bridge.mjs --stop
+ *   Local Daemon Only  : node local-cpp-bridge.mjs --port 3005
+ *   Dual-Mode          : node local-cpp-bridge.mjs --server wss://... --token 123456 --port 3005
+ *   Background Daemon  : node local-cpp-bridge.mjs --port 3005 --background
+ *   Stop Daemon        : node local-cpp-bridge.mjs --stop
  */
 
+import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
-import { WebSocket } from 'ws';
+import { WebSocketServer, WebSocket } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
 
 // Parse command line arguments
 const args = process.argv.slice(2);
-let serverUrl = 'ws://localhost:3000/ws/bridge';
+let serverUrl = 'wss://cpp-ai-ide.onrender.com/ws/bridge';
 let pairingToken = '';
 let targetDir = process.cwd();
+let localPort = 3005;
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--server' && args[i + 1]) serverUrl = args[++i];
   else if (args[i] === '--token' && args[i + 1]) pairingToken = args[++i];
   else if (args[i] === '--dir' && args[i + 1]) targetDir = path.resolve(args[++i]);
+  else if (args[i] === '--port' && args[i + 1]) localPort = parseInt(args[++i], 10) || 3005;
 }
 
 const pidFile = path.resolve(targetDir, '.bridge.pid');
@@ -57,16 +67,9 @@ const runInBackground = args.includes('--background') || args.includes('-d');
 const isDaemonChild = args.includes('--daemon-child');
 
 if (runInBackground && !isDaemonChild) {
-  if (!pairingToken) {
-    console.error('\x1b[31m[Error] Missing pairing token!\x1b[0m');
-    console.log('Usage: node local-cpp-bridge.mjs --server <WSS_URL> --token <TOKEN> [--dir <DIR>] --background');
-    process.exit(1);
-  }
-
   const childArgs = args.filter((a) => a !== '--background' && a !== '-d');
   childArgs.push('--daemon-child');
 
-  // Spawn detached process that survives after shell closes
   const child = spawn(process.execPath, [__filename, ...childArgs], {
     detached: true,
     stdio: 'ignore',
@@ -83,62 +86,368 @@ if (runInBackground && !isDaemonChild) {
   }
 
   console.log('\x1b[36m====================================================\x1b[0m');
-  console.log('\x1b[1m⚡ C++ AI Studio — Reverse WebSocket Machine Bridge\x1b[0m');
+  console.log('\x1b[1m⚡ C++ AI Studio — Dual-Mode Local Daemon (Tier 1)\x1b[0m');
   console.log(`📂 Mounted Directory : \x1b[33m${targetDir}\x1b[0m`);
-  console.log(`🌐 Web IDE Gateway  : \x1b[35m${serverUrl}\x1b[0m`);
-  console.log(`🔑 Pairing Token     : \x1b[32m${pairingToken}\x1b[0m`);
+  console.log(`🌐 Local HTTP / WS   : \x1b[32mhttp://127.0.0.1:${localPort}\x1b[0m`);
+  if (pairingToken) {
+    console.log(`☁️ Cloud Gateway    : \x1b[35m${serverUrl}\x1b[0m`);
+    console.log(`🔑 Pairing Token     : \x1b[32m${pairingToken}\x1b[0m`);
+  } else {
+    console.log(`☁️ Cloud Gateway    : \x1b[90m(None - Standalone Localhost Mode)\x1b[0m`);
+  }
   console.log(`🚀 Background PID    : \x1b[35m${child.pid}\x1b[0m`);
   console.log('\x1b[36m====================================================\x1b[0m\n');
   console.log('\x1b[32m[✓] Daemon is now running silently in the background!\x1b[0m');
-  console.log('\x1b[36m[*] You can safely CLOSE this terminal window anytime.\x1b[0m');
+  console.log('\x1b[36m[*] Direct browser connection to 127.0.0.1 is active.\x1b[0m');
   console.log(`\x1b[90m[*] To stop it, run: node local-cpp-bridge.mjs --stop\x1b[0m\n`);
   process.exit(0);
-}
-
-if (!pairingToken) {
-  console.error('\x1b[31m[Error] Missing pairing token!\x1b[0m');
-  console.log('Usage: node local-cpp-bridge.mjs --server <WSS_URL> --token <TOKEN> [--dir <DIRECTORY>] [--background]');
-  process.exit(1);
 }
 
 if (!fs.existsSync(targetDir)) {
   fs.mkdirSync(targetDir, { recursive: true });
 }
 
-if (!isDaemonChild) {
-  console.log('\x1b[36m====================================================\x1b[0m');
-  console.log('\x1b[1m⚡ C++ AI Studio — Reverse WebSocket Machine Bridge\x1b[0m');
-  console.log(`📂 Mounted Directory : \x1b[33m${targetDir}\x1b[0m`);
-  console.log(`🌐 Web IDE Gateway  : \x1b[35m${serverUrl}\x1b[0m`);
-  console.log(`🔑 Pairing Token     : \x1b[32m${pairingToken}\x1b[0m`);
-  console.log('\x1b[36m====================================================\x1b[0m\n');
+// Path Traversal Sanitizer for Bridge File System Operations
+const resolveSafePath = (target, userPath) => {
+  if (!userPath || typeof userPath !== 'string') return null;
+  const normalizedTarget = path.resolve(target);
+  const resolved = path.resolve(normalizedTarget, userPath);
+  if (!resolved.startsWith(normalizedTarget + path.sep) && resolved !== normalizedTarget) {
+    return null;
+  }
+  return resolved;
+};
+
+// Multi-file C++ Compilation Helper
+async function compileAndExecute(options) {
+  const {
+    code = '',
+    files = [],
+    language = 'cpp',
+    fileName = 'main.cpp',
+    compilerArgs = ['-O2', '-std=c++20'],
+    stdin = '',
+  } = options;
+
+  const buildDir = path.resolve(targetDir, '.cpp_build_temp');
+  if (!fs.existsSync(buildDir)) {
+    fs.mkdirSync(buildDir, { recursive: true });
+  }
+
+  // 1. Write payload files to disk
+  const writtenSourceFiles = [];
+  if (files && Array.isArray(files) && files.length > 0) {
+    for (const f of files) {
+      if (!f || !f.name) continue;
+      const safeFilePath = resolveSafePath(buildDir, f.name);
+      if (safeFilePath) {
+        fs.mkdirSync(path.dirname(safeFilePath), { recursive: true });
+        const contentToWrite = f.name === fileName ? (code || f.content) : f.content;
+        fs.writeFileSync(safeFilePath, contentToWrite || '', 'utf8');
+        if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) {
+          writtenSourceFiles.push(safeFilePath);
+        }
+      }
+    }
+  } else {
+    // Single file
+    const safeFilePath = path.resolve(buildDir, fileName);
+    fs.writeFileSync(safeFilePath, code || '', 'utf8');
+    writtenSourceFiles.push(safeFilePath);
+  }
+
+  if (writtenSourceFiles.length === 0) {
+    const mainPath = path.resolve(buildDir, 'main.cpp');
+    fs.writeFileSync(mainPath, code || '', 'utf8');
+    writtenSourceFiles.push(mainPath);
+  }
+
+  const isWindows = process.platform === 'win32';
+  const outBinary = path.resolve(buildDir, isWindows ? 'local_out.exe' : 'local_out');
+  const compilerBin = (language === 'c') ? 'gcc' : 'g++';
+  const finalArgs = [...writtenSourceFiles, '-o', outBinary, ...compilerArgs];
+
+  const startTime = Date.now();
+
+  return new Promise((resolve) => {
+    let compileStderr = '';
+    let compilerProc;
+
+    try {
+      compilerProc = spawn(compilerBin, finalArgs, { cwd: buildDir });
+    } catch (err) {
+      resolve({
+        success: false,
+        exitCode: 127,
+        stdout: '',
+        stderr: `Local compiler invocation failed: ${err.message}. Ensure ${compilerBin} is installed and in your system PATH.`,
+        diagnostics: [{
+          line: 1,
+          column: 1,
+          message: `Compiler binary '${compilerBin}' not found in system PATH.`,
+          severity: 'error'
+        }],
+        executionTimeMs: 0
+      });
+      return;
+    }
+
+    compilerProc.on('error', (err) => {
+      resolve({
+        success: false,
+        exitCode: 127,
+        stdout: '',
+        stderr: `Local compiler error: ${err.message}. Make sure MinGW-w64 or GCC/Clang is installed.`,
+        diagnostics: [{
+          line: 1,
+          column: 1,
+          message: err.message,
+          severity: 'error'
+        }],
+        executionTimeMs: 0
+      });
+    });
+
+    compilerProc.stderr.on('data', (d) => { compileStderr += d.toString(); });
+
+    compilerProc.on('close', (code) => {
+      if (code !== 0) {
+        // Parse compiler error lines into diagnostics
+        const diagnostics = [];
+        const lines = compileStderr.split('\n');
+        for (const line of lines) {
+          const match = line.match(/:(\d+):(\d+):\s+(error|warning):\s+(.*)$/i);
+          if (match) {
+            diagnostics.push({
+              line: parseInt(match[1], 10),
+              column: parseInt(match[2], 10),
+              severity: match[3].toLowerCase() === 'error' ? 'error' : 'warning',
+              message: match[4]
+            });
+          }
+        }
+
+        resolve({
+          success: false,
+          exitCode: code,
+          stdout: '',
+          stderr: compileStderr,
+          diagnostics,
+          executionTimeMs: Date.now() - startTime
+        });
+        return;
+      }
+
+      // Execute compiled binary with 10s watchdog timeout
+      let execStdout = '';
+      let execStderr = '';
+      let child;
+
+      try {
+        child = spawn(outBinary, [], { cwd: buildDir });
+      } catch (err) {
+        resolve({
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: `Failed to spawn executable: ${err.message}`,
+          executionTimeMs: Date.now() - startTime
+        });
+        return;
+      }
+
+      const execTimeout = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        execStderr += '\n[Process terminated: Execution timeout (10s)]';
+      }, 10000);
+
+      if (stdin && child.stdin) {
+        try {
+          child.stdin.write(stdin);
+          child.stdin.end();
+        } catch {}
+      }
+
+      child.stdout.on('data', (d) => { execStdout += d.toString(); });
+      child.stderr.on('data', (d) => { execStderr += d.toString(); });
+
+      child.on('close', (runCode) => {
+        clearTimeout(execTimeout);
+        resolve({
+          success: runCode === 0,
+          exitCode: runCode ?? 0,
+          stdout: execStdout,
+          stderr: execStderr,
+          diagnostics: [],
+          executionTimeMs: Date.now() - startTime
+        });
+      });
+    });
+  });
 }
 
-function connect() {
+// =========================================================================
+// 3. SPIN UP LOCAL HTTP + WEBSOCKET SERVER (TIER 1 DIRECT LISTENER)
+// =========================================================================
+
+const localHttpServer = http.createServer(async (req, res) => {
+  // Strict CORS + Private Network Access (PNA) Headers
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+
+  // Helper to read JSON request body
+  const readJsonBody = () => new Promise((resolve) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+
+  // Health check endpoint (probed by ConnectionManager with fast 800ms timeout)
+  if (url.pathname === '/health' || url.pathname === '/api/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      tier: 'local',
+      port: localPort,
+      targetDir,
+      timestamp: Date.now(),
+      version: '1.0.0',
+      capabilities: ['cpp_compile', 'fs', 'agent_proxy']
+    }));
+    return;
+  }
+
+  // Local compilation endpoint
+  if (url.pathname === '/api/compile' && req.method === 'POST') {
+    const payload = await readJsonBody();
+    const result = await compileAndExecute(payload);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  // Local file system list
+  if (url.pathname === '/api/fs/list') {
+    const files = [];
+    const readRec = (dir, prefix = '') => {
+      try {
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        for (const ent of entries) {
+          if (ent.name.startsWith('.') || ent.name === 'node_modules' || ent.name === 'dist') continue;
+          const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+          if (ent.isDirectory()) {
+            readRec(path.join(dir, ent.name), rel);
+          } else if (/\.(cpp|h|hpp|cc|cxx|c|txt|json|md)$/i.test(ent.name)) {
+            const fullPath = path.join(dir, ent.name);
+            files.push({
+              id: rel,
+              name: ent.name,
+              relativePath: rel,
+              content: fs.readFileSync(fullPath, 'utf8'),
+            });
+          }
+        }
+      } catch {}
+    };
+    readRec(targetDir);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: true, files, targetDir }));
+    return;
+  }
+
+  // Fallback 404
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: 'Endpoint not found' }));
+});
+
+// WebSocket Server on Local Listener
+const localWss = new WebSocketServer({ server: localHttpServer });
+
+localWss.on('connection', (ws) => {
+  ws.send(JSON.stringify({ type: 'connected', tier: 'local', message: 'Local machine daemon ready' }));
+
+  ws.on('message', async (data) => {
+    try {
+      const msg = JSON.parse(data.toString());
+      if (msg.action === 'compile' || msg.type === 'compile') {
+        const result = await compileAndExecute(msg.payload || msg);
+        ws.send(JSON.stringify({ type: 'compile_result', ...result, id: msg.id }));
+      } else if (msg.action === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+      }
+    } catch (err) {
+      ws.send(JSON.stringify({ type: 'error', error: err.message }));
+    }
+  });
+});
+
+localHttpServer.listen(localPort, '127.0.0.1', () => {
+  if (!isDaemonChild) {
+    console.log('\x1b[36m====================================================\x1b[0m');
+    console.log('\x1b[1m⚡ C++ AI Studio — Dual-Mode Local Daemon (Tier 1)\x1b[0m');
+    console.log(`📂 Mounted Directory : \x1b[33m${targetDir}\x1b[0m`);
+    console.log(`🌐 Local Direct HTTP : \x1b[32mhttp://127.0.0.1:${localPort}\x1b[0m`);
+    console.log(`⚡ Local Direct WS   : \x1b[32mws://127.0.0.1:${localPort}/ws\x1b[0m`);
+    if (pairingToken) {
+      console.log(`☁️ Cloud Gateway    : \x1b[35m${serverUrl}\x1b[0m`);
+      console.log(`🔑 Pairing Token     : \x1b[32m${pairingToken}\x1b[0m`);
+    } else {
+      console.log(`☁️ Cloud Gateway    : \x1b[90m(None - Standalone Localhost Mode)\x1b[0m`);
+    }
+    console.log('\x1b[36m====================================================\x1b[0m\n');
+  }
+});
+
+localHttpServer.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.warn(`[!] Port ${localPort} is already in use. Local daemon is already running or another process owns port ${localPort}.`);
+  } else {
+    console.error('[!] Local HTTP Server error:', err.message);
+  }
+});
+
+// =========================================================================
+// 4. OPTIONAL REVERSE WEBSOCKET TUNNEL TO RENDER CLOUD
+// =========================================================================
+
+function connectReverseTunnel() {
+  if (!pairingToken) return;
+
   const wsEndpoint = `${serverUrl}?token=${encodeURIComponent(pairingToken)}&type=daemon&dirName=${encodeURIComponent(path.basename(targetDir))}`;
   if (!isDaemonChild) {
     console.log(`[*] Connecting reverse tunnel to ${serverUrl}...`);
   }
 
-  const ws = new WebSocket(wsEndpoint);
+  let ws;
+  try {
+    ws = new WebSocket(wsEndpoint);
+  } catch (err) {
+    console.warn('[!] Reverse tunnel creation error:', err.message);
+    setTimeout(connectReverseTunnel, 5000);
+    return;
+  }
 
   ws.on('open', () => {
     if (!isDaemonChild) {
-      console.log('\x1b[32m[✓] Bridge established! Your local machine is paired with C++ AI Studio.\x1b[0m');
-      console.log('[*] Listening for file edits, compile requests, and directory sync...\n');
+      console.log('\x1b[32m[✓] Cloud bridge paired with C++ AI Studio!\x1b[0m');
     }
   });
-
-  // Path Traversal Sanitizer for Bridge File System Operations
-  const resolveSafePath = (target, userPath) => {
-    if (!userPath || typeof userPath !== 'string') return null;
-    const normalizedTarget = path.resolve(target);
-    const resolved = path.resolve(normalizedTarget, userPath);
-    if (!resolved.startsWith(normalizedTarget + path.sep) && resolved !== normalizedTarget) {
-      return null;
-    }
-    return resolved;
-  };
 
   ws.on('message', async (data) => {
     try {
@@ -198,81 +507,16 @@ function connect() {
           break;
         }
 
-        case 'fs:create': {
-          const targetFile = resolveSafePath(targetDir, payload.name);
-          if (!targetFile) {
-            ws.send(JSON.stringify({ id, action: 'fs:create:res', success: false, error: 'Path traversal forbidden' }));
-            break;
-          }
-          if (!fs.existsSync(targetFile)) {
-            fs.writeFileSync(targetFile, payload.content || '', 'utf8');
-            ws.send(JSON.stringify({ id, action: 'fs:create:res', success: true, name: payload.name }));
-          } else {
-            ws.send(JSON.stringify({ id, action: 'fs:create:res', success: false, error: 'File already exists' }));
-          }
-          break;
-        }
-
-        case 'fs:delete': {
-          const targetFile = resolveSafePath(targetDir, payload.name);
-          if (!targetFile) {
-            ws.send(JSON.stringify({ id, action: 'fs:delete:res', success: false, error: 'Path traversal forbidden' }));
-            break;
-          }
-          if (fs.existsSync(targetFile)) {
-            fs.unlinkSync(targetFile);
-            ws.send(JSON.stringify({ id, action: 'fs:delete:res', success: true, name: payload.name }));
-          } else {
-            ws.send(JSON.stringify({ id, action: 'fs:delete:res', success: false, error: 'File not found' }));
-          }
-          break;
-        }
-
         case 'exec:local_compile': {
-          const sourcePath = resolveSafePath(targetDir, payload.file || 'main.cpp');
-          if (!sourcePath) {
-            ws.send(JSON.stringify({ id, action: 'exec:local_compile:res', success: false, error: 'Path traversal forbidden' }));
-            break;
-          }
-          const isWindows = process.platform === 'win32';
-          const outBinary = path.resolve(targetDir, isWindows ? 'local_out.exe' : 'local_out');
-
-          const compiler = spawn('g++', [sourcePath, '-o', outBinary, '-O2', '-std=c++20'], { cwd: targetDir });
-          let stderr = '';
-
-          compiler.stderr.on('data', (d) => { stderr += d.toString(); });
-
-          compiler.on('close', (code) => {
-            if (code !== 0) {
-              ws.send(JSON.stringify({
-                id,
-                action: 'exec:local_compile:res',
-                success: false,
-                exitCode: code,
-                stderr,
-              }));
-              return;
-            }
-
-            // Run compiled binary
-            const child = spawn(outBinary, [], { cwd: targetDir });
-            let stdout = '';
-            let runStderr = '';
-
-            child.stdout.on('data', (d) => { stdout += d.toString(); });
-            child.stderr.on('data', (d) => { runStderr += d.toString(); });
-
-            child.on('close', (runCode) => {
-              ws.send(JSON.stringify({
-                id,
-                action: 'exec:local_compile:res',
-                success: true,
-                exitCode: runCode,
-                stdout,
-                stderr: runStderr,
-              }));
-            });
-          });
+          const result = await compileAndExecute(payload || {});
+          ws.send(JSON.stringify({
+            id,
+            action: 'exec:local_compile:res',
+            success: result.success,
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr
+          }));
           break;
         }
 
@@ -280,34 +524,35 @@ function connect() {
           break;
       }
     } catch (err) {
-      console.error('[Bridge Error]:', err.message);
+      console.error('[Bridge Message Error]:', err.message);
     }
   });
 
   ws.on('close', () => {
     if (!isDaemonChild) {
-      console.log('[!] Bridge connection closed. Reconnecting in 3 seconds...');
+      console.log('[!] Reverse cloud tunnel closed (Render sleeping or unreachable). Retrying in 5s... (Local daemon remains active)');
     }
-    setTimeout(connect, 3000);
+    setTimeout(connectReverseTunnel, 5000);
   });
 
   ws.on('error', (err) => {
     if (!isDaemonChild) {
-      console.warn('[!] Bridge connection error:', err.message);
+      console.warn('[!] Reverse tunnel connection notice:', err.message);
     }
   });
 }
 
 // Clean up PID on termination
-if (isDaemonChild) {
-  process.on('SIGTERM', () => {
-    try { fs.unlinkSync(pidFile); } catch {}
-    process.exit(0);
-  });
-  process.on('SIGINT', () => {
-    try { fs.unlinkSync(pidFile); } catch {}
-    process.exit(0);
-  });
-}
+process.on('SIGTERM', () => {
+  try { fs.unlinkSync(pidFile); } catch {}
+  process.exit(0);
+});
+process.on('SIGINT', () => {
+  try { fs.unlinkSync(pidFile); } catch {}
+  process.exit(0);
+});
 
-connect();
+// Launch reverse tunnel if token configured
+if (pairingToken) {
+  connectReverseTunnel();
+}

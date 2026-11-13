@@ -1021,6 +1021,27 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         ];
       }
 
+      if (effectiveLanguage === 'cpp') {
+        return [
+          {
+            label: 'Generate Modern & Universal C++ template',
+            prompt: 'Generate a clean, modern C++ template with concise universal output (e.g. C++23 std::println or lightweight print helper) without verbose std::cout chaining.',
+          },
+          {
+            label: 'Show C++ algorithm with Universal Pseudocode',
+            prompt: 'Explain an algorithm with a Universal Pseudocode blueprint side-by-side with its modern C++ implementation.',
+          },
+          {
+            label: 'Fast I/O & data structures template',
+            prompt: 'Create a clean, fast algorithm template in C++ with modern STL containers and concise I/O.',
+          },
+          {
+            label: 'Modern C++23 features & clean syntax guide',
+            prompt: 'Explain how to write concise modern C++ using <print>, ranges, structured bindings, and auto.',
+          },
+        ];
+      }
+
       return [
         {
           label: `Generate a ${langName} starter template`,

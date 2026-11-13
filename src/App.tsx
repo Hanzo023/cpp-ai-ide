@@ -49,6 +49,7 @@ import { CommandPalette } from './components/common/CommandPalette';
 import { ResizableSplitter } from './components/common/ResizableSplitter';
 import { Toaster, toast } from 'sonner';
 import { networkManager } from './services/networkManager';
+import { connectionManager } from './services/connectionManager';
 import { OfflineEngine } from './services/offlineEngine';
 import { OfflineAIService } from './services/offlineAIService';
 import { usePerformanceMonitor } from './hooks/usePerformanceMonitor';
@@ -445,15 +446,18 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Secure WebSocket Connection with Exponential Backoff Auto-Reconnect
+  // Secure WebSocket Connection with Multi-Tier Failover Auto-Reconnect
   const connectWebSocket = useCallback(() => {
     if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      const wsUrl = connectionManager.getWebSocketUrl();
+      if (!wsUrl) {
+        setWsStatus('offline');
+        return;
+      }
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
@@ -553,7 +557,20 @@ export const App: React.FC = () => {
         toast.info('⚡ Offline Mode Active (Local C++ VM)', { id: 'network-status', duration: 2500 });
       }
     });
-    return () => unsubscribe();
+
+    const unsubscribeConn = connectionManager.subscribe((connState) => {
+      const activeUrl = connectionManager.getWebSocketUrl();
+      if (wsRef.current && activeUrl && wsRef.current.url !== activeUrl) {
+        try { wsRef.current.close(); } catch {}
+        wsRef.current = null;
+        connectWebSocket();
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      unsubscribeConn();
+    };
   }, [connectWebSocket]);
 
   // Load Workspace Files or Instant Shared Code from URL hash (#code=...) on Mount
@@ -793,7 +810,7 @@ export const App: React.FC = () => {
     }, 50);
   };
 
-  // Compile Code with Multi-File Linking & Offline Engine Fallback
+  // Compile Code with 3-Tier Multi-File Linking & Automatic Cloud Failover
   const handleCompile = useCallback(
     async (codeToCompile: string = activeCode) => {
       setIsCompiling(true);
@@ -802,46 +819,30 @@ export const App: React.FC = () => {
         content: f.id === activeFileId ? codeToCompile : f.content,
       }));
 
-      // If offline, compile directly using in-app client OfflineEngine
-      if (!networkManager.getStatus().isOnline) {
-        try {
-          const offlineRes = await OfflineEngine.compile(
-            codeToCompile,
-            effectiveLanguage,
-            payloadFiles,
-            dialect
-          );
-          setTokens(offlineRes.tokens || []);
-          setAst(offlineRes.ast || null);
-          setScopes(offlineRes.scopes || []);
-          setSymbolTable(offlineRes.symbolTable || []);
-          setDiagnostics(offlineRes.diagnostics || []);
-          return offlineRes;
-        } finally {
-          setIsCompiling(false);
-        }
-      }
-
       try {
-        const res = await fetch('/api/compile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: codeToCompile,
-            files: payloadFiles,
-            language: effectiveLanguage,
-            fileName: activeFileId || 'main.cpp',
-          }),
+        const compileRes = await connectionManager.compile({
+          code: codeToCompile,
+          files: payloadFiles,
+          language: effectiveLanguage,
+          fileName: activeFileId || 'main.cpp',
+          dialect,
         });
-        const data = await res.json();
-        setTokens(data.tokens || []);
-        setAst(data.ast || null);
-        setScopes(data.scopes || []);
-        setSymbolTable(data.symbolTable || []);
-        setDiagnostics(data.diagnostics || []);
-        return data;
+
+        setTokens(compileRes.tokens || []);
+        setAst(compileRes.ast || null);
+        setScopes(compileRes.scopes || []);
+        setSymbolTable(compileRes.symbolTable || []);
+        setDiagnostics(compileRes.diagnostics || []);
+
+        if (compileRes.fallbackTriggered) {
+          toast.info('⚡ Render server unreachable: Compiled with Serverless Compiler Fallback', {
+            id: 'compile-fallback-notice',
+            duration: 3500,
+          });
+        }
+        return compileRes;
       } catch (err) {
-        // Transparent fallback to offline engine if server is unreachable
+        // Transparent fallback to offline engine if all remote tiers fail
         try {
           const offlineRes = await OfflineEngine.compile(
             codeToCompile,
@@ -863,7 +864,7 @@ export const App: React.FC = () => {
     [activeCode, activeFileId, files, effectiveLanguage, dialect]
   );
 
-  // AI Anomaly Analysis with Encrypted Vault Key Headers & Offline Heuristic Doctor
+  // AI Anomaly Analysis with Encrypted Vault Key Headers & 3-Tier Multi-Backend Doctor
   const handleAnalyze = useCallback(
     async (codeToAnalyze: string = activeCode, currentDiags: CompilerDiagnostic[] = diagnostics) => {
       setIsAnalyzing(true);
@@ -927,35 +928,15 @@ export const App: React.FC = () => {
           return;
         }
 
-        // Fallback to REST
-        const res = await fetch('/api/agent/analyze', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-client-session-id': clientSessionId,
-            'x-admin-token': adminToken,
-            'x-ai-provider': agentSettings.provider,
-            'x-ai-api-key': apiKey,
-            'x-ai-endpoint': customEndpoint || '',
-            'x-user-api-key': apiKey,
-            'x-user-endpoint': customEndpoint || '',
-            'x-user-tier-override': agentSettings.selectedTier || 'auto',
-          },
-          body: JSON.stringify({
-            code: codeToAnalyze,
-            diagnostics: currentDiags,
-            settings: agentSettings,
-            language: effectiveLanguage,
-            activeLanguage: effectiveLanguage,
-            fileName: activeFileId || 'main.cpp',
-            pseudocodeDialect: dialect,
-          }),
-        });
-        if (res.status === 429 && apiKey) {
-          markKeyRateLimited(apiKey);
-        }
-        const data = await res.json();
-        const reports: AIBugReport[] = data.reports || [];
+        // Route via connectionManager failover dispatcher
+        const reports = await connectionManager.analyze(
+          codeToAnalyze,
+          effectiveLanguage,
+          currentDiags,
+          agentSettings,
+          apiKey,
+          customEndpoint
+        );
         setBugReports(reports);
 
         // Autonomous Immediate Auto-Fix: If Remote Control is granted/active, detect wrong syntax and fix it immediately in Monaco editor
@@ -986,6 +967,8 @@ export const App: React.FC = () => {
         }
       } catch (err) {
         console.error('Agent analysis failed:', err);
+        const reports = OfflineAIService.analyzeCode(codeToAnalyze, effectiveLanguage, currentDiags);
+        setBugReports(reports);
       } finally {
         setIsAnalyzing(false);
       }
@@ -1455,7 +1438,7 @@ export const App: React.FC = () => {
       content: f.id === activeFileId ? activeCode : f.content,
     }));
 
-    // If device is offline, execute completely within client-side OfflineEngine
+    // 1. If device is explicitly offline, execute completely within client-side OfflineEngine
     if (!networkManager.getStatus().isOnline) {
       try {
         const data = await OfflineEngine.run(
@@ -1490,6 +1473,37 @@ export const App: React.FC = () => {
       }
     }
 
+    // 2. If Localhost Daemon (Tier 1) is active and user wants native compilation, run via local daemon
+    const activeTier = connectionManager.getState().activeTier;
+    if (activeTier === 'local' && runEngine === 'native') {
+      try {
+        const localCompileRes = await connectionManager.compile({
+          code: activeCode,
+          files: payloadFiles,
+          language: (effectiveLanguage || language) as SupportedLanguageId,
+          fileName: activeFileId || 'main.cpp',
+          dialect,
+          stdin: runStdin,
+        });
+
+        const execData: ExecutionResult = {
+          stdout: localCompileRes.stdout || '',
+          stderr: localCompileRes.stderr || '',
+          exitCode: localCompileRes.exitCode ?? 0,
+          executionTimeMs: localCompileRes.executionTimeMs || 0,
+          diagnostics: localCompileRes.diagnostics || [],
+          engineUsed: 'native',
+        };
+        setExecutionResult(execData);
+        if (localCompileRes.diagnostics) setDiagnostics(localCompileRes.diagnostics);
+        return execData;
+      } catch (err) {
+        console.warn('Local native run failed, falling through to cloud/offline engine');
+      } finally {
+        setIsRunning(false);
+      }
+    }
+
     try {
       const res = await fetch('/api/run', {
         method: 'POST',
@@ -1510,6 +1524,11 @@ export const App: React.FC = () => {
           adminToken,
         }),
       });
+
+      if (res.status === 402 || res.status === 502 || res.status === 503 || !res.ok) {
+        throw new Error(`Cloud server returned HTTP ${res.status}`);
+      }
+
       const data: ExecutionResult = await res.json();
       setExecutionResult(data);
 
@@ -1541,7 +1560,37 @@ export const App: React.FC = () => {
       }
       return data;
     } catch (err: any) {
-      // Graceful offline fallback if server is unreachable
+      // Automatic fallback to Serverless Compiler (Wandbox/Piston) or Offline Engine
+      try {
+        const fallbackRes = await connectionManager.compile({
+          code: activeCode,
+          files: payloadFiles,
+          language: (effectiveLanguage || language) as SupportedLanguageId,
+          fileName: activeFileId || 'main.cpp',
+          dialect,
+          stdin: runStdin,
+        });
+
+        if (fallbackRes.stdout || fallbackRes.stderr || fallbackRes.exitCode !== undefined) {
+          const execData: ExecutionResult = {
+            stdout: fallbackRes.stdout || '',
+            stderr: fallbackRes.stderr || '',
+            exitCode: fallbackRes.exitCode ?? 0,
+            executionTimeMs: fallbackRes.executionTimeMs || 0,
+            diagnostics: fallbackRes.diagnostics || [],
+            engineUsed: 'native',
+          };
+          setExecutionResult(execData);
+          if (fallbackRes.diagnostics) setDiagnostics(fallbackRes.diagnostics);
+          toast.info('⚡ Render server sleeping/exhausted: Executed via Serverless Compiler', {
+            id: 'serverless-run-fallback',
+            duration: 3500,
+          });
+          return execData;
+        }
+      } catch {}
+
+      // Graceful offline VM simulation fallback
       try {
         const fallbackData = await OfflineEngine.run(
           activeCode,
@@ -2011,20 +2060,8 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
         try {
           const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
 
-          const res = await fetch('/api/agent/chat', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-client-session-id': clientSessionId,
-              'x-admin-token': adminToken,
-              'x-ai-provider': agentSettings.provider,
-              'x-ai-api-key': apiKey,
-              'x-ai-endpoint': customEndpoint || '',
-              'x-user-api-key': apiKey,
-              'x-user-endpoint': customEndpoint || '',
-              'x-user-tier-override': agentSettings.selectedTier || 'auto',
-            },
-            body: JSON.stringify({
+          const chatRes = await connectionManager.chat(
+            {
               messages: [...chatMessages, userMsg],
               code: activeCode,
               diagnostics,
@@ -2036,17 +2073,17 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               activeLanguage: effectiveLanguage,
               fileName: activeFileId || 'main.cpp',
               pseudocodeDialect: dialect,
-            }),
-          });
-          if (res.status === 429 && apiKey) {
-            markKeyRateLimited(apiKey);
-          }
-          if (res.ok) {
-            const data = await res.json();
-            fullReply = data.reply || 'No response received.';
-            toolAction = data.toolAction;
-          } else {
-            fullReply = await OfflineAIService.chat(content, activeCode, effectiveLanguage, diagnostics);
+              clientSessionId,
+              adminToken,
+            },
+            apiKey,
+            customEndpoint
+          );
+
+          fullReply = chatRes.reply || 'No response received.';
+          toolAction = chatRes.toolAction;
+          if (chatRes.fallbackNotice) {
+            toast.info(chatRes.fallbackNotice, { id: 'ai-fallback-notice', duration: 3500 });
           }
         } catch {
           // Graceful fallback to offline copilot when network fails

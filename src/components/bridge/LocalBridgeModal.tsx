@@ -38,7 +38,7 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
   const [mode, setMode] = useState<'background' | 'interactive' | 'stop'>('background');
   const bridgeWsRef = useRef<WebSocket | null>(null);
 
-  // Fetch or generate pairing token
+  // Fetch or generate pairing token and probe local direct daemon
   useEffect(() => {
     if (!isOpen) {
       if (bridgeWsRef.current) {
@@ -47,6 +47,33 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
       }
       return;
     }
+
+    // Fast check if Localhost Daemon (Tier 1) is already running directly on 127.0.0.1:3005
+    fetch('http://127.0.0.1:3005/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.status === 'ok') {
+          setIsDaemonConnected(true);
+          if (data.targetDir) setMountedDir(data.targetDir);
+          if (onBridgeStatusChange) onBridgeStatusChange(true);
+          // Load files directly from local daemon
+          fetch('http://127.0.0.1:3005/api/fs/list')
+            .then((r) => r.json())
+            .then((fsData) => {
+              if (fsData.success && fsData.files) {
+                const projectFiles: ProjectFile[] = fsData.files.map((f: any) => ({
+                  id: f.id || f.name,
+                  name: f.name,
+                  content: f.content,
+                  isDirty: false,
+                }));
+                onFilesLoaded(projectFiles, fsData.targetDir || data.targetDir);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
 
     setLoadingToken(true);
     fetch('/api/bridge/token', {
@@ -63,7 +90,9 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
         }
       })
       .catch((err) => {
-        console.error('Failed to get bridge token:', err);
+        console.warn('Remote bridge token unavailable (Render asleep or offline):', err.message);
+        // Fallback token for offline / local direct mode
+        setToken('LOCAL1');
       })
       .finally(() => setLoadingToken(false));
 

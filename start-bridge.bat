@@ -3,35 +3,41 @@ setlocal
 cd /d "%~dp0"
 
 echo ========================================================
-echo   C++ AI Studio - Silent Background Machine Bridge
+echo   C++ AI Studio - Dual-Mode Local Daemon (Tier 1)
 echo ========================================================
 echo.
 
+set PORT=%2
+if "%PORT%"=="" (
+    set PORT=3005
+)
+
 set TOKEN=%1
 if "%TOKEN%"=="" (
-    set /p TOKEN="Enter your 6-digit Web IDE Pairing Token (e.g. 849201): "
+    echo [Option 1] Enter 6-digit Web IDE Pairing Token for Dual-Mode (Cloud + Local)
+    echo [Option 2] Press ENTER to run in Standalone Local Daemon Mode (Localhost only)
+    set /p TOKEN="Token [Enter for Local only]: "
 )
 
-if "%TOKEN%"=="" (
-    echo [Error] Pairing token is required!
-    pause
-    exit /b 1
-)
-
-set SERVER=%2
+set SERVER=%3
 if "%SERVER%"=="" (
     set SERVER=wss://cpp-ai-ide.onrender.com/ws/bridge
 )
 
 echo.
-echo [*] Mounting directory: %CD%
-echo [*] Connecting to Web IDE: %SERVER%
-echo [*] Launching background daemon...
-echo.
+echo [*] Mounted Directory : %CD%
+echo [*] Local Daemon Port  : http://127.0.0.1:%PORT%
+if not "%TOKEN%"=="" (
+    echo [*] Cloud Gateway      : %SERVER%
+    echo [*] Launching Dual-Mode Daemon in background...
+    node local-cpp-bridge.mjs --server "%SERVER%" --token "%TOKEN%" --port %PORT% --background
+) else (
+    echo [*] Launching Standalone Local Daemon in background...
+    node local-cpp-bridge.mjs --port %PORT% --background
+)
 
-node local-cpp-bridge.mjs --server "%SERVER%" --token "%TOKEN%" --background
-
 echo.
-echo [OK] Bridge is running in the background!
-echo You can safely close this window now.
+echo [OK] Bridge daemon is running!
+echo Your browser can now connect directly to http://127.0.0.1:%PORT%
+echo You can safely close this terminal window anytime.
 timeout /t 3 >nul

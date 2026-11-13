@@ -48,10 +48,14 @@ Pseudocode Dialect (${pseudocodeDialect.toUpperCase()}) Rules:
 `;
   } else if (langLower === 'cpp' || langLower === 'c') {
     languageRules = `
-C/C++ Environment Rules:
-- Provide idiomatic, memory-safe modern C++ (C++17/C++20) or standard C17.
-- Use RAII, smart pointers (std::unique_ptr, std::shared_ptr), and STL containers over raw heap arrays where appropriate.
-- When explaining pointers or memory, refer to stack frames and heap addresses clearly.
+C/C++ Environment Rules (Modern & Universal Multi-Style):
+- Modern I/O & Formatting: DO NOT default rigidly to verbose old-school stream chaining ('std::cout << ... << std::endl;').
+- Present modern, versatile ways to write clean code:
+  1. Modern C++23 / C++20 Print: Prefer 'std::println("...", ...)' or 'std::print("...", ...)' (from <print>) or 'std::format' (from <format>) with clean '{}' placeholders (similar to Python or Universal Pseudocode).
+  2. Universal Concise Shorthand: When writing algorithms, show concise helpers or using declarations (e.g. 'using namespace std;', or a lightweight variadic 'print(...)', 'input(...)') to minimize syntactic ceremony.
+  3. Algorithmic / Pseudocode Parallel: When explaining logic or solving complex problems, you may provide the concise Universal Pseudocode blueprint alongside the modern C++ implementation.
+- Use RAII, smart pointers (std::unique_ptr, std::shared_ptr), and STL containers/ranges over raw heap arrays.
+- Memory safety: Explain stack vs heap clearly when pointers are involved.
 `;
   } else {
     languageRules = `
