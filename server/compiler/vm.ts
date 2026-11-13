@@ -698,6 +698,12 @@ export class VirtualMachine {
 
       case 'IdentifierExpr': {
         const id = (expr as IdentifierExprNode).name;
+        if (id === 'endl' || id === 'std::endl') return '\n';
+        if (id === 'fixed' || id === 'std::fixed') return { __isManipulator: true, type: 'fixed' };
+        if (id === 'M_PI') return Math.PI;
+        if (id === 'nullptr' || id === 'NULL') return 0;
+        if (id === 'true') return 1;
+        if (id === 'false') return 0;
         const v = this.lookupVariable(id);
         if (!v) {
           throw new Error(`Runtime Error (line ${expr.line}): Variable '${id}' not found in scope`);
@@ -1054,15 +1060,110 @@ export class VirtualMachine {
         return 0;
       }
 
+      case 'MemberAccessExpr': {
+        const mem = expr as MemberAccessExprNode;
+        const targetVal = this.evaluateExpression(mem.target);
+        if (typeof targetVal === 'string') {
+          if (mem.member === 'length' || mem.member === 'size') return targetVal.length;
+        }
+        if (Array.isArray(targetVal)) {
+          if (mem.member === 'length' || mem.member === 'size') return targetVal.length;
+        }
+        if (typeof targetVal === 'object' && targetVal !== null) {
+          return targetVal[mem.member];
+        }
+        return 0;
+      }
+
       case 'CallExpr': {
         const call = expr as CallExprNode;
-        const fn = this.functions.get(call.callee);
         const evaluatedArgs = call.arguments.map((a) => this.evaluateExpression(a));
 
-        if (call.callee === 'sqrt') return Math.sqrt(evaluatedArgs[0]);
-        if (call.callee === 'pow') return Math.pow(evaluatedArgs[0], evaluatedArgs[1]);
-        if (call.callee === 'abs') return Math.abs(evaluatedArgs[0]);
+        // Method calls on object / string / vector: s.length(), vec.size(), etc.
+        if (call.calleeExpr && call.calleeExpr.type === 'MemberAccessExpr') {
+          const mem = call.calleeExpr as MemberAccessExprNode;
+          let targetVal = this.evaluateExpression(mem.target);
+          if (typeof targetVal === 'string') {
+            if (mem.member === 'length' || mem.member === 'size') return targetVal.length;
+            if (mem.member === 'substr') {
+              const start = evaluatedArgs[0] || 0;
+              const len = evaluatedArgs.length > 1 ? evaluatedArgs[1] : undefined;
+              return len !== undefined ? targetVal.substring(start, start + len) : targetVal.substring(start);
+            }
+          }
+          if (Array.isArray(targetVal)) {
+            if (mem.member === 'length' || mem.member === 'size') return targetVal.length;
+            if (mem.member === 'push_back') {
+              targetVal.push(evaluatedArgs[0]);
+              return 0;
+            }
+            if (mem.member === 'pop_back') {
+              targetVal.pop();
+              return 0;
+            }
+            if (mem.member === 'empty') return targetVal.length === 0 ? 1 : 0;
+          }
+        }
 
+        // Built-in math functions & stream manipulators
+        if (call.callee === 'sqrt' || call.callee === 'std::sqrt') return Math.sqrt(evaluatedArgs[0]);
+        if (call.callee === 'pow' || call.callee === 'std::pow') return Math.pow(evaluatedArgs[0], evaluatedArgs[1]);
+        if (call.callee === 'abs' || call.callee === 'std::abs') return Math.abs(evaluatedArgs[0]);
+        if (call.callee === 'round' || call.callee === 'std::round') return Math.round(evaluatedArgs[0]);
+        if (call.callee === 'ceil' || call.callee === 'std::ceil') return Math.ceil(evaluatedArgs[0]);
+        if (call.callee === 'floor' || call.callee === 'std::floor') return Math.floor(evaluatedArgs[0]);
+        if (call.callee === 'setprecision' || call.callee === 'std::setprecision') {
+          return { __isManipulator: true, type: 'setprecision', value: evaluatedArgs[0] };
+        }
+        if (call.callee === 'setw' || call.callee === 'std::setw') {
+          return { __isManipulator: true, type: 'setw', value: evaluatedArgs[0] };
+        }
+
+        // C-style printf
+        if (call.callee === 'printf' || call.callee === 'std::printf') {
+          const fmt = evaluatedArgs[0];
+          const rest = evaluatedArgs.slice(1);
+          let str = String(fmt);
+          let argIdx = 0;
+          str = str.replace(/%[0-9]*\.?[0-9]*[dfsScx%]/g, (match) => {
+            if (match === '%%') return '%';
+            if (argIdx >= rest.length) return match;
+            const v = rest[argIdx++];
+            if (match.endsWith('d') || match.endsWith('i')) return String(Math.trunc(Number(v)));
+            if (match.endsWith('f')) {
+              const precMatch = match.match(/\.([0-9]+)/);
+              if (precMatch) return Number(v).toFixed(parseInt(precMatch[1], 10));
+              return Number(v).toFixed(6);
+            }
+            if (match.endsWith('c')) return typeof v === 'number' ? String.fromCharCode(v) : String(v)[0];
+            if (match.endsWith('s')) return String(v);
+            return String(v);
+          });
+          this.stdout += str;
+          return str.length;
+        }
+
+        // C-style scanf
+        if (call.callee === 'scanf' || call.callee === 'std::scanf') {
+          const rest = evaluatedArgs.slice(1);
+          for (const ptrAddr of rest) {
+            const nextInput = this.stdinQueue.shift() || '0';
+            const stackVar = this.findVariableByAddress(ptrAddr);
+            if (stackVar) {
+              const baseType = stackVar.type.replace(/\*|\[.*?\]/g, '').trim();
+              if (isCharType(baseType)) {
+                stackVar.value = nextInput.length > 0 ? nextInput[0] : '\0';
+              } else if (isIntegerType(baseType)) {
+                stackVar.value = isNaN(Number(nextInput)) ? (nextInput.charCodeAt(0) || 0) : Math.trunc(Number(nextInput));
+              } else {
+                stackVar.value = isNaN(Number(nextInput)) ? nextInput : Number(nextInput);
+              }
+            }
+          }
+          return rest.length;
+        }
+
+        const fn = this.functions.get(call.callee);
         if (fn) {
           return this.executeFunctionDirect(fn, evaluatedArgs);
         }
@@ -1074,7 +1175,7 @@ export class VirtualMachine {
         if (io.stream === 'cout') {
           for (const arg of io.args) {
             const val = this.evaluateExpression(arg);
-            this.stdout += String(val);
+            this.stdout += this.formatOutputValue(val);
           }
         } else if (io.stream === 'cin') {
           for (const arg of io.args) {
@@ -1198,20 +1299,123 @@ export class VirtualMachine {
         const whileStmt = stmt as WhileStatementNode;
         while (Boolean(this.evaluateExpression(whileStmt.condition))) {
           this.checkStepLimit();
-          this.executeStatementDirect(whileStmt.body);
+          try {
+            this.executeStatementDirect(whileStmt.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
         }
+        break;
+      }
+      case 'DoWhileStatement': {
+        const doWhile = stmt as DoWhileStatementNode;
+        do {
+          this.checkStepLimit();
+          try {
+            this.executeStatementDirect(doWhile.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
+        } while (Boolean(this.evaluateExpression(doWhile.condition)));
         break;
       }
       case 'ForStatement': {
         const forStmt = stmt as ForStatementNode;
+        if (forStmt.isRangeFor && forStmt.init && forStmt.condition) {
+          const varDecl = forStmt.init as VarDeclNode;
+          const collection = this.evaluateExpression(forStmt.condition);
+          let items: any[] = [];
+          if (Array.isArray(collection)) {
+            items = collection;
+          } else if (typeof collection === 'string') {
+            items = collection.split('');
+          }
+          for (let i = 0; i < items.length; i++) {
+            this.checkStepLimit();
+            const loopVal = items[i];
+            const frame = this.currentFrame();
+            const varVal: VariableValue = {
+              name: varDecl.name,
+              type:
+                varDecl.dataType.baseType === 'auto'
+                  ? typeof loopVal === 'string'
+                    ? loopVal.length === 1
+                      ? 'char'
+                      : 'string'
+                    : 'int'
+                  : varDecl.dataType.baseType,
+              value: loopVal,
+              address: this.allocStackAddress(),
+              isPointer: varDecl.dataType.isPointer,
+              pointsTo: null,
+            };
+            if (frame) {
+              frame.environment.set(varDecl.name, varVal);
+            } else {
+              this.globalVars.set(varDecl.name, varVal);
+            }
+            try {
+              this.executeStatementDirect(forStmt.body);
+            } catch (err: any) {
+              if (err && err.__isBreak) break;
+              throw err;
+            }
+            if (varDecl.dataType.isReference && Array.isArray(collection)) {
+              collection[i] = varVal.value;
+            }
+          }
+          break;
+        }
+
         if (forStmt.init) this.executeStatementDirect(forStmt.init);
         while (!forStmt.condition || Boolean(this.evaluateExpression(forStmt.condition))) {
           this.checkStepLimit();
-          this.executeStatementDirect(forStmt.body);
+          try {
+            this.executeStatementDirect(forStmt.body);
+          } catch (err: any) {
+            if (err && err.__isBreak) break;
+            throw err;
+          }
           if (forStmt.update) this.evaluateExpression(forStmt.update);
         }
         break;
       }
+      case 'SwitchStatement': {
+        const sw = stmt as SwitchStatementNode;
+        const discVal = this.evaluateExpression(sw.discriminant);
+        let matched = false;
+        let defaultCase: SwitchCaseNode | undefined;
+        try {
+          for (const c of sw.cases) {
+            if (c.test) {
+              const testVal = this.evaluateExpression(c.test);
+              if (!matched && testVal === discVal) {
+                matched = true;
+              }
+            } else {
+              defaultCase = c;
+            }
+            if (matched) {
+              for (const s of c.consequent) {
+                this.executeStatementDirect(s);
+              }
+            }
+          }
+          if (!matched && defaultCase) {
+            for (const s of defaultCase.consequent) {
+              this.executeStatementDirect(s);
+            }
+          }
+        } catch (err: any) {
+          if (err && err.__isBreak) break;
+          throw err;
+        }
+        break;
+      }
+      case 'BreakStatement':
+        throw { __isBreak: true };
       case 'ReturnStatement': {
         const ret = stmt as ReturnStatementNode;
         const val = ret.value ? this.evaluateExpression(ret.value) : 0;
