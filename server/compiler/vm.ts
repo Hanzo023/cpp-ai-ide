@@ -627,9 +627,24 @@ export class VirtualMachine {
     const addr = this.allocStackAddress();
     const frame = this.currentFrame();
 
+    let deducedType = node.dataType.baseType;
+    if (deducedType === 'auto') {
+      if (typeof val === 'number') {
+        deducedType = Number.isInteger(val) ? 'int' : 'double';
+      } else if (typeof val === 'boolean') {
+        deducedType = 'bool';
+      } else if (typeof val === 'string') {
+        deducedType = val.length === 1 ? 'char' : 'std::string';
+      } else if (Array.isArray(val)) {
+        deducedType = 'std::vector';
+      } else {
+        deducedType = 'int';
+      }
+    }
+
     const varVal: VariableValue = {
       name: node.name,
-      type: `${node.dataType.baseType}${isPtr ? '*' : ''}`,
+      type: `${deducedType}${isPtr ? '*' : ''}`,
       value: val,
       address: addr,
       isPointer: isPtr,
