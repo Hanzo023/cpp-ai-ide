@@ -2484,7 +2484,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
       {/* 4. MAIN WORKSPACE VIEWPORT */}
       {isMobile ? (
         /* MOBILE VIEWPORT (<768px): Single active panel + fixed bottom liquid glass navigation dock */
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative pb-14 pb-safe">
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative pb-nav-safe">
           {mobileTab === 'files' && (
             <div className="flex-1 overflow-hidden">
               <FileExplorer
@@ -2722,7 +2722,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
           )}
 
           {/* Floating Mobile Liquid-Glass Bottom Navigation Bar */}
-          <nav className="fixed bottom-0 left-0 right-0 z-40 bg-ide-header/95 dark:bg-[#070b14]/95 backdrop-blur-2xl border-t border-ide-border pb-safe flex items-center justify-around h-14 select-none shadow-[0_-4px_20px_rgba(0,0,0,0.3)]">
+          <nav className="fixed bottom-0 left-0 right-0 z-40 bg-ide-header/95 dark:bg-[#070b14]/95 backdrop-blur-2xl border-t border-ide-border flex items-center justify-around h-[calc(3.5rem+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)] select-none shadow-[0_-4px_20px_rgba(0,0,0,0.3)]">
             <button
               onClick={() => setMobileTab('editor')}
               className={`flex flex-col items-center justify-center flex-1 h-full py-1 transition relative ${
@@ -2896,15 +2896,15 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
               direction="horizontal"
               themeColor="cyan"
               onResize={(delta) =>
-                setBottomDockHeight((prev) => Math.max(140, Math.min(550, prev - delta)))
+                setBottomDockHeight((prev) => Math.max(140, Math.min(Math.floor((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.45), prev - delta)))
               }
-              onReset={() => setBottomDockHeight(270)}
+              onReset={() => setBottomDockHeight(240)}
               title="Drag to resize Bottom Dock (Double-tap to reset)"
             />
 
             {/* Bottom Dock */}
             <div
-              style={{ height: `${bottomDockHeight}px` }}
+              style={{ height: `${Math.min(Math.floor((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.45), bottomDockHeight)}px` }}
               className="flex-shrink-0 flex flex-col bg-ide-header/90 border-t border-ide-border"
             >
               <UnifiedDockHeader

@@ -969,7 +969,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
 
         <div className="hidden sm:flex items-center gap-1.5 shrink-0 mr-1">
           <Zap size={13} className="text-cyan-400" />
-          <span className="font-semibold text-xs tracking-tight text-ide-text hidden sm:inline">
+          <span className="font-semibold text-xs tracking-tight text-ide-text hidden lg:inline">
             C++ Studio
           </span>
         </div>
@@ -984,11 +984,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                 setTimeout(() => langSearchInputRef.current?.focus(), 50);
               }
             }}
-            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-h-[36px]"
             title="Switch Compiler / Language (Ctrl+Shift+L)"
             aria-label="Language Selector"
           >
-            <span className="font-semibold text-ide-text truncate max-w-[65px] sm:max-w-none">{currentLangDef.name}</span>
+            <span className="font-semibold text-ide-text truncate max-w-[65px] sm:max-w-[100px] lg:max-w-[140px] xl:max-w-none">{currentLangDef.name}</span>
             <ChevronDown
               size={11}
               className={`transition-transform duration-200 text-ide-muted ${showLanguageMenu ? 'rotate-180' : ''}`}
@@ -1142,7 +1142,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         </div>
 
         {/* Template Selector Dropdown */}
-        <div className="relative shrink-0 hidden sm:block" ref={templateMenuRef}>
+        <div className="relative shrink-0 hidden xl:block" ref={templateMenuRef}>
           <button
             onClick={() => setShowTemplateMenu(!showTemplateMenu)}
             className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
@@ -1199,7 +1199,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
               else if (onSaveFile) onSaveFile();
               else if (onExportFile) onExportFile();
             }}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-l-md text-xs font-medium transition-all ${
+            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-l-md text-xs font-medium transition-all min-h-[36px] ${
               saveStatus === 'unsaved'
                 ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
@@ -1208,8 +1208,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
             aria-label="Save File"
           >
             <Save size={13} className={saveStatus === 'unsaved' ? 'text-amber-400' : 'text-cyan-400'} />
+            <span className="font-semibold text-ide-text hidden lg:inline">Save</span>
             <span className="font-semibold text-ide-text">
-              Save {activeFileId ? (activeFileId.includes('.') ? activeFileId.slice(activeFileId.lastIndexOf('.')) : '.cpp') : '.cpp'}
+              {activeFileId ? (activeFileId.includes('.') ? activeFileId.slice(activeFileId.lastIndexOf('.')) : '.cpp') : '.cpp'}
             </span>
             <span
               className={`w-1.5 h-1.5 rounded-full ${
@@ -1411,7 +1412,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           onClick={onRun}
           disabled={isRunning}
-          className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm"
+          className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm min-h-[36px]"
           title="Compile and Execute Workspace (Ctrl+Enter)"
         >
           <Play size={12} className="fill-white shrink-0" />
@@ -1423,16 +1424,16 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           onClick={onStepDebug}
           disabled={isRunning}
-          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50 min-h-[36px]"
           title="Step-by-step Time Travel Variable & Memory Visualizer"
         >
           <Sparkles size={12} className="text-purple-400 shrink-0" />
-          <span className="hidden sm:inline">Visualize</span>
+          <span className="hidden lg:inline">Visualize</span>
         </button>
 
-        {/* VM | g++ Segmented Toggle (For C/C++) */}
+        {/* VM | g++ Segmented Toggle (For C/C++) - Clean on Tablet, collapsed into Settings on Mobile */}
         {(language === 'cpp' || language === 'c') && (
-          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0">
+          <div className="hidden sm:flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0">
             <button
               onClick={() => onToggleEngine('introspective')}
               className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
@@ -1458,9 +1459,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </div>
         )}
 
-        {/* C++ Standard Selector (Universal GNU++20, C++98, C++17, C++20) */}
+        {/* C++ Standard Selector (Universal GNU++20, C++98, C++17, C++20) - Desktop only (lg:), clean breathing space on tablet */}
         {(language === 'cpp' || language === 'c') && (
-          <div className="relative shrink-0">
+          <div className="relative shrink-0 hidden lg:block">
             <button
               type="button"
               onClick={() => setIsStdMenuOpen(!isStdMenuOpen)}
@@ -1503,9 +1504,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           </div>
         )}
 
-        {/* Single File (Active Tab) vs Multi-File Project Scope Toggle */}
+        {/* Single File (Active Tab) vs Multi-File Project Scope Toggle - Desktop (xl:) only */}
         {(language === 'cpp' || language === 'c') && onToggleBuildMode && (
-          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0" role="group" aria-label="C++ Build Scope">
+          <div className="hidden xl:flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0" role="group" aria-label="C++ Build Scope">
             <button
               type="button"
               onClick={() => onToggleBuildMode('single')}
@@ -1545,13 +1546,13 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         {/* Settings with Tiny Status Dot for Tier - Placed right next to status so it NEVER vanishes on mobile */}
         <button
           onClick={onOpenSettings}
-          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="relative p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
           title="Vault Settings & Model Config (Ctrl+,)"
           aria-label="Settings"
         >
           <SettingsIcon size={15} />
           <span
-            className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
+            className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
               tier === 'paid'
                 ? 'bg-amber-400'
                 : tier === 'free'
@@ -1565,7 +1566,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
           title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           aria-label="Toggle Theme"
         >
@@ -1579,18 +1580,18 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         {/* Share Compressed Link Button */}
         <button
           onClick={onShareCode}
-          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
           title="Copy Instant Shareable Code Link"
           aria-label="Share Code"
         >
           <Share2 size={15} />
         </button>
 
-        {/* Command Palette Button (Ctrl+K) */}
+        {/* Command Palette Button (Ctrl+K) - Desktop only (xl:) */}
         {onOpenCommandPalette && (
           <button
             onClick={onOpenCommandPalette}
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-h-[36px]"
             title="Search Commands (Ctrl+K)"
             aria-label="Command Palette"
           >
@@ -1604,7 +1605,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
           <button
             type="button"
             onClick={onToggleAgentPanel}
-            className={`p-1.5 rounded-md transition-colors shrink-0 hidden md:flex ${
+            className={`p-1.5 min-w-[36px] min-h-[36px] rounded-md transition-colors shrink-0 hidden md:flex items-center justify-center ${
               showAgentPanel
                 ? 'text-cyan-400 bg-ide-hover'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'

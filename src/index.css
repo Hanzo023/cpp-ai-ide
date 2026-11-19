@@ -93,6 +93,9 @@ button, a, [role="button"], input, textarea, select {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+.pb-nav-safe {
+  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+}
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }

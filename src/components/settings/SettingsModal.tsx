@@ -420,40 +420,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-xl max-h-[92vh] flex flex-col liquid-glass rounded-3xl border border-ide-border shadow-2xl overflow-hidden font-sans">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="w-full max-w-xl max-h-[92vh] flex flex-col liquid-glass rounded-2xl sm:rounded-3xl border border-ide-border shadow-2xl overflow-hidden font-sans">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-ide-border bg-ide-header/60">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-ide-border bg-ide-header/60">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
               <Sparkles size={18} />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-ide-text tracking-tight flex items-center gap-2">
-                AI Studio Hardware Vault &amp; Multi-Model Engine
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-bold text-ide-text tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span>AI Studio Hardware Vault</span>
+                <span className="text-[9px] sm:text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
                   AES-256 Non-Extractable
                 </span>
               </h2>
-              <p className="text-[11px] text-ide-muted">
+              <p className="text-[10px] sm:text-[11px] text-ide-muted truncate">
                 Persistent non-extractable Web Crypto vault with rotating key manager
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition"
+            className="p-1.5 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition shrink-0 ml-2"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 px-6 py-2.5 border-b border-ide-border bg-ide-header/40 shrink-0">
+        <div className="flex items-center gap-1.5 px-3 sm:px-6 py-2 sm:py-2.5 border-b border-ide-border bg-ide-header/40 shrink-0 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSettingsTab('general')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               settingsTab === 'general'
                 ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
@@ -465,7 +465,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={() => setSettingsTab('ai')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               settingsTab === 'ai'
                 ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30 shadow-sm'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
@@ -477,7 +477,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={() => setSettingsTab('copilot')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               settingsTab === 'copilot'
                 ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 shadow-sm'
                 : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
@@ -489,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Scrollable Form Body */}
-        <div className="p-6 space-y-5 overflow-y-auto custom-scrollbar flex-1">
+        <div className="p-3.5 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto custom-scrollbar flex-1">
           {settingsTab === 'general' && (
             <div className="space-y-4 animate-in fade-in duration-150">
               {/* Auto-Skip Intro & Mini-Game Toggle */}

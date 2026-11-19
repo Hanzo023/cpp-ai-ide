@@ -110,7 +110,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
   const dockItems: LiquidNavItem[] = [
     {
       id: 'console',
-      label: 'Terminal & stdin',
+      label: 'Terminal',
       icon: NimbusIcons.home,
       fx: 'wave',
     },
@@ -146,9 +146,9 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
   ];
 
   return (
-    <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 bg-ide-header/95 dark:bg-[#0b101b]/95 border-b border-ide-border text-xs select-none relative z-10 overflow-x-auto custom-scrollbar touch-pan-x gap-2 min-w-0">
+    <div className="flex items-center justify-between px-2 sm:px-3 py-1.5 bg-ide-header/95 dark:bg-[#0b101b]/95 border-b border-ide-border text-xs select-none relative z-10 overflow-x-auto no-scrollbar touch-pan-x gap-2 min-w-0">
       {/* 1. Liquid Glass Sliding Capsule Dock Tabs (Framer Motion Spring Physics) */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <div className="relative flex items-center bg-ide-surface/90 border border-ide-border rounded-xl p-0.5 shadow-sm specular-rim">
           {dockItems.map((item) => {
             const isActive = activeTab === item.id;
@@ -160,7 +160,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
                   onChangeTab(item.id as DockTab);
                   playBubblePop();
                 }}
-                className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 ${
+                className={`relative z-10 flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 min-h-[32px] ${
                   isActive ? 'text-ide-text font-semibold' : 'text-ide-muted hover:text-ide-text'
                 }`}
               >
@@ -171,7 +171,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                   />
                 )}
-                <span className="relative z-10 flex items-center gap-1.5">
+                <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
                   <span className="text-ide-muted">{item.icon}</span>
                   <span>{item.label}</span>
                 </span>
@@ -212,10 +212,10 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
       </div>
 
       {/* 2. Right-Aligned Utilities & Telemetry Pill */}
-      <div className="flex items-center gap-2">
-        {/* Execution Metric Pill */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Execution Metric Pill - Desktop only (lg:) to preserve mobile/tablet breathing room */}
         {executionResult && (
-          <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono text-ide-muted">
+          <div className="hidden lg:flex items-center gap-1.5 text-[10px] font-mono text-ide-muted">
             <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-ide-surface border border-ide-border text-ide-text">
               <Clock size={10} className="text-cyan-500 dark:text-cyan-400" />
               {executionResult.executionTimeMs}ms
@@ -240,7 +240,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
         <button
           type="button"
           onClick={onToggleStdinDrawer}
-          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition border ${
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition border min-h-[32px] ${
             showStdinDrawer || hasStdinContent
               ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-400/40'
               : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
@@ -248,7 +248,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
           title="Toggle Pre-fill Batch stdin drawer"
         >
           <FileText size={11} />
-          <span className="hidden md:inline">Batch stdin</span>
+          <span className="hidden xl:inline">Batch stdin</span>
           {hasStdinContent && <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />}
         </button>
 
@@ -256,7 +256,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
         <button
           type="button"
           onClick={onToggleWarpCli}
-          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition border ${
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition border min-h-[32px] ${
             showWarpCli
               ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-400/40'
               : 'bg-ide-surface/60 border-ide-border text-ide-muted hover:text-ide-text'
@@ -264,14 +264,14 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
           title="Toggle Warp CLI terminal input"
         >
           <CliIcon size={11} />
-          <span className="hidden md:inline">Warp CLI</span>
+          <span className="hidden xl:inline">Warp CLI</span>
         </button>
 
         {/* Copy Output Button */}
         <button
           type="button"
           onClick={onCopyOutput}
-          className="flex items-center gap-1 p-1 px-2 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition text-[11px] font-mono border border-transparent hover:border-ide-border"
+          className="flex items-center gap-1 p-1 px-2 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition text-[11px] font-mono border border-transparent hover:border-ide-border min-h-[32px]"
           title="Copy output"
         >
           {isCopied ? <Check size={12} className="text-emerald-500 dark:text-emerald-400" /> : <Copy size={12} />}
@@ -282,7 +282,7 @@ export const UnifiedDockHeader: React.FC<UnifiedDockHeaderProps> = ({
         <button
           type="button"
           onClick={onClear}
-          className="flex items-center gap-1 p-1 px-2 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition text-[11px] font-mono border border-transparent hover:border-ide-border"
+          className="flex items-center gap-1 p-1 px-2 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-ide-text transition text-[11px] font-mono border border-transparent hover:border-ide-border min-h-[32px]"
           title="Clear console output"
         >
           <RotateCcw size={12} />

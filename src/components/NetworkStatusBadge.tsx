@@ -81,7 +81,7 @@ export const NetworkStatusBadge: React.FC = () => {
     <div className="relative">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-200 border shrink-0 ${badgeConfig.style}`}
+        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-200 border shrink-0 min-h-[36px] ${badgeConfig.style}`}
         title={`Backend Tier: ${badgeConfig.label} (${state.mode})`}
         aria-label="Backend Connection Status"
       >
@@ -91,16 +91,16 @@ export const NetworkStatusBadge: React.FC = () => {
         </span>
 
         {badgeConfig.icon}
-        <span className="font-semibold tracking-tight">{badgeConfig.tierPrefix}</span>
-        <span className="hidden sm:inline font-mono font-medium">{badgeConfig.label}</span>
-        <span className="sm:hidden font-mono font-medium">{badgeConfig.shortLabel}</span>
+        {/* Responsive label hierarchy: micro-dot on mobile, shortLabel on tablet, full label on desktop */}
+        <span className="hidden sm:inline lg:hidden font-mono font-medium text-[11px]">{badgeConfig.shortLabel}</span>
+        <span className="hidden lg:inline font-mono font-medium">{badgeConfig.label}</span>
 
         {badgeConfig.latency !== null && (
-          <span className="text-[10px] opacity-80 font-mono hidden md:inline ml-0.5">
+          <span className="text-[10px] opacity-80 font-mono hidden xl:inline ml-0.5">
             {badgeConfig.latency}ms
           </span>
         )}
-        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 hidden xs:inline" />
+        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 hidden sm:inline" />
       </button>
 
       {isOpen && (

@@ -1517,7 +1517,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
             )}
             <span className="relative z-10 flex items-center gap-1.5">
               <Sparkles size={13} strokeWidth={1.5} className="shrink-0" />
-              <span>Grammar Roast</span>
+              <span>Grammar<span className="hidden sm:inline"> Roast</span></span>
               {grammarResult && grammarResult.items.length > 0 && (
                 <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
                   {grammarResult.items.length}
