@@ -270,4 +270,49 @@ describe('ConnectionManager 3-Tier Backend Failover', () => {
     // Cooldown holds activeTier at fallback to prevent flapping
     expect(connectionManager.getState().activeTier).toBe('fallback');
   });
+
+  it('Local-Only / Mute Cloud: skips probing Render and never attempts cloud requests', async () => {
+    connectionManager.setMode('auto');
+    connectionManager.setCloudDisabled(true);
+    expect(connectionManager.isCloudDisabled()).toBe(true);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'ok' }),
+    } as any);
+
+    await connectionManager.probeAllTiers();
+
+    // Verify /api/health on cloud was NEVER requested
+    const calledUrls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    const calledCloud = calledUrls.some((u) => u.includes('/api/health') && !u.includes('127.0.0.1'));
+    expect(calledCloud).toBe(false);
+    expect(connectionManager.getState().tier2Cloud.status).toBe('offline');
+
+    // Reset cloud disabled
+    connectionManager.setCloudDisabled(false);
+  });
+
+  it('Auto-discovers local daemon on port 3001 if active', async () => {
+    connectionManager.setMode('auto');
+
+    // Mock fetch so port 3005 is down but port 3001 responds with 200 OK
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const urlStr = String(url);
+      if (urlStr.includes('127.0.0.1:3001')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ status: 'ok', compilerName: 'g++ 13' }),
+        } as any;
+      }
+      return { ok: false, status: 500 } as any;
+    });
+
+    await connectionManager.probeAllTiers();
+
+    expect(connectionManager.getState().tier1Local.status).toBe('online');
+    expect(connectionManager.getState().localPort).toBe(3001);
+  });
 });

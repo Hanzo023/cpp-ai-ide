@@ -28,9 +28,11 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Parse command line arguments
 const args = process.argv.slice(2);
+const noCloud = args.includes('--no-cloud') || args.includes('--local-only');
 let serverUrl = 'wss://cpp-ai-ide.onrender.com/ws/bridge';
 let pairingToken = '';
 let targetDir = process.cwd();
@@ -528,6 +530,119 @@ const localHttpServer = http.createServer(async (req, res) => {
     return;
   }
 
+  // Local agent chat and analysis forwarding (Tier 1 AI)
+  if (url.pathname.startsWith('/api/agent/')) {
+    const payload = await readJsonBody();
+
+    // 1. If full local server (port 3001) is running, forward there
+    try {
+      const forwardRes = await fetch(`http://127.0.0.1:3001${url.pathname}`, {
+        method: req.method,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-ai-provider': req.headers['x-ai-provider'] || '',
+          'x-ai-api-key': req.headers['x-ai-api-key'] || '',
+          'x-ai-endpoint': req.headers['x-ai-endpoint'] || '',
+        },
+        body: req.method === 'POST' ? JSON.stringify(payload) : undefined,
+      });
+      const data = await forwardRes.json();
+      res.writeHead(forwardRes.status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(data));
+      return;
+    } catch (forwardErr) {
+      // Port 3001 not listening, proceed to bridge local fallbacks
+    }
+
+    // 2. Direct Ollama fallback if requested
+    const provider = req.headers['x-ai-provider'] || payload.settings?.provider || 'ollama';
+    if (provider === 'ollama' && url.pathname === '/api/agent/chat') {
+      const endpoint = req.headers['x-ai-endpoint'] || payload.settings?.customEndpoint || 'http://127.0.0.1:11434/v1';
+      try {
+        const ollamaRes = await fetch(`${endpoint.replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: payload.settings?.model || 'qwen2.5-coder:7b',
+            messages: (payload.messages || []).map((m) => ({ role: m.role, content: m.content })),
+          }),
+        });
+        const ollamaData = await ollamaRes.json();
+        const reply = ollamaData.choices?.[0]?.message?.content || 'No response generated.';
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ reply, tierUsed: 'local' }));
+        return;
+      } catch (ollamaErr) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          reply: `Local Bridge could not connect to Ollama at ${endpoint}. Run 'ollama serve' on your machine.`,
+          error: ollamaErr.message,
+        }));
+        return;
+      }
+    }
+
+    // 3. Fallback notice instructing user
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      reply: "Local Bridge Active: To enable full AI features on localhost, either run 'npm run server:dev' (port 3001) with your GEMINI_API_KEY in .env, or use local Ollama ('ollama serve').",
+      tierUsed: 'local'
+    }));
+    return;
+  }
+
+  // Static frontend serving if dist/ exists
+  const distDir = path.resolve(__dirname, 'dist');
+  if (req.method === 'GET' && !url.pathname.startsWith('/api') && !url.pathname.startsWith('/ws')) {
+    const rawPath = url.pathname === '/' ? '/index.html' : url.pathname;
+    const safePath = path.normalize(rawPath).replace(/^(\.\.[\/\\])+/, '');
+    const filePath = path.join(distDir, safePath);
+
+    if (filePath.startsWith(distDir) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      const ext = path.extname(filePath).toLowerCase();
+      const mimeTypes = {
+        '.html': 'text/html; charset=utf-8',
+        '.js': 'application/javascript; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.svg': 'image/svg+xml',
+        '.ico': 'image/x-icon',
+        '.ttf': 'font/ttf',
+        '.woff': 'font/woff',
+        '.woff2': 'font/woff2',
+      };
+      res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+
+    // SPA fallback: return dist/index.html if it exists
+    const spaIndex = path.join(distDir, 'index.html');
+    if (fs.existsSync(spaIndex)) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      fs.createReadStream(spaIndex).pipe(res);
+      return;
+    }
+
+    // Status landing page if dist/ has not been built
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>C++ AI Studio Daemon</title><style>body{font-family:system-ui,sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}.card{background:#18181b;border:1px solid #27272a;padding:2rem;border-radius:8px;max-width:480px;text-align:center;}a{color:#38bdf8;text-decoration:none;font-weight:bold;}code{background:#27272a;padding:2px 6px;border-radius:4px;color:#a1a1aa;}</style></head>
+<body>
+<div class="card">
+  <h2>⚡ C++ AI Studio Daemon Active</h2>
+  <p>Local Native Bridge is running on port ${localPort}.</p>
+  <p>To launch the web studio interface, run: <br><code>npm run dev</code></p>
+  <p>Open: <a href="http://localhost:5173">http://localhost:5173</a></p>
+</div>
+</body>
+</html>`);
+    return;
+  }
+
   // Fallback 404
   res.writeHead(404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error: 'Endpoint not found' }));
@@ -583,8 +698,17 @@ localHttpServer.on('error', (err) => {
 // 4. OPTIONAL REVERSE WEBSOCKET TUNNEL TO RENDER CLOUD
 // =========================================================================
 
+let tunnelRetries = 0;
+const MAX_TUNNEL_RETRIES = 3;
+
 function connectReverseTunnel() {
-  if (!pairingToken) return;
+  if (noCloud || !pairingToken) return;
+  if (tunnelRetries >= MAX_TUNNEL_RETRIES) {
+    if (!isDaemonChild) {
+      console.log('\x1b[33m[!] Cloud tunnel suspended after 3 attempts (server unreachable or quota limit hit). Standalone local daemon remains 100% active on http://127.0.0.1:' + localPort + '\x1b[0m');
+    }
+    return;
+  }
 
   const wsEndpoint = `${serverUrl}?token=${encodeURIComponent(pairingToken)}&type=daemon&dirName=${encodeURIComponent(path.basename(targetDir))}`;
   if (!isDaemonChild) {
@@ -595,12 +719,16 @@ function connectReverseTunnel() {
   try {
     ws = new WebSocket(wsEndpoint);
   } catch (err) {
-    console.warn('[!] Reverse tunnel creation error:', err.message);
-    setTimeout(connectReverseTunnel, 5000);
+    tunnelRetries++;
+    if (!isDaemonChild) console.warn('[!] Reverse tunnel creation error:', err.message);
+    if (tunnelRetries < MAX_TUNNEL_RETRIES) {
+      setTimeout(connectReverseTunnel, 5000);
+    }
     return;
   }
 
   ws.on('open', () => {
+    tunnelRetries = 0;
     if (!isDaemonChild) {
       console.log('\x1b[32m[✓] Cloud bridge paired with C++ AI Studio!\x1b[0m');
     }
@@ -686,8 +814,15 @@ function connectReverseTunnel() {
   });
 
   ws.on('close', () => {
+    tunnelRetries++;
+    if (tunnelRetries >= MAX_TUNNEL_RETRIES) {
+      if (!isDaemonChild) {
+        console.log('\x1b[33m[!] Cloud tunnel suspended (free-tier limit or server unreachable). Standalone local daemon remains 100% active.\x1b[0m');
+      }
+      return;
+    }
     if (!isDaemonChild) {
-      console.log('[!] Reverse cloud tunnel closed (Render sleeping or unreachable). Retrying in 5s... (Local daemon remains active)');
+      console.log(`[!] Cloud tunnel closed (attempt ${tunnelRetries}/${MAX_TUNNEL_RETRIES}). Retrying in 5s... (Local daemon remains active)`);
     }
     setTimeout(connectReverseTunnel, 5000);
   });
@@ -709,7 +844,7 @@ process.on('SIGINT', () => {
   process.exit(0);
 });
 
-// Launch reverse tunnel if token configured
-if (pairingToken) {
+// Launch reverse tunnel only if token configured and cloud not disabled
+if (pairingToken && !noCloud) {
   connectReverseTunnel();
 }

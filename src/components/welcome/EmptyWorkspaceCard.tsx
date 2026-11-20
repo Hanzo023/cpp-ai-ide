@@ -80,7 +80,7 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className="h-full w-full flex items-center justify-center p-6 bg-ide-bg relative overflow-hidden select-none"
+      className="h-full w-full flex items-center justify-center p-4 sm:p-6 bg-ide-bg relative overflow-hidden select-none"
     >
       {/* Drag & Drop Glowing Glass Overlay */}
       {isDraggingOver && (
@@ -127,7 +127,7 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
               <FilePlus size={15} className="text-cyan-500 group-hover:scale-105 transition-transform" />
               <span className="text-xs font-medium text-ide-text">New Source File</span>
             </div>
-            <kbd className="text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
+            <kbd className="hidden sm:inline-block text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
               Ctrl+N
             </kbd>
           </button>
@@ -142,7 +142,7 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
               <FolderOpen size={15} className="text-blue-500 group-hover:scale-105 transition-transform" />
               <span className="text-xs font-medium text-ide-text">Open File or Folder</span>
             </div>
-            <kbd className="text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
+            <kbd className="hidden sm:inline-block text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
               Ctrl+O
             </kbd>
           </button>
@@ -158,7 +158,7 @@ export const EmptyWorkspaceCard: React.FC<EmptyWorkspaceCardProps> = ({
                 <Radio size={15} className="text-emerald-500 group-hover:scale-105 transition-transform" />
                 <span className="text-xs font-medium text-ide-text">Pair Local PC Bridge</span>
               </div>
-              <kbd className="text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
+              <kbd className="hidden sm:inline-block text-[10px] font-mono text-ide-muted bg-ide-bg px-2 py-0.5 rounded border border-ide-border">
                 Ctrl+Shift+B
               </kbd>
             </button>

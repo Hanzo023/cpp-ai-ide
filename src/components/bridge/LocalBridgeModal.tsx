@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ProjectFile } from '../../types';
+import { connectionManager } from '../../services/connectionManager';
 
 interface LocalBridgeModalProps {
   isOpen: boolean;
@@ -48,8 +49,9 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
       return;
     }
 
-    // Fast check if Localhost Daemon (Tier 1) is already running directly on 127.0.0.1:3005
-    fetch('http://127.0.0.1:3005/health')
+    // Fast check if Localhost Daemon (Tier 1) is already running directly on local port
+    const localPort = connectionManager.getState().localPort || 3005;
+    fetch(`http://127.0.0.1:${localPort}/health`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.status === 'ok') {
@@ -57,7 +59,7 @@ export const LocalBridgeModal: React.FC<LocalBridgeModalProps> = ({
           if (data.targetDir) setMountedDir(data.targetDir);
           if (onBridgeStatusChange) onBridgeStatusChange(true);
           // Load files directly from local daemon
-          fetch('http://127.0.0.1:3005/api/fs/list')
+          fetch(`http://127.0.0.1:${localPort}/api/fs/list`)
             .then((r) => r.json())
             .then((fsData) => {
               if (fsData.success && fsData.files) {

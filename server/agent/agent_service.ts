@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { buildSystemPrompt, SYSTEM_PROMPTS } from './prompts';
+import { GoogleGenAI } from '@google/genai';
+import { buildSystemPrompt, SYSTEM_PROMPTS, PromptMode } from './prompts';
 import {
   AIBugReport,
   AgentSettings,
@@ -30,9 +31,164 @@ interface AnalysisCacheEntry {
   reports: AIBugReport[];
 }
 
+/**
+ * Normalizes and sanitizes conversation turns for Gemini 3.8 and all LLM providers:
+ * 1. Strips empty text parts and whitespace-only content.
+ * 2. Merges consecutive same-role turns into a single multi-part turn.
+ * 3. Removes leading model/assistant turns.
+ * 4. Ensures conversation ends strictly on a user turn.
+ */
+export function normalizeConversationHistory(
+  messages: ChatMessage[],
+  attachments?: ChatAttachment[]
+): Array<{ role: 'user' | 'model'; parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> }> {
+  const turns: Array<{ role: 'user' | 'model'; parts: Array<any> }> = [];
+
+  for (const m of messages) {
+    const text = (m.content || '').trim();
+    const parts: Array<any> = [];
+
+    if (text) {
+      parts.push({ text });
+    }
+
+    if (m.attachments && m.attachments.length > 0) {
+      for (const att of m.attachments) {
+        if (att.type?.startsWith('image/') && att.dataUrl) {
+          const base64Data = att.dataUrl.includes('base64,')
+            ? att.dataUrl.split('base64,')[1]
+            : att.dataUrl;
+          parts.push({
+            inlineData: {
+              mimeType: att.type,
+              data: base64Data,
+            },
+          });
+        } else if (att.dataUrl) {
+          let textContent = att.dataUrl;
+          if (att.dataUrl.includes(';base64,')) {
+            try {
+              textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+            } catch {}
+          }
+          parts.push({ text: `\n[Attached File / Code Context: ${att.name || 'file'}]\n${textContent}` });
+        }
+      }
+    }
+
+    if (parts.length === 0) continue;
+
+    const mappedRole: 'user' | 'model' = m.role === 'assistant' ? 'model' : 'user';
+
+    const last = turns[turns.length - 1];
+    if (last && last.role === mappedRole) {
+      last.parts.push(...parts);
+    } else {
+      turns.push({ role: mappedRole, parts });
+    }
+  }
+
+  // Handle current attachments on the trailing turn if user
+  if (attachments && attachments.length > 0 && turns.length > 0) {
+    const last = turns[turns.length - 1];
+    if (last.role === 'user') {
+      for (const att of attachments) {
+        if (att.type?.startsWith('image/') && att.dataUrl) {
+          const base64Data = att.dataUrl.includes('base64,')
+            ? att.dataUrl.split('base64,')[1]
+            : att.dataUrl;
+          last.parts.push({
+            inlineData: {
+              mimeType: att.type,
+              data: base64Data,
+            },
+          });
+        } else if (att.dataUrl) {
+          let textContent = att.dataUrl;
+          if (att.dataUrl.includes(';base64,')) {
+            try {
+              textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+            } catch {}
+          }
+          last.parts.push({ text: `\n[Attached File / Code Context: ${att.name || 'file'}]\n${textContent}` });
+        }
+      }
+    }
+  }
+
+  // Drop leading model turns
+  while (turns.length > 0 && turns[0].role === 'model') {
+    turns.shift();
+  }
+
+  // Guarantee conversation ends on a user turn
+  while (turns.length > 0 && turns[turns.length - 1].role === 'model') {
+    turns.pop();
+  }
+
+  // If empty, supply fallback turn
+  if (turns.length === 0) {
+    turns.push({ role: 'user', parts: [{ text: 'Hello' }] });
+  }
+
+  return turns;
+}
+
+/**
+ * Strips legacy and unsupported parameters when targeting Gemini 3.8 models with reasoning.
+ */
+export function sanitizeGeminiParams(model: string, config: any): any {
+  const isGemini38 = model.includes('gemini-3.8') || model.includes('3.8-flash');
+  if (isGemini38) {
+    delete config.temperature;
+    delete config.topP;
+    delete config.top_p;
+    delete config.topK;
+    delete config.top_k;
+    delete config.candidateCount;
+    delete config.candidate_count;
+    delete config.frequencyPenalty;
+    delete config.frequency_penalty;
+    delete config.presencePenalty;
+    delete config.presence_penalty;
+    delete config.thinkingBudget;
+    delete config.thinking_budget;
+  }
+  return config;
+}
+
+/**
+ * Resolves thinking level for Gemini 3.8 Flash: LOW, MEDIUM, or HIGH. Never returns MINIMAL.
+ */
+export function resolveThinkingLevel(
+  prompt: string,
+  override?: 'LOW' | 'MEDIUM' | 'HIGH' | 'AUTO' | 'MINIMAL' | string
+): 'LOW' | 'MEDIUM' | 'HIGH' {
+  if (override && override !== 'AUTO') {
+    if (override.toUpperCase() === 'MINIMAL') return 'LOW'; // MINIMAL is unsupported on 3.8 Flash
+    const upper = override.toUpperCase() as 'LOW' | 'MEDIUM' | 'HIGH';
+    if (['LOW', 'MEDIUM', 'HIGH'].includes(upper)) {
+      return upper;
+    }
+  }
+
+  const highComplexityRegex = /\b(derive|proof|math|mathematical|theorem|complex|algorithm complexity|race condition|deadlock|concurrency|multithread\w*|reverse engineer|optimize memory|memory leak|segfault|system design|hard debug|redesign|architect)\b/i;
+  if (highComplexityRegex.test(prompt) || (prompt && prompt.length > 600)) {
+    return 'HIGH';
+  }
+
+  const lowComplexityRegex = /\b(hi|hello|hey|thanks|translate|shorten|summarize in one sentence|fix typo|what is the syntax for)\b/i;
+  if (lowComplexityRegex.test(prompt) && prompt.length < 120) {
+    return 'LOW';
+  }
+
+  return 'MEDIUM';
+}
+
 export class AgentService {
   private anthropicClient: Anthropic | null = null;
   private geminiClient: GoogleGenerativeAI | null = null;
+  private genAIClient: GoogleGenAI | null = null;
   private analysisCache = new Map<string, AnalysisCacheEntry>();
   private readonly CACHE_TTL_MS = 45000; // 45 seconds TTL
   private readonly MAX_CACHE_ENTRIES = 100;
@@ -70,6 +226,7 @@ export class AgentService {
     if (geminiKey && (!provider || provider === 'gemini')) {
       try {
         this.geminiClient = new GoogleGenerativeAI(geminiKey);
+        this.genAIClient = new GoogleGenAI({ apiKey: geminiKey });
       } catch (err) {
         console.error('Failed to init Gemini client');
       }
@@ -127,12 +284,19 @@ export class AgentService {
     }
 
     // SSRF Check
-    if (endpoint && !isSafeEndpoint(endpoint)) {
+    const allowLoopback = provider === 'ollama' || !process.env.RENDER;
+    if (endpoint && !isSafeEndpoint(endpoint, allowLoopback)) {
       console.warn('[SSRF Guard] Blocked unsafe custom endpoint');
       return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
 
-    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin);
+    const hasEnvKey = Boolean(
+      (provider === 'gemini' && (this.geminiClient || process.env.GEMINI_API_KEY)) ||
+      (provider === 'anthropic' && (this.anthropicClient || process.env.ANTHROPIC_API_KEY)) ||
+      (provider === 'openai' && (apiKey || process.env.OPENAI_API_KEY || endpoint)) ||
+      provider === 'ollama'
+    );
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || hasEnvKey);
     if (!hasKeyAccess) {
       return this.runHeuristicAnalysis(code, diagnostics, activeLanguage);
     }
@@ -158,8 +322,10 @@ export class AgentService {
         const reports = await this.analyzeWithClaudeWithFallback(client, code, diagnostics, astSummary, model, activeLanguage, fileName, pseudocodeDialect);
         this.setCachedAnalysis(cacheKey, reports);
         return reports;
-      } else if (provider === 'openai' && (apiKey || endpoint)) {
-        const reports = await this.analyzeWithOpenAIWithFallback(apiKey || '', endpoint, code, diagnostics, astSummary, model, activeLanguage, fileName, pseudocodeDialect);
+      } else if ((provider === 'openai' && (apiKey || process.env.OPENAI_API_KEY || endpoint)) || provider === 'ollama') {
+        const effectiveKey = apiKey || (provider === 'openai' ? process.env.OPENAI_API_KEY : '') || '';
+        const effectiveEndpoint = provider === 'ollama' ? (endpoint || 'http://127.0.0.1:11434/v1') : endpoint;
+        const reports = await this.analyzeWithOpenAIWithFallback(effectiveKey, effectiveEndpoint, code, diagnostics, astSummary, model, activeLanguage, fileName, pseudocodeDialect);
         this.setCachedAnalysis(cacheKey, reports);
         return reports;
       }
@@ -321,12 +487,16 @@ STRICT INSTRUCTION: Every reported issue must reference a valid line number stri
     const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
 
     const attempt = async (targetModel: string) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (apiKey) {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+      }
+
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
+        headers,
         body: JSON.stringify({
           model: targetModel,
           messages: [
@@ -360,7 +530,11 @@ STRICT INSTRUCTION: Every reported issue must reference a valid line number stri
     messages: ChatMessage[],
     code: string,
     diagnostics: CompilerDiagnostic[] = [],
-    settings?: Partial<AgentSettings>,
+    settings?: Partial<AgentSettings> & {
+      thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'AUTO';
+      contextMode?: 'general' | 'code' | 'doctor';
+      sessionProfile?: any;
+    },
     attachments?: ChatAttachment[],
     activeLanguage: string = 'cpp',
     fileName: string = 'main.cpp',
@@ -369,7 +543,7 @@ STRICT INSTRUCTION: Every reported issue must reference a valid line number stri
     const provider = settings?.provider || 'gemini';
     const apiKey = settings?.apiKey;
     const endpoint = settings?.customEndpoint;
-    const model = settings?.model || 'gemini-3.5-flash-lite';
+    const model = settings?.model || 'gemini-3.8-flash';
     const remoteAllowed = Boolean(settings?.remoteControlEnabled) && Boolean(settings?.isAdmin);
     const langLower = (activeLanguage || 'cpp').toLowerCase();
     const langUpper = (activeLanguage || 'cpp').toUpperCase();
@@ -382,11 +556,19 @@ STRICT INSTRUCTION: Every reported issue must reference a valid line number stri
     };
 
     // Validate endpoint
-    if (endpoint && !isSafeEndpoint(endpoint)) {
+    const allowLoopback = provider === 'ollama' || !process.env.RENDER;
+    if (endpoint && !isSafeEndpoint(endpoint, allowLoopback)) {
       return finalizeReply({ reply: 'Error: The configured Custom Endpoint was rejected by the SSRF security policy.' });
     }
 
-    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || settings?.isDecoy);
+    const effectiveGeminiKey = apiKey || process.env.GEMINI_API_KEY;
+    const hasEnvKey = Boolean(
+      (provider === 'gemini' && (this.genAIClient || effectiveGeminiKey)) ||
+      (provider === 'anthropic' && (this.anthropicClient || process.env.ANTHROPIC_API_KEY)) ||
+      (provider === 'openai' && (apiKey || process.env.OPENAI_API_KEY || endpoint)) ||
+      provider === 'ollama'
+    );
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || settings?.isDecoy || hasEnvKey);
     if (!hasKeyAccess) {
       return finalizeReply({
         reply: `<explanation>
@@ -406,14 +588,28 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
       });
     }
 
-    const lines = (code || '').split('\n');
-    const totalLines = Math.max(1, lines.length);
-    const numberedCode = lines.map((l, i) => `${i + 1} | ${l}`).join('\n');
+    // Adaptive Context Mode: general vs code
+    const lastUserMsg = messages.slice().reverse().find((m) => m.role === 'user')?.content || '';
+    const hasDiagnostics = diagnostics.length > 0;
+    const isGeneral =
+      settings?.contextMode === 'general' ||
+      (!hasDiagnostics &&
+        (!code || code.trim().length === 0) &&
+        !/\b(code|function|compile|compiler|error|bug|fix|segfault|syntax|refactor|class|struct|pointer|include|main|line|diagnostics)\b/i.test(lastUserMsg));
 
-    const systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect)}
+    let systemContext = '';
+    if (isGeneral) {
+      systemContext = buildSystemPrompt(activeLanguage, fileName, 'general', pseudocodeDialect, settings?.sessionProfile);
+    } else {
+      const lines = (code || '').split('\n');
+      const totalLines = Math.max(1, lines.length);
+      const padLength = Math.max(3, String(totalLines).length);
+      const numberedCode = lines.map((l, i) => `L${String(i + 1).padStart(padLength, '0')} | ${l}`).join('\n');
+
+      systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect, settings?.sessionProfile)}
 
 Active File: ${fileName} (Total Lines: ${totalLines})
-Active ${langUpper} Code in Editor (with 1-based line numbers):
+Active ${langUpper} Code in Editor (with 1-based L### line numbers):
 \`\`\`${langLower}
 ${numberedCode}
 \`\`\`
@@ -421,7 +617,7 @@ ${numberedCode}
 Current Compiler Diagnostics:
 ${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.column}: ${d.message}`).join('\n') || 'None (Clean)'}
 
-STRICT INSTRUCTION: Every reported issue, diagnostic, explanation, or code patch MUST reference a valid line number strictly between 1 and ${totalLines} from this exact file (${fileName}). NEVER cite line numbers outside this range.
+STRICT INSTRUCTION: Every reported issue, diagnostic, explanation, or code patch MUST reference a valid line number strictly between 1 and ${totalLines} from this exact file (${fileName}). Cite lines as [Line X] or [Line X-Y] so they can be clicked in the IDE.
 
 Remote Control Permission: ${remoteAllowed ? 'GRANTED (You may propose remote actions via <code_patch> or JSON blocks)' : 'DENIED'}
 ${
@@ -436,115 +632,62 @@ ${
   "replacementCode": "...",
   "explanation": "..."
 }
-</code_patch>
-or
-\`\`\`json:action
-{"type": "compile", "engineMode": "introspective", "stdinInput": ""}
-\`\`\`
-or
-\`\`\`json:action
-{"type": "switch_view", "panelName": "memory"}
-\`\`\``
+</code_patch>`
     : ''
 }
 `;
+    }
 
     await this.enforceTierPacing(settings?.selectedTier);
 
-    // 1. Gemini Chat Execution with Silent Fallback
-    if (provider === 'gemini' && (this.geminiClient || apiKey || process.env.GEMINI_API_KEY)) {
-      const client = apiKey
-        ? new GoogleGenerativeAI(apiKey)
-        : this.geminiClient || new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    // 1. Gemini Chat Execution via @google/genai
+    if (provider === 'gemini' && effectiveGeminiKey) {
+      const ai = new GoogleGenAI({ apiKey: effectiveGeminiKey });
+      const normalizedContents = normalizeConversationHistory(messages, attachments);
+      const thinkingLevel = resolveThinkingLevel(lastUserMsg, settings?.thinkingLevel);
 
       const attemptChat = async (targetModel: string) => {
-        const generativeModel = client.getGenerativeModel({
-          model: targetModel,
+        const isGemini38 = targetModel.includes('gemini-3.8') || targetModel.includes('3.8-flash');
+        const config: any = {
           systemInstruction: systemContext,
+        };
+
+        if (isGemini38) {
+          config.thinkingConfig = {
+            thinkingLevel: thinkingLevel,
+          };
+          sanitizeGeminiParams(targetModel, config);
+        } else {
+          config.temperature = 0.4;
+        }
+
+        const res = await ai.models.generateContent({
+          model: targetModel,
+          contents: normalizedContents,
+          config,
         });
 
-        // Format conversation turns with multimodal attachments
-        const contents: any[] = [];
-        for (const m of messages) {
-          const parts: any[] = [{ text: m.content }];
-
-          if (m.attachments && m.attachments.length > 0) {
-            for (const att of m.attachments) {
-              if (att.type.startsWith('image/')) {
-                const base64Data = att.dataUrl.split(',')[1] || att.dataUrl;
-                parts.push({
-                  inlineData: {
-                    mimeType: att.type,
-                    data: base64Data,
-                  },
-                });
-              } else {
-                let textContent = att.dataUrl;
-                if (att.dataUrl.includes(';base64,')) {
-                  try {
-                    textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
-                  } catch {}
-                }
-                parts.push({ text: `\n[Attached File / Code Context: ${att.name}]\n${textContent}` });
-              }
-            }
-          }
-
-          contents.push({
-            role: m.role === 'assistant' ? 'model' : 'user',
-            parts,
-          });
-        }
-
-        if (attachments && attachments.length > 0) {
-          const lastTurn = contents[contents.length - 1];
-          if (lastTurn && lastTurn.role === 'user') {
-            for (const att of attachments) {
-              if (att.type.startsWith('image/')) {
-                const base64Data = att.dataUrl.split(',')[1] || att.dataUrl;
-                lastTurn.parts.push({
-                  inlineData: {
-                    mimeType: att.type,
-                    data: base64Data,
-                  },
-                });
-              } else {
-                let textContent = att.dataUrl;
-                if (att.dataUrl.includes(';base64,')) {
-                  try {
-                    textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
-                  } catch {}
-                }
-                lastTurn.parts.push({ text: `\n[Attached File / Code Context: ${att.name}]\n${textContent}` });
-              }
-            }
-          }
-        }
-
-        const result = await generativeModel.generateContent({ contents });
-        const rawText = result.response.text();
+        const rawText = res.text || '';
         return finalizeReply(this.extractReplyAndToolAction(rawText));
       };
 
       try {
         return await attemptChat(model);
       } catch (err: any) {
-        const fallbackModel = SILENT_FALLBACK_CHAINS[model] || 'gemini-3.5-flash-lite';
-        if (fallbackModel !== model) {
-          console.log(`[Chat Silent Fallback] Model ${model} unavailable (${err.message}). Retrying with ${fallbackModel}...`);
+        console.warn(`[Gemini Chat Attempt Failed for ${model}]:`, err.message);
+        const fallback = SILENT_FALLBACK_CHAINS[model] || 'gemini-3.5-flash-lite';
+        if (fallback !== model) {
           try {
-            const fallbackRes = await attemptChat(fallbackModel);
+            const fallbackRes = await attemptChat(fallback);
             return finalizeReply({
               ...fallbackRes,
-              fallbackNotice: `Switched silently to ${fallbackModel} due to high traffic on ${model}.`,
+              fallbackNotice: `Using ${fallback} (target model ${model} was unavailable).`,
             });
-          } catch (err2: any) {
-            console.error(`[Chat Fallback Failed]: ${err2.message}`);
-          }
+          } catch {}
         }
 
         return finalizeReply({
-          reply: `Notice: The requested model (${model}) is currently experiencing high demand or rate limits. Please try again in a few seconds or switch to **Gemini 3.5 Flash-Lite** in Settings.`,
+          reply: `Notice: Gemini API error (${err.message}). If using a free Google AI Studio key, verify the key in **Settings -> API Key Vault** or \`.env\`.`,
         });
       }
     }
@@ -602,15 +745,19 @@ or
     }
 
     // 3. OpenAI Chat
-    if (provider === 'openai' && (apiKey || endpoint)) {
+    const effectiveOpenAIKey = apiKey || process.env.OPENAI_API_KEY;
+    if (provider === 'openai' && (effectiveOpenAIKey || endpoint)) {
       const baseUrl = endpoint?.replace(/\/+$/, '') || 'https://api.openai.com/v1';
       const attemptOpenAI = async (targetModel: string) => {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (effectiveOpenAIKey) {
+          headers['Authorization'] = `Bearer ${effectiveOpenAIKey}`;
+        }
         const res = await fetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
+          headers,
           body: JSON.stringify({
             model: targetModel,
             messages: [
@@ -655,6 +802,60 @@ or
       }
     }
 
+    // 4. Ollama / Local LLM (OpenAI-compatible /v1 format, zero API key required)
+    if (provider === 'ollama') {
+      const baseUrl = endpoint?.replace(/\/+$/, '') || 'http://127.0.0.1:11434/v1';
+      const targetModel = model || 'qwen2.5-coder:7b';
+      const attemptOllama = async () => {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            messages: [
+              { role: 'system', content: systemContext },
+              ...messages.map((m) => {
+                let text = m.content;
+                if (m.attachments && m.attachments.length > 0) {
+                  for (const att of m.attachments) {
+                    if (!att.type.startsWith('image/')) {
+                      let textContent = att.dataUrl;
+                      if (att.dataUrl.includes(';base64,')) {
+                        try {
+                          textContent = Buffer.from(att.dataUrl.split(';base64,')[1], 'base64').toString('utf-8');
+                        } catch {}
+                      }
+                      text += `\n[Attached File / Code Context: ${att.name}]\n${textContent}`;
+                    }
+                  }
+                }
+                return { role: m.role, content: text };
+              }),
+            ],
+          }),
+        });
+
+        if (!res.ok) throw new Error(`Ollama returned status ${res.status} (${res.statusText})`);
+        const data: any = await res.json();
+        const rawText = data.choices?.[0]?.message?.content || '';
+        return finalizeReply(this.extractReplyAndToolAction(rawText));
+      };
+
+      try {
+        return await attemptOllama();
+      } catch (err: any) {
+        return finalizeReply({
+          reply: `Local Ollama Notice: Could not connect to Ollama at \`${baseUrl}\` (${err.message}).\n\n` +
+            `**Quick Checklist:**\n` +
+            `1. Make sure Ollama is running (\`ollama serve\`).\n` +
+            `2. Ensure the model is downloaded: \`ollama pull ${targetModel}\`.\n` +
+            `3. If Ollama is running on a custom port, configure **Settings -> Custom Endpoint** to \`http://127.0.0.1:11434/v1\`.`,
+        });
+      }
+    }
+
     return finalizeReply({
       reply: `<explanation>
 ### 🔑 No AI API Key Configured
@@ -671,6 +872,371 @@ To enable real-time cloud AI assistance, code explanations, and automatic code f
 *Your key is securely encrypted inside your local browser using AES-GCM-256 and is never stored on the server.*
 </explanation>`,
     });
+  }
+
+  /**
+   * Ultra-Responsive Server-Sent Events (SSE) Streaming Pipeline
+   * Streams live tokens directly from Google GenAI SDK (@google/genai), OpenAI, or Anthropic.
+   */
+  public async chatStream(
+    options: {
+      messages: ChatMessage[];
+      code?: string;
+      diagnostics?: CompilerDiagnostic[];
+      settings?: Partial<AgentSettings> & {
+        thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'AUTO';
+        contextMode?: 'general' | 'code' | 'doctor';
+        sessionProfile?: any;
+      };
+      attachments?: ChatAttachment[];
+      activeLanguage?: string;
+      fileName?: string;
+      pseudocodeDialect?: string;
+      contextMode?: 'general' | 'code' | 'doctor';
+      sessionProfile?: any;
+    },
+    onChunk: (event: {
+      type: 'text' | 'thought' | 'action' | 'done' | 'error' | 'profile_update';
+      content?: string;
+      action?: RemoteControlAction;
+      profile?: any;
+      error?: string;
+      fallbackNotice?: string;
+    }) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const {
+      messages = [],
+      code = '',
+      diagnostics = [],
+      settings = {},
+      attachments = [],
+      activeLanguage = 'cpp',
+      fileName = 'main.cpp',
+      pseudocodeDialect = 'universal',
+    } = options;
+
+    const provider = settings?.provider || 'gemini';
+    const apiKey = settings?.apiKey;
+    const endpoint = settings?.customEndpoint;
+    const model = settings?.model || 'gemini-3.8-flash';
+    const remoteAllowed = Boolean(settings?.remoteControlEnabled) && Boolean(settings?.isAdmin);
+    const langLower = (activeLanguage || 'cpp').toLowerCase();
+    const langUpper = (activeLanguage || 'cpp').toUpperCase();
+
+    // SSRF Check
+    const allowLoopback = provider === 'ollama' || !process.env.RENDER;
+    if (endpoint && !isSafeEndpoint(endpoint, allowLoopback)) {
+      onChunk({ type: 'error', error: 'The configured Custom Endpoint was rejected by the SSRF security policy.' });
+      onChunk({ type: 'done' });
+      return;
+    }
+
+    const effectiveGeminiKey = apiKey || process.env.GEMINI_API_KEY;
+    const hasEnvKey = Boolean(
+      (provider === 'gemini' && (this.genAIClient || effectiveGeminiKey)) ||
+      (provider === 'anthropic' && (this.anthropicClient || process.env.ANTHROPIC_API_KEY)) ||
+      (provider === 'openai' && (apiKey || process.env.OPENAI_API_KEY || endpoint)) ||
+      provider === 'ollama'
+    );
+    const hasKeyAccess = Boolean(apiKey || settings?.isAdmin || settings?.isDecoy || hasEnvKey);
+    if (!hasKeyAccess) {
+      onChunk({
+        type: 'text',
+        content: `### 🔑 No AI API Key Configured\n\nTo enable real-time cloud AI assistance, code explanations, and automatic code fixes, you can obtain a **100% free Gemini API key** from Google AI Studio.\n\n1. Open [Google AI Studio (aistudio.google.com/app/apikey)](https://aistudio.google.com/app/apikey)\n2. Click "Create API key"\n3. Paste into **Settings -> API Key Vault** (Ctrl+,).`,
+      });
+      onChunk({ type: 'done' });
+      return;
+    }
+
+    // Adaptive Context Mode: general vs code
+    const lastUserMsg = messages.slice().reverse().find((m) => m.role === 'user')?.content || '';
+    const hasDiagnostics = diagnostics.length > 0;
+    const isGeneral =
+      options.contextMode === 'general' ||
+      settings?.contextMode === 'general' ||
+      (!hasDiagnostics &&
+        (!code || code.trim().length === 0) &&
+        !/\b(code|function|compile|compiler|error|bug|fix|segfault|syntax|refactor|class|struct|pointer|include|main|line|diagnostics)\b/i.test(lastUserMsg));
+
+    let systemContext = '';
+    if (isGeneral) {
+      systemContext = buildSystemPrompt(activeLanguage, fileName, 'general', pseudocodeDialect, options.sessionProfile || settings?.sessionProfile);
+    } else {
+      const lines = (code || '').split('\n');
+      const totalLines = Math.max(1, lines.length);
+      const padLength = Math.max(3, String(totalLines).length);
+      const numberedCode = lines.map((l, i) => `L${String(i + 1).padStart(padLength, '0')} | ${l}`).join('\n');
+
+      systemContext = `${buildSystemPrompt(activeLanguage, fileName, 'chat', pseudocodeDialect, options.sessionProfile || settings?.sessionProfile)}
+
+Active File: ${fileName} (Total Lines: ${totalLines})
+Active ${langUpper} Code in Editor (with 1-based L### line numbers):
+\`\`\`${langLower}
+${numberedCode}
+\`\`\`
+
+Current Compiler Diagnostics:
+${diagnostics.map((d) => `[${d.severity.toUpperCase()}] Line ${d.line}, Col ${d.column}: ${d.message}`).join('\n') || 'None (Clean)'}
+
+STRICT INSTRUCTION: Every reported issue, diagnostic, explanation, or code patch MUST reference a valid line number strictly between 1 and ${totalLines} from this exact file (${fileName}). Cite lines as [Line X] or [Line X-Y] so they can be clicked in the IDE.
+
+Remote Control Permission: ${remoteAllowed ? 'GRANTED' : 'DENIED'}
+`;
+    }
+
+    await this.enforceTierPacing(settings?.selectedTier);
+
+    // 1. GEMINI STREAMING VIA @google/genai
+    if (provider === 'gemini' && effectiveGeminiKey) {
+      const ai = new GoogleGenAI({ apiKey: effectiveGeminiKey });
+      const normalizedTurns = normalizeConversationHistory(messages, attachments);
+      const thinkingLevel = resolveThinkingLevel(lastUserMsg, settings?.thinkingLevel);
+
+      const runGeminiStream = async (targetModel: string) => {
+        const config: any = {
+          systemInstruction: systemContext,
+        };
+
+        if (targetModel.includes('gemini-3.8') || targetModel.includes('3.8-flash')) {
+          config.thinkingConfig = {
+            thinkingLevel: thinkingLevel,
+          };
+          sanitizeGeminiParams(targetModel, config);
+        } else {
+          config.temperature = 0.4;
+        }
+
+        const responseStream = await ai.models.generateContentStream({
+          model: targetModel,
+          contents: normalizedTurns,
+          config,
+        });
+
+        let fullAccumulated = '';
+        for await (const chunk of responseStream) {
+          if (signal?.aborted) break;
+
+          let streamedPart = false;
+          const candidates = (chunk as any).candidates;
+          if (candidates && candidates.length > 0) {
+            for (const cand of candidates) {
+              for (const part of cand.content?.parts || []) {
+                if (part.thought) {
+                  streamedPart = true;
+                  onChunk({ type: 'thought', content: part.text || '' });
+                } else if (part.text) {
+                  streamedPart = true;
+                  fullAccumulated += part.text;
+                  onChunk({ type: 'text', content: part.text });
+                }
+              }
+            }
+          }
+
+          if (!streamedPart && (chunk as any).text) {
+            fullAccumulated += (chunk as any).text;
+            onChunk({ type: 'text', content: (chunk as any).text });
+          }
+        }
+
+        // Check for actions / code patches
+        const extracted = this.extractReplyAndToolAction(fullAccumulated);
+        if (extracted.toolAction) {
+          onChunk({ type: 'action', action: extracted.toolAction });
+        }
+
+        // Background session profile update if user turns >= 4
+        const userTurnCount = messages.filter((m) => m.role === 'user').length;
+        if (userTurnCount >= 4 && userTurnCount % 4 === 0) {
+          this.refreshSessionProfileAsync(effectiveGeminiKey, messages, options.sessionProfile || settings?.sessionProfile)
+            .then((updatedProfile) => {
+              if (updatedProfile) {
+                onChunk({ type: 'profile_update', profile: updatedProfile });
+              }
+            })
+            .catch(() => {});
+        }
+
+        onChunk({ type: 'done' });
+      };
+
+      try {
+        await runGeminiStream(model);
+        return;
+      } catch (err: any) {
+        console.warn(`[Gemini Stream Error on ${model}]: ${err.message}. Retrying fallback...`);
+        const fallback = SILENT_FALLBACK_CHAINS[model] || 'gemini-3.5-flash-lite';
+        if (fallback !== model) {
+          try {
+            onChunk({ type: 'text', content: `\n\n*(Notice: Switched to ${fallback} due to high traffic)*\n\n` });
+            await runGeminiStream(fallback);
+            return;
+          } catch (fbErr: any) {
+            console.error(`[Gemini Stream Fallback Failed]: ${fbErr.message}`);
+          }
+        }
+        onChunk({ type: 'error', error: `Gemini streaming error: ${err.message}` });
+        onChunk({ type: 'done' });
+        return;
+      }
+    }
+
+    // 2. OPENAI / CUSTOM ENDPOINT / OLLAMA STREAMING
+    if (provider === 'openai' || endpoint || provider === 'ollama') {
+      const baseUrl = endpoint?.replace(/\/+$/, '') || (provider === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1');
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: model || (provider === 'ollama' ? 'qwen2.5-coder:7b' : 'gpt-4o-mini'),
+            messages: [
+              { role: 'system', content: systemContext },
+              ...messages.map((m) => ({ role: m.role, content: m.content })),
+            ],
+            stream: true,
+          }),
+          signal,
+        });
+
+        if (!res.ok) throw new Error(`API returned HTTP ${res.status}`);
+        if (!res.body) throw new Error('No readable stream returned by API');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let fullAccumulated = '';
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            const clean = line.trim();
+            if (!clean.startsWith('data:')) continue;
+            if (clean === 'data: [DONE]') break;
+            try {
+              const json = JSON.parse(clean.slice(5).trim());
+              const token = json.choices?.[0]?.delta?.content || '';
+              if (token) {
+                fullAccumulated += token;
+                onChunk({ type: 'text', content: token });
+              }
+            } catch {}
+          }
+        }
+
+        const extracted = this.extractReplyAndToolAction(fullAccumulated);
+        if (extracted.toolAction) {
+          onChunk({ type: 'action', action: extracted.toolAction });
+        }
+        onChunk({ type: 'done' });
+        return;
+      } catch (err: any) {
+        onChunk({ type: 'error', error: `Custom endpoint streaming error: ${err.message}` });
+        onChunk({ type: 'done' });
+        return;
+      }
+    }
+
+    // 3. ANTHROPIC STREAMING
+    if (provider === 'anthropic' && (this.anthropicClient || apiKey || process.env.ANTHROPIC_API_KEY)) {
+      const client = apiKey
+        ? new Anthropic({ apiKey, baseURL: endpoint || undefined })
+        : this.anthropicClient || new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+
+      try {
+        const claudeMessages: any[] = messages.map((m) => ({
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content: m.content,
+        }));
+
+        const stream = client.messages.stream({
+          model: model || 'claude-haiku-5-5',
+          max_tokens: 3000,
+          system: systemContext,
+          messages: claudeMessages,
+        });
+
+        let fullAccumulated = '';
+        for await (const event of stream) {
+          if (signal?.aborted) break;
+          if (event.type === 'content_block_delta' && (event.delta as any).text) {
+            const textChunk = (event.delta as any).text;
+            fullAccumulated += textChunk;
+            onChunk({ type: 'text', content: textChunk });
+          }
+        }
+
+        const extracted = this.extractReplyAndToolAction(fullAccumulated);
+        if (extracted.toolAction) {
+          onChunk({ type: 'action', action: extracted.toolAction });
+        }
+        onChunk({ type: 'done' });
+        return;
+      } catch (err: any) {
+        onChunk({ type: 'error', error: `Anthropic streaming error: ${err.message}` });
+        onChunk({ type: 'done' });
+        return;
+      }
+    }
+
+    onChunk({ type: 'error', error: 'No active provider client available for streaming.' });
+    onChunk({ type: 'done' });
+  }
+
+  /**
+   * Quota-safe asynchronous session profile updater.
+   * Runs in the background at thinkingLevel: "LOW" only every 4-5 turns.
+   */
+  public async refreshSessionProfileAsync(
+    apiKey: string,
+    messages: ChatMessage[],
+    currentProfile?: any
+  ): Promise<any> {
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const prompt = `You are a memory analyzer. Summarize key patterns from this user conversation into a compact JSON pattern profile:
+Conversation snippet:
+${messages.slice(-8).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n')}
+
+Existing Profile:
+${JSON.stringify(currentProfile || {})}
+
+Return STRICTLY a JSON object with this schema:
+{
+  "user_intent_and_goals": "string (what the user is currently building or trying to achieve)",
+  "communication_style": "string (user's preferred explanation style, conciseness, or formatting)",
+  "recurring_patterns_or_mistakes": "string (common pitfalls, preferred paradigms, or conventions)",
+  "key_decisions_and_facts": ["string array of up to 5 critical decisions agreed on"],
+  "open_questions": ["string array of up to 3 pending items or unanswered questions"]
+}`;
+
+      const config: any = {
+        thinkingConfig: {
+          thinkingLevel: 'LOW',
+        },
+        responseMimeType: 'application/json',
+      };
+
+      const res = await ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: prompt,
+        config,
+      });
+
+      const text = res.text || '';
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   }
 
   private extractReplyAndToolAction(rawText: string): { reply: string; toolAction?: RemoteControlAction } {

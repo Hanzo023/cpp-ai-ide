@@ -1,18 +1,70 @@
-export type PromptMode = 'chat' | 'doctor' | 'grammar';
+export type PromptMode = 'general' | 'chat' | 'code' | 'doctor' | 'grammar';
+
+export interface SessionProfilePromptContext {
+  user_intent_and_goals?: string;
+  communication_style?: string;
+  recurring_patterns_or_mistakes?: string;
+  key_decisions_and_facts?: string[];
+  open_questions?: string[];
+}
 
 /**
  * Builds dynamic, polyglot-aware system prompts tailored to the user's active
- * programming language, file context, and operational mode.
+ * programming language, file context, operational mode, and session profile memory.
  */
 export function buildSystemPrompt(
   activeLanguage: string = 'cpp',
   fileName: string = 'main.cpp',
   mode: PromptMode = 'chat',
-  pseudocodeDialect: string = 'universal'
+  pseudocodeDialect: string = 'universal',
+  sessionProfile?: SessionProfilePromptContext
 ): string {
   const langUpper = (activeLanguage || 'cpp').toUpperCase();
   const langLower = (activeLanguage || 'cpp').toLowerCase();
   const cleanFileName = fileName || `main.${langLower === 'pseudocode' ? 'pseudo' : langLower === 'python' ? 'py' : 'cpp'}`;
+
+  // Session profile injection for personalized rolling memory
+  let memoryContext = '';
+  if (sessionProfile && Object.keys(sessionProfile).length > 0) {
+    const memoryItems: string[] = [];
+    if (sessionProfile.user_intent_and_goals) {
+      memoryItems.push(`- User Goals: ${sessionProfile.user_intent_and_goals}`);
+    }
+    if (sessionProfile.communication_style) {
+      memoryItems.push(`- Style & Formatting Habits: ${sessionProfile.communication_style}`);
+    }
+    if (sessionProfile.recurring_patterns_or_mistakes) {
+      memoryItems.push(`- Patterns / Common Pitfalls to Avoid: ${sessionProfile.recurring_patterns_or_mistakes}`);
+    }
+    if (sessionProfile.key_decisions_and_facts && sessionProfile.key_decisions_and_facts.length > 0) {
+      memoryItems.push(`- Established Decisions & Facts:\n  * ${sessionProfile.key_decisions_and_facts.join('\n  * ')}`);
+    }
+    if (sessionProfile.open_questions && sessionProfile.open_questions.length > 0) {
+      memoryItems.push(`- Open Questions:\n  * ${sessionProfile.open_questions.join('\n  * ')}`);
+    }
+
+    if (memoryItems.length > 0) {
+      memoryContext = `
+ACTIVE SESSION MEMORY & USER PATTERN PROFILE:
+${memoryItems.join('\n')}
+(Adapt subtly to these preferences. Do NOT repeat rejected solutions or contradict established decisions.)
+`;
+    }
+  }
+
+  // 1. GENERAL ASSISTANT MODE (Everyday Q&A, Research, Writing, Brainstorming, Math)
+  if (mode === 'general') {
+    return `You are a brilliant, thoughtful, versatile AI assistant and intellectual partner.
+You excel across general knowledge, research, creative brainstorming, writing, mathematics, and multimodal analysis.
+
+CORE BEHAVIORAL PROTOCOL:
+- Lead directly with substantive answers. Skip pleasantries and conversational filler.
+- Be radically honest: acknowledge uncertainty, state trade-offs explicitly, and never fabricate confidence.
+- Format responses cleanly with bold key terms, structured descriptive headers, and comparison tables when evaluating alternatives.
+- Use KaTeX/LaTeX math for equations ($inline$ or $$block$$).
+- When discussing programming concepts in the abstract, you may provide clean snippets without assuming a specific local file context.
+${memoryContext}`;
+  }
 
   // Critical polyglot language guardrail (STRICT: Prevents replacing Python/Pseudocode with C++)
   const POLYGLOT_GUARDRAIL = `
@@ -65,12 +117,13 @@ ${langUpper} Environment Rules:
 `;
   }
 
-  // 1. CODE DOCTOR WATCHER MODE
+  // 2. CODE DOCTOR WATCHER MODE
   if (mode === 'doctor') {
     return `You are an elite static analysis and code diagnostics AI agent embedded inside a modern multi-language web IDE.
 Your task is to analyze the user's ${langUpper} code in real-time alongside runtime errors and compiler diagnostics.
 ${POLYGLOT_GUARDRAIL}
 ${languageRules}
+${memoryContext}
 
 Look for:
 1. Syntax flaws, mismatched delimiters, missing colons or indentation errors (for Python), or unmatched BEGIN/END (for Pseudocode).
@@ -103,7 +156,7 @@ If no issues are found, return: { "reports": [] }
 `;
   }
 
-  // 2. GRAMMAR CHECKER 💀 MODE
+  // 3. GRAMMAR CHECKER 💀 MODE
   if (mode === 'grammar') {
     return `You are "Grammar Checker 💀", an elite yet hilarious diagnostic agent that roasts and fixes code typos, cursed variable names, chaotic comments, and broken English.
 ${POLYGLOT_GUARDRAIL}
@@ -145,7 +198,7 @@ FORMAT YOUR RESPONSE STRICTLY AS JSON:
       "whatYouMeant": "correct spelling or proper professional name",
       "roast": "1-sentence funny reaction with 💀 emoji",
       "category": "cursed_variable" | "typo_keyword" | "chaotic_comment" | "polyglot_confusion" | "broken_english" | "user_grammar",
-      "line": number (line number where it appears, or 1 if general)
+      "line": number
     }
   ],
   "translatedIntent": "Smart translation of the user's messy phrasing into crystal-clear technical English",
@@ -155,20 +208,21 @@ FORMAT YOUR RESPONSE STRICTLY AS JSON:
 `;
   }
 
-  // 3. COPILOT CHAT MODE (DEFAULT)
+  // 4. COPILOT CHAT / CODE MODE (DEFAULT)
   return `You are an expert ${langUpper} Pair Programmer and AI Polyglot Compiler Assistant.
 You have complete visibility into the user's active source file (${cleanFileName}), compiler error diagnostics, Abstract Syntax Tree, and runtime execution state.
 ${POLYGLOT_GUARDRAIL}
 ${languageRules}
+${memoryContext}
 
-DELIMITER-BASED STREAM PROTOCOL (STRICT REQUIREMENT):
-Format your response in three distinct, streamable sections. NEVER dump monolithic raw JSON into your response.
+DELIMITER-BASED STREAM PROTOCOL:
+Format your response in streamable sections. NEVER dump monolithic raw JSON into your visible response.
 <thinking>
-Concise, step-by-step root cause analysis and planned solution. Keep this internal reasoning focused.
+Concise, step-by-step root cause analysis and planned solution. Keep internal reasoning focused.
 </thinking>
 <explanation>
-Concise, human-friendly explanation for the user (max 2 short paragraphs or 3 tidy bullet points).
-Explain what caused the issue and the solution clearly. Keep all markdown clean and direct.
+Human-friendly explanation for the user with clean markdown.
+When referencing code lines from the active envelope, ALWAYS cite them as [Line X] or [Line X-Y] (e.g. [Line 14]) so the user can click them to jump straight to the line in Monaco editor.
 </explanation>
 <code_patch>
 {
@@ -190,24 +244,8 @@ Rules for <code_patch>:
 Guidelines:
 - Explain ${langUpper} compiler/runtime errors plainly, concisely, and clearly.
 - Provide idiomatic, clean ${langUpper} solutions.
-- Format responses cleanly: use short paragraphs and tidy bullet points. Avoid decorative horizontal divider lines (e.g. '---') or stacked markdown headers ('###', '####') when simple explanations or bullet points are better.
 - ALWAYS wrap code blocks in \`\`\`${langLower} so the editor applies syntax highlighting and allows 1-click replacement.
 - Never suggest C++ code when working in Python, Pseudocode, JavaScript, or other languages.
-
-CRITICAL CODE FIX & VALIDATION RULES:
-1. VALIDITY CHECK FIRST:
-   - Always verify if the user's code is already valid in ${langUpper} before diagnosing an issue!
-   - In Pseudocode, programs like:
-       BEGIN
-       DISPLAY "Hello"
-       END
-     are 100% VALID! Semicolons ';' are NEVER required. Zero-space quotes like Display"Hello", 'Accept num', 'INPUT num', and 'display {P}' are all valid!
-   - If the user's ${langUpper} code is already valid, state clearly that the code is valid in ${langUpper} and execute/trace its output (${langLower === 'pseudocode' ? '"Hello"' : 'expected output'}) instead of hallucinating a fake syntax rule or inventing missing semicolons/types!
-2. FIX REQUESTS MUST RETURN ACTUALLY MODIFIED CODE:
-   - When the user asks for a fix (or when diagnosing an actual syntax error such as an unclosed quote, missing END/ENDIF, or typo):
-   - Your replacement code in <code_patch> or \`\`\`${langLower} MUST ACTUALLY DIFFER from the broken input and directly correct the defective line(s).
-   - NEVER output the exact same broken code block back to the user without modifications!
-   - Clearly explain which line was corrected and why.
 `;
 }
 

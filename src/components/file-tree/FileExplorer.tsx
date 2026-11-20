@@ -189,7 +189,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className="relative flex flex-col h-full w-full min-w-[200px] shrink-0 bg-ide-surface/90 backdrop-blur-xl border-r border-ide-border select-none text-xs font-sans text-ide-text overflow-hidden"
+      className="relative flex flex-col h-full w-full min-w-0 shrink-0 bg-ide-surface/90 backdrop-blur-xl border-r border-ide-border select-none text-xs font-sans text-ide-text overflow-hidden"
     >
       {/* Hidden Universal Fallback Inputs */}
       <input
@@ -285,7 +285,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 setIsCreating(true);
               }
             }}
-            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
             title="New File (Ctrl+N)"
             aria-label="New File"
           >
@@ -295,7 +295,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           {/* 2. Open File/Folder (📂) */}
           <button
             onClick={handleOpenFileClick}
-            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+            className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
             title="Open File or Folder (Ctrl+O)"
             aria-label="Open File or Folder"
           >
@@ -308,7 +308,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               if (onSaveFolderToDisk) onSaveFolderToDisk();
               else onExport();
             }}
-            className="p-1.5 hover:bg-ide-hover rounded-md text-emerald-400 hover:text-emerald-300 transition-colors"
+            className="p-1.5 hover:bg-ide-hover rounded-md text-emerald-400 hover:text-emerald-300 transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
             title="Save Code Folder to Computer (Pick Folder on PC)"
             aria-label="Save Code Folder"
           >
@@ -319,7 +319,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           {(onMinimize || onClose) && (
             <button
               onClick={onMinimize || onClose}
-              className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors"
+              className="p-1.5 hover:bg-ide-hover rounded-md text-ide-muted hover:text-ide-text transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
               title="Collapse Sidebar (Ctrl+B)"
               aria-label="Collapse Sidebar"
             >

@@ -72,7 +72,11 @@ import {
   SupportedLanguageId,
   PseudocodeDialectId,
   GrammarCheckResult,
+  ChatThread,
+  ThinkingLevelOverride,
 } from './types';
+import { ThreadStorageService } from './services/threadStorage';
+import { resolveContextMode } from './utils/editorContext';
 import {
   detectLanguageFromFilename,
   detectCodeLanguage,
@@ -404,8 +408,113 @@ export const App: React.FC = () => {
   const [bugReports, setBugReports] = useState<AIBugReport[]>([]);
   const [selectedBugReport, setSelectedBugReport] = useState<AIBugReport | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+
+  // Persistent Multi-Thread Conversation Store
+  const [threads, setThreads] = useState<ChatThread[]>(() => {
+    const loaded = ThreadStorageService.loadThreads();
+    if (loaded.length > 0) return loaded;
+    const initial = ThreadStorageService.createThread('Welcome & Exploration', 'general', 'gemini-3.8-flash');
+    return [initial];
+  });
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => {
+    return ThreadStorageService.getActiveThreadId() || threads[0]?.id || '';
+  });
+  const activeThreadIdRef = useRef<string>(activeThreadId);
+  useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
+
+  const activeThread = useMemo(() => {
+    return threads.find((t) => t.id === activeThreadId) || threads[0] || null;
+  }, [threads, activeThreadId]);
+
+  const chatMessages = useMemo(() => {
+    return activeThread?.messages || [];
+  }, [activeThread]);
+
+  const setChatMessages = useCallback((updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => {
+    setThreads((prevThreads) => {
+      const curActiveId = activeThreadIdRef.current || prevThreads[0]?.id;
+      return prevThreads.map((t) => {
+        if (t.id === curActiveId) {
+          const nextMsgs = typeof updater === 'function' ? updater(t.messages) : updater;
+          return { ...t, messages: nextMsgs, updatedAt: Date.now() };
+        }
+        return t;
+      });
+    });
+  }, []);
+
+  // Save threads to localStorage on update
+  useEffect(() => {
+    ThreadStorageService.saveThreads(threads);
+  }, [threads]);
+
+  // Agent Settings with Encrypted Vault (Default: Gemini 3.8 Flash Flagship)
+  const [agentSettings, setAgentSettings] = useState<AgentSettings>({
+    provider: 'gemini',
+    model: 'gemini-3.8-flash',
+    watchMode: true,
+    debounceMs: 600,
+    remoteControlEnabled: false,
+    autoSkipIntro: true,
+  });
+
+  const [thinkingLevelOverride, setThinkingLevelOverride] = useState<ThinkingLevelOverride>(() => {
+    return ThreadStorageService.loadPreferences().thinkingLevelOverride || 'AUTO';
+  });
+
+  const handleUpdateThinkingLevel = useCallback((level: ThinkingLevelOverride) => {
+    setThinkingLevelOverride(level);
+    ThreadStorageService.savePreferences({
+      ...ThreadStorageService.loadPreferences(),
+      thinkingLevelOverride: level,
+    });
+  }, []);
+
+  const handleCreateThread = useCallback((title?: string, mode: 'general' | 'code' | 'doctor' = 'general') => {
+    const newThread = ThreadStorageService.createThread(title, mode, agentSettings.model || 'gemini-3.8-flash');
+    setThreads((prev) => [newThread, ...prev]);
+    setActiveThreadId(newThread.id);
+  }, [agentSettings.model]);
+
+  const handleSwitchThread = useCallback((id: string) => {
+    setActiveThreadId(id);
+    ThreadStorageService.setActiveThreadId(id);
+  }, []);
+
+  const handleDeleteThread = useCallback((id: string) => {
+    const remaining = ThreadStorageService.deleteThread(id);
+    setThreads(remaining.length > 0 ? remaining : [ThreadStorageService.createThread('New Conversation', 'general', agentSettings.model || 'gemini-3.8-flash')]);
+    const nextActive = ThreadStorageService.getActiveThreadId() || remaining[0]?.id || '';
+    setActiveThreadId(nextActive);
+  }, [agentSettings.model]);
+
+  const handleRenameThread = useCallback((id: string, newTitle: string) => {
+    setThreads((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, title: newTitle, updatedAt: Date.now() } : t))
+    );
+  }, []);
+
+  const handleClearChat = useCallback(() => {
+    setChatMessages([]);
+  }, [setChatMessages]);
+
   const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
+  const chatAbortControllerRef = useRef<AbortController | null>(null);
+
+  const handleStopStreaming = useCallback(() => {
+    if (chatAbortControllerRef.current) {
+      chatAbortControllerRef.current.abort();
+      chatAbortControllerRef.current = null;
+    }
+    setIsChatLoading(false);
+    setChatMessages((prev) =>
+      prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
+    );
+    toast.info('AI generation stopped');
+  }, [setChatMessages]);
+
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
 
   // Gemini Live Voice & Remote Control
@@ -430,16 +539,6 @@ export const App: React.FC = () => {
   const reconnectAttemptsRef = useRef<number>(0);
   const lastNotifiedOnlineRef = useRef<boolean | null>(null);
 
-  // Agent Settings with Encrypted Vault (Default: Gemini 3.5 Flash-Lite for sub-second speed)
-  const [agentSettings, setAgentSettings] = useState<AgentSettings>({
-    provider: 'gemini',
-    model: 'gemini-3.5-flash-lite',
-    watchMode: true,
-    debounceMs: 600,
-    remoteControlEnabled: false,
-    autoSkipIntro: true,
-  });
-
   const debounceTimerRef = useRef<any>(null);
 
   // Load Saved Settings from localStorage on Mount & clean up deprecated models
@@ -448,15 +547,13 @@ export const App: React.FC = () => {
       const saved = localStorage.getItem('cpp_studio_settings');
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Automatically migrate deprecated or slow models to gemini-3.5-flash-lite
         if (
           !parsed.model ||
           parsed.model.includes('1.5') ||
           parsed.model.includes('2.0') ||
-          parsed.model.includes('2.5') ||
-          parsed.model === 'gemini-3.8-flash'
+          parsed.model.includes('2.5')
         ) {
-          parsed.model = 'gemini-3.5-flash-lite';
+          parsed.model = 'gemini-3.8-flash';
         }
         setAgentSettings((prev) => ({ ...prev, ...parsed }));
       }
@@ -861,7 +958,7 @@ export const App: React.FC = () => {
         setDiagnostics(compileRes.diagnostics || []);
 
         if (compileRes.fallbackTriggered) {
-          toast.info('⚡ Render server unreachable: Compiled with Serverless Compiler Fallback', {
+          toast.info('⚡ Compiled with Serverless Compiler Fallback', {
             id: 'compile-fallback-notice',
             duration: 3500,
           });
@@ -1512,9 +1609,10 @@ export const App: React.FC = () => {
     const currentFile = files.find((f) => f.id === activeFileId);
     const activeFileName = currentFile?.name || activeFileId || 'main.cpp';
 
-    // 2. If Localhost Daemon (Tier 1) is active and user wants native compilation, run via local daemon
-    const activeTier = connectionManager.getState().activeTier;
-    if (activeTier === 'local' && runEngine === 'native') {
+    // 2. If Localhost Daemon (Tier 1) is active or user forced local, run via local daemon
+    const connState = connectionManager.getState();
+    const isLocal = connState.activeTier === 'local' || connState.mode === 'force-local';
+    if (isLocal && runEngine === 'native') {
       try {
         const localCompileRes = await connectionManager.compile({
           code: activeCode,
@@ -1528,6 +1626,15 @@ export const App: React.FC = () => {
           stdin: runStdin,
         });
 
+        // Transparent auto-fallback if native g++ is not installed on this system
+        if (localCompileRes.stderr && localCompileRes.stderr.includes('ENOENT')) {
+          toast.info('⚡ Native g++ not found on system. Auto-switching to built-in VM engine...', {
+            duration: 4000,
+          });
+          setEngine('introspective');
+          return await handleRun('introspective', customStdin);
+        }
+
         const execData: ExecutionResult = {
           stdout: localCompileRes.stdout || '',
           stderr: localCompileRes.stderr || '',
@@ -1540,14 +1647,19 @@ export const App: React.FC = () => {
         if (localCompileRes.diagnostics) setDiagnostics(localCompileRes.diagnostics);
         return execData;
       } catch (err) {
-        console.warn('Local native run failed, falling through to cloud/offline engine');
+        console.warn('Local native run failed, falling through to offline engine:', err);
       } finally {
         setIsRunning(false);
       }
     }
 
+    // Determine target run endpoint: direct local daemon if cloud is disabled, or standard /api/run
+    const runEndpoint = (connectionManager.isCloudDisabled() || connState.mode === 'force-local') && connState.tier1Local.status === 'online'
+      ? `http://127.0.0.1:${connState.localPort}/api/run`
+      : '/api/run';
+
     try {
-      const res = await fetch('/api/run', {
+      const res = await fetch(runEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1570,8 +1682,12 @@ export const App: React.FC = () => {
         }),
       });
 
-      if (res.status === 402 || res.status === 502 || res.status === 503 || !res.ok) {
-        throw new Error(`Cloud server returned HTTP ${res.status}`);
+      if (res.status === 402) {
+        connectionManager.setCloudDisabled(true);
+        throw new Error('Cloud Free-Tier Quota Limit Reached (402)');
+      }
+      if (res.status === 502 || res.status === 503 || !res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
       }
 
       const data: ExecutionResult = await res.json();
@@ -1627,7 +1743,7 @@ export const App: React.FC = () => {
           };
           setExecutionResult(execData);
           if (fallbackRes.diagnostics) setDiagnostics(fallbackRes.diagnostics);
-          toast.info('⚡ Render server sleeping/exhausted: Executed via Serverless Compiler', {
+          toast.info('⚡ Executed via Serverless Compiler Fallback', {
             id: 'serverless-run-fallback',
             duration: 3500,
           });
@@ -2069,7 +2185,7 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
   };
   executeRemoteActionRef.current = executeRemoteAction;
 
-  // AI Copilot Chat Message Handler with Progressive Streaming & Remote Control Integration
+  // AI Copilot Chat Message Handler with Real Live Token Streaming & Dual-Layer Memory
   const handleSendChatMessage = async (
     content: string,
     attachments?: ChatAttachment[],
@@ -2091,134 +2207,187 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
       attachments,
     };
 
-    setChatMessages((prev) => [...prev, userMsg]);
+    // Update conversation with user turn
+    const curMessages = [...chatMessages, userMsg];
+    setChatMessages(curMessages);
     setIsChatLoading(true);
 
-    // Read live Monaco editor buffer at the exact moment message is sent
+    // Auto-generate title for new threads
+    if (activeThread && (activeThread.title === 'New Conversation' || activeThread.title === 'Welcome & Exploration') && chatMessages.length === 0) {
+      const generatedTitle = ThreadStorageService.generateTitleFromPrompt(content);
+      handleRenameThread(activeThread.id, generatedTitle);
+    }
+
+    // Abort any prior in-flight chat stream
+    if (chatAbortControllerRef.current) {
+      chatAbortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    chatAbortControllerRef.current = abortController;
+
+    // Detect Context Mode
     const live = getLiveEditorContext(monacoEditorRef.current, activeCode, activeFileId || 'main.cpp');
-    const liveCode = live.code;
-    const currentFileName = activeFileId || live.fileName || 'main.cpp';
-    const currentLineCount = live.lineCount;
+    const hasSelection = Boolean(live.selection && live.selection.selectedText);
+    const hasDiagnostics = diagnostics.length > 0;
+    const detectedContextMode = resolveContextMode(content, hasSelection, hasDiagnostics);
+
+    const assistantMsgId = `msg-${Date.now() + 1}`;
+    const initialAssistantMsg: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      thinking: '',
+      isThinkingOpen: false,
+      timestamp: Date.now(),
+      isStreaming: true,
+    };
+    setChatMessages([...curMessages, initialAssistantMsg]);
+
+    let accumulatedContent = '';
+    let accumulatedThinking = '';
+    let capturedToolAction: any = undefined;
 
     try {
-      let fullReply = '';
-      let toolAction: any = undefined;
-
       if (!networkManager.getStatus().isOnline) {
         // 100% Offline Local Copilot Response
-        fullReply = await OfflineAIService.chat(content, liveCode, effectiveLanguage, diagnostics);
-      } else {
-        try {
-          const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
-
-          const chatRes = await connectionManager.chat(
-            {
-              messages: [...chatMessages, userMsg],
-              code: liveCode,
-              totalLines: currentLineCount,
-              diagnostics,
-              settings: {
-                ...agentSettings,
-                remoteControlEnabled: (isRemoteControlGranted || isRemoteControlActive) && hasServerAdminAccess,
-              },
-              attachments,
-              activeLanguage: effectiveLanguage,
-              fileName: currentFileName,
-              pseudocodeDialect: dialect,
-              clientSessionId,
-              adminToken,
-            },
-            apiKey,
-            customEndpoint
-          );
-
-          fullReply = chatRes.reply || 'No response received.';
-          toolAction = chatRes.toolAction;
-          if (chatRes.fallbackNotice) {
-            toast.info(chatRes.fallbackNotice, { id: 'ai-fallback-notice', duration: 3500 });
-          }
-        } catch {
-          // Graceful fallback to offline copilot when network fails
-          fullReply = await OfflineAIService.chat(content, liveCode, effectiveLanguage, diagnostics);
-        }
-      }
-      const assistantMsgId = `msg-${Date.now() + 1}`;
-
-      // Progressive 15ms typewriter buffer for Gemini-style smooth streaming
-      let currentPos = 0;
-      const totalLen = fullReply.length;
-      const step = Math.max(4, Math.ceil(totalLen / 45)); // ~45 ticks at 15ms = ~675ms
-
-      const streamMsg: ChatMessage = {
-        id: assistantMsgId,
-        role: 'assistant',
-        content: fullReply.slice(0, step),
-        timestamp: Date.now(),
-        toolCall: toolAction ? { name: toolAction.type, args: toolAction } : undefined,
-        isStreaming: true,
-      };
-      setChatMessages((prev) => [...prev, streamMsg]);
-      setIsChatLoading(false);
-
-      const streamTimer = setInterval(() => {
-        currentPos = Math.min(totalLen, currentPos + step);
-        const chunk = fullReply.slice(0, currentPos);
-        const done = currentPos >= totalLen;
-
+        accumulatedContent = await OfflineAIService.chat(content, live.code, effectiveLanguage, diagnostics);
         setChatMessages((prev) =>
           prev.map((m) =>
-            m.id === assistantMsgId ? { ...m, content: chunk, isStreaming: !done } : m
+            m.id === assistantMsgId ? { ...m, content: accumulatedContent, isStreaming: false } : m
           )
         );
+      } else {
+        const { apiKey, customEndpoint } = await getCredentialsForProvider(agentSettings.provider);
 
-        if (done) {
-          clearInterval(streamTimer);
-
-          // Autonomous Remote Control execution pipeline if active
-          if ((isRemoteControlActive || isRemoteControlGranted) && !isRemoteControlAbortedRef.current) {
-            const parsed = parseStreamPayload(fullReply, 'assistant');
-            const patch =
-              toolAction ||
-              (parsed.codePatch
-                ? {
-                    type: 'edit' as const,
-                    fileName: parsed.codePatch.fileName || activeFileId || 'main.cpp',
-                    startLine: parsed.codePatch.startLine || 1,
-                    endLine: parsed.codePatch.endLine || 1,
-                    replacementCode: parsed.codePatch.replacementCode || '',
-                    explanation: parsed.codePatch.explanation || '',
-                  }
-                : undefined);
-
-            if (patch && patch.type === 'edit' && patch.replacementCode) {
-              executeRemoteAction(patch);
-            } else {
-              setRemoteControlStatus('idle');
+        await connectionManager.streamChat(
+          {
+            messages: curMessages,
+            code: detectedContextMode === 'general' ? '' : live.code,
+            totalLines: live.lineCount,
+            diagnostics: detectedContextMode === 'general' ? [] : diagnostics,
+            settings: {
+              ...agentSettings,
+              remoteControlEnabled: (isRemoteControlGranted || isRemoteControlActive) && hasServerAdminAccess,
+            },
+            attachments,
+            activeLanguage: effectiveLanguage,
+            fileName: activeFileId || live.fileName || 'main.cpp',
+            pseudocodeDialect: dialect,
+            clientSessionId,
+            adminToken,
+            contextMode: detectedContextMode,
+            sessionProfile: activeThread?.sessionProfile,
+            thinkingLevel: thinkingLevelOverride,
+          },
+          (chunk) => {
+            if (chunk.type === 'thought' && chunk.content) {
+              accumulatedThinking += chunk.content;
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, thinking: accumulatedThinking, isThinkingOpen: true }
+                    : m
+                )
+              );
+            } else if (chunk.type === 'text' && chunk.content) {
+              accumulatedContent += chunk.content;
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, content: accumulatedContent }
+                    : m
+                )
+              );
+            } else if (chunk.type === 'action' && chunk.action) {
+              const actionPayload = chunk.action;
+              capturedToolAction = actionPayload;
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, toolCall: { name: actionPayload.type, args: actionPayload } }
+                    : m
+                )
+              );
+            } else if (chunk.type === 'profile_update' && chunk.profile) {
+              if (activeThreadId) {
+                ThreadStorageService.updateSessionProfile(activeThreadId, chunk.profile);
+              }
+            } else if (chunk.fallbackNotice) {
+              toast.info(chunk.fallbackNotice, { id: 'ai-fallback-notice', duration: 3500 });
+            } else if (chunk.type === 'error' && chunk.error) {
+              toast.error(chunk.error);
             }
-          }
+          },
+          apiKey,
+          customEndpoint,
+          abortController.signal
+        );
+      }
 
-          // Spoken voice playback if Gemini Live Voice is active
-          if (isLiveVoiceActive && 'speechSynthesis' in window && fullReply) {
-            const parsed = parseStreamPayload(fullReply, 'assistant');
-            const speakText = parsed.explanation || fullReply;
-            const utterance = new SpeechSynthesisUtterance(speakText.slice(0, 180));
-            utterance.rate = 1.05;
-            window.speechSynthesis.speak(utterance);
-          }
+      // Finalize Assistant Message
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                content: accumulatedContent || m.content || 'No response generated.',
+                isStreaming: false,
+                isThinkingOpen: false,
+              }
+            : m
+        )
+      );
+      setIsChatLoading(false);
+      chatAbortControllerRef.current = null;
+
+      // Autonomous Remote Control execution pipeline if active
+      if ((isRemoteControlActive || isRemoteControlGranted) && !isRemoteControlAbortedRef.current) {
+        const parsed = parseStreamPayload(accumulatedContent, 'assistant');
+        const patch =
+          capturedToolAction ||
+          (parsed.codePatch
+            ? {
+                type: 'edit' as const,
+                fileName: parsed.codePatch.fileName || activeFileId || 'main.cpp',
+                startLine: parsed.codePatch.startLine || 1,
+                endLine: parsed.codePatch.endLine || 1,
+                replacementCode: parsed.codePatch.replacementCode || '',
+                explanation: parsed.codePatch.explanation || '',
+              }
+            : undefined);
+
+        if (patch && patch.type === 'edit' && patch.replacementCode) {
+          executeRemoteAction(patch);
+        } else {
+          setRemoteControlStatus('idle');
         }
-      }, 15);
+      }
+
+      // Spoken voice playback if Gemini Live Voice is active
+      if (isLiveVoiceActive && 'speechSynthesis' in window && accumulatedContent) {
+        const parsed = parseStreamPayload(accumulatedContent, 'assistant');
+        const speakText = parsed.explanation || accumulatedContent;
+        const utterance = new SpeechSynthesisUtterance(speakText.slice(0, 180));
+        utterance.rate = 1.05;
+        window.speechSynthesis.speak(utterance);
+      }
     } catch (err: any) {
       setIsChatLoading(false);
       setRemoteControlStatus('idle');
+      chatAbortControllerRef.current = null;
+      if (err.name === 'AbortError') return;
+
+      const errMsg = err?.message || 'Chat request failed';
       setChatMessages((prev) => [
-        ...prev,
+        ...prev.filter((m) => m.id !== assistantMsgId),
         {
-          id: `msg-${Date.now() + 1}`,
+          id: `err-${Date.now()}`,
           role: 'assistant',
-          content: `Error communicating with AI: ${err.message}`,
+          content: `Notice: ${errMsg}`,
           timestamp: Date.now(),
         },
       ]);
+      toast.error('AI request error. Please try again or check settings.');
     }
   };
 
@@ -2357,16 +2526,16 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
 
       {/* Remote Action Live Notification Pill */}
       {remoteActionBanner && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl liquid-glass border border-cyan-400/50 shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200">
-          <Bot size={16} className="text-cyan-400 animate-pulse" />
-          <span className="text-xs font-mono text-cyan-200">{remoteActionBanner}</span>
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-2xl liquid-glass border border-cyan-400/50 shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200 max-w-[calc(100vw-32px)]">
+          <Bot size={15} className="text-cyan-400 animate-pulse shrink-0" />
+          <span className="text-xs font-mono text-cyan-200 truncate">{remoteActionBanner}</span>
         </div>
       )}
 
       {/* Consent Modal for Remote Takeover (Module 5) */}
       {showConsentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="max-w-md w-full liquid-glass rounded-3xl p-6 border border-purple-500/40 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="max-w-md w-full liquid-glass rounded-3xl p-5 sm:p-6 border border-purple-500/40 shadow-2xl">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-2xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300">
                 <Bot size={22} />
@@ -2716,7 +2885,16 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                 onTriggerGrammarCheck={handleRunGrammarCheck}
                 grammarResult={grammarResult}
                 isGrammarChecking={isGrammarChecking}
-                onClearChat={() => setChatMessages([])}
+                onClearChat={handleClearChat}
+                threads={threads}
+                activeThreadId={activeThreadId}
+                onCreateThread={handleCreateThread}
+                onSwitchThread={handleSwitchThread}
+                onDeleteThread={handleDeleteThread}
+                onRenameThread={handleRenameThread}
+                thinkingLevelOverride={thinkingLevelOverride}
+                onUpdateThinkingLevel={handleUpdateThinkingLevel}
+                onStopStreaming={handleStopStreaming}
               />
             </div>
           )}
@@ -3061,7 +3239,16 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onTriggerGrammarCheck={handleRunGrammarCheck}
                   grammarResult={grammarResult}
                   isGrammarChecking={isGrammarChecking}
-                  onClearChat={() => setChatMessages([])}
+                  onClearChat={handleClearChat}
+                  threads={threads}
+                  activeThreadId={activeThreadId}
+                  onCreateThread={handleCreateThread}
+                  onSwitchThread={handleSwitchThread}
+                  onDeleteThread={handleDeleteThread}
+                  onRenameThread={handleRenameThread}
+                  thinkingLevelOverride={thinkingLevelOverride}
+                  onUpdateThinkingLevel={handleUpdateThinkingLevel}
+                  onStopStreaming={handleStopStreaming}
                 />
               </aside>
             </div>
@@ -3353,7 +3540,16 @@ Ensure all recommendations and code remain strictly in ${langName}.`;
                   onTriggerGrammarCheck={handleRunGrammarCheck}
                   grammarResult={grammarResult}
                   isGrammarChecking={isGrammarChecking}
-                  onClearChat={() => setChatMessages([])}
+                  onClearChat={handleClearChat}
+                  threads={threads}
+                  activeThreadId={activeThreadId}
+                  onCreateThread={handleCreateThread}
+                  onSwitchThread={handleSwitchThread}
+                  onDeleteThread={handleDeleteThread}
+                  onRenameThread={handleRenameThread}
+                  thinkingLevelOverride={thinkingLevelOverride}
+                  onUpdateThinkingLevel={handleUpdateThinkingLevel}
+                  onStopStreaming={handleStopStreaming}
                 />
               </aside>
             </>

@@ -29,7 +29,7 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
     {
       id: 'server',
       name: 'Express HTTP API Service',
-      description: 'Pinging GET /api/health probe on Render server',
+      description: 'Checking compiler backend health endpoint',
       status: 'pending',
     },
     {
@@ -68,23 +68,35 @@ export const LiquidGlassPreflight: React.FC<LiquidGlassPreflightProps> = ({ onCo
       updateStep('server', { status: 'running' });
       let healthData: any = null;
       let retries = 0;
-      const maxRetries = 6;
 
-      while (retries < maxRetries && !isCancelled) {
+      // Fast check local daemon first (ports 3001 and 3005)
+      for (const port of [3001, 3005]) {
+        try {
+          const localRes = await fetch(`http://127.0.0.1:${port}/health`);
+          if (localRes.ok) {
+            healthData = await localRes.json();
+            break;
+          }
+        } catch {}
+      }
+
+      const isLocalHost = typeof window !== 'undefined' && 
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      const maxRetries = healthData ? 0 : (isLocalHost ? 1 : 3);
+
+      while (!healthData && retries < maxRetries && !isCancelled) {
         try {
           const res = await fetch('/api/health');
           if (res.ok) {
             healthData = await res.json();
             break;
           }
-        } catch {
-          // Render might be cold-starting
-        }
+        } catch {}
         retries++;
         updateStep('server', {
-          detail: `Render cold-start wake up... attempt ${retries}/${maxRetries}`,
+          detail: `Connecting to compiler backend... attempt ${retries}/${maxRetries}`,
         });
-        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => setTimeout(r, 800));
       }
 
       if (isCancelled) return;

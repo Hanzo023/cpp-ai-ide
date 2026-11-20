@@ -849,11 +849,13 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [showTelemetryPopover, setShowTelemetryPopover] = useState(false);
+  const [showMobileCompilerMenu, setShowMobileCompilerMenu] = useState(false);
   const languageMenuRef = useRef<HTMLDivElement>(null);
   const langSearchInputRef = useRef<HTMLInputElement>(null);
   const templateMenuRef = useRef<HTMLDivElement>(null);
   const saveMenuRef = useRef<HTMLDivElement>(null);
   const telemetryRef = useRef<HTMLDivElement>(null);
+  const mobileCompilerMenuRef = useRef<HTMLDivElement>(null);
 
   const currentLangDef = getLanguageDefinition(language);
   const targetInfo = React.useMemo(() => {
@@ -895,6 +897,9 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
       }
       if (telemetryRef.current && !telemetryRef.current.contains(e.target as Node)) {
         setShowTelemetryPopover(false);
+      }
+      if (mobileCompilerMenuRef.current && !mobileCompilerMenuRef.current.contains(e.target as Node)) {
+        setShowMobileCompilerMenu(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -984,11 +989,11 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
                 setTimeout(() => langSearchInputRef.current?.focus(), 50);
               }
             }}
-            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-h-[32px]"
             title="Switch Compiler / Language (Ctrl+Shift+L)"
             aria-label="Language Selector"
           >
-            <span className="font-semibold text-ide-text truncate max-w-[65px] sm:max-w-none">{currentLangDef.name}</span>
+            <span className="font-semibold text-ide-text truncate max-w-[55px] xs:max-w-[75px] sm:max-w-none">{currentLangDef.name}</span>
             <ChevronDown
               size={11}
               className={`transition-transform duration-200 text-ide-muted ${showLanguageMenu ? 'rotate-180' : ''}`}
@@ -1407,133 +1412,288 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
 
         {/* Execution Segmented Control */}
         <div className="bg-ide-surface border border-ide-border rounded-lg p-0.5 flex items-center gap-0.5 sm:gap-1">
-        {/* ▶ Run Button */}
-        <button
-          onClick={onRun}
-          disabled={isRunning}
-          className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm"
-          title="Compile and Execute Workspace (Ctrl+Enter)"
-        >
-          <Play size={12} className="fill-white shrink-0" />
-          <span>{isRunning ? 'Running...' : 'Run'}</span>
-          <span className="text-[10px] font-mono text-cyan-200/80 hidden sm:inline ml-0.5">Ctrl+↵</span>
-        </button>
+          {/* ▶ Run Button */}
+          <button
+            onClick={onRun}
+            disabled={isRunning}
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white transition-colors active:scale-95 disabled:opacity-50 shadow-sm min-h-[32px]"
+            title="Compile and Execute Workspace (Ctrl+Enter)"
+          >
+            <Play size={12} className="fill-white shrink-0" />
+            <span>{isRunning ? 'Running...' : 'Run'}</span>
+            <span className="text-[10px] font-mono text-cyan-200/80 hidden sm:inline ml-0.5">Ctrl+↵</span>
+          </button>
 
-        {/* ⏭ Visualize Button */}
-        <button
-          onClick={onStepDebug}
-          disabled={isRunning}
-          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
-          title="Step-by-step Time Travel Variable & Memory Visualizer"
-        >
-          <Sparkles size={12} className="text-purple-400 shrink-0" />
-          <span className="hidden sm:inline">Visualize</span>
-        </button>
-
-        {/* VM | g++ Segmented Toggle (For C/C++) */}
-        {(language === 'cpp' || language === 'c') && (
-          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0">
-            <button
-              onClick={() => onToggleEngine('introspective')}
-              className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
-                engine === 'introspective'
-                  ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
-                  : 'text-ide-muted hover:text-ide-text'
-              }`}
-              title="Introspective AST & Memory VM (Instant step debugging)"
-            >
-              VM
-            </button>
-            <button
-              onClick={() => onToggleEngine('native')}
-              className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
-                engine === 'native'
-                  ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
-                  : 'text-ide-muted hover:text-ide-text'
-              }`}
-              title="Native g++ Compiler Pipeline (Full C++20 standard)"
-            >
-              g++
-            </button>
-          </div>
-        )}
-
-        {/* C++ Standard Selector (Universal GNU++20, C++98, C++17, C++20) */}
-        {(language === 'cpp' || language === 'c') && (
-          <div className="relative shrink-0">
+          {/* Mobile Compiler & Execution Options Trigger (<640px) */}
+          <div className="relative shrink-0 sm:hidden" ref={mobileCompilerMenuRef}>
             <button
               type="button"
-              onClick={() => setIsStdMenuOpen(!isStdMenuOpen)}
-              className="flex items-center gap-1 bg-ide-bg hover:bg-ide-hover text-ide-text px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-mono border border-ide-border/60 transition-colors"
-              title="Select C++ Standard (-std= flag)"
+              onClick={() => setShowMobileCompilerMenu(!showMobileCompilerMenu)}
+              className={`p-1.5 rounded-md transition-colors min-h-[32px] min-w-[32px] flex items-center justify-center ${
+                showMobileCompilerMenu
+                  ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30'
+                  : 'text-ide-muted hover:text-ide-text hover:bg-ide-hover'
+              }`}
+              title="Compiler & Execution Options"
+              aria-label="Compiler Options"
             >
-              <span className="text-cyan-400 font-bold">
-                {cppStandard === 'c++98' ? 'C++98' : cppStandard === 'gnu++17' || cppStandard === 'c++17' ? 'C++17' : cppStandard === 'c++20' ? 'C++20' : 'GNU++20'}
-              </span>
-              <ChevronDown size={10} className="text-ide-muted" />
+              <Sliders size={13} className="text-cyan-400 shrink-0" />
             </button>
-            {isStdMenuOpen && (
-              <div
-                className="absolute top-full left-0 mt-1 w-52 bg-ide-surface border border-ide-border rounded-lg shadow-xl z-50 py-1 text-xs"
-                onMouseLeave={() => setIsStdMenuOpen(false)}
-              >
-                {[
-                  { id: 'gnu++20', label: 'Universal (GNU++20 - Default)', desc: 'Modern C++20 with GNU extensions' },
-                  { id: 'c++98', label: 'C++98 (Legacy / School)', desc: 'Classic C++ university curriculum' },
-                  { id: 'gnu++17', label: 'C++17 (Modern Standard)', desc: 'Standard C++17 with extensions' },
-                  { id: 'c++20', label: 'C++20 (Strict Standard)', desc: 'Strict modern ISO C++20' },
-                ].map((s) => (
+
+            {/* Mobile Compiler Options Dropdown Sheet */}
+            {showMobileCompilerMenu && (
+              <div className="fixed top-12 left-3 right-3 max-w-sm mx-auto z-50 rounded-2xl bg-white/95 dark:bg-[#090d16]/98 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl p-3.5 animate-in fade-in zoom-in-95 duration-150 space-y-3 font-sans text-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-ide-border">
+                  <div className="flex items-center gap-2 font-bold text-ide-text">
+                    <Sliders size={13} className="text-cyan-400" />
+                    <span>Compiler Options</span>
+                  </div>
                   <button
-                    key={s.id}
+                    onClick={() => setShowMobileCompilerMenu(false)}
+                    className="text-ide-muted hover:text-ide-text text-xs p-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Visualize Action */}
+                <div>
+                  <button
                     type="button"
                     onClick={() => {
-                      if (onSelectCppStandard) onSelectCppStandard(s.id);
-                      setIsStdMenuOpen(false);
+                      setShowMobileCompilerMenu(false);
+                      onStepDebug();
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 hover:bg-ide-hover transition-colors flex flex-col ${
-                      (cppStandard || 'gnu++20') === s.id ? 'bg-cyan-500/10 text-cyan-400 font-semibold' : 'text-ide-text'
-                    }`}
+                    disabled={isRunning}
+                    className="w-full flex items-center justify-between p-2 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 text-purple-300 font-medium transition"
                   >
-                    <span>{s.label}</span>
-                    <span className="text-[10px] text-ide-muted font-normal">{s.desc}</span>
+                    <span className="flex items-center gap-2">
+                      <Sparkles size={14} className="text-purple-400" />
+                      <span>Step Visualizer &amp; Time Travel</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-purple-400">Memory/AST</span>
                   </button>
-                ))}
+                </div>
+
+                {/* C/C++ Engine Toggle (VM vs g++) */}
+                {(language === 'cpp' || language === 'c') && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-ide-muted tracking-wider block">
+                      Execution Engine
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-ide-surface border border-ide-border">
+                      <button
+                        type="button"
+                        onClick={() => onToggleEngine('introspective')}
+                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition ${
+                          engine === 'introspective'
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold'
+                            : 'text-ide-muted hover:text-ide-text'
+                        }`}
+                      >
+                        VM (Instant)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleEngine('native')}
+                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition ${
+                          engine === 'native'
+                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 font-bold'
+                            : 'text-ide-muted hover:text-ide-text'
+                        }`}
+                      >
+                        g++ (Native)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* C/C++ Standard Selector */}
+                {(language === 'cpp' || language === 'c') && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-ide-muted tracking-wider block">
+                      C++ Standard (-std=)
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'gnu++20', label: 'GNU++20' },
+                        { id: 'c++98', label: 'C++98 (School)' },
+                        { id: 'gnu++17', label: 'C++17' },
+                        { id: 'c++20', label: 'C++20 Strict' },
+                      ].map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            if (onSelectCppStandard) onSelectCppStandard(s.id);
+                          }}
+                          className={`p-1.5 rounded-xl border text-xs font-mono text-center transition ${
+                            (cppStandard || 'gnu++20') === s.id
+                              ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300 font-bold'
+                              : 'bg-ide-surface border-ide-border text-ide-muted hover:text-ide-text'
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Single vs Multi-file Scope */}
+                {(language === 'cpp' || language === 'c') && onToggleBuildMode && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-ide-muted tracking-wider block">
+                      Build Scope
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-ide-surface border border-ide-border">
+                      <button
+                        type="button"
+                        onClick={() => onToggleBuildMode('single')}
+                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition ${
+                          buildMode === 'single'
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold'
+                            : 'text-ide-muted hover:text-ide-text'
+                        }`}
+                      >
+                        Single File
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleBuildMode('multi')}
+                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition ${
+                          buildMode === 'multi'
+                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 font-bold'
+                            : 'text-ide-muted hover:text-ide-text'
+                        }`}
+                      >
+                        Multi Project
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
 
-        {/* Single File (Active Tab) vs Multi-File Project Scope Toggle */}
-        {(language === 'cpp' || language === 'c') && onToggleBuildMode && (
-          <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0" role="group" aria-label="C++ Build Scope">
+          {/* Desktop & Tablet Secondary Controls (Hidden on mobile <640px) */}
+          <div className="hidden sm:flex items-center gap-0.5 sm:gap-1">
+            {/* ⏭ Visualize Button */}
             <button
-              type="button"
-              onClick={() => onToggleBuildMode('single')}
-              className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
-                buildMode === 'single'
-                  ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
-                  : 'text-ide-muted hover:text-ide-text'
-              }`}
-              title={`Single File (Active Tab: ${activeFileId || 'main.cpp'}): Compile only the file currently open in editor`}
+              onClick={onStepDebug}
+              disabled={isRunning}
+              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors active:scale-95 disabled:opacity-50"
+              title="Step-by-step Time Travel Variable & Memory Visualizer"
             >
-              <FileCode size={11} className="shrink-0" />
-              <span className="hidden md:inline">Single</span>
+              <Sparkles size={12} className="text-purple-400 shrink-0" />
+              <span className="hidden sm:inline">Visualize</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onToggleBuildMode('multi')}
-              className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
-                buildMode === 'multi'
-                  ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
-                  : 'text-ide-muted hover:text-ide-text'
-              }`}
-              title="Multi-File Project: Link all workspace C++ files together"
-            >
-              <FolderGit2 size={11} className="shrink-0" />
-              <span className="hidden md:inline">Multi</span>
-            </button>
+
+            {/* VM | g++ Segmented Toggle (For C/C++) */}
+            {(language === 'cpp' || language === 'c') && (
+              <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0">
+                <button
+                  onClick={() => onToggleEngine('introspective')}
+                  className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                    engine === 'introspective'
+                      ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
+                      : 'text-ide-muted hover:text-ide-text'
+                  }`}
+                  title="Introspective AST & Memory VM (Instant step debugging)"
+                >
+                  VM
+                </button>
+                <button
+                  onClick={() => onToggleEngine('native')}
+                  className={`px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                    engine === 'native'
+                      ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
+                      : 'text-ide-muted hover:text-ide-text'
+                  }`}
+                  title="Native g++ Compiler Pipeline (Full C++20 standard)"
+                >
+                  g++
+                </button>
+              </div>
+            )}
+
+            {/* C++ Standard Selector (Universal GNU++20, C++98, C++17, C++20) */}
+            {(language === 'cpp' || language === 'c') && (
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsStdMenuOpen(!isStdMenuOpen)}
+                  className="flex items-center gap-1 bg-ide-bg hover:bg-ide-hover text-ide-text px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-mono border border-ide-border/60 transition-colors"
+                  title="Select C++ Standard (-std= flag)"
+                >
+                  <span className="text-cyan-400 font-bold">
+                    {cppStandard === 'c++98' ? 'C++98' : cppStandard === 'gnu++17' || cppStandard === 'c++17' ? 'C++17' : cppStandard === 'c++20' ? 'C++20' : 'GNU++20'}
+                  </span>
+                  <ChevronDown size={10} className="text-ide-muted" />
+                </button>
+                {isStdMenuOpen && (
+                  <div
+                    className="absolute top-full left-0 mt-1 w-52 bg-ide-surface border border-ide-border rounded-lg shadow-xl z-50 py-1 text-xs"
+                    onMouseLeave={() => setIsStdMenuOpen(false)}
+                  >
+                    {[
+                      { id: 'gnu++20', label: 'Universal (GNU++20 - Default)', desc: 'Modern C++20 with GNU extensions' },
+                      { id: 'c++98', label: 'C++98 (Legacy / School)', desc: 'Classic C++ university curriculum' },
+                      { id: 'gnu++17', label: 'C++17 (Modern Standard)', desc: 'Standard C++17 with extensions' },
+                      { id: 'c++20', label: 'C++20 (Strict Standard)', desc: 'Strict modern ISO C++20' },
+                    ].map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          if (onSelectCppStandard) onSelectCppStandard(s.id);
+                          setIsStdMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 hover:bg-ide-hover transition-colors flex flex-col ${
+                          (cppStandard || 'gnu++20') === s.id ? 'bg-cyan-500/10 text-cyan-400 font-semibold' : 'text-ide-text'
+                        }`}
+                      >
+                        <span>{s.label}</span>
+                        <span className="text-[10px] text-ide-muted font-normal">{s.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Single File (Active Tab) vs Multi-File Project Scope Toggle */}
+            {(language === 'cpp' || language === 'c') && onToggleBuildMode && (
+              <div className="flex items-center bg-ide-bg rounded-md p-0.5 text-[10px] sm:text-[11px] font-mono border border-ide-border/60 shrink-0" role="group" aria-label="C++ Build Scope">
+                <button
+                  type="button"
+                  onClick={() => onToggleBuildMode('single')}
+                  className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                    buildMode === 'single'
+                      ? 'bg-ide-surface text-cyan-400 font-bold shadow-xs'
+                      : 'text-ide-muted hover:text-ide-text'
+                  }`}
+                  title={`Single File (Active Tab: ${activeFileId || 'main.cpp'}): Compile only the file currently open in editor`}
+                >
+                  <FileCode size={11} className="shrink-0" />
+                  <span className="hidden md:inline">Single</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleBuildMode('multi')}
+                  className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded transition-colors ${
+                    buildMode === 'multi'
+                      ? 'bg-ide-surface text-purple-400 font-bold shadow-xs'
+                      : 'text-ide-muted hover:text-ide-text'
+                  }`}
+                  title="Multi-File Project: Link all workspace C++ files together"
+                >
+                  <FolderGit2 size={11} className="shrink-0" />
+                  <span className="hidden md:inline">Multi</span>
+                </button>
+              </div>
+            )}
           </div>
-        )}
         </div>
       </div>
 
@@ -1545,7 +1705,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         {/* Settings with Tiny Status Dot for Tier - Placed right next to status so it NEVER vanishes on mobile */}
         <button
           onClick={onOpenSettings}
-          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="relative p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-w-[32px] min-h-[32px] flex items-center justify-center"
           title="Vault Settings & Model Config (Ctrl+,)"
           aria-label="Settings"
         >
@@ -1565,7 +1725,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-w-[32px] min-h-[32px] flex items-center justify-center"
           title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           aria-label="Toggle Theme"
         >
@@ -1579,7 +1739,7 @@ export const LiquidNavbar: React.FC<LiquidNavbarProps> = ({
         {/* Share Compressed Link Button */}
         <button
           onClick={onShareCode}
-          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0"
+          className="p-1.5 rounded-md text-ide-muted hover:text-ide-text hover:bg-ide-hover transition-colors shrink-0 min-w-[32px] min-h-[32px] flex items-center justify-center"
           title="Copy Instant Shareable Code Link"
           aria-label="Share Code"
         >

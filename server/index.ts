@@ -25,7 +25,7 @@ import { adminProtocol } from './admin/admin_protocol';
 dotenv.config();
 
 const app = express();
-const port = parseInt(process.env.PORT || '3000', 10);
+const port = parseInt(process.env.PORT || '3001', 10);
 const host = '0.0.0.0';
 
 app.use(cors());
@@ -87,8 +87,8 @@ server.on('upgrade', (request, socket, head) => {
 const workspaceService = new WorkspaceService();
 const agentService = new AgentService();
 
-// Lightweight Health Check & Toolchain Info for Render / UptimeRobot
-app.get('/api/health', async (_req, res) => {
+// Lightweight Health Check & Toolchain Info for Local & Cloud
+app.get(['/health', '/api/health'], async (_req, res) => {
   const nativeCompiler = await NativeRunner.detectToolchain();
   res.json({
     status: 'ok',
@@ -423,10 +423,21 @@ app.post('/api/agent/analyze', async (req, res) => {
   const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
   const isAdmin = adminProtocol.hasAdminAccess(adminToken);
 
+  const envKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.OPENAI_API_KEY;
+
+  const defaultProvider = process.env.ANTHROPIC_API_KEY
+    ? 'anthropic'
+    : process.env.OPENAI_API_KEY
+    ? 'openai'
+    : 'gemini';
+
   const mergedSettings = {
     ...settings,
-    provider: headerProvider || settings.provider,
-    apiKey: headerApiKey || settings.apiKey,
+    provider: headerProvider || settings.provider || defaultProvider,
+    apiKey: headerApiKey || settings.apiKey || envKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
     isAdmin,
@@ -483,10 +494,21 @@ app.post('/api/agent/chat', async (req, res) => {
 
   const isDecoy = Boolean(stageRes.isDecoyGreeting || adminProtocol.isDecoyActive(clientSessionId));
 
+  const envKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.OPENAI_API_KEY;
+
+  const defaultProvider = process.env.ANTHROPIC_API_KEY
+    ? 'anthropic'
+    : process.env.OPENAI_API_KEY
+    ? 'openai'
+    : 'gemini';
+
   const mergedSettings = {
     ...settings,
-    provider: headerProvider || settings.provider,
-    apiKey: headerApiKey || settings.apiKey,
+    provider: headerProvider || settings.provider || defaultProvider,
+    apiKey: headerApiKey || settings.apiKey || envKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
     isAdmin,
@@ -504,6 +526,114 @@ app.post('/api/agent/chat', async (req, res) => {
     pseudocodeDialect
   );
   res.json({ reply: redactSecrets(reply), toolAction: isAdmin ? toolAction : undefined, fallbackNotice });
+});
+
+// AI Agent Chat Streaming via Server-Sent Events (SSE)
+app.post('/api/agent/chat/stream', async (req, res) => {
+  const {
+    messages = [],
+    code = '',
+    diagnostics = [],
+    settings = {},
+    attachments = [],
+    activeLanguage = 'cpp',
+    fileName = 'main.cpp',
+    pseudocodeDialect = 'universal',
+    contextMode = 'general',
+    sessionProfile,
+  } = req.body;
+
+  const clientSessionId =
+    (req.headers['x-client-session-id'] as string) ||
+    (req.body.clientSessionId as string) ||
+    req.ip ||
+    'default_session';
+  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
+  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
+  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
+  const headerTierOverride = req.headers['x-user-tier-override'] as any;
+  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
+  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
+
+  // Set SSE Headers
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let isAborted = false;
+  req.on('close', () => {
+    isAborted = true;
+  });
+
+  const sendEvent = (event: any) => {
+    if (isAborted || res.writableEnded) return;
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+
+  // Check Stage 2 Challenge ("I am an admin")
+  const lastUserMsg = messages[messages.length - 1]?.content || '';
+  const stageRes = adminProtocol.handleCopilotChatStage(clientSessionId, lastUserMsg);
+  if (stageRes.handled && stageRes.reply) {
+    sendEvent({ type: 'text', content: stageRes.reply });
+    sendEvent({ type: 'done' });
+    res.end();
+    return;
+  }
+
+  const isDecoy = Boolean(stageRes.isDecoyGreeting || adminProtocol.isDecoyActive(clientSessionId));
+
+  const envKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.OPENAI_API_KEY;
+
+  const defaultProvider = process.env.ANTHROPIC_API_KEY
+    ? 'anthropic'
+    : process.env.OPENAI_API_KEY
+    ? 'openai'
+    : 'gemini';
+
+  const mergedSettings = {
+    ...settings,
+    provider: headerProvider || settings.provider || defaultProvider,
+    apiKey: headerApiKey || settings.apiKey || envKey,
+    customEndpoint: headerEndpoint || settings.customEndpoint,
+    selectedTier: headerTierOverride || settings.selectedTier,
+    isAdmin,
+    isDecoy,
+  };
+
+  try {
+    await agentService.chatStream(
+      {
+        messages,
+        code,
+        diagnostics,
+        settings: mergedSettings,
+        attachments,
+        activeLanguage,
+        fileName,
+        pseudocodeDialect,
+        contextMode,
+        sessionProfile,
+      },
+      (chunk) => {
+        if (chunk.content) {
+          chunk.content = redactSecrets(chunk.content);
+        }
+        sendEvent(chunk);
+      }
+    );
+  } catch (err: any) {
+    sendEvent({ type: 'error', error: redactSecrets(err.message || 'Stream processing failed') });
+    sendEvent({ type: 'done' });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 // "Grammar Checker 💀" Diagnostic Scan (Active Code & Comments / Broken English)
@@ -524,10 +654,21 @@ app.post('/api/agent/grammar-check', async (req, res) => {
   const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
   const isAdmin = adminProtocol.hasAdminAccess(adminToken);
 
+  const envKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.OPENAI_API_KEY;
+
+  const defaultProvider = process.env.ANTHROPIC_API_KEY
+    ? 'anthropic'
+    : process.env.OPENAI_API_KEY
+    ? 'openai'
+    : 'gemini';
+
   const mergedSettings = {
     ...settings,
-    provider: headerProvider || settings.provider,
-    apiKey: headerApiKey || settings.apiKey,
+    provider: headerProvider || settings.provider || defaultProvider,
+    apiKey: headerApiKey || settings.apiKey || envKey,
     customEndpoint: headerEndpoint || settings.customEndpoint,
     selectedTier: headerTierOverride || settings.selectedTier,
     isAdmin,

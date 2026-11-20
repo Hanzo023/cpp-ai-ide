@@ -1,6 +1,6 @@
 /**
  * Live Monaco Editor Context Utilities
- * Reads the live Monaco buffer, active file info, line counts, and formats 1-based numbered lines
+ * Reads the live Monaco buffer, active file info, line counts, and formats L001-based numbered lines
  * to guarantee that AI Check and Copilot inspect current code with accurate, bounded line numbers.
  */
 
@@ -18,17 +18,81 @@ export interface LiveEditorContext {
   } | null;
 }
 
+export type AssistantContextMode = 'general' | 'code' | 'doctor';
+
 /**
- * Formats code with explicit 1-based line numbers (e.g., "1 | #include <iostream>")
+ * Resolves whether the current prompt / state belongs to General Assistant Mode,
+ * Active Code Mode, or Diagnostic/Doctor Mode.
  */
-export function formatCodeWithLineNumbers(code: string): { numberedCode: string; lineCount: number } {
+export function resolveContextMode(
+  prompt: string,
+  hasSelection: boolean,
+  hasDiagnostics: boolean,
+  forceMode?: AssistantContextMode
+): AssistantContextMode {
+  if (forceMode) return forceMode;
+  if (hasDiagnostics) return 'code';
+  if (hasSelection) return 'code';
+
+  const codeKeywords = /\b(code|function|compile|compiler|error|bug|fix|segfault|syntax|refactor|class|struct|pointer|include|main|line|diagnostics|run|output|cpp|c\+\+|algorithm|loop|variable|header|memory|leak)\b/i;
+  if (codeKeywords.test(prompt)) {
+    return 'code';
+  }
+
+  return 'general';
+}
+
+/**
+ * Formats code with explicit 1-based line numbers (e.g. "1 | #include <iostream>")
+ */
+export function formatCodeWithLineNumbers(
+  code: string,
+  startLine: number = 1,
+  prefix: string = ''
+): { numberedCode: string; lineCount: number } {
   if (code === undefined || code === null) {
     return { numberedCode: '', lineCount: 0 };
   }
   const lines = code.split('\n');
   const lineCount = lines.length;
-  const numberedCode = lines.map((line, idx) => `${idx + 1} | ${line}`).join('\n');
+  const numberedCode = lines
+    .map((line, idx) => {
+      const lineNum = startLine + idx;
+      if (prefix === 'L') {
+        const padded = String(lineNum).padStart(3, '0');
+        return `L${padded} | ${line}`;
+      }
+      return prefix ? `${prefix}${lineNum} | ${line}` : `${lineNum} | ${line}`;
+    })
+    .join('\n');
   return { numberedCode, lineCount };
+}
+
+/**
+ * Extracts a windowed region around the cursor/selection if the file exceeds maxLines,
+ * otherwise returns the full file with proper line offset.
+ */
+export function getWindowedCodeSnippet(
+  code: string,
+  selection?: LiveEditorContext['selection'],
+  maxLines: number = 300
+): { snippet: string; startLine: number; endLine: number; isWindowed: boolean } {
+  const lines = (code || '').split('\n');
+  const total = lines.length;
+  if (total <= maxLines) {
+    return { snippet: code, startLine: 1, endLine: total, isWindowed: false };
+  }
+
+  const focusLine = selection?.startLine || 1;
+  const halfWindow = Math.floor(maxLines / 2);
+  let start = Math.max(1, focusLine - halfWindow);
+  let end = Math.min(total, start + maxLines - 1);
+  if (end - start + 1 < maxLines && start > 1) {
+    start = Math.max(1, end - maxLines + 1);
+  }
+
+  const snippet = lines.slice(start - 1, end).join('\n');
+  return { snippet, startLine: start, endLine: end, isWindowed: true };
 }
 
 /**
@@ -90,4 +154,40 @@ export function getLiveEditorContext(
     numberedCode,
     selection,
   };
+}
+
+export interface LineAnchorMatch {
+  raw: string;
+  startLine: number;
+  endLine?: number;
+}
+
+/**
+ * Parses markdown text to detect references to code lines like:
+ * [Line 14], Line 14, Lines 14-22, L014, [L014], L014-L020
+ */
+export function parseLineAnchors(text: string): Array<string | LineAnchorMatch> {
+  if (!text) return [];
+  const anchorRegex = /\b(?:\[?(?:Line|Lines|L)\s*(\d+)(?:\s*(?:-|to)\s*(?:L)?(\d+))?\]?)\b/gi;
+  const tokens: Array<string | LineAnchorMatch> = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = anchorRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push(text.slice(lastIndex, match.index));
+    }
+    tokens.push({
+      raw: match[0],
+      startLine: parseInt(match[1], 10),
+      endLine: match[2] ? parseInt(match[2], 10) : undefined,
+    });
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    tokens.push(text.slice(lastIndex));
+  }
+
+  return tokens;
 }

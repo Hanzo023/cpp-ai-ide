@@ -384,7 +384,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
       <div
         className="relative w-full max-w-xl rounded-3xl bg-white/95 dark:bg-[#090d16]/95 border border-slate-200 dark:border-white/[0.12] backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150"
         role="dialog"
@@ -466,7 +466,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
             </div>
 
             {/* Quick Search & Filter Bar */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="relative flex-1">
                 <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ide-muted" />
                 <input
@@ -479,7 +479,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
               </div>
 
               {/* Category Pills */}
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0 pb-0.5">
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -492,7 +492,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-mono transition ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono transition shrink-0 ${
                       selectedCategory === cat.id
                         ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 font-bold border border-cyan-500/40'
                         : 'bg-ide-surface/40 hover:bg-ide-hover text-ide-muted border border-ide-border'

@@ -493,13 +493,13 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       {/* Collapsible Pre-fill Batch stdin Drawer for Competitive Programming */}
       {showStdinDrawer && (
         <div className="p-3 bg-ide-header border-b border-ide-border space-y-2 animate-in slide-in-from-top-2 duration-150">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-ide-text flex items-center gap-1.5">
-              <FileText size={12} className="text-purple-400" />
-              Pre-filled Batch stdin (Competitive Programming Test Cases)
+          <div className="flex items-center justify-between text-[11px] gap-2 min-w-0">
+            <span className="font-semibold text-ide-text flex items-center gap-1.5 truncate min-w-0">
+              <FileText size={12} className="text-purple-400 shrink-0" />
+              <span className="truncate">Pre-filled Batch stdin</span>
             </span>
-            <span className="text-ide-muted font-mono text-[10px]">
-              Fed automatically to {activeLanguageName === 'Pseudocode' ? 'INPUT / ACCEPT' : activeLanguageName === 'C++' ? 'std::cin' : 'stdin'} before prompting
+            <span className="text-ide-muted font-mono text-[10px] hidden sm:inline shrink-0">
+              Fed automatically to {activeLanguageName === 'Pseudocode' ? 'INPUT' : activeLanguageName === 'C++' ? 'cin' : 'stdin'}
             </span>
           </div>
           <textarea
@@ -666,13 +666,14 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
 
       {/* WARP / FIG FLOATING AUTOCOMPLETE PREDICTION POPUP */}
       {showSuggestions && filteredSuggestions.length > 0 && (
-        <div className="absolute bottom-12 left-4 right-4 z-50 liquid-glass rounded-2xl border border-cyan-400/40 shadow-2xl p-1.5 backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <div className="flex items-center justify-between px-3 py-1 border-b border-white/[0.08] text-[10px] font-mono text-[#94a3b8]">
-            <span className="flex items-center gap-1.5 text-cyan-300">
+        <div className="absolute bottom-12 left-2 right-2 sm:left-4 sm:right-4 z-50 liquid-glass rounded-2xl border border-cyan-400/40 shadow-2xl p-1.5 backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-150 max-w-[calc(100vw-16px)]">
+          <div className="flex items-center justify-between px-2.5 sm:px-3 py-1 border-b border-white/[0.08] text-[10px] font-mono text-[#94a3b8] gap-2 min-w-0">
+            <span className="flex items-center gap-1.5 text-cyan-300 shrink-0">
               <Zap size={11} className="text-cyan-400" />
-              Warp IntelliSense CLI
+              <span><span className="hidden xs:inline">Warp </span>IntelliSense</span>
             </span>
-            <span>Tab / Right Arrow to complete • Enter to run • Esc dismiss</span>
+            <span className="hidden sm:inline truncate">Tab / Right Arrow to complete • Enter to run • Esc dismiss</span>
+            <span className="sm:hidden text-[9px] text-[#94a3b8] truncate">Tap to pick</span>
           </div>
 
           <div className="max-h-48 overflow-y-auto space-y-1 p-1">

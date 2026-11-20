@@ -13,20 +13,20 @@ export interface ModelMetadata {
 export const ACTIVE_MODEL_REGISTRY: Record<LLMProvider, ModelMetadata[]> = {
   gemini: [
     {
+      id: 'gemini-3.8-flash',
+      name: 'Gemini 3.8 Flash',
+      badge: '🚀 Flagship Workhorse',
+      speed: 'fast',
+      description: 'Balanced frontier intelligence with adaptive thinking for general Q&A, research, and coding.',
+      isDefault: true,
+      requiresPaidTier: false,
+    },
+    {
       id: 'gemini-3.5-flash-lite',
       name: 'Gemini 3.5 Flash-Lite',
       badge: '⚡ Ultra-Fast (~300ms) • Free & Paid',
       speed: 'ultra-fast',
       description: 'Sub-second latency (~300ms) with high throughput. Perfect for real-time live code inspection & instant chat.',
-      isDefault: true,
-      requiresPaidTier: false,
-    },
-    {
-      id: 'gemini-3.8-flash',
-      name: 'Gemini 3.8 Flash',
-      badge: '🚀 Flagship Workhorse',
-      speed: 'fast',
-      description: 'Balanced frontier intelligence for complex code generation, refactoring, and multi-file debugging.',
       requiresPaidTier: false,
     },
     {
@@ -213,25 +213,36 @@ export function redactSecrets(text: string): string {
  * Validates an API key against the provider and returns supported vs disabled models.
  */
 // Comprehensive SSRF Validation: Disallows internal loopback, private networks, cloud metadata, and integer IPs
-export function isSafeEndpoint(urlStr: string): boolean {
+export function isSafeEndpoint(urlStr: string, allowLoopback: boolean = false): boolean {
   try {
     const parsed = new URL(urlStr);
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       return false;
     }
-    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+    const isCloudProduction = Boolean(process.env.RENDER) && process.env.NODE_ENV === 'production';
+    if (isCloudProduction && parsed.protocol !== 'https:') {
       return false;
     }
     const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (
+    const isLoopback =
       hostname === 'localhost' ||
       hostname === '127.0.0.1' ||
       hostname === '0.0.0.0' ||
       hostname === '::1' ||
       hostname === '::' ||
+      hostname.startsWith('127.');
+
+    // If running in local standalone / development mode (not multi-tenant Render cloud), loopback is safe
+    if (isLoopback) {
+      if (allowLoopback || !isCloudProduction || process.env.ALLOW_LOCAL_ENDPOINTS === 'true') {
+        return true;
+      }
+      return false;
+    }
+
+    if (
       hostname === 'metadata.google.internal' ||
       hostname === 'instance-data' ||
-      hostname.startsWith('127.') ||
       hostname.startsWith('10.') ||
       hostname.startsWith('192.168.') ||
       /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) ||
@@ -256,6 +267,33 @@ export async function validateProviderKey(
 ): Promise<ValidateKeyResult> {
   const models = ACTIVE_MODEL_REGISTRY[provider] || [];
   const defaultModel = models.find((m) => m.isDefault)?.id || models[0]?.id || 'default';
+
+  // Ollama (Local) does not require an API key
+  if (provider === 'ollama') {
+    const endpoint = customEndpoint?.trim() || 'http://127.0.0.1:11434';
+    if (endpoint && !isSafeEndpoint(endpoint, true)) {
+      return {
+        valid: false,
+        provider: 'ollama',
+        tier: 'unverified',
+        tierName: 'Unverified',
+        supportedModels: [],
+        disabledModels: models.map((m) => ({ id: m.id, reason: 'Restricted custom endpoint' })),
+        defaultModel: 'qwen2.5-coder:7b',
+        error: 'Custom endpoint rejected: private/internal addresses are not allowed on cloud.',
+      };
+    }
+    return {
+      valid: true,
+      provider: 'ollama',
+      tier: 'custom',
+      tierName: 'Ollama Local (Offline / No Key)',
+      rateLimitRpm: 120,
+      supportedModels: models.map((m) => m.id),
+      disabledModels: [],
+      defaultModel: 'qwen2.5-coder:7b',
+    };
+  }
 
   if (!apiKey || !apiKey.trim()) {
     return {

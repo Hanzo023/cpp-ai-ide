@@ -413,9 +413,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
         >
       {/* Top File Tab & Direct Save / Download Action Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-ide-header/80 border-b border-ide-border shrink-0 select-none z-10 min-h-[36px]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-cyan-200">
+      <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 bg-ide-header/80 border-b border-ide-border shrink-0 select-none z-10 min-h-[36px] gap-2 overflow-hidden">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-cyan-200 min-w-0 max-w-[120px] xs:max-w-[160px] sm:max-w-none">
             <FileCode size={13} className="text-cyan-400 shrink-0" />
             <span className="font-semibold truncate">{activeFileName}</span>
           </div>
@@ -425,22 +425,23 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         </div>
 
         {/* Clear 1-Click Save / Download Button for Assignments */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onDownloadFile || onSave}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition shadow-sm active:scale-95 cursor-pointer"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition shadow-sm active:scale-95 cursor-pointer min-h-[32px]"
             title={`Save ${targetInfo.fileName} to your computer so you can upload it and finish your assignment`}
           >
-            <Download size={13} />
-            <span>Save {targetInfo.extension}</span>
+            <Download size={13} className="shrink-0" />
+            <span className="hidden xs:inline">Save</span>
+            <span className="font-mono text-[11px]">{targetInfo.extension}</span>
           </button>
 
           {onSaveAs && (
             <button
               type="button"
               onClick={onSaveAs}
-              className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08]"
+              className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08] min-h-[32px]"
               title="Save with a different name or format"
             >
               <span>Save As...</span>
@@ -453,16 +454,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setShowExportMenu((prev) => !prev)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-blue-100 text-xs font-semibold transition border border-blue-500/30 shadow-sm active:scale-95 cursor-pointer"
+                className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-blue-100 text-xs font-semibold transition border border-blue-500/30 shadow-sm active:scale-95 cursor-pointer min-h-[32px]"
                 title="Export code as PDF or Word document (.docx/.doc) for school assignments"
               >
-                <FileDown size={13} className="text-blue-400" />
-                <span>Export As</span>
+                <FileDown size={13} className="text-blue-400 shrink-0" />
+                <span className="hidden xs:inline">Export</span>
                 <ChevronDown size={11} className={`transition-transform duration-200 ${showExportMenu ? 'rotate-180' : ''}`} />
               </button>
 
               {showExportMenu && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-[#0b111e]/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 font-sans">
+                <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-16px)] rounded-xl bg-[#0b111e]/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 font-sans">
                   <div className="px-2.5 py-1.5 text-[10px] uppercase font-bold text-ide-muted tracking-wider border-b border-white/5 flex items-center justify-between">
                     <span>School Assignment Export</span>
                     <span className="text-[9px] text-cyan-400 font-mono lowercase">{targetInfo.languageName}</span>

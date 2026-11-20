@@ -295,3 +295,34 @@ export interface LanguageDefinition {
   dialect?: PseudocodeDialectId;
 }
 
+export type ThinkingLevelOverride = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface SessionProfile {
+  user_intent_and_goals?: string;
+  communication_style?: string;
+  recurring_patterns_or_mistakes?: string;
+  key_decisions_and_facts?: string[];
+  open_questions?: string[];
+  lastUpdatedTurn?: number;
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  pinned?: boolean;
+  contextMode: 'general' | 'code' | 'doctor';
+  messages: ChatMessage[];
+  modelId: string;
+  activeFileName?: string;
+  sessionProfile?: SessionProfile;
+}
+
+export interface UserAIPreferences {
+  thinkingLevelOverride?: ThinkingLevelOverride;
+  conciseness?: 'concise' | 'balanced' | 'deep';
+  customInstructions?: string;
+}
+
+

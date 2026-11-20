@@ -34,10 +34,15 @@ import {
   ChevronDown,
   ChevronRight,
   Square,
+  Plus,
+  Search,
+  List,
+  History,
+  StopCircle,
 } from 'lucide-react';
 import { playBubblePop } from '../navbar/LiquidNavbar';
 import { parseStreamPayload } from '../../utils/streamParser';
-import { getLiveEditorContext } from '../../utils/editorContext';
+import { getLiveEditorContext, parseLineAnchors } from '../../utils/editorContext';
 import {
   CompilerDiagnostic,
   AIBugReport,
@@ -48,6 +53,8 @@ import {
   SupportedLanguageId,
   PseudocodeDialectId,
   GrammarCheckResult,
+  ChatThread,
+  ThinkingLevelOverride,
 } from '../../types';
 import { redactSecrets, loadVaultConfig, getNextApiKey, decryptSecret } from '../../utils/cryptoVault';
 import { detectCodeLanguage, getLanguageDefinition } from '../../config/languages';
@@ -94,6 +101,16 @@ interface AIAgentPanelProps {
   isGrammarChecking?: boolean;
   onClearChat?: () => void;
   isAdmin?: boolean;
+  // Multi-thread Chat & Thinking Level Props
+  threads?: ChatThread[];
+  activeThreadId?: string;
+  onCreateThread?: (title?: string, mode?: 'general' | 'code' | 'doctor') => void;
+  onSwitchThread?: (id: string) => void;
+  onDeleteThread?: (id: string) => void;
+  onRenameThread?: (id: string, newTitle: string) => void;
+  thinkingLevelOverride?: ThinkingLevelOverride;
+  onUpdateThinkingLevel?: (level: ThinkingLevelOverride) => void;
+  onStopStreaming?: () => void;
 }
 
 export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
@@ -138,6 +155,15 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   isGrammarChecking = false,
   onClearChat,
   isAdmin = false,
+  threads = [],
+  activeThreadId,
+  onCreateThread,
+  onSwitchThread,
+  onDeleteThread,
+  onRenameThread,
+  thinkingLevelOverride = 'AUTO',
+  onUpdateThinkingLevel,
+  onStopStreaming,
 }) => {
   const [internalTab, setInternalTab] = useState<'chat' | 'doctor' | 'grammar'>('chat');
   const activeTab = externalTab || internalTab;
@@ -145,6 +171,44 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     setInternalTab(tab);
     if (onTabChange) onTabChange(tab);
   };
+
+  const [isThreadDrawerOpen, setIsThreadDrawerOpen] = useState<boolean>(false);
+  const [threadSearchQuery, setThreadSearchQuery] = useState<string>('');
+  const [rateLimitCooldown, setRateLimitCooldown] = useState<number>(0);
+
+  const handleJumpToLine = useCallback(
+    (startLine: number, endLine?: number) => {
+      if (!editorInstance) {
+        toast.info(`Referenced line ${startLine}. Open file in editor to jump.`);
+        return;
+      }
+      try {
+        editorInstance.revealLineInCenter(startLine);
+        editorInstance.setPosition({ lineNumber: startLine, column: 1 });
+        const monaco = (window as any).monaco;
+        if (monaco) {
+          const targetEnd = endLine || startLine;
+          const decorations = editorInstance.deltaDecorations([], [
+            {
+              range: new monaco.Range(startLine, 1, targetEnd, 1),
+              options: {
+                isWholeLine: true,
+                className: 'bg-cyan-500/25 border-l-2 border-cyan-400',
+              },
+            },
+          ]);
+          setTimeout(() => {
+            try {
+              editorInstance.deltaDecorations(decorations, []);
+            } catch {}
+          }, 2200);
+        }
+      } catch (err) {
+        console.warn('[JumpToLine] Error scrolling editor:', err);
+      }
+    },
+    [editorInstance]
+  );
 
   // Content-Mismatch Guard: detect language from code & filename if not switched
   const effectiveLanguage = useMemo(() => {
@@ -1104,7 +1168,33 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     return chips;
   }, [activeCode, activeFileName, diagnostics, fileCount, effectiveLanguage]);
 
-  // Helper to parse and format inline markdown (bold, italic, code, link, strikethrough)
+  // Helper to parse line citations into interactive Monaco line anchors
+  const renderInlineAnchors = (content: string): React.ReactNode => {
+    if (!content) return null;
+    const anchorTokens = parseLineAnchors(content);
+    if (anchorTokens.length === 0 || (anchorTokens.length === 1 && typeof anchorTokens[0] === 'string')) {
+      return content;
+    }
+    return anchorTokens.map((token, idx) => {
+      if (typeof token === 'string') {
+        return <React.Fragment key={idx}>{token}</React.Fragment>;
+      }
+      return (
+        <button
+          key={idx}
+          type="button"
+          onClick={() => handleJumpToLine(token.startLine, token.endLine)}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/30 hover:text-white font-mono text-[11px] font-semibold border border-cyan-500/30 transition cursor-pointer select-none active:scale-95 shadow-sm"
+          title={`Click to jump to line ${token.startLine} in Monaco editor`}
+        >
+          <Code2 size={10} className="text-cyan-400" />
+          <span>{token.raw}</span>
+        </button>
+      );
+    });
+  };
+
+  // Helper to parse and format inline markdown (bold, italic, code, link, strikethrough, line anchors)
   const formatInline = (text: string): React.ReactNode => {
     if (!text) return null;
 
@@ -1113,7 +1203,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
     const parts = text.split(regex);
 
     if (parts.length === 1) {
-      return text;
+      return renderInlineAnchors(text);
     }
 
     return parts.map((part, index) => {
@@ -1177,7 +1267,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         );
       }
 
-      return <span key={index}>{part}</span>;
+      return <span key={index}>{renderInlineAnchors(part)}</span>;
     });
   };
 
@@ -1434,19 +1524,19 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
   return (
     <div
       onPaste={handlePaste}
-      className="flex flex-col h-full w-full min-w-[300px] shrink-0 bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
+      className="flex flex-col h-full w-full min-w-0 shrink-0 bg-ide-surface/95 border-l border-ide-border select-none text-xs font-sans text-ide-text relative overflow-hidden"
     >
       {/* 1. TOP HEADER: Single Unified Header Row */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0">
+      <div className="flex items-center justify-between px-2 sm:px-3 py-1.5 border-b border-ide-border bg-ide-header/90 backdrop-blur-md flex-shrink-0 gap-1 min-w-0">
         {/* Left: Clean 3-Tab Segmented Pill Switcher (Framer Motion Spring Physics) */}
-        <div className="relative flex items-center p-0.5 rounded-lg bg-ide-bg border border-ide-border text-[11px]">
+        <div className="relative flex items-center p-0.5 rounded-lg bg-ide-bg border border-ide-border text-[11px] overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => {
               setActiveTab('chat');
               playBubblePop();
             }}
-            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            className={`relative z-10 flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'chat'
                 ? 'text-ide-text font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
@@ -1471,7 +1561,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               setActiveTab('doctor');
               playBubblePop();
             }}
-            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            className={`relative z-10 flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'doctor'
                 ? 'text-cyan-400 font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
@@ -1484,11 +1574,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1.5">
+            <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
               <Stethoscope size={13} strokeWidth={1.5} className="shrink-0" />
-              <span>Code Doctor</span>
+              <span><span className="hidden sm:inline">Code </span>Doctor</span>
               {totalIssues > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
+                <span className="ml-0.5 sm:ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-red-500 text-white font-mono font-bold animate-pulse">
                   {totalIssues}
                 </span>
               )}
@@ -1501,7 +1591,7 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               setActiveTab('grammar');
               playBubblePop();
             }}
-            className={`relative z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
+            className={`relative z-10 flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md font-medium transition-colors shrink-0 ${
               activeTab === 'grammar'
                 ? 'text-amber-400 font-semibold'
                 : 'text-ide-muted hover:text-ide-text'
@@ -1515,11 +1605,11 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1.5">
+            <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
               <Sparkles size={13} strokeWidth={1.5} className="shrink-0" />
-              <span>Grammar Roast</span>
+              <span><span className="hidden sm:inline">Grammar </span>Roast</span>
               {grammarResult && grammarResult.items.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
+                <span className="ml-0.5 sm:ml-1 px-1.5 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-mono font-bold">
                   {grammarResult.items.length}
                 </span>
               )}
@@ -1577,27 +1667,162 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
         </div>
       )}
 
-      {/* Single Compact Context Bar */}
-      <div className="text-[11px] text-ide-muted flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-surface/40 flex-shrink-0">
-        <div className="flex items-center gap-1.5 truncate">
-          <FileCode size={13} className="text-ide-muted shrink-0" />
-          <span className="truncate font-mono text-ide-text">
-            {activeFileName || 'No file open'}
-          </span>
+      {/* Single Compact Context Bar with Thread Switcher & Dynamic Thinking Router */}
+      <div className="text-[11px] text-ide-muted flex items-center justify-between px-3 py-1.5 border-b border-ide-border bg-ide-surface/40 flex-shrink-0 gap-2">
+        {/* Left: Thread Button & Add Thread */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsThreadDrawerOpen(!isThreadDrawerOpen)}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-mono transition border ${
+              isThreadDrawerOpen
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                : 'bg-white/[0.04] text-[#94a3b8] hover:text-white border-white/[0.08]'
+            }`}
+            title="Switch or manage conversation threads"
+          >
+            <History size={12} className="text-cyan-400 shrink-0" />
+            <span className="truncate max-w-[110px] sm:max-w-[150px]">
+              {threads.find((t) => t.id === activeThreadId)?.title || 'Threads'}
+            </span>
+            <span className="px-1 py-0.2 rounded-full bg-cyan-500/20 text-cyan-300 text-[9px] shrink-0 font-bold">
+              {threads.length || 1}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCreateThread?.('New Conversation', 'general')}
+            className="p-1 rounded-md text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition border border-white/[0.06]"
+            title="Create new conversation thread (+)"
+          >
+            <Plus size={12} />
+          </button>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-ide-muted">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-          <span className="flex items-center gap-1">
-            <Zap size={11} className="text-cyan-400 shrink-0" />
-            <span>{settings.model || 'gemini-3.5-flash-lite'} · {settings.selectedTier === 'paid' ? 'Paid' : settings.selectedTier === 'free' ? 'Free' : 'Pro Trial'}</span>
-          </span>
+        {/* Right: Thinking Level Override (Fast / Balanced / Deep) */}
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center bg-black/40 p-0.5 rounded-lg border border-white/[0.08] text-[9px] font-mono">
+            {(['LOW', 'MEDIUM', 'HIGH'] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => onUpdateThinkingLevel?.(lvl)}
+                className={`px-1.5 py-0.5 rounded transition ${
+                  thinkingLevelOverride === lvl
+                    ? 'bg-cyan-500/30 text-cyan-300 font-bold border border-cyan-500/40 shadow-xs'
+                    : 'text-[#64748b] hover:text-[#94a3b8]'
+                }`}
+                title={
+                  lvl === 'LOW'
+                    ? 'Fast (LOW): Sub-second speed for facts & casual Q&A'
+                    : lvl === 'MEDIUM'
+                    ? 'Balanced (MEDIUM): Standard coding, multimodal & explanations'
+                    : 'Deep (HIGH): Deep reasoning, complex derivations & debugging'
+                }
+              >
+                {lvl === 'LOW' ? '⚡ Fast' : lvl === 'MEDIUM' ? '⚖️ Bal' : '🧠 Deep'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* 2. TAB 1: AI COPILOT CHAT (Full height scrollable messages + pinned bottom composer) */}
       {activeTab === 'chat' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+          {/* Thread Drawer Overlay */}
+          {isThreadDrawerOpen && (
+            <div className="absolute inset-0 z-30 bg-black/90 backdrop-blur-md flex flex-col p-3 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between pb-2 border-b border-white/[0.1]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <History size={14} className="text-cyan-400" />
+                  <span>Conversations ({threads.length})</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCreateThread?.('New Conversation', 'general');
+                      setIsThreadDrawerOpen(false);
+                    }}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-medium transition active:scale-95"
+                  >
+                    <Plus size={12} />
+                    <span>New</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsThreadDrawerOpen(false)}
+                    className="p-1 rounded-lg text-[#64748b] hover:text-white hover:bg-white/[0.08]"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Search filter */}
+              <div className="my-2 relative">
+                <Search size={12} className="absolute left-2.5 top-2.5 text-[#64748b]" />
+                <input
+                  type="text"
+                  value={threadSearchQuery}
+                  onChange={(e) => setThreadSearchQuery(e.target.value)}
+                  placeholder="Search threads..."
+                  className="w-full pl-7 pr-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-xs text-white placeholder-[#64748b] focus:outline-none focus:border-cyan-400/50 font-sans"
+                />
+              </div>
+
+              {/* Thread list */}
+              <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                {threads
+                  .filter((t) => !threadSearchQuery || t.title.toLowerCase().includes(threadSearchQuery.toLowerCase()))
+                  .map((t) => {
+                    const isActive = t.id === activeThreadId;
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => {
+                          onSwitchThread?.(t.id);
+                          setIsThreadDrawerOpen(false);
+                        }}
+                        className={`group p-2.5 rounded-xl border transition flex items-center justify-between cursor-pointer ${
+                          isActive
+                            ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 shadow-sm'
+                            : 'bg-white/[0.02] border-white/[0.06] text-[#cbd5e1] hover:bg-white/[0.05] hover:border-white/[0.12]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 pr-2">
+                          <div className="text-xs font-medium truncate flex items-center gap-1.5">
+                            {isActive && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />}
+                            <span className="truncate">{t.title}</span>
+                          </div>
+                          <div className="text-[10px] text-[#64748b] font-mono mt-0.5 flex items-center gap-2">
+                            <span>{new Date(t.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                            <span>·</span>
+                            <span>{t.messages.length} msg{t.messages.length === 1 ? '' : 's'}</span>
+                          </div>
+                        </div>
+
+                        {threads.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteThread?.(t.id);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-red-500/20 text-[#64748b] hover:text-red-400 transition"
+                            title="Delete thread"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
           {/* Remote Control Autonomous Status Banner (Admin Only) */}
           {isAdmin && isRemoteControlActive && (
             <div className="shrink-0 px-3 py-1.5 mx-3 mt-2 rounded-xl bg-ide-surface/90 border border-cyan-500/30 text-[11px] font-mono text-ide-text flex items-center justify-between gap-2 shadow-sm backdrop-blur-md">
@@ -1938,8 +2163,8 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
               />
 
               {/* Bottom bar inside composer */}
-              <div className="flex items-center justify-between px-2.5 py-1.5 border-t border-white/[0.06] bg-black/20">
-                <div className="flex items-center gap-1">
+              <div className="flex items-center justify-between px-2 sm:px-2.5 py-1.5 border-t border-white/[0.06] bg-black/20 gap-1.5 min-w-0">
+                <div className="flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar min-w-0">
                   {/* Upload photo / file */}
                   <button
                     type="button"
@@ -2037,16 +2262,28 @@ export const AIAgentPanel: React.FC<AIAgentPanelProps> = ({
                   )}
                 </div>
 
-                {/* Send Button */}
-                <button
-                  type="button"
-                  onClick={() => handleSendChat()}
-                  disabled={(!inputMessage.trim() && attachments.length === 0) || isChatLoading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs disabled:opacity-40 disabled:cursor-not-allowed transition shadow-sm active:scale-95"
-                >
-                  <span>Send</span>
-                  <Send size={12} />
-                </button>
+                {/* Send / Stop Button */}
+                {isChatLoading && onStopStreaming ? (
+                  <button
+                    type="button"
+                    onClick={onStopStreaming}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-medium text-xs transition shadow-sm active:scale-95 shrink-0"
+                    title="Stop AI generation"
+                  >
+                    <Square size={12} className="fill-white" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSendChat()}
+                    disabled={(!inputMessage.trim() && attachments.length === 0) || isChatLoading}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs disabled:opacity-40 disabled:cursor-not-allowed transition shadow-sm active:scale-95 shrink-0"
+                  >
+                    <span>Send</span>
+                    <Send size={12} />
+                  </button>
+                )}
               </div>
             </div>
           </div>

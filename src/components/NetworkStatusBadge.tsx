@@ -28,7 +28,14 @@ export const NetworkStatusBadge: React.FC = () => {
   }, []);
 
   const handleModeChange = (mode: ConnectionMode) => {
+    if (mode === 'force-local') {
+      connectionManager.setCloudDisabled(true);
+    }
     connectionManager.setMode(mode);
+  };
+
+  const handleToggleCloud = () => {
+    connectionManager.setCloudDisabled(!state.disableCloud);
   };
 
   const handleRefresh = async () => {
@@ -81,7 +88,7 @@ export const NetworkStatusBadge: React.FC = () => {
     <div className="relative">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-200 border shrink-0 ${badgeConfig.style}`}
+        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-200 border shrink-0 min-h-[32px] ${badgeConfig.style}`}
         title={`Backend Tier: ${badgeConfig.label} (${state.mode})`}
         aria-label="Backend Connection Status"
       >
@@ -91,20 +98,20 @@ export const NetworkStatusBadge: React.FC = () => {
         </span>
 
         {badgeConfig.icon}
-        <span className="font-semibold tracking-tight">{badgeConfig.tierPrefix}</span>
-        <span className="hidden sm:inline font-mono font-medium">{badgeConfig.label}</span>
-        <span className="sm:hidden font-mono font-medium">{badgeConfig.shortLabel}</span>
+        <span className="font-semibold tracking-tight hidden xs:inline">{badgeConfig.tierPrefix}</span>
+        <span className="hidden md:inline font-mono font-medium">{badgeConfig.label}</span>
+        <span className="hidden sm:inline md:hidden font-mono font-medium">{badgeConfig.shortLabel}</span>
 
         {badgeConfig.latency !== null && (
-          <span className="text-[10px] opacity-80 font-mono hidden md:inline ml-0.5">
+          <span className="text-[10px] opacity-80 font-mono hidden lg:inline ml-0.5">
             {badgeConfig.latency}ms
           </span>
         )}
-        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 hidden xs:inline" />
+        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 hidden sm:inline" />
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-24px)] rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl p-3.5 z-50 text-slate-200 text-xs animate-in fade-in zoom-in-95 backdrop-blur-xl">
+        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-16px)] rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl p-3.5 z-50 text-slate-200 text-xs animate-in fade-in zoom-in-95 backdrop-blur-xl">
           {/* Header */}
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">
             <div className="flex items-center gap-2">
@@ -191,26 +198,41 @@ export const NetworkStatusBadge: React.FC = () => {
               activeTier === 'cloud' ? 'bg-sky-950/30 border-sky-500/40' : 'bg-slate-800/40 border-slate-800'
             }`}>
               <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${isCloudOnline ? 'bg-sky-400' : 'bg-amber-500'}`} />
+                <span className={`w-2 h-2 rounded-full ${state.disableCloud ? 'bg-slate-500' : isCloudOnline ? 'bg-sky-400' : 'bg-amber-500'}`} />
                 <div>
                   <div className="font-medium text-[11px] text-slate-200">
-                    Tier 2: Render Cloud Server
+                    Tier 2: Render Cloud Server {state.disableCloud && <span className="text-[10px] text-emerald-400 font-mono">(Muted)</span>}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    {isCloudOnline
+                    {state.disableCloud
+                      ? 'Disabled (Localhost Only Mode active)'
+                      : isCloudOnline
                       ? `Online (${state.tier2Cloud.latencyMs}ms)`
                       : (state.tier2Cloud.error || 'Sleeping / Limit Exceeded')}
                   </div>
                 </div>
               </div>
-              {state.mode !== 'force-cloud' && (
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => handleModeChange('force-cloud')}
-                  className="px-2 py-0.5 text-[10px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200"
+                  onClick={handleToggleCloud}
+                  className={`px-2 py-0.5 text-[10px] rounded transition-colors ${
+                    state.disableCloud
+                      ? 'bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-slate-700 hover:bg-slate-600 text-slate-300'
+                  }`}
+                  title={state.disableCloud ? 'Unmute Render Cloud connection' : 'Stop all Render Cloud connection attempts'}
                 >
-                  Use
+                  {state.disableCloud ? 'Unmute' : 'Mute'}
                 </button>
-              )}
+                {!state.disableCloud && state.mode !== 'force-cloud' && (
+                  <button
+                    onClick={() => handleModeChange('force-cloud')}
+                    className="px-2 py-0.5 text-[10px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200"
+                  >
+                    Use
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Tier 3: Serverless Fallback */}
