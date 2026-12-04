@@ -1,0 +1,972 @@
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  AsmLine,
+  AssemblyResult,
+  BuildMode,
+  CompilerDiagnostic,
+  CppStandard,
+  CStandard,
+  WorkspaceFileInput,
+} from '../../shared/types';
+import type {
+  AssemblyOptions,
+  CompileOptions,
+  CompileOutput,
+  CppToolchainInfo,
+  SyntaxCheckOptions,
+  SyntaxCheckOutput,
+} from '../../shared/serverContracts';
+import {
+  parseSarifOutput,
+  sanitizeCompilerStderr,
+  sanitizeDiagnosticPath,
+  sanitizeDiagnosticText,
+} from './sarifParser';
+
+const CPP_STANDARD_SET = new Set<CppStandard>(['c++17', 'c++20', 'c++23', 'c++26']);
+const C_STANDARD_SET = new Set<CStandard>(['c11', 'c17', 'c23']);
+const CPP_EXTS = new Set(['.cpp', '.cc', '.cxx']);
+const C_EXTS = new Set(['.c']);
+const MAX_CACHE_ENTRIES = 20;
+
+interface CacheEntry {
+  key: string;
+  binaryPath: string;
+  inUse: number;
+}
+
+const binaryCache = new Map<string, CacheEntry>();
+const pendingCompiles = new Map<string, Promise<{ ok: boolean; binaryPath?: string; diagnostics: CompilerDiagnostic[]; rawStderr: string }>>();
+let cachedToolchainInfo: CppToolchainInfo | null = null;
+let detectingToolchainPromise: Promise<CppToolchainInfo> | null = null;
+let cachedStdcppExpSupported: boolean | null = null;
+
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(MODULE_DIR, '../..');
+const BIN_CACHE_DIR = path.join(os.tmpdir(), 'cpp-studio-bincache');
+
+interface CommandProbeResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+function runCommand(
+  cmd: string,
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}
+): Promise<CommandProbeResult> {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const child = spawn(cmd, args, {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+
+    const timer =
+      options.timeoutMs && options.timeoutMs > 0
+        ? setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+              child.kill('SIGKILL');
+            } catch {
+              // ignore
+            }
+            resolve({ code: 124, stdout, stderr: stderr + '\nCommand timed out.' });
+          }, options.timeoutMs)
+        : null;
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({ code: 127, stdout, stderr: err.message });
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+/**
+ * Returns a copy of `env` with `binDir` prepended to `PATH` (handling Windows `Path` key casing).
+ */
+export function withToolchainPath(
+  baseEnv: NodeJS.ProcessEnv | Record<string, string> = process.env,
+  binDir?: string
+): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {};
+  let existingPath = '';
+
+  for (const [k, v] of Object.entries(baseEnv)) {
+    if (k.toLowerCase() === 'path') {
+      if (v) {
+        existingPath = existingPath ? `${existingPath}${path.delimiter}${v}` : v;
+      }
+    } else if (v !== undefined) {
+      result[k] = v;
+    }
+  }
+
+  if (binDir) {
+    const parts = existingPath.split(path.delimiter).filter(Boolean);
+    const hasDir = parts.some((p) => p.toLowerCase() === binDir.toLowerCase());
+    result.PATH = hasDir ? existingPath : [binDir, existingPath].filter(Boolean).join(path.delimiter);
+  } else if (existingPath) {
+    result.PATH = existingPath;
+  }
+
+  return result;
+}
+
+async function resolveExecutableLocation(name: string): Promise<string | undefined> {
+  const finder = process.platform === 'win32' ? 'where.exe' : 'which';
+  const res = await runCommand(finder, [name], { timeoutMs: 3000 });
+  if (res.code !== 0) return undefined;
+  const first = res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  return first;
+}
+
+async function probeBinaryVersion(binary: string): Promise<{ available: boolean; version?: string; resolvedPath?: string }> {
+  const resolvedPath = await resolveExecutableLocation(binary);
+  const cmd = resolvedPath ?? binary;
+  const res = await runCommand(cmd, ['--version'], { timeoutMs: 4000 });
+  if (res.code !== 0) {
+    return { available: false };
+  }
+  const firstLine = res.stdout.split(/\r?\n/)[0]?.trim() ?? '';
+  const verMatch = firstLine.match(/\b(\d+\.\d+(?:\.\d+)?)\b/);
+  return {
+    available: true,
+    version: verMatch ? verMatch[1] : firstLine,
+    resolvedPath,
+  };
+}
+
+function detectMingwBinDir(gppPath?: string, gccPath?: string, gdbPath?: string): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  for (const candidate of [gppPath, gccPath, gdbPath]) {
+    if (!candidate) continue;
+    const dir = path.dirname(candidate);
+    if (
+      fs.existsSync(path.join(dir, 'libstdc++-6.dll')) ||
+      fs.existsSync(path.join(dir, 'libgcc_s_seh-1.dll')) ||
+      fs.existsSync(path.join(dir, 'libwinpthread-1.dll'))
+    ) {
+      return dir;
+    }
+  }
+  return undefined;
+}
+
+async function probeStdcppExpSupport(gppCmd: string): Promise<boolean> {
+  const res = await runCommand(gppCmd, ['-print-file-name=libstdc++exp.a'], { timeoutMs: 3000 });
+  if (res.code !== 0) return false;
+  const resolved = res.stdout.trim();
+  if (!resolved || resolved === 'libstdc++exp.a') return false;
+  return fs.existsSync(resolved);
+}
+
+/**
+ * Probes host `g++`, `gcc`, `gdb`, MinGW DLL directory, and OS sandbox launcher availability.
+ */
+export async function detectCppToolchain(forceRefresh = false): Promise<CppToolchainInfo> {
+  if (cachedToolchainInfo && !forceRefresh) {
+    return cachedToolchainInfo;
+  }
+  if (detectingToolchainPromise && !forceRefresh) {
+    return detectingToolchainPromise;
+  }
+
+  detectingToolchainPromise = (async () => {
+    const [gpp, gcc, gdb] = await Promise.all([
+      probeBinaryVersion('g++'),
+      probeBinaryVersion('gcc'),
+      probeBinaryVersion('gdb'),
+    ]);
+
+    if (gpp.available) {
+      cachedStdcppExpSupported = await probeStdcppExpSupport(gpp.resolvedPath ?? 'g++');
+    } else {
+      cachedStdcppExpSupported = false;
+    }
+
+    const mingwBinDir = detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath);
+    const sandboxDir = path.join(REPO_ROOT, 'sandbox');
+    const winSandboxExe = path.join(sandboxDir, 'win32_sandbox.exe');
+    const winSandboxCpp = path.join(sandboxDir, 'win32_sandbox.cpp');
+    const unixSandboxSh = path.join(sandboxDir, 'unix_sandbox.sh');
+
+    let sandboxAvailable = false;
+    let sandboxBinaryPath: string | undefined;
+
+    if (process.platform === 'win32') {
+      if (fs.existsSync(winSandboxExe)) {
+        sandboxAvailable = true;
+        sandboxBinaryPath = winSandboxExe;
+      } else if (fs.existsSync(winSandboxCpp) && gpp.available) {
+        sandboxAvailable = true;
+        sandboxBinaryPath = winSandboxExe;
+      }
+    } else if (fs.existsSync(unixSandboxSh)) {
+      sandboxAvailable = true;
+      sandboxBinaryPath = unixSandboxSh;
+    }
+
+    const info: CppToolchainInfo = {
+      gppAvailable: gpp.available,
+      gppVersion: gpp.version,
+      gccAvailable: gcc.available,
+      gccVersion: gcc.version,
+      gdbAvailable: gdb.available,
+      gdbVersion: gdb.version,
+      sandboxAvailable,
+      sandboxBinaryPath,
+      mingwBinDir,
+    };
+
+    cachedToolchainInfo = info;
+    detectingToolchainPromise = null;
+    return info;
+  })();
+
+  return detectingToolchainPromise;
+}
+
+function normalizeRelativeFileName(name: string): string {
+  const trimmed = (name || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!trimmed || path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed)) {
+    throw new Error(`Invalid workspace file path: ${name}`);
+  }
+  const normalized = path.posix.normalize(trimmed);
+  if (normalized === '..' || normalized.startsWith('../') || normalized.includes('\0')) {
+    throw new Error(`Path traversal rejected: ${name}`);
+  }
+  return normalized;
+}
+
+function stripCommentsAndStrings(code: string): string {
+  let out = '';
+  let i = 0;
+  while (i < code.length) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < code.length && code[i] !== '\n') i++;
+      out += '\n';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < code.length && !(code[i] === '*' && code[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') {
+      const quote = ch;
+      out += quote;
+      i += 1;
+      while (i < code.length) {
+        if (code[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (code[i] === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      out += quote;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function definesMainFunction(code: string): boolean {
+  const stripped = stripCommentsAndStrings(code);
+  return /\b(?:int|auto|signed)\s+main\s*\(/.test(stripped);
+}
+
+function extractLocalIncludes(code: string): string[] {
+  const stripped = stripCommentsAndStrings(code);
+  // Restore #include "..." paths since stripCommentsAndStrings empties string contents
+  const results: string[] = [];
+  const lineCommentsStripped = code
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/.*$/gm, '');
+  const re = /^\s*#\s*include\s*"([^"]+)"/gm;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(lineCommentsStripped)) !== null) {
+    results.push(match[1].replace(/\\/g, '/'));
+  }
+  void stripped;
+  return results;
+}
+
+/**
+ * Resolves which translation units should be passed to `g++`/`gcc` based on build mode.
+ * - `single`: entry file plus non-`main()` companion `.cpp`/`.c` files matching included local headers.
+ * - `multi`: all `.cpp`/`.cc`/`.cxx` (or `.c` for C) files in the workspace.
+ */
+export function resolveTranslationUnits(
+  files: WorkspaceFileInput[],
+  entryFile: string,
+  buildMode: BuildMode = 'single',
+  isC = false
+): string[] {
+  const validExts = isC ? C_EXTS : CPP_EXTS;
+  const normalizedMap = new Map<string, string>();
+  for (const file of files) {
+    const clean = normalizeRelativeFileName(file.name);
+    normalizedMap.set(clean, file.content);
+  }
+
+  const cleanEntry = normalizeRelativeFileName(entryFile);
+  if (!normalizedMap.has(cleanEntry)) {
+    throw new Error(`Entry file '${entryFile}' not found in workspace files.`);
+  }
+
+  if (buildMode === 'multi') {
+    const allUnits = Array.from(normalizedMap.keys()).filter((name) =>
+      validExts.has(path.posix.extname(name).toLowerCase())
+    );
+    if (!allUnits.includes(cleanEntry)) {
+      allUnits.unshift(cleanEntry);
+    }
+    return allUnits;
+  }
+
+  const selected = new Set<string>([cleanEntry]);
+  const visitedHeaders = new Set<string>();
+  const queue: string[] = [cleanEntry];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const content = normalizedMap.get(current);
+    if (content === undefined) continue;
+
+    const baseDir = path.posix.dirname(current);
+    for (const inc of extractLocalIncludes(content)) {
+      const candidateHeader =
+        baseDir !== '.' ? path.posix.normalize(path.posix.join(baseDir, inc)) : path.posix.normalize(inc);
+      const headerName = normalizedMap.has(candidateHeader)
+        ? candidateHeader
+        : normalizedMap.has(inc)
+          ? inc
+          : undefined;
+
+      if (!headerName || visitedHeaders.has(headerName)) continue;
+      visitedHeaders.add(headerName);
+      queue.push(headerName);
+
+      const headerStem = headerName.replace(/\.[^.]+$/, '');
+      const headerBaseStem = path.posix.basename(headerStem);
+
+      for (const [candidateFile, candidateContent] of normalizedMap.entries()) {
+        if (selected.has(candidateFile)) continue;
+        const ext = path.posix.extname(candidateFile).toLowerCase();
+        if (!validExts.has(ext)) continue;
+
+        const fileStem = candidateFile.replace(/\.[^.]+$/, '');
+        const fileBaseStem = path.posix.basename(fileStem);
+        if (fileStem === headerStem || fileBaseStem === headerBaseStem) {
+          if (!definesMainFunction(candidateContent)) {
+            selected.add(candidateFile);
+            queue.push(candidateFile);
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(selected);
+}
+
+async function createEphemeralWorkDir(prefix = 'cpp-studio-'): Promise<string> {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), prefix));
+  if (process.platform !== 'win32') {
+    await fs.promises.chmod(dir, 0o700);
+  }
+  return dir;
+}
+
+async function materializeWorkspace(workDir: string, files: WorkspaceFileInput[]): Promise<string[]> {
+  const written: string[] = [];
+  const rootResolved = path.resolve(workDir);
+
+  for (const file of files) {
+    const rel = normalizeRelativeFileName(file.name);
+    const dest = path.resolve(rootResolved, rel);
+    if (!dest.startsWith(rootResolved + path.sep)) {
+      throw new Error(`Containment violation for '${file.name}'.`);
+    }
+    await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+    await fs.promises.writeFile(dest, file.content, 'utf8');
+    written.push(rel);
+  }
+  return written;
+}
+
+function resolveStandard(standard: CppStandard | CStandard | undefined, isC: boolean): string {
+  if (isC) {
+    return standard && C_STANDARD_SET.has(standard as CStandard) ? standard : 'c17';
+  }
+  return standard && CPP_STANDARD_SET.has(standard as CppStandard) ? standard : 'c++23';
+}
+
+function formatDiagnosticsAsStderr(diagnostics: CompilerDiagnostic[]): string {
+  return diagnostics
+    .map((d) => {
+      const loc = d.fileName ? `${d.fileName}:${d.line}:${d.column}: ` : '';
+      return `${loc}${d.severity}: ${d.message}`;
+    })
+    .join('\n');
+}
+
+function computeCompileCacheKey(params: {
+  compilerVersion: string;
+  isC: boolean;
+  standard: string;
+  buildMode: BuildMode;
+  debugSymbols: boolean;
+  unbufferedStdout: boolean;
+  extraFlags: string[];
+  entryFile: string;
+  files: WorkspaceFileInput[];
+}): string {
+  const hash = crypto.createHash('sha256');
+  const sortedFiles = [...params.files]
+    .map((f) => [normalizeRelativeFileName(f.name), f.content] as const)
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  hash.update(
+    JSON.stringify({
+      compilerVersion: params.compilerVersion,
+      isC: params.isC,
+      standard: params.standard,
+      buildMode: params.buildMode,
+      debugSymbols: params.debugSymbols,
+      unbufferedStdout: params.unbufferedStdout,
+      extraFlags: params.extraFlags,
+      entryFile: normalizeRelativeFileName(params.entryFile),
+      files: sortedFiles,
+    })
+  );
+  return hash.digest('hex');
+}
+
+function touchCacheEntry(entry: CacheEntry): void {
+  binaryCache.delete(entry.key);
+  binaryCache.set(entry.key, entry);
+}
+
+function evictCacheIfNeeded(): void {
+  while (binaryCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = binaryCache.values().next().value as CacheEntry | undefined;
+    if (!oldest) break;
+    binaryCache.delete(oldest.key);
+    if (oldest.inUse === 0) {
+      fs.promises.unlink(oldest.binaryPath).catch(() => {});
+    }
+  }
+}
+
+export async function clearCompileCache(): Promise<void> {
+  for (const entry of binaryCache.values()) {
+    if (entry.inUse === 0) {
+      await fs.promises.unlink(entry.binaryPath).catch(() => {});
+    }
+  }
+  binaryCache.clear();
+}
+
+/**
+ * Compiles C/C++ workspace files into an executable binary using an ephemeral `0700`
+ * temp directory and an LRU SHA-256 binary cache (up to 20 binaries).
+ * Note: `cleanup()` removes the per-run temp source/cwd directory WITHOUT deleting cached binaries.
+ */
+export async function compileCpp(options: CompileOptions): Promise<CompileOutput> {
+  const startedAt = Date.now();
+  const toolchain = await detectCppToolchain();
+  const isC = Boolean(options.isC);
+  const compilerBin = isC ? 'gcc' : 'g++';
+  const compilerVersion = (isC ? toolchain.gccVersion : toolchain.gppVersion) ?? 'unknown';
+
+  const workDir = await createEphemeralWorkDir('cpp-studio-run-');
+  const cleanupWorkDirOnly = async () => {
+    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  };
+
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    return {
+      success: false,
+      workDir,
+      diagnostics: [
+        {
+          severity: 'error',
+          message: `${compilerBin} compiler is not available on this host.`,
+          line: 1,
+          column: 1,
+          source: 'gcc',
+        },
+      ],
+      rawStderr: `${compilerBin} compiler is not available on this host.`,
+      compileTimeMs: Date.now() - startedAt,
+      cached: false,
+      cleanup: cleanupWorkDirOnly,
+    };
+  }
+
+  const standard = resolveStandard(options.standard, isC);
+  const buildMode: BuildMode = options.buildMode ?? 'single';
+  const debugSymbols = Boolean(options.debugSymbols);
+  const unbufferedStdout = Boolean(options.unbufferedStdout);
+  const extraFlags = options.extraFlags ?? [];
+
+  await materializeWorkspace(workDir, options.files);
+
+  const cacheKey = computeCompileCacheKey({
+    compilerVersion,
+    isC,
+    standard,
+    buildMode,
+    debugSymbols,
+    unbufferedStdout,
+    extraFlags,
+    entryFile: options.entryFile,
+    files: options.files,
+  });
+
+  const existing = binaryCache.get(cacheKey);
+  if (existing && fs.existsSync(existing.binaryPath)) {
+    touchCacheEntry(existing);
+    existing.inUse += 1;
+    let cleaned = false;
+    return {
+      success: true,
+      binaryPath: existing.binaryPath,
+      workDir,
+      diagnostics: [],
+      rawStderr: '',
+      compileTimeMs: Date.now() - startedAt,
+      cached: true,
+      cleanup: async () => {
+        if (cleaned) return;
+        cleaned = true;
+        existing.inUse = Math.max(0, existing.inUse - 1);
+        if (!binaryCache.has(existing.key) && existing.inUse === 0) {
+          await fs.promises.unlink(existing.binaryPath).catch(() => {});
+        }
+        await cleanupWorkDirOnly();
+      },
+    };
+  }
+
+  // Ensure cache directory exists with strict permissions.
+  await fs.promises.mkdir(BIN_CACHE_DIR, { recursive: true });
+  if (process.platform !== 'win32') {
+    await fs.promises.chmod(BIN_CACHE_DIR, 0o700).catch(() => {});
+  }
+
+  const exeExt = process.platform === 'win32' ? '.exe' : '.out';
+  const cachedBinaryPath = path.join(BIN_CACHE_DIR, `${cacheKey}${exeExt}`);
+
+  const runCompile = async () => {
+    const tuRelPaths = resolveTranslationUnits(options.files, options.entryFile, buildMode, isC);
+    const tuFullPaths = tuRelPaths.map((rel) => path.resolve(workDir, rel));
+
+    if (unbufferedStdout) {
+      const helperName = isC ? '_studio_unbuffered_io.c' : '_studio_unbuffered_io.cpp';
+      const helperPath = path.join(workDir, helperName);
+      const helperCode = isC
+        ? `#include <stdio.h>\n__attribute__((constructor)) static void _studio_unbuf(void) { setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); }\n`
+        : `#include <cstdio>\n__attribute__((constructor)) static void _studio_unbuf(void) { std::setvbuf(stdout, nullptr, _IONBF, 0); std::setvbuf(stderr, nullptr, _IONBF, 0); }\n`;
+      await fs.promises.writeFile(helperPath, helperCode, 'utf8');
+      tuFullPaths.push(helperPath);
+    }
+
+    const tempOutPath = path.join(
+      BIN_CACHE_DIR,
+      `${cacheKey}.${crypto.randomBytes(4).toString('hex')}${exeExt}`
+    );
+
+    const linkArgs: string[] =
+      !isC &&
+      (standard === 'c++23' || standard === 'c++26') &&
+      cachedStdcppExpSupported
+        ? ['-lstdc++exp']
+        : [];
+
+    const args: string[] = [
+      `-std=${standard}`,
+      debugSymbols ? '-g' : '-O0',
+      ...(debugSymbols ? ['-O0'] : []),
+      '-pipe',
+      '-Wall',
+      '-Wextra',
+      '-fdiagnostics-format=sarif-stderr',
+      `-I${workDir}`,
+      ...extraFlags,
+      ...tuFullPaths,
+      ...linkArgs,
+      '-o',
+      tempOutPath,
+    ];
+
+    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const res = await runCommand(compilerBin, args, {
+      cwd: workDir,
+      env,
+      timeoutMs: 30_000,
+    });
+
+    const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+    const diagnostics = parseSarifOutput(combinedRaw, workDir);
+    const sanitizedStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+    const hasErrors = diagnostics.some((d) => d.severity === 'error');
+    const ok = res.code === 0 && !hasErrors && fs.existsSync(tempOutPath);
+
+    if (ok) {
+      try {
+        await fs.promises.rename(tempOutPath, cachedBinaryPath);
+      } catch {
+        await fs.promises.copyFile(tempOutPath, cachedBinaryPath);
+        await fs.promises.unlink(tempOutPath).catch(() => {});
+      }
+      return { ok: true, binaryPath: cachedBinaryPath, diagnostics, rawStderr: sanitizedStderr };
+    }
+
+    await fs.promises.unlink(tempOutPath).catch(() => {});
+    if (diagnostics.length === 0 && sanitizedStderr) {
+      diagnostics.push({
+        severity: 'error',
+        message: sanitizedStderr,
+        line: 1,
+        column: 1,
+        source: 'gcc',
+      });
+    }
+    return { ok: false, diagnostics, rawStderr: sanitizedStderr };
+  };
+
+  let compilePromise = pendingCompiles.get(cacheKey);
+  if (!compilePromise) {
+    compilePromise = runCompile().finally(() => {
+      pendingCompiles.delete(cacheKey);
+    });
+    pendingCompiles.set(cacheKey, compilePromise);
+  }
+
+  const outcome = await compilePromise;
+  const compileTimeMs = Date.now() - startedAt;
+
+  if (!outcome.ok || !outcome.binaryPath) {
+    await cleanupWorkDirOnly();
+    return {
+      success: false,
+      workDir,
+      diagnostics: outcome.diagnostics,
+      rawStderr: outcome.rawStderr || formatDiagnosticsAsStderr(outcome.diagnostics),
+      compileTimeMs,
+      cached: false,
+      cleanup: cleanupWorkDirOnly,
+    };
+  }
+
+  const cacheEntry: CacheEntry = binaryCache.get(cacheKey) ?? {
+    key: cacheKey,
+    binaryPath: outcome.binaryPath,
+    inUse: 0,
+  };
+  cacheEntry.inUse += 1;
+  touchCacheEntry(cacheEntry);
+  evictCacheIfNeeded();
+
+  let cleaned = false;
+  return {
+    success: true,
+    binaryPath: outcome.binaryPath,
+    workDir,
+    diagnostics: outcome.diagnostics,
+    rawStderr: outcome.rawStderr,
+    compileTimeMs,
+    cached: false,
+    cleanup: async () => {
+      if (cleaned) return;
+      cleaned = true;
+      cacheEntry.inUse = Math.max(0, cacheEntry.inUse - 1);
+      if (!binaryCache.has(cacheEntry.key) && cacheEntry.inUse === 0) {
+        await fs.promises.unlink(cacheEntry.binaryPath).catch(() => {});
+      }
+      await cleanupWorkDirOnly();
+    },
+  };
+}
+
+/**
+ * Runs fast `-fsyntax-only` SARIF 2.1.0 checking via `g++`/`gcc`.
+ */
+export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<SyntaxCheckOutput> {
+  const startedAt = Date.now();
+  const toolchain = await detectCppToolchain();
+  const isC = Boolean(options.isC);
+  const compilerBin = isC ? 'gcc' : 'g++';
+
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    return {
+      success: false,
+      diagnostics: [
+        {
+          severity: 'error',
+          message: `${compilerBin} compiler is not available on this host.`,
+          line: 1,
+          column: 1,
+          source: 'gcc',
+        },
+      ],
+      rawStderr: `${compilerBin} compiler is not available on this host.`,
+      checkTimeMs: Date.now() - startedAt,
+    };
+  }
+
+  const workDir = await createEphemeralWorkDir('cpp-studio-check-');
+  try {
+    await materializeWorkspace(workDir, options.files);
+    const standard = resolveStandard(options.standard, isC);
+    const tuRelPaths = resolveTranslationUnits(
+      options.files,
+      options.entryFile,
+      options.buildMode ?? 'single',
+      isC
+    );
+    const tuFullPaths = tuRelPaths.map((rel) => path.resolve(workDir, rel));
+
+    const args = [
+      `-std=${standard}`,
+      '-fsyntax-only',
+      '-Wall',
+      '-Wextra',
+      '-fdiagnostics-format=sarif-stderr',
+      `-I${workDir}`,
+      ...tuFullPaths,
+    ];
+
+    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const res = await runCommand(compilerBin, args, {
+      cwd: workDir,
+      env,
+      timeoutMs: 20_000,
+    });
+
+    const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+    const diagnostics = parseSarifOutput(combinedRaw, workDir);
+    const rawStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+    const hasErrors = diagnostics.some((d) => d.severity === 'error');
+
+    return {
+      success: res.code === 0 && !hasErrors,
+      diagnostics,
+      rawStderr,
+      checkTimeMs: Date.now() - startedAt,
+    };
+  } finally {
+    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function isAsmDirectiveLine(trimmed: string): boolean {
+  if (!trimmed) return true;
+  if (trimmed.startsWith('.')) return true;
+  if (trimmed.startsWith('#') || trimmed.startsWith('//')) return true;
+  return false;
+}
+
+function parseDwarfFileDirective(trimmed: string): { id: number; path: string } | null {
+  // Matches both `.file 1 "path"` and DWARF-5 `.file 0 "dir" "file"`
+  const twoPart = trimmed.match(/^\.file\s+(\d+)\s+"([^"]*)"\s+"([^"]*)"/);
+  if (twoPart) {
+    const id = Number.parseInt(twoPart[1], 10);
+    const combined = twoPart[3].includes('/') || twoPart[3].includes('\\') || /^[a-zA-Z]:/.test(twoPart[3])
+      ? twoPart[3]
+      : `${twoPart[2].replace(/\/+$/, '')}/${twoPart[3]}`;
+    return { id, path: combined };
+  }
+  const onePart = trimmed.match(/^\.file\s+(\d+)\s+"([^"]*)"/);
+  if (onePart) {
+    return { id: Number.parseInt(onePart[1], 10), path: onePart[2] };
+  }
+  return null;
+}
+
+function parseIntelAsmWithLoc(
+  rawAsm: string,
+  workDir: string,
+  workspaceFiles: Set<string>
+): { asmLines: AsmLine[]; sanitizedAsm: string } {
+  const sanitizedAsm = sanitizeDiagnosticText(rawAsm, workDir);
+  const rawLines = rawAsm.split(/\r?\n/);
+  const sanitizedLines = sanitizedAsm.split(/\r?\n/);
+
+  const fileIdMap = new Map<number, { isWorkspace: boolean; fileName: string }>();
+  let activeLine: number | undefined;
+  let activeFile: string | undefined;
+
+  const asmLines: AsmLine[] = [];
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    const cleanText = sanitizedLines[i] ?? sanitizeDiagnosticText(rawLine, workDir);
+    const trimmed = rawLine.trim();
+
+    const fileDir = parseDwarfFileDirective(trimmed);
+    if (fileDir) {
+      const sanitizedFile = sanitizeDiagnosticPath(fileDir.path, workDir) ?? path.posix.basename(fileDir.path.replace(/\\/g, '/'));
+      const normRaw = fileDir.path.replace(/\\/g, '/').toLowerCase();
+      const normWork = workDir.replace(/\\/g, '/').toLowerCase();
+      const isWorkspace =
+        normRaw.startsWith(normWork + '/') ||
+        workspaceFiles.has(sanitizedFile.toLowerCase());
+      fileIdMap.set(fileDir.id, { isWorkspace, fileName: sanitizedFile });
+    }
+
+    const locMatch = trimmed.match(/^\.loc\s+(\d+)\s+(\d+)(?:\s+(\d+))?/);
+    if (locMatch) {
+      const fileId = Number.parseInt(locMatch[1], 10);
+      const lineNum = Number.parseInt(locMatch[2], 10);
+      const mappedFile = fileIdMap.get(fileId);
+      if (mappedFile?.isWorkspace && lineNum > 0) {
+        activeLine = lineNum;
+        activeFile = mappedFile.fileName;
+      } else {
+        activeLine = undefined;
+        activeFile = mappedFile?.fileName;
+      }
+    } else if (/^\.(?:cfi_endproc|seh_endproc|text|data|section)\b/.test(trimmed)) {
+      activeLine = undefined;
+    }
+
+    const directive = isAsmDirectiveLine(trimmed);
+    const isCommentOnly = trimmed.startsWith('#') || trimmed.startsWith('//');
+
+    asmLines.push({
+      text: cleanText,
+      sourceLine: !directive && !isCommentOnly ? activeLine : undefined,
+      sourceFile: !directive && !isCommentOnly ? activeFile : undefined,
+      isDirective: directive,
+    });
+  }
+
+  return { asmLines, sanitizedAsm };
+}
+
+/**
+ * Generates Intel-syntax x86_64 assembly (`-S -masm=intel -g1 -fverbose-asm`) with `.loc`
+ * source-line mappings for Godbolt-style bidirectional highlighting.
+ */
+export async function generateAssembly(options: AssemblyOptions): Promise<AssemblyResult> {
+  const isC = Boolean(options.isC);
+  const standard = resolveStandard(options.standard, isC) as CppStandard | CStandard;
+  const optimization: 'O0' | 'O2' = options.optimization === 'O2' ? 'O2' : 'O0';
+  const toolchain = await detectCppToolchain();
+  const compilerBin = isC ? 'gcc' : 'g++';
+
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    return {
+      success: false,
+      asmLines: [],
+      rawAsm: '',
+      standard,
+      optimization,
+      error: `${compilerBin} compiler is not available on this host.`,
+    };
+  }
+
+  const workDir = await createEphemeralWorkDir('cpp-studio-asm-');
+  try {
+    const written = await materializeWorkspace(workDir, options.files);
+    const cleanEntry = normalizeRelativeFileName(options.entryFile);
+    const entryPath = path.resolve(workDir, cleanEntry);
+    const asmPath = path.join(workDir, 'output.s');
+
+    const args = [
+      `-std=${standard}`,
+      `-${optimization}`,
+      '-g1',
+      '-S',
+      '-masm=intel',
+      '-fverbose-asm',
+      '-fdiagnostics-format=sarif-stderr',
+      `-I${workDir}`,
+      entryPath,
+      '-o',
+      asmPath,
+    ];
+
+    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const res = await runCommand(compilerBin, args, {
+      cwd: workDir,
+      env,
+      timeoutMs: 25_000,
+    });
+
+    if (res.code !== 0 || !fs.existsSync(asmPath)) {
+      const diagnostics = parseSarifOutput(res.stderr, workDir);
+      const errMsg =
+        diagnostics.length > 0
+          ? formatDiagnosticsAsStderr(diagnostics)
+          : sanitizeCompilerStderr(res.stderr, workDir) || 'Assembly generation failed.';
+      return {
+        success: false,
+        asmLines: [],
+        rawAsm: '',
+        standard,
+        optimization,
+        error: errMsg,
+      };
+    }
+
+    const rawAsm = await fs.promises.readFile(asmPath, 'utf8');
+    const workspaceSet = new Set(written.map((w) => w.toLowerCase()));
+    const { asmLines, sanitizedAsm } = parseIntelAsmWithLoc(rawAsm, workDir, workspaceSet);
+
+    return {
+      success: true,
+      asmLines,
+      rawAsm: sanitizedAsm,
+      standard,
+      optimization,
+    };
+  } finally {
+    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}

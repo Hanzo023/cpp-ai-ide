@@ -1,12 +1,16 @@
 services:
   - type: web
-    name: cpp-ai-ide
-    runtime: node
+    name: cpp-ai-studio
+    runtime: docker
     plan: free
-    buildCommand: npm install && npm run build
-    startCommand: npm start
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: NPM_CONFIG_PRODUCTION
+      - key: PUBLIC_CLOUD_MODE
+        value: "true"
+      - key: MAX_CONCURRENT_COMPILES
+        value: "2"
+      - key: ALLOW_LOCAL_ENDPOINTS
         value: "false"

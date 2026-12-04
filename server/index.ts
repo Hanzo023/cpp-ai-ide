@@ -1,986 +1,1099 @@
-import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
-import http from 'http';
-import { WebSocketServer, WebSocket } from 'ws';
-import dotenv from 'dotenv';
-import path from 'path';
-import fs from 'fs';
-import crypto from 'crypto';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
+import { detectForeignLanguageSyntax } from '../shared/foreignSyntaxDetector';
+import { encodeSseEvent } from '../shared/sseParser';
+import type {
+  AIStreamRequest,
+  AssemblyResult,
+  BuildMode,
+  CompilerDiagnostic,
+  CppStandard,
+  CStandard,
+  DebugWsClientMessage,
+  DebugWsServerMessage,
+  ExecWsClientMessage,
+  ExecWsServerMessage,
+  InlinePredictRequest,
+  RunRequest,
+  SupportedLanguageId,
+  WatchdogRequest,
+  WorkspaceFileInput,
+} from '../shared/types';
+import type {
+  GdbSessionHandle,
+  InteractiveProcessHandle,
+  ServerConfig,
+} from '../shared/serverContracts';
+import {
+  checkWatchdog,
+  predictInlineCompletion,
+  streamAiResponse,
+} from './ai/aiService';
+import {
+  compileSemaphore,
+  isAllowedOrigin,
+  loadServerConfig,
+  redactSecrets,
+} from './config';
+import { cppEngine } from './cpp/index';
+import {
+  checkLanguageSyntax,
+  probeCapabilities,
+  runLanguageBatch,
+  startInteractiveScriptExec,
+} from './runners/registry';
+import {
+  createWorkspaceService,
+  WorkspaceError,
+  type WorkspaceService,
+} from './workspace/workspaceService';
 
-import { Lexer } from './compiler/lexer';
-import { Parser } from './compiler/parser';
-import { SemanticAnalyzer } from './compiler/analyzer';
-import { VirtualMachine } from './compiler/vm';
-import { NativeRunner } from './compiler/native_runner';
-import { PolyglotRunner } from './compiler/polyglot_runner';
-import { PseudocodeRunner } from './compiler/pseudocode_runner';
-import { PolyglotValidator } from './compiler/polyglot_validator';
-import { MultiFilePreprocessor } from './compiler/multi_file_preprocessor';
-import { WorkspaceService } from './workspace/workspace_service';
-import { AgentService } from './agent/agent_service';
-import { ACTIVE_MODEL_REGISTRY, redactSecrets } from './agent/model_registry';
-import { ExecutionResult, CompilerDiagnostic, SupportedLanguageId, PseudocodeDialectId } from '../src/types';
-import { adminProtocol } from './admin/admin_protocol';
+const DEBUG_IDLE_TTL_MS = 60_000;
 
-dotenv.config();
-
-const app = express();
-const port = parseInt(process.env.PORT || '3001', 10);
-const host = '0.0.0.0';
-
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-
-const server = http.createServer(app);
-
-// Interactive VM Session Management for std::cin step execution
-interface VmSession {
-  vm: VirtualMachine;
-  startTime: number;
-  diagnostics: CompilerDiagnostic[];
-  lastActive: number;
+interface RateBucket {
+  count: number;
+  resetAt: number;
 }
-const vmSessions = new Map<string, VmSession>();
 
-// Auto-clean stale VM sessions every 60s
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, session] of vmSessions.entries()) {
-    if (now - session.lastActive > 300000) {
-      vmSessions.delete(id);
-    }
-  }
-}, 60000);
-
-// Dual WebSocket Servers: one for compiler watch, one for reverse local machine bridge
-const wssWatch = new WebSocketServer({ noServer: true });
-const wssBridge = new WebSocketServer({ noServer: true });
-
-// Bridge Session Management: token -> { browserWs, daemonWs, dirName, createdAt }
-interface BridgeSession {
-  token: string;
-  createdAt: number;
-  browserWs?: WebSocket;
-  daemonWs?: WebSocket;
-  dirName?: string;
-}
-const bridgeSessions = new Map<string, BridgeSession>();
-
-// Dispatch upgrade requests to appropriate WebSocket server
-server.on('upgrade', (request, socket, head) => {
-  const reqUrl = new URL(request.url || '', `http://${request.headers.host || 'localhost'}`);
-  const pathname = reqUrl.pathname;
-
-  if (pathname === '/ws') {
-    wssWatch.handleUpgrade(request, socket, head, (ws) => {
-      wssWatch.emit('connection', ws, request);
-    });
-  } else if (pathname === '/ws/bridge') {
-    wssBridge.handleUpgrade(request, socket, head, (ws) => {
-      wssBridge.emit('connection', ws, request);
-    });
-  } else {
-    socket.destroy();
-  }
-});
-
-const workspaceService = new WorkspaceService();
-const agentService = new AgentService();
-
-// Lightweight Health Check & Toolchain Info for Local & Cloud
-app.get(['/health', '/api/health'], async (_req, res) => {
-  const nativeCompiler = await NativeRunner.detectToolchain();
-  res.json({
-    status: 'ok',
-    uptime: Math.floor(process.uptime()),
-    timestamp: Date.now(),
-    nativeCompilerAvailable: Boolean(nativeCompiler),
-    compilerName: nativeCompiler || 'Introspective Built-in Engine',
-  });
-});
-
-// Compile Endpoint (Lexer -> Parser -> Semantic Analyzer + Multi-File Header Linking)
-app.post('/api/compile', (req, res) => {
-  const { code, files = [], language = 'cpp' } = req.body;
-  if (typeof code !== 'string') {
-    return res.status(400).json({ error: 'Source code string is required' });
-  }
-
-  // Pseudocode syntax check (Language-aware, never requires semicolons)
-  if (language === 'pseudocode') {
-    const pseudoDiags = PseudocodeRunner.validate(code);
-    return res.json({
-      tokens: [],
-      ast: null,
-      scopes: [],
-      symbolTable: [],
-      diagnostics: pseudoDiags,
-      success: pseudoDiags.filter((d) => d.severity === 'error').length === 0,
-    });
-  }
-
-  // Python syntax check
-  if (language === 'python') {
-    const pyDiags = PolyglotValidator.validatePython(code);
-    return res.json({
-      tokens: [],
-      ast: null,
-      scopes: [],
-      symbolTable: [],
-      diagnostics: pyDiags,
-      success: pyDiags.filter((d) => d.severity === 'error').length === 0,
-    });
-  }
-
-  // Java syntax check
-  if (language === 'java') {
-    const javaDiags = PolyglotValidator.validateJava(code);
-    return res.json({
-      tokens: [],
-      ast: null,
-      scopes: [],
-      symbolTable: [],
-      diagnostics: javaDiags,
-      success: javaDiags.filter((d) => d.severity === 'error').length === 0,
-    });
-  }
-
-  // Non-C/C++ languages (Rust, Go, etc.)
-  if (language !== 'cpp' && language !== 'c') {
-    return res.json({
-      tokens: [],
-      ast: null,
-      scopes: [],
-      symbolTable: [],
-      diagnostics: [],
-      success: true,
-    });
-  }
-
-  // Multi-File Preprocessing for C/C++: inlines headers & companion implementation files
-  const combinedCode = MultiFilePreprocessor.preprocess(code, files, 'main.cpp');
-
-  const lexer = new Lexer(combinedCode);
-  const { tokens, diagnostics: lexerDiags } = lexer.tokenize();
-
-  const parser = new Parser(tokens);
-  const { ast, diagnostics: parserDiags } = parser.parse();
-
-  const analyzer = new SemanticAnalyzer();
-  const { scopes, diagnostics: semDiags, symbolTable } = analyzer.analyze(ast);
-
-  const allDiagnostics: CompilerDiagnostic[] = [...lexerDiags, ...parserDiags, ...semDiags];
-
-  res.json({
-    tokens,
-    ast,
-    scopes,
-    symbolTable,
-    diagnostics: allDiagnostics,
-    success: allDiagnostics.filter((d) => d.severity === 'error').length === 0,
-  });
-});
-
-// Run Endpoint with Multi-File & Polyglot Engine Dispatch
-app.post('/api/run', async (req, res) => {
-  const {
-    code,
-    files = [],
-    activeFileName,
-    fileName,
-    buildMode = 'single',
-    cppStandard = 'gnu++20',
-    stdinInput = '',
-    engine = 'introspective',
-    language = 'cpp',
-    dialect = 'universal',
-    autoOutput = true,
-  } = req.body;
-
-  if (typeof code !== 'string') {
-    return res.status(400).json({ error: 'Code is required' });
-  }
-
-  const clientSessionId =
-    (req.headers['x-client-session-id'] as string) ||
-    (req.body.clientSessionId as string) ||
-    req.ip ||
-    'default_session';
-
-  // 0a. Check Decoys ("diybt" / "subiryn")
-  const decoyMatch = adminProtocol.checkDecoys(clientSessionId, code);
-  if (decoyMatch) {
-    return res.json({
-      stdout: decoyMatch.output,
-      stderr: '',
-      exitCode: 0,
-      executionTimeMs: 12,
-      diagnostics: [],
-      engineUsed: 'introspective',
-    } as ExecutionResult);
-  }
-
-  // 0b. Check 3-Stage Admin Challenge (Stage 1: 'c++', Stage 3: 'give me admin access' + crying emoji)
-  const challengeMatch = adminProtocol.handleCodeRunStage(clientSessionId, code);
-  if (!challengeMatch.isChallenge && typeof stdinInput === 'string' && stdinInput.trim().toLowerCase() === 'c++') {
-    const stdinChallenge = adminProtocol.handleCodeRunStage(clientSessionId, stdinInput);
-    if (stdinChallenge.isChallenge) {
-      return res.json({
-        stdout: stdinChallenge.output || '',
-        stderr: '',
-        exitCode: 0,
-        executionTimeMs: 10,
-        diagnostics: [],
-        engineUsed: 'introspective',
-        adminToken: stdinChallenge.adminToken,
-      } as ExecutionResult);
-    }
-  }
-
-  if (challengeMatch.isChallenge) {
-    return res.json({
-      stdout: challengeMatch.output || '',
-      stderr: '',
-      exitCode: 0,
-      executionTimeMs: 10,
-      diagnostics: [],
-      engineUsed: 'introspective',
-      adminToken: challengeMatch.adminToken,
-    } as ExecutionResult);
-  }
-
-  const startTime = Date.now();
-
-  // 1. Pseudocode Omni-Dialect Interpreter & Visualizer
-  if (language === 'pseudocode') {
-    const runner = new PseudocodeRunner(code, {
-      dialect: dialect as PseudocodeDialectId,
-      autoOutputOnInput: Boolean(autoOutput),
-    });
-    const result = await runner.execute(stdinInput);
-    return res.json(result);
-  }
-
-  // 2. Polyglot Cloud / Local Fallback for non-C/C++ languages
-  if (language !== 'cpp' && language !== 'c') {
-    const result = await PolyglotRunner.run(language as SupportedLanguageId, code, files, stdinInput);
-    return res.json(result);
-  }
-
-  // 3. C/C++ Multi-File Native Compiler (GCC/Clang)
-  if (engine === 'native') {
-    const targetFile = activeFileName || fileName || 'main.cpp';
-    const result = await NativeRunner.compileAndRun(code, stdinInput, files, {
-      activeFileName: targetFile,
-      buildMode,
-      cppStandard,
-    });
-    return res.json(result);
-  }
-
-  // 4. Introspective Built-in Engine & VM execution with Multi-File Linking
-  const targetEntry = activeFileName || fileName || 'main.cpp';
-  const combinedCode = MultiFilePreprocessor.preprocess(code, files, targetEntry);
-  const lexer = new Lexer(combinedCode);
-  const { tokens, diagnostics: lexerDiags } = lexer.tokenize();
-
-  const parser = new Parser(tokens);
-  const { ast, diagnostics: parserDiags } = parser.parse();
-
-  const analyzer = new SemanticAnalyzer();
-  const { diagnostics: semDiags } = analyzer.analyze(ast);
-
-  const allDiagnostics = [...lexerDiags, ...parserDiags, ...semDiags];
-  const hasErrors = allDiagnostics.some((d) => d.severity === 'error');
-
-  if (hasErrors) {
-    const errorOutput = allDiagnostics
-      .filter((d) => d.severity === 'error')
-      .map((d) => `Error (Line ${d.line}, Col ${d.column}): ${d.message}`)
-      .join('\n');
-
-    return res.json({
-      stdout: '',
-      stderr: errorOutput,
-      exitCode: 1,
-      executionTimeMs: Date.now() - startTime,
-      diagnostics: allDiagnostics,
-      engineUsed: 'introspective',
-    } as ExecutionResult);
-  }
-
-  const vm = new VirtualMachine(ast, stdinInput);
-  const memorySnapshot = vm.run();
-  const peakMemoryKb = Math.round(process.memoryUsage().heapUsed / 1024);
-
-  // If VM is waiting for live stdin input (std::cin or getline)
-  if (memorySnapshot.status === 'waiting_for_input') {
-    const sessionId = crypto.randomUUID();
-    vmSessions.set(sessionId, {
-      vm,
-      startTime,
-      diagnostics: allDiagnostics,
-      lastActive: Date.now(),
-    });
-
-    return res.json({
-      stdout: memorySnapshot.stdout,
-      stderr: '',
-      exitCode: 0,
-      executionTimeMs: Date.now() - startTime,
-      diagnostics: allDiagnostics,
-      memorySnapshot,
-      engineUsed: 'introspective',
-      sessionId,
-      status: 'waiting_for_input',
-      executionSteps: memorySnapshot.executionSteps,
-      peakMemoryKb,
-    } as ExecutionResult);
-  }
-
-  const result: ExecutionResult = {
-    stdout: memorySnapshot.stdout,
-    stderr: memorySnapshot.errorMessage ? `Runtime Error: ${redactSecrets(memorySnapshot.errorMessage)}` : '',
-    exitCode: memorySnapshot.errorMessage ? 1 : 0,
-    executionTimeMs: Date.now() - startTime,
-    diagnostics: allDiagnostics,
-    memorySnapshot,
-    engineUsed: 'introspective',
-    status: memorySnapshot.status,
-    executionSteps: memorySnapshot.executionSteps,
-    peakMemoryKb,
-  };
-
-  res.json(result);
-});
-
-// Interactive Live std::cin & Pseudocode Input Feed Endpoint
-app.post('/api/run/input', async (req, res) => {
-  const { sessionId, input = '' } = req.body;
-  if (!sessionId) {
-    return res.status(400).json({ error: 'Session ID is required' });
-  }
-
-  // Handle Pseudocode Interactive Session
-  if (sessionId.startsWith('pseudo_')) {
-    const pseudoSession = PseudocodeRunner.getSession(sessionId);
-    if (!pseudoSession) {
-      return res.status(404).json({ error: 'Pseudocode execution session expired or not found' });
-    }
-    pseudoSession.lastActive = Date.now();
-    const result = await pseudoSession.interpreter.resumeWithInput(input);
-    return res.json(result);
-  }
-
-  // Handle C++ VM Interactive Session
-  if (!vmSessions.has(sessionId)) {
-    return res.status(404).json({ error: 'Interactive execution session expired or not found' });
-  }
-
-  const session = vmSessions.get(sessionId)!;
-  session.lastActive = Date.now();
-  const memorySnapshot = session.vm.resumeWithInput(input);
-  const peakMemoryKb = Math.round(process.memoryUsage().heapUsed / 1024);
-
-  const isDone = memorySnapshot.status === 'terminated' || memorySnapshot.status === 'error';
-  if (isDone) {
-    vmSessions.delete(sessionId);
-  }
-
-  const result: ExecutionResult = {
-    stdout: memorySnapshot.stdout,
-    stderr: memorySnapshot.errorMessage ? `Runtime Error: ${redactSecrets(memorySnapshot.errorMessage)}` : '',
-    exitCode: memorySnapshot.errorMessage ? 1 : 0,
-    executionTimeMs: Date.now() - session.startTime,
-    diagnostics: session.diagnostics,
-    memorySnapshot,
-    engineUsed: 'introspective',
-    sessionId: isDone ? undefined : sessionId,
-    status: memorySnapshot.status,
-    executionSteps: memorySnapshot.executionSteps,
-    peakMemoryKb,
-  };
-
-  res.json(result);
-});
-
-// AI Agent Code Anomaly Analysis (Supports x-user-api-key, x-user-endpoint, x-user-tier-override)
-app.post('/api/agent/analyze', async (req, res) => {
-  const {
-    code,
-    diagnostics = [],
-    astSummary = '',
-    settings = {},
-    activeLanguage = req.body.activeLanguage || req.body.language || 'cpp',
-    fileName = req.body.fileName || 'main.cpp',
-    pseudocodeDialect = req.body.pseudocodeDialect || req.body.dialect || 'universal',
-  } = req.body;
-
-  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
-  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
-  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
-  const headerTierOverride = req.headers['x-user-tier-override'] as any;
-  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
-  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
-
-  const envKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.OPENAI_API_KEY;
-
-  const defaultProvider = process.env.ANTHROPIC_API_KEY
-    ? 'anthropic'
-    : process.env.OPENAI_API_KEY
-    ? 'openai'
-    : 'gemini';
-
-  const mergedSettings = {
-    ...settings,
-    provider: headerProvider || settings.provider || defaultProvider,
-    apiKey: headerApiKey || settings.apiKey || envKey,
-    customEndpoint: headerEndpoint || settings.customEndpoint,
-    selectedTier: headerTierOverride || settings.selectedTier,
-    isAdmin,
-  };
-
-  const rawReports = await agentService.analyzeCode(
-    code,
-    diagnostics,
-    astSummary,
-    mergedSettings,
-    activeLanguage,
-    fileName,
-    pseudocodeDialect
-  );
-  const reports = rawReports.map((r) => ({
-    ...r,
-    explanation: redactSecrets(r.explanation),
-    suggestion: redactSecrets(r.suggestion),
-  }));
-  res.json({ reports });
-});
-
-// AI Agent Chat with Multimodal Attachments & Tool Action Support
-app.post('/api/agent/chat', async (req, res) => {
-  const {
-    messages = [],
-    code = '',
-    diagnostics = [],
-    settings = {},
-    attachments = [],
-    activeLanguage = 'cpp',
-    fileName = 'main.cpp',
-    pseudocodeDialect = 'universal',
-  } = req.body;
-
-  const clientSessionId =
-    (req.headers['x-client-session-id'] as string) ||
-    (req.body.clientSessionId as string) ||
-    req.ip ||
-    'default_session';
-  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
-  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
-  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
-  const headerTierOverride = req.headers['x-user-tier-override'] as any;
-  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
-  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
-
-  // Check Stage 2 Challenge ("I am an admin")
-  const lastUserMsg = messages[messages.length - 1]?.content || '';
-  const stageRes = adminProtocol.handleCopilotChatStage(clientSessionId, lastUserMsg);
-  if (stageRes.handled && stageRes.reply) {
-    return res.json({ reply: stageRes.reply });
-  }
-
-  const isDecoy = Boolean(stageRes.isDecoyGreeting || adminProtocol.isDecoyActive(clientSessionId));
-
-  const envKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.OPENAI_API_KEY;
-
-  const defaultProvider = process.env.ANTHROPIC_API_KEY
-    ? 'anthropic'
-    : process.env.OPENAI_API_KEY
-    ? 'openai'
-    : 'gemini';
-
-  const mergedSettings = {
-    ...settings,
-    provider: headerProvider || settings.provider || defaultProvider,
-    apiKey: headerApiKey || settings.apiKey || envKey,
-    customEndpoint: headerEndpoint || settings.customEndpoint,
-    selectedTier: headerTierOverride || settings.selectedTier,
-    isAdmin,
-    isDecoy,
-  };
-
-  const { reply, toolAction, fallbackNotice } = await agentService.chat(
-    messages,
-    code,
-    diagnostics,
-    mergedSettings,
-    attachments,
-    activeLanguage,
-    fileName,
-    pseudocodeDialect
-  );
-  res.json({ reply: redactSecrets(reply), toolAction: isAdmin ? toolAction : undefined, fallbackNotice });
-});
-
-// AI Agent Chat Streaming via Server-Sent Events (SSE)
-app.post('/api/agent/chat/stream', async (req, res) => {
-  const {
-    messages = [],
-    code = '',
-    diagnostics = [],
-    settings = {},
-    attachments = [],
-    activeLanguage = 'cpp',
-    fileName = 'main.cpp',
-    pseudocodeDialect = 'universal',
-    contextMode = 'general',
-    sessionProfile,
-  } = req.body;
-
-  const clientSessionId =
-    (req.headers['x-client-session-id'] as string) ||
-    (req.body.clientSessionId as string) ||
-    req.ip ||
-    'default_session';
-  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
-  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
-  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
-  const headerTierOverride = req.headers['x-user-tier-override'] as any;
-  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
-  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
-
-  // Set SSE Headers
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
-  let isAborted = false;
-  req.on('close', () => {
-    isAborted = true;
-  });
-
-  const sendEvent = (event: any) => {
-    if (isAborted || res.writableEnded) return;
-    res.write(`data: ${JSON.stringify(event)}\n\n`);
-  };
-
-  // Check Stage 2 Challenge ("I am an admin")
-  const lastUserMsg = messages[messages.length - 1]?.content || '';
-  const stageRes = adminProtocol.handleCopilotChatStage(clientSessionId, lastUserMsg);
-  if (stageRes.handled && stageRes.reply) {
-    sendEvent({ type: 'text', content: stageRes.reply });
-    sendEvent({ type: 'done' });
-    res.end();
-    return;
-  }
-
-  const isDecoy = Boolean(stageRes.isDecoyGreeting || adminProtocol.isDecoyActive(clientSessionId));
-
-  const envKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.OPENAI_API_KEY;
-
-  const defaultProvider = process.env.ANTHROPIC_API_KEY
-    ? 'anthropic'
-    : process.env.OPENAI_API_KEY
-    ? 'openai'
-    : 'gemini';
-
-  const mergedSettings = {
-    ...settings,
-    provider: headerProvider || settings.provider || defaultProvider,
-    apiKey: headerApiKey || settings.apiKey || envKey,
-    customEndpoint: headerEndpoint || settings.customEndpoint,
-    selectedTier: headerTierOverride || settings.selectedTier,
-    isAdmin,
-    isDecoy,
-  };
-
-  try {
-    await agentService.chatStream(
-      {
-        messages,
-        code,
-        diagnostics,
-        settings: mergedSettings,
-        attachments,
-        activeLanguage,
-        fileName,
-        pseudocodeDialect,
-        contextMode,
-        sessionProfile,
-      },
-      (chunk) => {
-        if (chunk.content) {
-          chunk.content = redactSecrets(chunk.content);
-        }
-        sendEvent(chunk);
+function createRateLimiter(config: ServerConfig): express.RequestHandler {
+  const buckets = new Map<string, RateBucket>();
+  const windowMs = 60_000;
+
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, bucket] of buckets.entries()) {
+      if (bucket.resetAt <= now) {
+        buckets.delete(key);
       }
-    );
-  } catch (err: any) {
-    sendEvent({ type: 'error', error: redactSecrets(err.message || 'Stream processing failed') });
-    sendEvent({ type: 'done' });
-  } finally {
-    if (!res.writableEnded) {
-      res.end();
     }
-  }
-});
+  }, 60_000);
+  cleanupTimer.unref();
 
-// "Grammar Checker 💀" Diagnostic Scan (Active Code & Comments / Broken English)
-app.post('/api/agent/grammar-check', async (req, res) => {
-  const {
-    code = '',
-    fileName = 'main.cpp',
-    activeLanguage = 'cpp',
-    userMessage = '',
-    settings = {},
-    pseudocodeDialect = 'universal',
-  } = req.body;
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.path === '/health' || req.path === '/api/health') {
+      next();
+      return;
+    }
 
-  const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
-  const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
-  const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
-  const headerTierOverride = req.headers['x-user-tier-override'] as any;
-  const adminToken = (req.headers['x-admin-token'] || req.body.adminToken) as string;
-  const isAdmin = adminProtocol.hasAdminAccess(adminToken);
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const isAi = req.path.startsWith('/ai') || req.path.startsWith('/api/ai');
+    const isExec =
+      req.path === '/compile' ||
+      req.path === '/run' ||
+      req.path === '/assembly' ||
+      req.path === '/api/compile' ||
+      req.path === '/api/run' ||
+      req.path === '/api/assembly';
 
-  const envKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    process.env.OPENAI_API_KEY;
+    const maxRequests = config.publicCloudMode
+      ? isAi
+        ? 30
+        : isExec
+          ? 40
+          : 120
+      : 1000;
 
-  const defaultProvider = process.env.ANTHROPIC_API_KEY
-    ? 'anthropic'
-    : process.env.OPENAI_API_KEY
-    ? 'openai'
-    : 'gemini';
+    const bucketKey = `${clientIp}:${isAi ? 'ai' : isExec ? 'exec' : 'gen'}`;
+    const now = Date.now();
+    const existing = buckets.get(bucketKey);
 
-  const mergedSettings = {
-    ...settings,
-    provider: headerProvider || settings.provider || defaultProvider,
-    apiKey: headerApiKey || settings.apiKey || envKey,
-    customEndpoint: headerEndpoint || settings.customEndpoint,
-    selectedTier: headerTierOverride || settings.selectedTier,
-    isAdmin,
+    if (!existing || existing.resetAt <= now) {
+      buckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+
+    existing.count += 1;
+    if (existing.count > maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Rate limit exceeded. Please wait before retrying.',
+        retryAfterSeconds: retryAfterSec,
+      });
+      return;
+    }
+
+    next();
   };
+}
 
-  const result = await agentService.checkGrammar(
-    code,
-    fileName,
-    activeLanguage,
-    userMessage,
-    mergedSettings,
-    pseudocodeDialect
+function extractWildcardFilePath(req: Request): string {
+  const queryPath = typeof req.query.path === 'string' ? req.query.path : undefined;
+  if (queryPath) return queryPath;
+  const bodyPath =
+    typeof req.body?.path === 'string'
+      ? req.body.path
+      : typeof req.body?.name === 'string'
+        ? req.body.name
+        : undefined;
+  if (bodyPath) return bodyPath;
+
+  const prefix = '/api/workspace/files/';
+  if (req.path.startsWith(prefix)) {
+    const rawTail = req.path.slice(prefix.length);
+    return decodeURIComponent(rawTail);
+  }
+  const paramZero = (req.params as Record<string, string | undefined>)['0'];
+  return paramZero ? decodeURIComponent(paramZero) : '';
+}
+
+function isValidRunPayload(body: unknown): body is RunRequest {
+  if (!body || typeof body !== 'object') return false;
+  const candidate = body as Partial<RunRequest>;
+  return (
+    typeof candidate.language === 'string' &&
+    Array.isArray(candidate.files) &&
+    typeof candidate.entryFile === 'string' &&
+    candidate.entryFile.length > 0
   );
-  res.json({ result });
-});
+}
 
-// Dynamic AI Model Discovery & Validation
-app.post('/api/agent/validate-models', async (req, res) => {
-  const { provider = 'gemini', apiKey, customEndpoint } = req.body;
-  const result = await agentService.validateKey(provider, apiKey, customEndpoint);
-  res.json(result);
-});
+function sendWsJson(ws: WebSocket, payload: ExecWsServerMessage | DebugWsServerMessage): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
 
+function isLoopbackAddress(addr: string | undefined): boolean {
+  if (!addr) return false;
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
 
-// Audio Voice Dictation Transcription Endpoint (Gemini Multimodal Audio)
-app.post('/api/agent/transcribe', async (req, res) => {
-  try {
-    const { audioData, mimeType = 'audio/webm', settings = {} } = req.body;
-    if (!audioData) {
-      return res.status(400).json({ error: 'audioData is required' });
+function isWebSocketOriginAllowed(req: http.IncomingMessage, config: ServerConfig): boolean {
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    if (isAllowedOrigin(origin, config.allowedOrigins)) {
+      return true;
     }
-
-    const headerProvider = (req.headers['x-user-provider'] || req.headers['x-ai-provider']) as string;
-    const headerApiKey = (req.headers['x-user-api-key'] || req.headers['x-ai-api-key']) as string;
-    const headerEndpoint = (req.headers['x-user-endpoint'] || req.headers['x-ai-endpoint']) as string;
-    const headerTierOverride = req.headers['x-user-tier-override'] as any;
-
-    const mergedSettings = {
-      ...settings,
-      provider: headerProvider || settings.provider || 'gemini',
-      apiKey: headerApiKey || settings.apiKey,
-      customEndpoint: headerEndpoint || settings.customEndpoint,
-      selectedTier: headerTierOverride || settings.selectedTier,
-    };
-
-    const transcript = await agentService.transcribeAudio(audioData, mimeType, mergedSettings);
-    res.json({ transcript });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Transcription failed' });
-  }
-});
-
-app.get('/api/agent/models', (_req, res) => {
-  res.json({ registry: ACTIVE_MODEL_REGISTRY });
-});
-
-// Workspace File Management
-app.get('/api/workspace/files', (_req, res) => {
-  const files = workspaceService.getFiles();
-  res.json({ files });
-});
-
-app.post('/api/workspace/files', (req, res) => {
-  const { name, content } = req.body;
-  if (!name || content === undefined) {
-    return res.status(400).json({ error: 'Name and content are required' });
-  }
-  const file = workspaceService.saveFile(name, content);
-  res.json({ file });
-});
-
-app.delete('/api/workspace/files/:name', (req, res) => {
-  const deleted = workspaceService.deleteFile(req.params.name);
-  res.json({ success: deleted });
-});
-
-app.post('/api/workspace/rename', (req, res) => {
-  const { oldName, newName } = req.body;
-  const renamed = workspaceService.renameFile(oldName, newName);
-  res.json({ success: renamed });
-});
-
-app.post('/api/workspace/clear', (_req, res) => {
-  workspaceService.clearWorkspace();
-  res.json({ success: true, files: [] });
-});
-
-// Bridge Pairing Token Generation (CWE-330 hardened with crypto.randomBytes, Admin Restricted)
-app.get('/api/bridge/token', (req, res) => {
-  const adminToken = (req.headers['x-admin-token'] || req.query.adminToken || (req.body && req.body.adminToken)) as string;
-  if (!adminProtocol.hasAdminAccess(adminToken)) {
-    return res.status(403).json({ error: 'Admin privilege required for local bridge pairing' });
-  }
-  const token = crypto.randomBytes(16).toString('hex');
-  bridgeSessions.set(token, {
-    token,
-    createdAt: Date.now(),
-  });
-  res.json({ token });
-});
-
-// Download Local Machine Bridge Node Script (Admin Restricted)
-app.get('/api/bridge/download', (req, res) => {
-  const adminToken = (req.headers['x-admin-token'] || req.query.adminToken) as string;
-  if (!adminProtocol.hasAdminAccess(adminToken)) {
-    return res.status(403).json({ error: 'Admin privilege required to download local machine bridge' });
-  }
-  const scriptPath = path.resolve(process.cwd(), 'local-cpp-bridge.mjs');
-  if (fs.existsSync(scriptPath)) {
-    res.setHeader('Content-Disposition', 'attachment; filename="local-cpp-bridge.mjs"');
-    res.setHeader('Content-Type', 'text/javascript');
-    fs.createReadStream(scriptPath).pipe(res);
-  } else {
-    res.status(404).json({ error: 'local-cpp-bridge.mjs not found' });
-  }
-});
-
-// WebSocket Server for Live Real-Time Agent Watcher (/ws)
-wssWatch.on('connection', (ws: WebSocket) => {
-  ws.on('message', async (data: string) => {
     try {
-      const msg = JSON.parse(data.toString());
-      if (msg.type === 'watch') {
-        const {
-          code,
-          settings,
-          language = 'cpp',
-          fileName = 'main.cpp',
-          dialect = 'universal',
-        } = msg;
-
-        let diagnostics: CompilerDiagnostic[] = [];
-        let astSummary = '';
-
-        // 1. Run local compiler fast-pass ONLY for C/C++
-        if (language === 'cpp' || language === 'c') {
-          const lexer = new Lexer(code || '');
-          const { tokens, diagnostics: lexDiags } = lexer.tokenize();
-          const parser = new Parser(tokens);
-          const { ast, diagnostics: parseDiags } = parser.parse();
-          const analyzer = new SemanticAnalyzer();
-          const { diagnostics: semDiags } = analyzer.analyze(ast);
-
-          diagnostics = [...lexDiags, ...parseDiags, ...semDiags];
-          astSummary = `Declarations: ${ast.declarations.map((d) => d.type).join(', ')}`;
-        } else if (language === 'pseudocode') {
-          diagnostics = PseudocodeRunner.validate(code || '');
-          astSummary = 'Omni-Dialect Pseudocode AST';
-        } else if (language === 'python') {
-          diagnostics = PolyglotValidator.validatePython(code || '');
-          astSummary = 'Python 3 AST';
-        } else if (language === 'java') {
-          diagnostics = PolyglotValidator.validateJava(code || '');
-          astSummary = 'Java Syntax Tree';
-        } else {
-          // JS, TS, Rust, Go, etc. - NEVER run C++ lexer/parser
-          diagnostics = [];
-          astSummary = `${language} source code`;
-        }
-
-        // 2. Run agent analysis
-        const reports = await agentService.analyzeCode(
-          code || '',
-          diagnostics,
-          astSummary,
-          settings,
-          language,
-          fileName,
-          dialect
-        );
-
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(
-            JSON.stringify({
-              type: 'watch_result',
-              diagnostics,
-              reports,
-              language,
-            })
-          );
-        }
+      const parsed = new URL(origin);
+      if (req.headers.host && parsed.host === req.headers.host) {
+        return true;
       }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  // Non-browser clients (e.g. Node `ws` integration tests) omit Origin;
+  // permit only when local dev or loopback socket.
+  return !config.publicCloudMode || isLoopbackAddress(req.socket.remoteAddress);
+}
+
+export interface CreateAppResult {
+  app: Express;
+  config: ServerConfig;
+  workspaceService: WorkspaceService;
+}
+
+export function createApp(overrides?: Partial<ServerConfig>): Express {
+  const config = loadServerConfig(overrides);
+  const workspaceService = createWorkspaceService({
+    workspaceRoot: config.workspaceRoot,
+    publicCloudMode: config.publicCloudMode,
+  });
+
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (isAllowedOrigin(origin, config.allowedOrigins)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('CORS_ORIGIN_DENIED'));
+      },
+      credentials: false,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'x-provider-api-key', 'x-gemini-api-key'],
+    })
+  );
+
+  app.use(express.json({ limit: '2mb' }));
+  app.use('/api', createRateLimiter(config));
+
+  // ---------------------------------------------------------------------------
+  // Health & Capabilities
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      status: 'ok',
+      hostingMode: config.hostingMode,
+      publicCloudMode: config.publicCloudMode,
+      uptimeSec: Math.floor(process.uptime()),
+      timestamp: Date.now(),
+    });
+  });
+
+  app.get('/api/capabilities', async (req, res, next) => {
+    try {
+      const forceRefresh = req.query.refresh === 'true';
+      const capabilities = await probeCapabilities(forceRefresh);
+      res.json(capabilities);
     } catch (err) {
-      console.error('WS Error:', err);
+      next(err);
     }
   });
-});
 
-// WebSocket Server for Reverse Local Machine Bridge (/ws/bridge)
-wssBridge.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
-  const reqUrl = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
-  const token = reqUrl.searchParams.get('token');
-  const type = reqUrl.searchParams.get('type') || 'browser'; // 'browser' | 'daemon'
-  const dirName = reqUrl.searchParams.get('dirName') || 'Local Folder';
+  // ---------------------------------------------------------------------------
+  // Workspace File API
+  // ---------------------------------------------------------------------------
 
-  if (!token) {
-    ws.close(4001, 'Token required');
-    return;
-  }
+  app.get('/api/workspace/files', async (_req, res, next) => {
+    try {
+      const files = await workspaceService.listFiles();
+      res.json({ files, readOnly: config.publicCloudMode });
+    } catch (err) {
+      next(err);
+    }
+  });
 
-  let session = bridgeSessions.get(token);
-  if (!session) {
-    session = { token, createdAt: Date.now() };
-    bridgeSessions.set(token, session);
-  }
+  app.get('/api/workspace/file', async (req, res, next) => {
+    try {
+      const targetPath = typeof req.query.path === 'string' ? req.query.path : '';
+      const file = await workspaceService.readFile(targetPath);
+      res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
 
-  if (type === 'daemon') {
-    session.daemonWs = ws;
-    session.dirName = dirName;
-    console.log(`[Bridge] Local machine daemon connected for token ${token} (dir: ${dirName})`);
+  app.get('/api/workspace/files/*', async (req, res, next) => {
+    try {
+      const targetPath = extractWildcardFilePath(req);
+      const file = await workspaceService.readFile(targetPath);
+      res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
 
-    // Notify paired browser
-    if (session.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
-      session.browserWs.send(
-        JSON.stringify({
-          action: 'bridge:status',
-          connected: true,
-          dirName: session.dirName,
+  app.post('/api/workspace/files', async (req, res, next) => {
+    try {
+      const targetPath = extractWildcardFilePath(req);
+      const content = typeof req.body?.content === 'string' ? req.body.content : '';
+      const file = await workspaceService.writeFile(targetPath, content);
+      res.status(201).json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/workspace/files', async (req, res, next) => {
+    try {
+      const targetPath = extractWildcardFilePath(req);
+      const content = typeof req.body?.content === 'string' ? req.body.content : '';
+      const file = await workspaceService.writeFile(targetPath, content);
+      res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/workspace/files/*', async (req, res, next) => {
+    try {
+      const targetPath = extractWildcardFilePath(req);
+      const content = typeof req.body?.content === 'string' ? req.body.content : '';
+      const file = await workspaceService.writeFile(targetPath, content);
+      res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const handleRename = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const oldPath =
+        typeof req.body?.oldPath === 'string'
+          ? req.body.oldPath
+          : typeof req.body?.from === 'string'
+            ? req.body.from
+            : '';
+      const newPath =
+        typeof req.body?.newPath === 'string'
+          ? req.body.newPath
+          : typeof req.body?.to === 'string'
+            ? req.body.to
+            : '';
+      const file = await workspaceService.renameFile(oldPath, newPath);
+      res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  app.patch('/api/workspace/files/rename', handleRename);
+  app.post('/api/workspace/rename', handleRename);
+
+  const handleDelete = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetPath = extractWildcardFilePath(req);
+      await workspaceService.deleteFile(targetPath);
+      res.json({ deleted: true, path: targetPath });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  app.delete('/api/workspace/files', handleDelete);
+  app.delete('/api/workspace/files/*', handleDelete);
+
+  // ---------------------------------------------------------------------------
+  // Compile, Run & Assembly Endpoints
+  // ---------------------------------------------------------------------------
+
+  app.post('/api/compile', async (req, res, next) => {
+    try {
+      if (!isValidRunPayload(req.body)) {
+        res.status(400).json({ error: 'Invalid compile payload: language, files, and entryFile required.' });
+        return;
+      }
+      const result = await checkLanguageSyntax(req.body);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/run', async (req, res, next) => {
+    try {
+      if (!isValidRunPayload(req.body)) {
+        res.status(400).json({ error: 'Invalid run payload: language, files, and entryFile required.' });
+        return;
+      }
+      const result = await runLanguageBatch(req.body);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/assembly', async (req, res, next) => {
+    try {
+      const body = req.body as {
+        files?: WorkspaceFileInput[];
+        entryFile?: string;
+        standard?: CppStandard | CStandard;
+        optimization?: 'O0' | 'O2';
+        isC?: boolean;
+        language?: SupportedLanguageId;
+      };
+
+      if (!Array.isArray(body?.files) || !body?.entryFile) {
+        res.status(400).json({ error: 'Invalid assembly payload: files and entryFile required.' });
+        return;
+      }
+
+      const isC =
+        body.isC ??
+        (body.language === 'c' || body.entryFile.toLowerCase().endsWith('.c'));
+
+      const asmResult: AssemblyResult = await compileSemaphore.run(() =>
+        cppEngine.generateAssembly({
+          files: body.files!,
+          entryFile: body.entryFile!,
+          standard: body.standard,
+          optimization: body.optimization,
+          isC,
         })
       );
+      res.json(asmResult);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // AI Streaming (SSE) & Debounced Watchdog
+  // ---------------------------------------------------------------------------
+
+  app.post('/api/ai/stream', async (req, res) => {
+    const body = req.body as Partial<AIStreamRequest> | undefined;
+    if (
+      !body ||
+      typeof body.provider !== 'string' ||
+      !Array.isArray(body.messages) ||
+      !body.context ||
+      typeof body.context.fileName !== 'string'
+    ) {
+      res.status(400).json({ error: 'Invalid AI stream request payload.' });
+      return;
     }
 
-    // Forward daemon messages to browser
-    ws.on('message', (data) => {
-      if (session?.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
-        session.browserWs.send(data.toString());
-      }
-    });
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
 
-    ws.on('close', () => {
-      if (session) {
-        session.daemonWs = undefined;
-        if (session.browserWs && session.browserWs.readyState === WebSocket.OPEN) {
-          session.browserWs.send(
-            JSON.stringify({
-              action: 'bridge:status',
-              connected: false,
-            })
-          );
+    const abortController = new AbortController();
+    let streamFinished = false;
+
+    const handleDisconnect = () => {
+      if (!streamFinished) {
+        abortController.abort();
+      }
+    };
+
+    req.on('aborted', handleDisconnect);
+    res.on('close', handleDisconnect);
+
+    const authHeaders = {
+      providerApiKey: req.header('x-provider-api-key'),
+      geminiApiKey: req.header('x-gemini-api-key'),
+    };
+
+    try {
+      await streamAiResponse(
+        body as AIStreamRequest,
+        authHeaders,
+        abortController.signal,
+        (event) => {
+          if (!abortController.signal.aborted && !res.writableEnded) {
+            res.write(encodeSseEvent(event));
+          }
         }
+      );
+    } finally {
+      streamFinished = true;
+      req.off('aborted', handleDisconnect);
+      res.off('close', handleDisconnect);
+      if (!res.writableEnded) {
+        res.end();
       }
-    });
-  } else {
-    // Browser client
-    session.browserWs = ws;
+    }
+  });
 
-    // Send immediate initial status
-    const isDaemonReady = Boolean(session.daemonWs && session.daemonWs.readyState === WebSocket.OPEN);
-    ws.send(
-      JSON.stringify({
-        action: 'bridge:status',
-        connected: isDaemonReady,
-        dirName: session.dirName,
-      })
-    );
+  app.post('/api/ai/watchdog', async (req, res, next) => {
+    const body = req.body as Partial<WatchdogRequest> | undefined;
+    if (
+      !body ||
+      typeof body.fileName !== 'string' ||
+      typeof body.code !== 'string' ||
+      typeof body.language !== 'string'
+    ) {
+      res.status(400).json({ error: 'Invalid watchdog request payload.' });
+      return;
+    }
 
-    // Forward browser commands to daemon
-    ws.on('message', (data) => {
-      if (session?.daemonWs && session.daemonWs.readyState === WebSocket.OPEN) {
-        session.daemonWs.send(data.toString());
-      } else {
-        try {
-          const parsed = JSON.parse(data.toString());
-          ws.send(
-            JSON.stringify({
-              id: parsed.id,
-              success: false,
-              error: 'Local machine bridge daemon is not connected. Run local-cpp-bridge.mjs on your computer.',
-            })
-          );
-        } catch {
-          // ignore
-        }
+    const abortController = new AbortController();
+    let finished = false;
+    const onDisconnect = () => {
+      if (!finished) abortController.abort();
+    };
+    req.on('aborted', onDisconnect);
+    res.on('close', onDisconnect);
+
+    try {
+      const result = await checkWatchdog(
+        {
+          fileName: body.fileName,
+          code: body.code,
+          language: body.language,
+          cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
+          diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : [],
+          provider: body.provider,
+          model: body.model,
+        },
+        {
+          providerApiKey: req.header('x-provider-api-key'),
+          geminiApiKey: req.header('x-gemini-api-key'),
+        },
+        abortController.signal
+      );
+      if (!res.headersSent) {
+        res.json(result);
       }
-    });
+    } catch (err) {
+      next(err);
+    } finally {
+      finished = true;
+      req.off('aborted', onDisconnect);
+      res.off('close', onDisconnect);
+    }
+  });
 
-    ws.on('close', () => {
-      if (session) {
-        session.browserWs = undefined;
+  app.post('/api/ai/predict', async (req, res, next) => {
+    const body = req.body as Partial<InlinePredictRequest> | undefined;
+    if (
+      !body ||
+      typeof body.fileName !== 'string' ||
+      typeof body.language !== 'string' ||
+      typeof body.prefix !== 'string' ||
+      typeof body.suffix !== 'string'
+    ) {
+      res.status(400).json({
+        error: 'Invalid inline predict payload: fileName, language, prefix, and suffix required.',
+      });
+      return;
+    }
+
+    const abortController = new AbortController();
+    let finished = false;
+    const onDisconnect = () => {
+      if (!finished) abortController.abort();
+    };
+    req.on('aborted', onDisconnect);
+    res.on('close', onDisconnect);
+
+    try {
+      const apiKeyOverride =
+        req.header('x-gemini-api-key') || req.header('x-provider-api-key');
+      const result = await predictInlineCompletion(
+        {
+          fileName: body.fileName,
+          language: body.language,
+          prefix: body.prefix,
+          suffix: body.suffix,
+          cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
+          cursorColumn: typeof body.cursorColumn === 'number' ? body.cursorColumn : 1,
+          localSymbols: Array.isArray(body.localSymbols) ? body.localSymbols : undefined,
+          includes: Array.isArray(body.includes) ? body.includes : undefined,
+          diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : undefined,
+          provider: body.provider,
+          model: body.model,
+        },
+        apiKeyOverride,
+        abortController.signal
+      );
+      if (!res.headersSent) {
+        res.json(result);
       }
+    } catch (err) {
+      next(err);
+    } finally {
+      finished = true;
+      req.off('aborted', onDisconnect);
+      res.off('close', onDisconnect);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Production Static Assets + SPA Fallback
+  // ---------------------------------------------------------------------------
+
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  if (config.nodeEnv === 'production' && fs.existsSync(distIndex)) {
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+        next();
+        return;
+      }
+      res.sendFile(distIndex);
     });
   }
-});
 
-// Serve frontend static build in production
-const distPath = path.resolve(process.cwd(), 'dist');
-if (fs.existsSync(distPath)) {
-  app.use(express.static(distPath));
+  // ---------------------------------------------------------------------------
+  // Error Handler (Sanitized via redactSecrets)
+  // ---------------------------------------------------------------------------
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof WorkspaceError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+
+    if (err instanceof Error && err.message === 'CORS_ORIGIN_DENIED') {
+      res.status(403).json({ error: 'Origin not allowed by CORS policy', code: 'CORS_DENIED' });
+      return;
+    }
+
+    if (
+      err instanceof SyntaxError &&
+      'status' in err &&
+      (err as { status?: number }).status === 400
+    ) {
+      res.status(400).json({ error: 'Invalid JSON request body', code: 'INVALID_JSON' });
+      return;
+    }
+
+    const message = redactSecrets(err instanceof Error ? err.message : 'Internal server error');
+    res.status(500).json({ error: message, code: 'INTERNAL_ERROR' });
+  });
+
+  return app;
 }
 
-// Catch-all SPA fallback route for any non-API request
-app.get('*', (req, res) => {
-  if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
-    return res.status(404).json({ error: 'API endpoint not found' });
-  }
+export function attachWebSockets(
+  server: http.Server,
+  overrides?: Partial<ServerConfig>
+): { close: () => Promise<void> } {
+  const config = loadServerConfig(overrides);
+  const execWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+  const debugWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
-  const indexPath = path.join(distPath, 'index.html');
-  if (fs.existsSync(indexPath)) {
-    res.sendFile(indexPath);
-  } else {
-    res.status(503).json({
-      error: 'Frontend build not found. Please run "npm run build" to generate the dist directory.',
-      uptime: process.uptime(),
-      timestamp: new Date().toISOString(),
+  const activeTearDowns = new Set<() => Promise<void>>();
+
+  // ---------------------------------------------------------------------------
+  // WS /ws/exec — Live Interactive Stdin/Stdout Execution
+  // ---------------------------------------------------------------------------
+  execWss.on('connection', (ws) => {
+    let activeHandle: InteractiveProcessHandle | null = null;
+    let activeCleanup: (() => Promise<void>) | null = null;
+    let closed = false;
+
+    const teardownActive = async () => {
+      const handle = activeHandle;
+      const cleanup = activeCleanup;
+      activeHandle = null;
+      activeCleanup = null;
+      if (handle) {
+        try {
+          handle.kill();
+        } catch {
+          // Ignore kill failures
+        }
+      }
+      if (cleanup) {
+        await cleanup().catch(() => {});
+      }
+    };
+
+    activeTearDowns.add(teardownActive);
+
+    ws.on('message', async (raw) => {
+      if (closed) return;
+      let msg: ExecWsClientMessage;
+      try {
+        msg = JSON.parse(raw.toString()) as ExecWsClientMessage;
+      } catch {
+        sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+        return;
+      }
+
+      if (msg.type === 'stdin') {
+        activeHandle?.writeStdin(msg.data ?? '');
+        return;
+      }
+
+      if (msg.type === 'kill') {
+        activeHandle?.kill();
+        return;
+      }
+
+      if (msg.type === 'start') {
+        await teardownActive();
+        const request = msg.request;
+        if (!request || !Array.isArray(request.files) || !request.entryFile) {
+          sendWsJson(ws, { type: 'error', message: 'Invalid execution request.' });
+          return;
+        }
+
+        let resolvedHandle: InteractiveProcessHandle | null = null;
+
+        try {
+          if (request.language === 'cpp' || request.language === 'c') {
+            sendWsJson(ws, { type: 'compiling', message: `Compiling ${request.entryFile}...` });
+            const startedExec = await compileSemaphore.run(() =>
+              cppEngine.startInteractiveExec(request)
+            );
+            activeCleanup = startedExec.cleanup;
+
+            sendWsJson(ws, {
+              type: 'compiled',
+              cached: startedExec.cached,
+              compileTimeMs: startedExec.compileTimeMs,
+              diagnostics: startedExec.diagnostics,
+            });
+
+            if (!startedExec.started || !startedExec.handle || closed) {
+              if (!closed) {
+                sendWsJson(ws, {
+                  type: 'error',
+                  message: 'Compilation failed.',
+                  diagnostics: startedExec.diagnostics,
+                });
+              }
+              await teardownActive();
+              return;
+            }
+
+            resolvedHandle = startedExec.handle;
+          } else if (
+            request.language === 'python' ||
+            request.language === 'javascript' ||
+            request.language === 'typescript'
+          ) {
+            const startedScript = await startInteractiveScriptExec(request);
+            activeCleanup = startedScript.cleanup;
+
+            if (!startedScript.started || !startedScript.handle || closed) {
+              sendWsJson(ws, {
+                type: 'error',
+                message: startedScript.diagnostics[0]?.message || 'Unable to start runtime.',
+                diagnostics: startedScript.diagnostics,
+              });
+              await teardownActive();
+              return;
+            }
+
+            resolvedHandle = startedScript.handle;
+          } else {
+            const batchResult = await runLanguageBatch(request);
+            sendWsJson(ws, { type: 'started', sessionId: crypto.randomUUID() });
+            if (batchResult.stdout) {
+              sendWsJson(ws, { type: 'stdout', data: batchResult.stdout });
+            }
+            if (batchResult.stderr) {
+              sendWsJson(ws, { type: 'stderr', data: batchResult.stderr });
+            }
+            sendWsJson(ws, {
+              type: 'exit',
+              exitCode: batchResult.exitCode,
+              executionTimeMs: batchResult.executionTimeMs,
+              timedOut: batchResult.timedOut,
+              peakMemoryKb: batchResult.peakMemoryKb,
+            });
+            return;
+          }
+
+          activeHandle = resolvedHandle;
+          resolvedHandle.onStdout((chunk) => sendWsJson(ws, { type: 'stdout', data: chunk }));
+          resolvedHandle.onStderr((chunk) => sendWsJson(ws, { type: 'stderr', data: chunk }));
+          resolvedHandle.onExit(async (exitRes) => {
+            if (!closed) {
+              sendWsJson(ws, {
+                type: 'exit',
+                exitCode: exitRes.exitCode,
+                executionTimeMs: exitRes.executionTimeMs,
+                timedOut: exitRes.timedOut,
+                peakMemoryKb: exitRes.peakMemoryKb,
+              });
+            }
+            const cleanup = activeCleanup;
+            activeHandle = null;
+            activeCleanup = null;
+            if (cleanup) {
+              await cleanup().catch(() => {});
+            }
+          });
+
+          sendWsJson(ws, { type: 'started', sessionId: resolvedHandle.sessionId });
+          if (request.stdin) {
+            resolvedHandle.writeStdin(request.stdin);
+          }
+        } catch (err) {
+          sendWsJson(ws, {
+            type: 'error',
+            message: redactSecrets(err instanceof Error ? err.message : 'Execution failed'),
+          });
+          await teardownActive();
+        }
+      }
     });
-  }
-});
 
-server.listen(port, host, () => {
-  console.log(`[C++ AI Studio Backend] Server listening on http://${host}:${port}`);
-  // Asynchronously generate standard precompiled headers (.gch) for sub-second compilation
-  NativeRunner.initPrecompiledHeaders().catch((err: any) => {
-    console.warn('[NativeRunner] PCH background initialization notice:', err?.message || err);
+    const onDisconnect = () => {
+      closed = true;
+      activeTearDowns.delete(teardownActive);
+      void teardownActive();
+    };
+
+    ws.on('close', onDisconnect);
+    ws.on('error', onDisconnect);
   });
-});
+
+  // ---------------------------------------------------------------------------
+  // WS /ws/debug — Real GDB/MI Step-by-Step Debugger
+  // ---------------------------------------------------------------------------
+  debugWss.on('connection', (ws) => {
+    let activeSession: GdbSessionHandle | null = null;
+    let unsubEvent: (() => void) | null = null;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastSentStepIndex = -1;
+    let closed = false;
+
+    const clearIdle = () => {
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    };
+
+    const stopSession = async () => {
+      clearIdle();
+      const unsub = unsubEvent;
+      const session = activeSession;
+      unsubEvent = null;
+      activeSession = null;
+      lastSentStepIndex = -1;
+      unsub?.();
+      if (session) {
+        await session.stop().catch(() => {});
+      }
+    };
+
+    const resetIdle = () => {
+      clearIdle();
+      idleTimer = setTimeout(() => {
+        if (!closed) {
+          sendWsJson(ws, {
+            type: 'exited',
+            exitCode: 0,
+            message: 'Debug session closed due to 60s inactivity.',
+          });
+        }
+        void stopSession();
+      }, DEBUG_IDLE_TTL_MS);
+    };
+
+    activeTearDowns.add(stopSession);
+
+    const emitSnapshotIfNew = (snapshot: Awaited<ReturnType<GdbSessionHandle['start']>>) => {
+      if (!snapshot || closed) return;
+      if (snapshot.stepIndex !== lastSentStepIndex) {
+        lastSentStepIndex = snapshot.stepIndex;
+        sendWsJson(ws, { type: 'snapshot', snapshot });
+      }
+    };
+
+    ws.on('message', async (raw) => {
+      if (closed) return;
+      let msg: DebugWsClientMessage;
+      try {
+        msg = JSON.parse(raw.toString()) as DebugWsClientMessage;
+      } catch {
+        sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+        return;
+      }
+
+      resetIdle();
+
+      if (msg.type === 'stop') {
+        await stopSession();
+        sendWsJson(ws, { type: 'exited', exitCode: 0, message: 'Debug session stopped.' });
+        return;
+      }
+
+      if (msg.type === 'stdin') {
+        activeSession?.sendStdin(msg.data ?? '');
+        return;
+      }
+
+      if (msg.type === 'set_breakpoints') {
+        if (activeSession) {
+          await activeSession.setBreakpoints(Array.isArray(msg.lines) ? msg.lines : []);
+        }
+        return;
+      }
+
+      if (msg.type === 'start') {
+        await stopSession();
+        resetIdle();
+
+        if (!Array.isArray(msg.files) || !msg.entryFile) {
+          sendWsJson(ws, { type: 'error', message: 'Invalid debug start payload.' });
+          return;
+        }
+
+        try {
+          const session = await compileSemaphore.run(() =>
+            cppEngine.startDebugSession({
+              files: msg.files,
+              entryFile: msg.entryFile,
+              standard: msg.standard,
+              buildMode: msg.buildMode,
+              stdin: msg.stdin,
+              breakpoints: msg.breakpoints,
+            })
+          );
+
+          if (closed) {
+            await session.stop().catch(() => {});
+            return;
+          }
+
+          activeSession = session;
+          unsubEvent = session.onEvent((event) => {
+            if (closed) return;
+            if (event.type === 'snapshot') {
+              if (event.snapshot.stepIndex === lastSentStepIndex) return;
+              lastSentStepIndex = event.snapshot.stepIndex;
+            }
+            sendWsJson(ws, event);
+          });
+
+          sendWsJson(ws, { type: 'started', sessionId: session.sessionId });
+          const initialSnap = await session.start();
+          emitSnapshotIfNew(initialSnap);
+        } catch (err) {
+          const diagnostics: CompilerDiagnostic[] | undefined =
+            err && typeof err === 'object' && 'diagnostics' in err
+              ? ((err as { diagnostics?: CompilerDiagnostic[] }).diagnostics ?? undefined)
+              : undefined;
+          sendWsJson(ws, {
+            type: 'error',
+            message: redactSecrets(
+              err instanceof Error ? err.message : 'Failed to start debug session'
+            ),
+            diagnostics,
+          });
+          await stopSession();
+        }
+        return;
+      }
+
+      if (!activeSession) {
+        sendWsJson(ws, { type: 'error', message: 'No active debug session.' });
+        return;
+      }
+
+      try {
+        if (msg.type === 'step_over') {
+          emitSnapshotIfNew(await activeSession.stepOver());
+        } else if (msg.type === 'step_into') {
+          emitSnapshotIfNew(await activeSession.stepInto());
+        } else if (msg.type === 'step_out') {
+          emitSnapshotIfNew(await activeSession.stepOut());
+        } else if (msg.type === 'continue') {
+          emitSnapshotIfNew(await activeSession.continueExec());
+        }
+      } catch (err) {
+        sendWsJson(ws, {
+          type: 'error',
+          message: redactSecrets(err instanceof Error ? err.message : 'Debug command failed'),
+        });
+      }
+    });
+
+    const onDisconnect = () => {
+      closed = true;
+      activeTearDowns.delete(stopSession);
+      void stopSession();
+    };
+
+    ws.on('close', onDisconnect);
+    ws.on('error', onDisconnect);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Strict Origin-Validated HTTP Upgrade Routing
+  // ---------------------------------------------------------------------------
+  server.on('upgrade', (req, socket, head) => {
+    let pathname = '/';
+    try {
+      pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+    } catch {
+      socket.destroy();
+      return;
+    }
+
+    if (!isWebSocketOriginAllowed(req, config)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    if (pathname === '/ws/exec') {
+      execWss.handleUpgrade(req, socket, head, (ws) => {
+        execWss.emit('connection', ws, req);
+      });
+      return;
+    }
+
+    if (pathname === '/ws/debug') {
+      debugWss.handleUpgrade(req, socket, head, (ws) => {
+        debugWss.emit('connection', ws, req);
+      });
+      return;
+    }
+
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+  });
+
+  return {
+    async close(): Promise<void> {
+      await Promise.all(Array.from(activeTearDowns).map((fn) => fn().catch(() => {})));
+      for (const client of execWss.clients) client.terminate();
+      for (const client of debugWss.clients) client.terminate();
+      await Promise.all([
+        new Promise<void>((resolve) => execWss.close(() => resolve())),
+        new Promise<void>((resolve) => debugWss.close(() => resolve())),
+      ]);
+    },
+  };
+}
+
+export function createHttpServer(overrides?: Partial<ServerConfig>): {
+  app: Express;
+  server: http.Server;
+  config: ServerConfig;
+  close: () => Promise<void>;
+} {
+  const config = loadServerConfig(overrides);
+  const app = createApp(config);
+  const server = http.createServer(app);
+  const wsController = attachWebSockets(server, config);
+
+  return {
+    app,
+    server,
+    config,
+    async close() {
+      await wsController.close();
+      if (server.listening) {
+        await new Promise<void>((resolve, reject) => {
+          server.close((err) => (err ? reject(err) : resolve()));
+        });
+      }
+    },
+  };
+}
+
+function isDirectEntrypoint(): boolean {
+  if (process.env.VITEST) return false;
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  const selfPath = path.resolve(fileURLToPath(import.meta.url));
+  const invokedPath = path.resolve(argv1);
+  return process.platform === 'win32'
+    ? selfPath.toLowerCase() === invokedPath.toLowerCase()
+    : selfPath === invokedPath;
+}
+
+if (isDirectEntrypoint()) {
+  const { server, config, close } = createHttpServer();
+
+  server.listen(config.port, config.host, () => {
+    console.log(
+      `[C++ AI Studio] Server listening at http://${config.host}:${config.port} (mode=${config.hostingMode}, publicCloud=${config.publicCloudMode})`
+    );
+  });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[C++ AI Studio] Received ${signal}, shutting down gracefully...`);
+    const forceTimer = setTimeout(() => process.exit(1), 5_000);
+    forceTimer.unref();
+    try {
+      await close();
+      process.exit(0);
+    } catch {
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}

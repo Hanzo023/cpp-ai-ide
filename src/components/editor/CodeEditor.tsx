@@ -1,736 +1,809 @@
-import React, { useEffect, useRef, useState } from 'react';
-import Editor, { Monaco, loader } from '@monaco-editor/react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { DiffEditor, Editor, loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
-import { Sparkles, Zap, AlertTriangle, FolderDown, Play, Command, Save, FileCode, Download, FileDown, Printer, ChevronDown } from 'lucide-react';
-import { CompilerDiagnostic, AIBugReport, VariableChange, ProjectFile } from '../../types';
-import { parseDropEvent } from '../../utils/fileSystem';
+import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
+import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
+import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import {
-  registerPseudocodeLanguage,
-  registerCrossFileIntelliSense,
-} from './intellisense';
-import { getLanguageDefinition, resolveTargetFileInfo } from '../../config/languages';
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-} from '../common/DesktopContextMenu';
+  ArrowRightLeft,
+  Check,
+  FilePlus,
+  Keyboard,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { getLanguageDefinition, getMonacoLanguageId } from '@shared/languages';
+import type {
+  CompilerDiagnostic,
+  EditorSelectionRange,
+  ForeignSyntaxDiagnostic,
+  ProposedPatch,
+  SupportedLanguageId,
+  WorkspaceFile,
+} from '@shared/types';
+import { requestInlinePrediction } from '@/services/apiClient';
+import { registerCppIntellisenseProvider } from '@/services/cppIntellisense';
+import { PredictionCache, registerHybridPredictionProvider } from '@/services/hybridPrediction';
+import { getActiveApiKey } from '@/storage/cryptoVault';
+import type { EditorJumpTarget, MonacoThemeName } from '@/types/workbench';
 
-loader.config({ monaco });
+// Configure self-hosted Monaco workers once so CSP blocks zero external CDN fetches
+const globalWithMonaco = globalThis as typeof globalThis & {
+  MonacoEnvironment?: {
+    getWorker: (_workerId: string, label: string) => Worker;
+  };
+  __cppAiMonacoConfigured?: boolean;
+};
 
-interface CodeEditorProps {
-  code: string;
-  activeFileName?: string;
-  onChange: (value: string) => void;
-  onSave?: () => void;
-  onDownloadFile?: () => void;
-  onSaveAs?: () => void;
-  onExportPdf?: () => void;
-  onExportDocx?: () => void;
-  onExportDoc?: () => void;
-  onPrintCode?: () => void;
-  onRun?: () => void;
-  onFilesDropped?: (files: ProjectFile[]) => void;
-  diagnostics: CompilerDiagnostic[];
-  activeBugReport?: AIBugReport | null;
-  activeLine?: number | null; // For step debugger or AST highlight
-  activeVariableChanges?: VariableChange[];
-  activeExplanation?: string;
-  onExplainWithAI?: (errorText: string, line?: number) => void;
-  readOnly?: boolean;
-  files?: ProjectFile[];
-  language?: string;
-  onOpenCommandPalette?: () => void;
-  onMount?: (editor: any, monaco: Monaco) => void;
+if (!globalWithMonaco.__cppAiMonacoConfigured) {
+  globalWithMonaco.MonacoEnvironment = {
+    getWorker(_workerId: string, label: string): Worker {
+      if (label === 'json') return new jsonWorker();
+      if (label === 'css' || label === 'scss' || label === 'less') return new cssWorker();
+      if (label === 'html' || label === 'handlebars' || label === 'razor') return new htmlWorker();
+      if (label === 'typescript' || label === 'javascript') return new tsWorker();
+      return new editorWorker();
+    },
+  };
+  loader.config({ monaco });
+  globalWithMonaco.__cppAiMonacoConfigured = true;
 }
 
-export const CodeEditor: React.FC<CodeEditorProps> = ({
-  code,
-  activeFileName = 'main.cpp',
-  onChange,
-  onSave,
-  onDownloadFile,
-  onSaveAs,
-  onExportPdf,
-  onExportDocx,
-  onExportDoc,
-  onPrintCode,
-  onRun,
-  onFilesDropped,
-  diagnostics,
-  activeBugReport,
-  activeLine,
-  activeVariableChanges,
-  activeExplanation,
-  onExplainWithAI,
-  readOnly = false,
-  files = [],
-  language = 'cpp',
-  onOpenCommandPalette,
-  onMount,
-}) => {
-  const monacoRef = useRef<Monaco | null>(null);
-  const editorRef = useRef<any>(null);
-  const decorationsRef = useRef<string[]>([]);
-  const filesRef = useRef<ProjectFile[]>(files);
-  filesRef.current = files;
+let themesDefined = false;
+function ensureMonacoThemes(monacoApi: typeof monaco) {
+  if (themesDefined) return;
+  themesDefined = true;
 
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [isEditorReady, setIsEditorReady] = useState(false);
-  const dragCounterRef = useRef(0);
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
+  monacoApi.editor.defineTheme('workbench-dark', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '71717a', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '38bdf8' },
+      { token: 'string', foreground: '4ade80' },
+      { token: 'number', foreground: 'fbbf24' },
+      { token: 'type', foreground: '7dd3fc' },
+    ],
+    colors: {
+      'editor.background': '#09090b',
+      'editor.foreground': '#f4f4f5',
+      'editor.lineHighlightBackground': '#18181b',
+      'editorLineNumber.foreground': '#52525b',
+      'editorLineNumber.activeForeground': '#e4e4e7',
+      'editor.selectionBackground': '#0ea5e933',
+      'editorCursor.foreground': '#0ea5e9',
+      'editorGutter.background': '#09090b',
+      'diffEditor.insertedTextBackground': '#22c55e24',
+      'diffEditor.removedTextBackground': '#ef444424',
+    },
+  });
+
+  monacoApi.editor.defineTheme('workbench-light', {
+    base: 'vs',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '64748b', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '0284c7' },
+      { token: 'string', foreground: '15803d' },
+      { token: 'number', foreground: 'b45309' },
+      { token: 'type', foreground: '0369a1' },
+    ],
+    colors: {
+      'editor.background': '#ffffff',
+      'editor.foreground': '#0f172a',
+      'editor.lineHighlightBackground': '#f1f5f9',
+      'editorLineNumber.foreground': '#94a3b8',
+      'editorLineNumber.activeForeground': '#0f172a',
+      'editor.selectionBackground': '#0284c726',
+      'editorCursor.foreground': '#0284c7',
+      'editorGutter.background': '#ffffff',
+      'diffEditor.insertedTextBackground': '#16a34a20',
+      'diffEditor.removedTextBackground': '#dc262620',
+    },
+  });
+}
+
+export interface DiffPreviewState {
+  messageId: string;
+  patch: ProposedPatch;
+  originalContent: string;
+  modifiedContent: string;
+}
+
+export interface CodeEditorHandle {
+  applyPatchContent: (updatedContent: string, startLine?: number, endLine?: number) => boolean;
+  insertAtCursor: (text: string) => void;
+  focus: () => void;
+}
+
+interface CodeEditorProps {
+  files: WorkspaceFile[];
+  openTabIds: string[];
+  activeFile: WorkspaceFile | null;
+  monacoTheme: MonacoThemeName;
+  fontSize: number;
+  diagnostics: CompilerDiagnostic[];
+  foreignDiagnostics: ForeignSyntaxDiagnostic[];
+  geminiModel?: string;
+  serverHasGeminiKey?: boolean;
+  useServerEnvKey?: boolean;
+  activeDebugLine: number | null;
+  highlightedSourceLine: number | null;
+  breakpoints: number[];
+  jumpTarget: EditorJumpTarget | null;
+  diffPreview: DiffPreviewState | null;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onCreateNewTab: () => void;
+  onChangeContent: (fileId: string, content: string) => void;
+  onCursorChange: (line: number, selection?: EditorSelectionRange) => void;
+  onToggleBreakpoint: (line: number) => void;
+  onSwitchLanguage: (lang: SupportedLanguageId) => void;
+  onConvertWithAi: (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => void;
+  onAcceptDiffPreview: (messageId: string, patchId: string) => void;
+  onRejectDiffPreview: (messageId: string, patchId: string) => void;
+  onCloseDiffPreview: () => void;
+}
+
+const MOBILE_SYMBOL_KEYS: Array<{ label: string; insert: string }> = [
+  { label: 'Tab', insert: '    ' },
+  { label: '{', insert: '{' },
+  { label: '}', insert: '}' },
+  { label: '(', insert: '(' },
+  { label: ')', insert: ')' },
+  { label: ';', insert: ';' },
+  { label: '<', insert: '<' },
+  { label: '>', insert: '>' },
+  { label: '*', insert: '*' },
+  { label: '&', insert: '&' },
+  { label: '//', insert: '// ' },
+];
+
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
+  {
+    files,
+    openTabIds,
+    activeFile,
+    monacoTheme,
+    fontSize,
+    diagnostics,
+    foreignDiagnostics,
+    geminiModel = 'gemini-3.5-flash-lite',
+    serverHasGeminiKey = false,
+    useServerEnvKey = false,
+    activeDebugLine,
+    highlightedSourceLine,
+    breakpoints,
+    jumpTarget,
+    diffPreview,
+    onSelectTab,
+    onCloseTab,
+    onCreateNewTab,
+    onChangeContent,
+    onCursorChange,
+    onToggleBreakpoint,
+    onSwitchLanguage,
+    onConvertWithAi,
+    onAcceptDiffPreview,
+    onRejectDiffPreview,
+    onCloseDiffPreview,
+  },
+  ref
+) {
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<typeof monaco | null>(null);
+  const providerDisposablesRef = useRef<monaco.IDisposable[]>([]);
+  const predictionCacheRef = useRef<PredictionCache>(new PredictionCache());
+  const predictionCtxRef = useRef({
+    files,
+    activeFile,
+    diagnostics,
+    geminiModel,
+    serverHasGeminiKey,
+    useServerEnvKey,
+  });
+  predictionCtxRef.current = {
+    files,
+    activeFile,
+    diagnostics,
+    geminiModel,
+    serverHasGeminiKey,
+    useServerEnvKey,
+  };
+  const foreignDecoIdsRef = useRef<string[]>([]);
+  const debugDecoIdsRef = useRef<string[]>([]);
+  const breakpointDecoIdsRef = useRef<string[]>([]);
+  const asmDecoIdsRef = useRef<string[]>([]);
+  const [showSymbolBar, setShowSymbolBar] = useState(true);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setShowExportMenu(false);
-      }
-    };
-    if (showExportMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [showExportMenu]);
-
-  const targetInfo = React.useMemo(() => {
-    return resolveTargetFileInfo(activeFileName, code, language);
-  }, [activeFileName, code, language]);
-
-  const monacoLanguage = React.useMemo(() => {
-    try {
-      const def = getLanguageDefinition(language as any);
-      return def ? def.monacoLang : (language || 'cpp');
-    } catch {
-      return language || 'cpp';
-    }
-  }, [language]);
-
-  const firstError = diagnostics.find((d) => d.severity === 'error');
-
-  const handleEditorDidMount = (editor: any, m: Monaco) => {
-    editorRef.current = editor;
-    monacoRef.current = m;
-    setIsEditorReady(true);
-    if (onMount) {
-      onMount(editor, m);
-    }
-
-    // On mobile / touch devices, prevent Monaco from automatically stealing focus and popping up virtual keyboard on mount
-    const isMobile =
-      typeof window !== 'undefined' &&
-      (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
-        window.innerWidth < 768);
-
-    if (isMobile) {
-      setTimeout(() => {
-        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-      }, 50);
-      setTimeout(() => {
-        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-      }, 200);
-    }
-
-    // Register Custom Pseudocode Language & Cross-File IntelliSense
-    registerPseudocodeLanguage(m);
-    registerCrossFileIntelliSense(m, () => filesRef.current);
-
-    // Define NBLMimic-style deep obsidian editor theme
-    m.editor.defineTheme('nbl-dark', {
-      base: 'vs-dark',
-      inherit: true,
-      rules: [
-        { token: 'keyword', foreground: 'ff7b72', fontStyle: 'bold' },
-        { token: 'type', foreground: '79c0ff' },
-        { token: 'identifier', foreground: 'd2a8ff' },
-        { token: 'string', foreground: 'a5d6ff' },
-        { token: 'number', foreground: '79c0ff' },
-        { token: 'comment', foreground: '6e7681', fontStyle: 'italic' },
-        { token: 'variable.interpolated', foreground: 'f0883e', fontStyle: 'bold' },
-      ],
-      colors: {
-        'editor.background': '#060910',
-        'editor.foreground': '#c9d1d9',
-        'editor.lineHighlightBackground': '#0e1526',
-        'editorCursor.foreground': '#38bdf8',
-        'editorWhitespace.foreground': '#21262d',
-        'editorIndentGuide.background': '#131b2e',
-        'editorIndentGuide.activeBackground': '#30363d',
-        'editorLineNumber.foreground': '#484f58',
-        'editorLineNumber.activeForeground': '#c9d1d9',
-      },
-    });
-
-    // Define crisp daylight light theme for Monaco
-    m.editor.defineTheme('nbl-light', {
-      base: 'vs',
-      inherit: true,
-      rules: [
-        { token: 'keyword', foreground: 'cf222e', fontStyle: 'bold' },
-        { token: 'type', foreground: '0550ae' },
-        { token: 'identifier', foreground: '8250df' },
-        { token: 'string', foreground: '0a3069' },
-        { token: 'number', foreground: '0550ae' },
-        { token: 'comment', foreground: '6e7781', fontStyle: 'italic' },
-        { token: 'variable.interpolated', foreground: 'd97706', fontStyle: 'bold' },
-      ],
-      colors: {
-        'editor.background': '#ffffff',
-        'editor.foreground': '#0f172a',
-        'editor.lineHighlightBackground': '#f1f5f9',
-        'editorCursor.foreground': '#0284c7',
-        'editorWhitespace.foreground': '#cbd5e1',
-        'editorIndentGuide.background': '#e2e8f0',
-        'editorIndentGuide.activeBackground': '#94a3b8',
-        'editorLineNumber.foreground': '#64748b',
-        'editorLineNumber.activeForeground': '#0f172a',
-      },
-    });
-
-    const isLight =
-      typeof document !== 'undefined' &&
-      (document.documentElement.getAttribute('data-theme') === 'light' ||
-        !document.documentElement.classList.contains('dark'));
-    m.editor.setTheme(isLight ? 'nbl-light' : 'nbl-dark');
-
-    // Hotkeys: Ctrl+S to save, Ctrl+Enter to run, Ctrl+Shift+P for Command Palette
-    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
-      if (onSave) onSave();
-    });
-
-    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => {
-      if (onRun) onRun();
-    });
-
-    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyMod.Shift | m.KeyCode.KeyP, () => {
-      if (onOpenCommandPalette) onOpenCommandPalette();
-    });
-
-    editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyK, () => {
-      if (onOpenCommandPalette) onOpenCommandPalette();
-    });
-
-    // Escape clears any active debugger/diagnostic decorations
-    editor.addCommand(m.KeyCode.Escape, () => {
-      if (editorRef.current && decorationsRef.current.length > 0) {
-        decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
+      for (const disp of providerDisposablesRef.current) {
+        disp.dispose();
       }
+      providerDisposablesRef.current = [];
+    };
+  }, []);
+
+  const openTabs = useMemo(() => {
+    const map = new Map(files.map((f) => [f.id, f]));
+    return openTabIds.map((id) => map.get(id)).filter((f): f is WorkspaceFile => Boolean(f));
+  }, [files, openTabIds]);
+
+  const monacoLang = activeFile ? getMonacoLanguageId(activeFile.language) : 'plaintext';
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      applyPatchContent(updatedContent: string, startLine?: number): boolean {
+        const editor = editorRef.current;
+        const model = editor?.getModel();
+        if (!editor || !model) return false;
+        const fullRange = model.getFullModelRange();
+        editor.pushUndoStop();
+        editor.executeEdits('ai-patch', [
+          {
+            range: fullRange,
+            text: updatedContent,
+            forceMoveMarkers: true,
+          },
+        ]);
+        editor.pushUndoStop();
+        if (startLine && startLine > 0) {
+          editor.revealLineInCenter(startLine);
+          editor.setPosition({ lineNumber: startLine, column: 1 });
+        }
+        return true;
+      },
+      insertAtCursor(text: string) {
+        const editor = editorRef.current;
+        if (!editor) return;
+        const selection = editor.getSelection();
+        if (!selection) return;
+        editor.executeEdits('workbench-insert', [
+          {
+            range: selection,
+            text,
+            forceMoveMarkers: true,
+          },
+        ]);
+        editor.focus();
+      },
+      focus() {
+        editorRef.current?.focus();
+      },
+    }),
+    []
+  );
+
+  const handleMount: OnMount = (editor, monacoInstance) => {
+    editorRef.current = editor;
+    monacoRef.current = monacoInstance;
+    ensureMonacoThemes(monacoInstance);
+    monacoInstance.editor.setTheme(monacoTheme);
+
+    // Dispose any previously registered providers before re-registering
+    for (const disp of providerDisposablesRef.current) {
+      disp.dispose();
+    }
+    providerDisposablesRef.current = [
+      registerCppIntellisenseProvider(monacoInstance, () => ({
+        files: predictionCtxRef.current.files,
+        activeFile: predictionCtxRef.current.activeFile,
+        diagnostics: predictionCtxRef.current.diagnostics,
+      })),
+      registerHybridPredictionProvider(
+        monacoInstance,
+        () => ({
+          files: predictionCtxRef.current.files,
+          activeFile: predictionCtxRef.current.activeFile,
+          diagnostics: predictionCtxRef.current.diagnostics,
+          model: predictionCtxRef.current.geminiModel,
+          serverHasGeminiKey: predictionCtxRef.current.serverHasGeminiKey,
+          getApiKey: async () =>
+            predictionCtxRef.current.useServerEnvKey ? null : getActiveApiKey('gemini'),
+          requestPrediction: requestInlinePrediction,
+        }),
+        predictionCacheRef.current
+      ),
+    ];
+
+    // Ensure Tab accepts ghost text cleanly (even for indented/multi-line suggestions) while preserving normal Tab indentation
+    editor.addCommand(
+      monacoInstance.KeyCode.Tab,
+      () => {
+        editor.trigger('inline-suggest', 'editor.action.inlineSuggest.commit', undefined);
+      },
+      'inlineSuggestionVisible && !editorTabMovesFocus && !suggestWidgetVisible'
+    );
+
+    editor.addCommand(
+      monacoInstance.KeyCode.Escape,
+      () => {
+        editor.trigger('inline-suggest', 'editor.action.inlineSuggest.hide', undefined);
+      },
+      'inlineSuggestionVisible'
+    );
+
+    editor.onDidChangeCursorSelection((e) => {
+      const sel = e.selection;
+      const hasRange =
+        sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn;
+      onCursorChange(
+        sel.positionLineNumber,
+        hasRange
+          ? {
+              startLine: sel.startLineNumber,
+              startColumn: sel.startColumn,
+              endLine: sel.endLineNumber,
+              endColumn: sel.endColumn,
+            }
+          : undefined
+      );
     });
 
-    // Quote handling: step over closing quote if cursor is directly in front of one, avoiding duplicate quotes
-    editor.onKeyDown((e: any) => {
-      const browserEvent = e.browserEvent;
-      if (browserEvent && (browserEvent.key === '"' || browserEvent.key === "'")) {
-        const quoteChar = browserEvent.key;
-        const model = editor.getModel();
-        const pos = editor.getPosition();
-        if (model && pos) {
-          const lineContent = model.getLineContent(pos.lineNumber);
-          const nextChar = lineContent.charAt(pos.column - 1);
-          if (nextChar === quoteChar) {
-            e.preventDefault();
-            e.stopPropagation();
-            editor.setPosition({ lineNumber: pos.lineNumber, column: pos.column + 1 });
-          }
-        }
+    editor.onMouseDown((e) => {
+      const targetType = e.target.type;
+      if (
+        targetType === monacoInstance.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
+        targetType === monacoInstance.editor.MouseTargetType.GUTTER_LINE_NUMBERS
+      ) {
+        const line = e.target.position?.lineNumber;
+        if (line) onToggleBreakpoint(line);
       }
     });
   };
 
-  // Re-register cross-file symbols whenever workspace files change
+  // Sync theme live
   useEffect(() => {
     if (monacoRef.current) {
-      registerCrossFileIntelliSense(monacoRef.current, () => filesRef.current);
+      ensureMonacoThemes(monacoRef.current);
+      monacoRef.current.editor.setTheme(monacoTheme);
     }
-  }, [files]);
+  }, [monacoTheme]);
 
-  // Sync Monaco Theme with App Theme (Light / Dark)
+  // Sync SARIF / CompilerDiagnostic markers
   useEffect(() => {
-    const handleThemeChange = (e: any) => {
-      if (monacoRef.current) {
-        const themeName = e.detail === 'light' ? 'nbl-light' : 'nbl-dark';
-        monacoRef.current.editor.setTheme(themeName);
-      }
-    };
-    window.addEventListener('cpp_studio_theme_changed', handleThemeChange);
-    return () => window.removeEventListener('cpp_studio_theme_changed', handleThemeChange);
-  }, []);
+    const monacoApi = monacoRef.current;
+    const model = editorRef.current?.getModel();
+    if (!monacoApi || !model) return;
 
-  // Responsive Monaco layout and dynamic font size for mobile/tablet/desktop
-  useEffect(() => {
-    const handleResize = () => {
-      if (editorRef.current) {
-        editorRef.current.layout();
-        const isMobile = window.innerWidth < 768;
-        editorRef.current.updateOptions({
-          fontSize: isMobile ? 15 : 14,
-        });
-      }
-    };
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-    };
-  }, []);
+    const activeName = activeFile?.name;
+    const relevant = diagnostics.filter(
+      (d) => !d.fileName || !activeName || d.fileName === activeName || d.fileName.endsWith(`/${activeName}`)
+    );
 
-  // Sync Diagnostics and Squiggly Lines
-  useEffect(() => {
-    if (!monacoRef.current || !editorRef.current) return;
-
-    const m = monacoRef.current;
-    const model = editorRef.current.getModel();
-    if (!model) return;
-
-    const markers = diagnostics.map((d) => ({
-      startLineNumber: d.line || 1,
-      startColumn: d.column || 1,
-      endLineNumber: d.endLine || d.line || 1,
-      endColumn: d.endColumn || (d.column ? d.column + 5 : 100),
-      message: d.message,
+    const markers: monaco.editor.IMarkerData[] = relevant.map((d) => ({
       severity:
         d.severity === 'error'
-          ? m.MarkerSeverity.Error
+          ? monacoApi.MarkerSeverity.Error
           : d.severity === 'warning'
-          ? m.MarkerSeverity.Warning
-          : m.MarkerSeverity.Info,
+            ? monacoApi.MarkerSeverity.Warning
+            : d.severity === 'info'
+              ? monacoApi.MarkerSeverity.Info
+              : monacoApi.MarkerSeverity.Hint,
+      message: d.ruleId ? `[${d.ruleId}] ${d.message}` : d.message,
+      startLineNumber: Math.max(1, d.line),
+      startColumn: Math.max(1, d.column || 1),
+      endLineNumber: Math.max(1, d.endLine ?? d.line),
+      endColumn: Math.max(2, d.endColumn ?? (d.column || 1) + 4),
+      source: d.source ?? 'compiler',
     }));
 
-    m.editor.setModelMarkers(model, 'compiler', markers);
-  }, [diagnostics]);
+    monacoApi.editor.setModelMarkers(model, 'workbench-compiler', markers);
+  }, [diagnostics, activeFile?.id, activeFile?.name]);
 
-  // Sync Step Debugger Active Line & Bug Highlights
+  // Sync Violet Foreign Syntax decorations
   useEffect(() => {
-    if (!editorRef.current || !monacoRef.current) return;
-
     const editor = editorRef.current;
-    const m = monacoRef.current;
-    const newDecorations = [];
+    const monacoApi = monacoRef.current;
+    if (!editor || !monacoApi) return;
 
-    // Debugger / AST step highlight
-    if (activeLine && activeLine > 0) {
-      newDecorations.push({
-        range: new m.Range(activeLine, 1, activeLine, 1),
-        options: {
-          isWholeLine: true,
-          className: 'bg-cyan-500/25 border-l-4 border-cyan-400',
-          stickiness: m.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-        },
-      });
-      editor.revealLineInCenter(activeLine);
-    }
-
-    // AI Bug Report highlight
-    if (activeBugReport) {
-      newDecorations.push({
-        range: new m.Range(
-          activeBugReport.lineStart,
-          1,
-          activeBugReport.lineEnd || activeBugReport.lineStart,
-          1
-        ),
-        options: {
-          isWholeLine: true,
-          className: 'bg-red-500/15 border-l-4 border-red-500',
-          stickiness: m.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-          hoverMessage: {
-            value: `**AI Doctor**: ${activeBugReport.title}\n\n${activeBugReport.explanation}`,
+    const rulerColor = monacoTheme === 'workbench-dark' ? '#a855f7' : '#9333ea';
+    const nextDecorations: monaco.editor.IModelDeltaDecoration[] = foreignDiagnostics.map(
+      (diag) => {
+        const targetLang = getLanguageDefinition(diag.detectedLanguage);
+        return {
+          range: new monacoApi.Range(
+            Math.max(1, diag.line),
+            Math.max(1, diag.column),
+            Math.max(1, diag.line),
+            Math.max(diag.column + 1, diag.endColumn)
+          ),
+          options: {
+            inlineClassName: 'diag-foreign-wavy',
+            className: 'diag-foreign-line',
+            overviewRuler: {
+              color: rulerColor,
+              position: monacoApi.editor.OverviewRulerLane.Right,
+            },
+            hoverMessage: {
+              value: `**Foreign Syntax (${targetLang.name})**: ${diag.message}\n\nConstruct: \`${diag.matchedConstruct}\``,
+            },
           },
-        },
-      });
-      editor.revealLineInCenter(activeBugReport.lineStart);
-    }
-
-    decorationsRef.current = editor.deltaDecorations(decorationsRef.current, newDecorations);
-  }, [activeLine, activeBugReport, activeFileName]);
-
-  // Clean up decorations immediately when active file changes
-  useEffect(() => {
-    if (editorRef.current && decorationsRef.current.length > 0) {
-      decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
-    }
-  }, [activeFileName]);
-
-  // Drag and drop handlers for code editor
-  const handleDragEnter = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragCounterRef.current += 1;
-    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-      setIsDraggingOver(true);
-    }
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragCounterRef.current -= 1;
-    if (dragCounterRef.current <= 0) {
-      setIsDraggingOver(false);
-      dragCounterRef.current = 0;
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!isDraggingOver) {
-      setIsDraggingOver(true);
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDraggingOver(false);
-    dragCounterRef.current = 0;
-
-    if (onFilesDropped) {
-      const droppedFiles = await parseDropEvent(e.dataTransfer);
-      if (droppedFiles.length > 0) {
-        onFilesDropped(droppedFiles);
+        };
       }
+    );
+
+    foreignDecoIdsRef.current = editor.deltaDecorations(
+      foreignDecoIdsRef.current,
+      nextDecorations
+    );
+  }, [foreignDiagnostics, monacoTheme, activeFile?.id]);
+
+  // Sync Active Debug Line decoration
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monacoApi = monacoRef.current;
+    if (!editor || !monacoApi) return;
+
+    const decos: monaco.editor.IModelDeltaDecoration[] =
+      activeDebugLine && activeDebugLine > 0
+        ? [
+            {
+              range: new monacoApi.Range(activeDebugLine, 1, activeDebugLine, 1),
+              options: {
+                isWholeLine: true,
+                className: 'debug-active-line',
+                linesDecorationsClassName: 'debug-active-gutter',
+              },
+            },
+          ]
+        : [];
+
+    debugDecoIdsRef.current = editor.deltaDecorations(debugDecoIdsRef.current, decos);
+    if (activeDebugLine && activeDebugLine > 0) {
+      editor.revealLineInCenterIfOutsideViewport(activeDebugLine);
     }
-  };
+  }, [activeDebugLine]);
+
+  // Sync Assembly Source Hover Line decoration
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monacoApi = monacoRef.current;
+    if (!editor || !monacoApi) return;
+
+    const decos: monaco.editor.IModelDeltaDecoration[] =
+      highlightedSourceLine && highlightedSourceLine > 0
+        ? [
+            {
+              range: new monacoApi.Range(highlightedSourceLine, 1, highlightedSourceLine, 1),
+              options: {
+                isWholeLine: true,
+                className: 'asm-highlight-line',
+              },
+            },
+          ]
+        : [];
+
+    asmDecoIdsRef.current = editor.deltaDecorations(asmDecoIdsRef.current, decos);
+  }, [highlightedSourceLine]);
+
+  // Sync Breakpoints
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monacoApi = monacoRef.current;
+    if (!editor || !monacoApi) return;
+
+    const decos: monaco.editor.IModelDeltaDecoration[] = breakpoints.map((line) => ({
+      range: new monacoApi.Range(line, 1, line, 1),
+      options: {
+        isWholeLine: false,
+        glyphMarginClassName: 'debug-breakpoint-glyph',
+      },
+    }));
+
+    breakpointDecoIdsRef.current = editor.deltaDecorations(breakpointDecoIdsRef.current, decos);
+  }, [breakpoints, activeFile?.id]);
+
+  // Handle Jump Targets (Problems row / AI [Line X] / ASM click)
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !jumpTarget) return;
+    const line = Math.max(1, jumpTarget.line);
+    const col = Math.max(1, jumpTarget.column ?? 1);
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: col });
+    editor.focus();
+  }, [jumpTarget]);
+
+  const primaryForeign = foreignDiagnostics[0] ?? null;
+  const primaryForeignTarget = primaryForeign
+    ? getLanguageDefinition(primaryForeign.detectedLanguage)
+    : null;
 
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
+    <div
+      data-testid="code-editor-pane"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none bg-[var(--bg-canvas)]"
+    >
+      {/* Tab Bar (44px mobile / 32px desktop) */}
+      <div className="flex h-11 md:h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div
-          onDragEnter={handleDragEnter}
-          onDragLeave={handleDragLeave}
-          onDragOver={handleDragOver}
-          onDrop={handleDrop}
-          className="relative w-full h-full overflow-hidden bg-ide-bg flex flex-col"
+          data-testid="editor-tabs"
+          className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto"
         >
-      {/* Top File Tab & Direct Save / Download Action Bar */}
-      <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 bg-ide-header/80 border-b border-ide-border shrink-0 select-none z-10 min-h-[36px] gap-2 overflow-hidden">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-cyan-200 min-w-0 max-w-[120px] xs:max-w-[160px] sm:max-w-none">
-            <FileCode size={13} className="text-cyan-400 shrink-0" />
-            <span className="font-semibold truncate">{activeFileName}</span>
-          </div>
-          <span className="text-[10px] font-mono text-ide-muted hidden sm:inline">
-            UTF-8
-          </span>
-        </div>
-
-        {/* Clear 1-Click Save / Download Button for Assignments */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {openTabs.map((tab) => {
+            const active = activeFile?.id === tab.id;
+            return (
+              <div
+                key={tab.id}
+                data-testid={`editor-tab-${tab.name}`}
+                className={`group relative flex h-11 md:h-8 max-w-[220px] md:max-w-[180px] shrink-0 items-center gap-1 border-r border-[var(--border-subtle)] pl-2.5 pr-1 md:pr-2 text-xs ${
+                  active
+                    ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                {active && (
+                  <span className="absolute inset-x-0 top-0 h-[2px] bg-[var(--accent)]" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectTab(tab.id)}
+                  className="flex min-h-[44px] md:min-h-0 min-w-0 flex-1 items-center gap-1.5 text-left"
+                >
+                  <span className="truncate font-mono text-xs">{tab.name}</span>
+                  {tab.isDirty && (
+                    <span
+                      title="Unsaved changes"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-warning)]"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.name}`}
+                  data-testid={`close-tab-${tab.name}`}
+                  onClick={() => onCloseTab(tab.id)}
+                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-4 md:w-4 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })}
           <button
             type="button"
-            onClick={onDownloadFile || onSave}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition shadow-sm active:scale-95 cursor-pointer min-h-[32px]"
-            title={`Save ${targetInfo.fileName} to your computer so you can upload it and finish your assignment`}
+            title="New File"
+            aria-label="New tab file"
+            onClick={onCreateNewTab}
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
-            <Download size={13} className="shrink-0" />
-            <span className="hidden xs:inline">Save</span>
-            <span className="font-mono text-[11px]">{targetInfo.extension}</span>
+            <FilePlus className="h-3.5 w-3.5" />
           </button>
+        </div>
 
-          {onSaveAs && (
+        <button
+          type="button"
+          title="Toggle Symbol Quick-Keys Bar"
+          aria-label="Toggle Symbol Quick-Keys"
+          onClick={() => setShowSymbolBar((prev) => !prev)}
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+        >
+          <Keyboard className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Non-Occluding Foreign Syntax Inline Strip */}
+      {primaryForeign && primaryForeignTarget && !diffPreview && (
+        <div
+          data-testid="foreign-syntax-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 rounded border border-[var(--diag-foreign)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--diag-foreign)]">
+              Foreign Syntax
+            </span>
+            <span className="truncate text-[var(--text-primary)]">
+              {primaryForeign.message} (L{primaryForeign.line})
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={onSaveAs}
-              className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-ide-text text-xs transition border border-white/[0.08] min-h-[32px]"
-              title="Save with a different name or format"
+              data-testid="banner-switch-language-btn"
+              onClick={() => onSwitchLanguage(primaryForeign.detectedLanguage)}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--diag-foreign)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90"
             >
-              <span>Save As...</span>
+              <ArrowRightLeft className="h-3 w-3" />
+              <span>Switch to {primaryForeignTarget.name}</span>
             </button>
-          )}
+            <button
+              type="button"
+              data-testid="banner-convert-ai-btn"
+              onClick={() =>
+                onConvertWithAi(primaryForeign.detectedLanguage, primaryForeign.selectedLanguage)
+              }
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+              <span>Convert with AI</span>
+            </button>
+          </div>
+        </div>
+      )}
 
-          {/* Export As Dropdown (PDF, Word docx/doc, Print for School Assignments) */}
-          {(onExportPdf || onExportDocx || onExportDoc || onPrintCode) && (
-            <div className="relative" ref={exportMenuRef}>
-              <button
-                type="button"
-                onClick={() => setShowExportMenu((prev) => !prev)}
-                className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-blue-100 text-xs font-semibold transition border border-blue-500/30 shadow-sm active:scale-95 cursor-pointer min-h-[32px]"
-                title="Export code as PDF or Word document (.docx/.doc) for school assignments"
-              >
-                <FileDown size={13} className="text-blue-400 shrink-0" />
-                <span className="hidden xs:inline">Export</span>
-                <ChevronDown size={11} className={`transition-transform duration-200 ${showExportMenu ? 'rotate-180' : ''}`} />
-              </button>
+      {/* Diff Preview Top Bar */}
+      {diffPreview && (
+        <div
+          data-testid="diff-editor-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+              Diff Preview
+            </span>
+            <span className="truncate font-mono text-[var(--text-primary)]">
+              {diffPreview.patch.fileName}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="diff-banner-accept-btn"
+              onClick={() => onAcceptDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+            >
+              <Check className="h-3 w-3" />
+              <span>Accept</span>
+            </button>
+            <button
+              type="button"
+              data-testid="diff-banner-reject-btn"
+              onClick={() => onRejectDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-3 w-3" />
+              <span>Reject</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCloseDiffPreview}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
-              {showExportMenu && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-16px)] rounded-xl bg-[#0b111e]/95 backdrop-blur-2xl border border-white/10 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 font-sans">
-                  <div className="px-2.5 py-1.5 text-[10px] uppercase font-bold text-ide-muted tracking-wider border-b border-white/5 flex items-center justify-between">
-                    <span>School Assignment Export</span>
-                    <span className="text-[9px] text-cyan-400 font-mono lowercase">{targetInfo.languageName}</span>
+      {/* Main Monaco Editor or DiffEditor (keep Editor mounted when DiffEditor opens so Ctrl+Z undo history stays intact) */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {!activeFile ? (
+          <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--text-muted)]">
+            Select or create a file from the File Rail to start coding.
+          </div>
+        ) : (
+          <>
+            {diffPreview && (
+              <div className="h-full w-full">
+                <DiffEditor
+                  original={diffPreview.originalContent}
+                  modified={diffPreview.modifiedContent}
+                  originalModelPath={`diff-orig://${diffPreview.patch.id}`}
+                  modifiedModelPath={`diff-mod://${diffPreview.patch.id}`}
+                  keepCurrentOriginalModel={true}
+                  keepCurrentModifiedModel={true}
+                  language={monacoLang}
+                  theme={monacoTheme}
+                  beforeMount={ensureMonacoThemes}
+                  options={{
+                    readOnly: true,
+                    renderSideBySide: !isMobileViewport,
+                    fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
+                    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                    minimap: { enabled: false },
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                  }}
+                />
+              </div>
+            )}
+            <div className={diffPreview ? 'hidden' : 'h-full w-full'}>
+              <Editor
+                path={activeFile.path || activeFile.name}
+                value={activeFile.content}
+                language={monacoLang}
+                theme={monacoTheme}
+                beforeMount={ensureMonacoThemes}
+                onMount={handleMount}
+                onChange={(val) => {
+                  if (val !== undefined && val !== activeFile.content) {
+                    onChangeContent(activeFile.id, val);
+                  }
+                }}
+                loading={
+                  <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+                    Initializing editor...
                   </div>
-
-                  {onExportPdf && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportMenu(false);
-                        onExportPdf();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
-                    >
-                      <span className="w-7 h-7 rounded-md bg-red-500/10 text-red-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-red-500/20 group-hover:bg-red-500/20">
-                        PDF
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">Export as PDF (.pdf)</div>
-                        <div className="text-[10px] text-ide-muted truncate">A4 formatted with line numbers</div>
-                      </div>
-                    </button>
-                  )}
-
-                  {onExportDocx && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportMenu(false);
-                        onExportDocx();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
-                    >
-                      <span className="w-7 h-7 rounded-md bg-blue-500/10 text-blue-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-blue-500/20 group-hover:bg-blue-500/20">
-                        DOCX
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">Export as Word (.docx)</div>
-                        <div className="text-[10px] text-ide-muted truncate">Microsoft Word & Google Docs</div>
-                      </div>
-                    </button>
-                  )}
-
-                  {onExportDoc && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportMenu(false);
-                        onExportDoc();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group"
-                    >
-                      <span className="w-7 h-7 rounded-md bg-cyan-500/10 text-cyan-400 font-bold text-[10px] flex items-center justify-center shrink-0 border border-cyan-500/20 group-hover:bg-cyan-500/20">
-                        DOC
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">Export as Word (.doc)</div>
-                        <div className="text-[10px] text-ide-muted truncate">Classic Word format</div>
-                      </div>
-                    </button>
-                  )}
-
-                  {onPrintCode && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportMenu(false);
-                        onPrintCode();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/[0.08] text-xs text-ide-text transition text-left cursor-pointer group border-t border-white/5 mt-0.5"
-                    >
-                      <span className="w-7 h-7 rounded-md bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/20 group-hover:bg-amber-500/20">
-                        <Printer size={13} />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">Print Code / PDF</div>
-                        <div className="text-[10px] text-ide-muted truncate">Browser print preview</div>
-                      </div>
-                    </button>
-                  )}
-                </div>
-              )}
+                }
+                options={{
+                  fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
+                  lineHeight: isMobileViewport ? 22 : Math.round(fontSize * 1.55),
+                  fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                  fontLigatures: true,
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 4,
+                  insertSpaces: true,
+                  glyphMargin: !isMobileViewport,
+                  folding: !isMobileViewport,
+                  lineNumbersMinChars: isMobileViewport ? 3 : 4,
+                  wordWrap: isMobileViewport ? 'on' : 'off',
+                  padding: { top: 8, bottom: 12 },
+                  smoothScrolling: true,
+                  renderWhitespace: 'selection',
+                  inlineSuggest: {
+                    enabled: true,
+                    mode: 'subwordSmart',
+                    showToolbar: 'onHover',
+                  },
+                  quickSuggestions: {
+                    other: true,
+                    comments: false,
+                    strings: true,
+                  },
+                  suggestOnTriggerCharacters: true,
+                  acceptSuggestionOnEnter: 'smart',
+                  tabCompletion: 'on',
+                  suggest: {
+                    snippetsPreventQuickSuggestions: false,
+                    showIcons: true,
+                  },
+                }}
+              />
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
-      {/* Zero-Flash Loading Skeleton */}
-      {!isEditorReady && (
-        <div className="absolute inset-0 bg-[#060910] flex flex-col p-4 animate-pulse z-10">
-          <div className="flex items-center gap-2 mb-4 border-b border-white/[0.06] pb-2">
-            <div className="w-16 h-3 rounded bg-white/[0.08]" />
-            <div className="w-24 h-3 rounded bg-white/[0.05]" />
-          </div>
-          <div className="space-y-2.5 font-mono text-xs text-white/[0.2]">
-            <div className="flex gap-4">
-              <span className="w-6 text-right">1</span>
-              <div className="w-48 h-3 rounded bg-cyan-500/20" />
-            </div>
-            <div className="flex gap-4">
-              <span className="w-6 text-right">2</span>
-              <div className="w-64 h-3 rounded bg-white/[0.08]" />
-            </div>
-            <div className="flex gap-4">
-              <span className="w-6 text-right">3</span>
-              <div className="w-32 h-3 rounded bg-purple-500/20" />
-            </div>
-            <div className="flex gap-4">
-              <span className="w-6 text-right">4</span>
-              <div className="w-80 h-3 rounded bg-white/[0.05]" />
-            </div>
-          </div>
+      {/* Mobile Symbol Quick-Keys Bar */}
+      {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
+        <div
+          data-testid="mobile-symbol-bar"
+          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 md:hidden"
+        >
+          {MOBILE_SYMBOL_KEYS.map((key) => (
+            <button
+              key={key.label}
+              type="button"
+              style={{ touchAction: 'manipulation' }}
+              onClick={() => {
+                const editor = editorRef.current;
+                const selection = editor?.getSelection();
+                if (!editor || !selection) return;
+                editor.executeEdits('mobile-symbol', [
+                  { range: selection, text: key.insert, forceMoveMarkers: true },
+                ]);
+                editor.focus();
+              }}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] active:bg-[var(--bg-hover)]"
+            >
+              {key.label}
+            </button>
+          ))}
         </div>
       )}
-
-      {/* Drag & Drop Glowing Glass Overlay */}
-      {isDraggingOver && (
-        <div className="absolute inset-3 z-50 rounded-2xl border border-dashed border-cyan-500/40 bg-[#060910]/95 backdrop-blur-md flex flex-col items-center justify-center gap-3 text-cyan-200 pointer-events-none shadow-xl animate-in fade-in zoom-in-95 duration-150">
-          <div className="w-14 h-14 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm animate-bounce">
-            <FolderDown size={28} />
-          </div>
-          <div className="text-center px-4">
-            <span className="text-sm font-bold text-white block">Drop Files or Folder to Open</span>
-            <span className="text-xs text-cyan-300/80 font-mono mt-1 block">
-              Supports C/C++, Pseudocode, Python, Java, Rust, Go, TypeScript &amp; more
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Live Variable Change Floating Badge during Step Debugging */}
-      {activeLine && activeVariableChanges && activeVariableChanges.length > 0 && (
-        <div className="absolute top-3 right-5 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#090d16]/90 border border-cyan-400/50 backdrop-blur-xl shadow-2xl animate-in fade-in">
-          <Zap size={13} className="text-cyan-400 animate-pulse" />
-          <span className="text-xs font-mono font-bold text-cyan-200">
-            L{activeLine}:{' '}
-            {activeVariableChanges
-              .map((c) => `${c.name}: ${String(c.oldValue ?? 'init')} → ${String(c.newValue)}`)
-              .join(' | ')}
-          </span>
-          {activeExplanation && (
-            <span className="text-[11px] font-sans text-[#94a3b8] border-l border-white/[0.1] pl-2 ml-1 hidden md:inline">
-              {activeExplanation}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Inline 1-Click "Explain & Fix with AI" on Compiler Diagnostic Error */}
-      {firstError && onExplainWithAI && !activeLine && (
-        <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:right-5 z-20 flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-2 sm:gap-3 px-3.5 py-2 rounded-2xl bg-red-950/90 border border-red-500/50 backdrop-blur-xl shadow-2xl animate-in slide-in-from-bottom-2 max-w-[calc(100vw-24px)] sm:max-w-md">
-          <div className="flex items-center gap-1.5 text-xs text-red-200 font-mono truncate min-w-0 max-w-full sm:max-w-sm">
-            <AlertTriangle size={13} className="text-red-400 flex-shrink-0" />
-            <span className="truncate">
-              {firstError.fileName ? `${firstError.fileName}:` : ''}Line {firstError.line}: {firstError.message}
-            </span>
-          </div>
-          <button
-            onClick={() => onExplainWithAI(firstError.message, firstError.line)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200 hover:opacity-90 shadow-sm active:scale-95 flex-shrink-0 min-h-[36px]"
-          >
-            <Sparkles size={12} className="text-cyan-400 dark:text-cyan-600" />
-            <span>Explain &amp; Fix with AI</span>
-          </button>
-        </div>
-      )}
-
-      {/* Monaco Container Wrapper: Strictly bounded to prevent horizontal flex layout crushing */}
-      <div className="relative flex-1 w-full h-full min-w-0 min-h-0 overflow-hidden">
-        <Editor
-          height="100%"
-          language={monacoLanguage}
-          value={code}
-          onChange={(val) => {
-            if (editorRef.current && decorationsRef.current.length > 0) {
-              decorationsRef.current = editorRef.current.deltaDecorations(decorationsRef.current, []);
-            }
-            onChange(val || '');
-          }}
-          onMount={handleEditorDidMount}
-          options={{
-            readOnly,
-            minimap: { enabled: false },
-            fontSize: typeof window !== 'undefined' && window.innerWidth < 768 ? 15 : 14,
-            fontFamily: "'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace",
-            fontLigatures: true,
-            lineNumbers: 'on',
-            roundedSelection: true,
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            tabSize: 4,
-            insertSpaces: true,
-            wordWrap: 'on',
-            cursorBlinking: 'smooth',
-            cursorSmoothCaretAnimation: 'on',
-            smoothScrolling: true,
-            renderWhitespace: 'selection',
-            bracketPairColorization: { enabled: true },
-            guides: { bracketPairs: true, indentation: true },
-            parameterHints: { enabled: true },
-            acceptSuggestionOnEnter: 'off',
-            tabCompletion: 'on',
-            acceptSuggestionOnCommitCharacter: false,
-            autoClosingQuotes: 'never',
-            autoClosingOvertype: 'always',
-            autoSurround: 'never',
-            quickSuggestions: { other: true, comments: false, strings: false },
-            suggest: {
-              showWords: true,
-              showSnippets: true,
-              showClasses: true,
-              showFunctions: true,
-              showVariables: true,
-            },
-            multiCursorModifier: 'alt',
-            folding: true,
-            formatOnPaste: true,
-            padding: { top: 12, bottom: 12 },
-          }}
-        />
-      </div>
     </div>
-  </ContextMenuTrigger>
-
-  <ContextMenuContent>
-    <ContextMenuItem
-      onClick={() => {
-        if (onExplainWithAI) {
-          const selection = editorRef.current?.getModel()?.getValueInRange(editorRef.current?.getSelection());
-          onExplainWithAI(selection || code);
-        }
-      }}
-      shortcut="Ctrl+Shift+E"
-    >
-      <Sparkles size={13} className="text-cyan-400" />
-      <span>Explain Selection with AI</span>
-    </ContextMenuItem>
-    <ContextMenuItem
-      onClick={() => {
-        if (onExplainWithAI) {
-          onExplainWithAI(`Please scan my code with Grammar Checker 💀: ${code}`);
-        }
-      }}
-    >
-      <span>💀</span>
-      <span>Run Grammar Checker 💀</span>
-    </ContextMenuItem>
-    {onRun && (
-      <ContextMenuItem onClick={onRun} shortcut="Ctrl+↵">
-        <Play size={13} className="text-cyan-400" />
-        <span>Run Program</span>
-      </ContextMenuItem>
-    )}
-    <ContextMenuSeparator />
-    {onOpenCommandPalette && (
-      <ContextMenuItem onClick={onOpenCommandPalette} shortcut="Ctrl+K">
-        <Command size={13} className="text-ide-muted" />
-        <span>Command Palette...</span>
-      </ContextMenuItem>
-    )}
-    {onSave && (
-      <ContextMenuItem onClick={onSave} shortcut="Ctrl+S">
-        <Save size={13} className="text-ide-muted" />
-        <span>Save File</span>
-      </ContextMenuItem>
-    )}
-  </ContextMenuContent>
-</ContextMenu>
-);
-};
+  );
+});

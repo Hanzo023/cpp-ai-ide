@@ -1,0 +1,921 @@
+import crypto from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
+import type {
+  CompilerDiagnostic,
+  DebugFrame,
+  DebugVariable,
+  DebugWsServerMessage,
+  StepSnapshot,
+} from '../../shared/types';
+import type { DebugSessionOptions, GdbSessionHandle } from '../../shared/serverContracts';
+import {
+  compileCpp,
+  detectCppToolchain,
+  withToolchainPath,
+} from './gccRunner';
+import { sanitizeDiagnosticPath } from './sarifParser';
+
+const SESSION_IDLE_TTL_MS = 60_000;
+const MI_COMMAND_TIMEOUT_MS = 15_000;
+const STDIN_PROMPT_WAIT_MS = 250;
+const MAX_STACK_FRAMES = 12;
+const MAX_POINTER_DEREFS = 8;
+
+type MiValue = string | MiObject | MiValue[];
+interface MiObject {
+  [key: string]: MiValue;
+}
+
+interface ParsedMiLine {
+  kind: 'result' | 'exec' | 'notify' | 'stream';
+  token?: number;
+  recordClass: string;
+  payload: MiObject;
+  streamChar?: '~' | '@' | '&';
+  streamText?: string;
+}
+
+class MiStreamParser {
+  private index = 0;
+  constructor(private readonly text: string) {}
+
+  parseKeyValues(): MiObject {
+    const obj: MiObject = {};
+    while (this.index < this.text.length) {
+      this.skipCommaAndWhitespace();
+      if (this.index >= this.text.length) break;
+      const key = this.readKey();
+      if (!key) break;
+      if (this.text[this.index] === '=') {
+        this.index += 1;
+        obj[key] = this.readValue();
+      } else {
+        obj[key] = '';
+      }
+    }
+    return obj;
+  }
+
+  private skipCommaAndWhitespace(): void {
+    while (
+      this.index < this.text.length &&
+      (this.text[this.index] === ',' ||
+        this.text[this.index] === ' ' ||
+        this.text[this.index] === '\t')
+    ) {
+      this.index += 1;
+    }
+  }
+
+  private readKey(): string {
+    const start = this.index;
+    while (this.index < this.text.length && /[a-zA-Z0-9_-]/.test(this.text[this.index])) {
+      this.index += 1;
+    }
+    return this.text.slice(start, this.index);
+  }
+
+  private readValue(): MiValue {
+    const ch = this.text[this.index];
+    if (ch === '"') return this.readCString();
+    if (ch === '{') return this.readTuple();
+    if (ch === '[') return this.readList();
+    const start = this.index;
+    while (
+      this.index < this.text.length &&
+      this.text[this.index] !== ',' &&
+      this.text[this.index] !== '}' &&
+      this.text[this.index] !== ']'
+    ) {
+      this.index += 1;
+    }
+    return this.text.slice(start, this.index);
+  }
+
+  readCString(): string {
+    if (this.text[this.index] !== '"') return '';
+    this.index += 1;
+    let out = '';
+    while (this.index < this.text.length) {
+      const ch = this.text[this.index++];
+      if (ch === '"') break;
+      if (ch === '\\' && this.index < this.text.length) {
+        const esc = this.text[this.index++];
+        switch (esc) {
+          case 'n':
+            out += '\n';
+            break;
+          case 'r':
+            out += '\r';
+            break;
+          case 't':
+            out += '\t';
+            break;
+          case '\\':
+            out += '\\';
+            break;
+          case '"':
+            out += '"';
+            break;
+          default:
+            out += esc;
+            break;
+        }
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  private readTuple(): MiObject {
+    const obj: MiObject = {};
+    this.index += 1; // skip '{'
+    while (this.index < this.text.length) {
+      if (this.text[this.index] === '}') {
+        this.index += 1;
+        break;
+      }
+      if (this.text[this.index] === ',') {
+        this.index += 1;
+        continue;
+      }
+      const key = this.readKey();
+      if (!key) {
+        this.index += 1;
+        continue;
+      }
+      if (this.text[this.index] === '=') {
+        this.index += 1;
+        obj[key] = this.readValue();
+      }
+    }
+    return obj;
+  }
+
+  private readList(): MiValue[] {
+    const items: MiValue[] = [];
+    this.index += 1; // skip '['
+    while (this.index < this.text.length) {
+      if (this.text[this.index] === ']') {
+        this.index += 1;
+        break;
+      }
+      if (this.text[this.index] === ',') {
+        this.index += 1;
+        continue;
+      }
+      // Check for key=value items inside MI list (e.g. stack=[frame={...},frame={...}])
+      const save = this.index;
+      const maybeKey = this.readKey();
+      if (maybeKey && this.text[this.index] === '=') {
+        this.index += 1;
+        const val = this.readValue();
+        items.push({ [maybeKey]: val });
+      } else {
+        this.index = save;
+        items.push(this.readValue());
+      }
+    }
+    return items;
+  }
+}
+
+function parseMiLine(line: string): ParsedMiLine | null {
+  const trimmed = line.replace(/\r$/, '');
+  if (!trimmed) return null;
+
+  if (trimmed[0] === '~' || trimmed[0] === '@' || trimmed[0] === '&') {
+    const parser = new MiStreamParser(trimmed.slice(1));
+    return {
+      kind: 'stream',
+      recordClass: 'stream',
+      payload: {},
+      streamChar: trimmed[0] as '~' | '@' | '&',
+      streamText: parser.readCString(),
+    };
+  }
+
+  const resultMatch = trimmed.match(/^(\d*)\^([a-z-]+)(?:,(.*))?$/);
+  if (resultMatch) {
+    const [, tokStr, cls, rest] = resultMatch;
+    return {
+      kind: 'result',
+      token: tokStr ? Number.parseInt(tokStr, 10) : undefined,
+      recordClass: cls,
+      payload: rest ? new MiStreamParser(rest).parseKeyValues() : {},
+    };
+  }
+
+  const asyncMatch = trimmed.match(/^(\*|=)([a-z-]+)(?:,(.*))?$/);
+  if (asyncMatch) {
+    const [, prefix, cls, rest] = asyncMatch;
+    return {
+      kind: prefix === '*' ? 'exec' : 'notify',
+      recordClass: cls,
+      payload: rest ? new MiStreamParser(rest).parseKeyValues() : {},
+    };
+  }
+
+  return null;
+}
+
+function isMiPrompt(line: string): boolean {
+  return /^\(gdb\)\s*$/.test(line.replace(/\r$/, ''));
+}
+
+function asString(v: MiValue | undefined): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+function asObject(v: MiValue | undefined): MiObject | undefined {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as MiObject) : undefined;
+}
+
+function asArray(v: MiValue | undefined): MiValue[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function isInsideWorkDir(filePath: string | undefined, workDir: string): boolean {
+  if (!filePath) return false;
+  const normFile = filePath.replace(/\\/g, '/').toLowerCase();
+  const normWork = workDir.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normFile.startsWith(normWork + '/') || !normFile.includes('/');
+}
+
+function killProcessTree(child: ChildProcess): void {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
+    const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      shell: false,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer.on('error', () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    });
+  } else {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+interface PendingResultWaiter {
+  token: number;
+  resolve: (record: ParsedMiLine) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface PendingStopWaiter {
+  resolve: (record: ParsedMiLine) => void;
+  reject: (err: Error) => void;
+}
+
+/**
+ * Starts a real `gdb -q -i=mi` step debugging session against `-g -O0` compiled C/C++ code.
+ * Note: `start()` and step methods both emit `{ type: 'snapshot', snapshot }` to `onEvent`
+ * listeners AND return `StepSnapshot | null` directly.
+ */
+export async function startDebugSession(options: DebugSessionOptions): Promise<GdbSessionHandle> {
+  const sessionId = crypto.randomUUID();
+  const isC = path.extname(options.entryFile).toLowerCase() === '.c';
+  const listeners = new Set<(event: DebugWsServerMessage) => void>();
+
+  const emit = (event: DebugWsServerMessage) => {
+    for (const listener of listeners) {
+      listener(event);
+    }
+  };
+
+  let gdbProcess: ChildProcess | null = null;
+  let compileCleanup: (() => Promise<void>) | null = null;
+  let workDir = '';
+  let closed = false;
+  let started = false;
+  let inferiorRunning = false;
+  let stepIndex = 0;
+  let nextToken = 1;
+  let stdoutSoFar = '';
+  let lastUnnewlinedStdout = '';
+  let userBreakpointIds: string[] = [];
+  let pendingBreakpoints: number[] = [...(options.breakpoints ?? [])];
+  const queuedStdinLines: string[] = options.stdin
+    ? options.stdin.split(/(?<=\n)/).filter((s) => s.length > 0)
+    : [];
+
+  const prevVarValues = new Map<string, string>();
+  const pendingResults = new Map<number, PendingResultWaiter>();
+  let stopWaiter: PendingStopWaiter | null = null;
+  let readyWaiter: (() => void) | null = null;
+  let readyReceived = false;
+  let stdinPromptTimer: NodeJS.Timeout | null = null;
+  let idleTtlTimer: NodeJS.Timeout | null = null;
+  let rawBuffer = '';
+
+  const clearTimers = () => {
+    if (stdinPromptTimer) {
+      clearTimeout(stdinPromptTimer);
+      stdinPromptTimer = null;
+    }
+    if (idleTtlTimer) {
+      clearTimeout(idleTtlTimer);
+      idleTtlTimer = null;
+    }
+  };
+
+  const resetIdleTtl = () => {
+    if (closed) return;
+    if (idleTtlTimer) clearTimeout(idleTtlTimer);
+    idleTtlTimer = setTimeout(() => {
+      void stop();
+    }, SESSION_IDLE_TTL_MS);
+  };
+
+  const failPendingWaiters = (reason: string) => {
+    for (const waiter of pendingResults.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error(reason));
+    }
+    pendingResults.clear();
+    if (stopWaiter) {
+      const sw = stopWaiter;
+      stopWaiter = null;
+      sw.reject(new Error(reason));
+    }
+  };
+
+  const pushInferiorStdout = (chunk: string) => {
+    if (!chunk) return;
+    stdoutSoFar += chunk;
+    const lastNl = chunk.lastIndexOf('\n');
+    if (lastNl >= 0) {
+      lastUnnewlinedStdout = chunk.slice(lastNl + 1);
+    } else {
+      lastUnnewlinedStdout += chunk;
+    }
+    emit({ type: 'stdout', data: chunk });
+  };
+
+  const handleParsedLine = (line: string) => {
+    if (!line) return;
+    if (isMiPrompt(line)) {
+      if (!readyReceived) {
+        readyReceived = true;
+        readyWaiter?.();
+        readyWaiter = null;
+      }
+      return;
+    }
+
+    const parsed = parseMiLine(line);
+    if (!parsed) {
+      // Any non-MI line emitted while inferior is running is target stdout.
+      if (inferiorRunning) {
+        pushInferiorStdout(line + '\n');
+      }
+      return;
+    }
+
+    if (parsed.kind === 'stream') {
+      if (parsed.streamChar === '@' && parsed.streamText) {
+        pushInferiorStdout(parsed.streamText);
+      }
+      return;
+    }
+
+    if (parsed.kind === 'result') {
+      if (parsed.recordClass === 'running') {
+        inferiorRunning = true;
+      }
+      if (parsed.token !== undefined) {
+        const waiter = pendingResults.get(parsed.token);
+        if (waiter) {
+          pendingResults.delete(parsed.token);
+          clearTimeout(waiter.timer);
+          waiter.resolve(parsed);
+        }
+      }
+      return;
+    }
+
+    if (parsed.kind === 'exec') {
+      if (parsed.recordClass === 'running') {
+        inferiorRunning = true;
+      } else if (parsed.recordClass === 'stopped') {
+        inferiorRunning = false;
+        if (stdinPromptTimer) {
+          clearTimeout(stdinPromptTimer);
+          stdinPromptTimer = null;
+        }
+        if (stopWaiter) {
+          const sw = stopWaiter;
+          stopWaiter = null;
+          sw.resolve(parsed);
+        }
+      }
+    }
+  };
+
+  const processStdoutBuffer = () => {
+    while (rawBuffer.length > 0) {
+      const nlIdx = rawBuffer.indexOf('\n');
+      if (nlIdx !== -1) {
+        const segment = rawBuffer.slice(0, nlIdx);
+        rawBuffer = rawBuffer.slice(nlIdx + 1);
+
+        // If un-newlined target stdout got glued directly before an MI record on the same line
+        // (e.g. `Enter n: *stopped,reason="..."`), split off the stdout prefix cleanly.
+        const gluedMiIdx = segment.search(
+          /(\*(?:stopped|running)(?:,|$)|=(?:thread-|library-|breakpoint-|cmd-param-)|\d+\^(?:done|running|error|exit|connected)(?:,|$)|\(gdb\)\s*$)/
+        );
+        if (inferiorRunning && gluedMiIdx > 0) {
+          const stdoutPrefix = segment.slice(0, gluedMiIdx);
+          const miRest = segment.slice(gluedMiIdx);
+          if (stdoutPrefix) pushInferiorStdout(stdoutPrefix);
+          handleParsedLine(miRest);
+        } else {
+          handleParsedLine(segment);
+        }
+        continue;
+      }
+
+      // Incomplete line without '\n': check for `(gdb) ` prompt or un-newlined inferior stdout.
+      if (/^\(gdb\)\s*$/.test(rawBuffer)) {
+        const promptLine = rawBuffer;
+        rawBuffer = '';
+        handleParsedLine(promptLine);
+        continue;
+      }
+
+      if (
+        inferiorRunning &&
+        !/^(?:\d*\^|\*|=|[~@&]"|\(gdb\))/.test(rawBuffer)
+      ) {
+        const embeddedMi = rawBuffer.search(
+          /(\*(?:stopped|running)|=(?:thread-|library-|breakpoint-)|\d+\^(?:done|running|error|exit)|\(gdb\))/
+        );
+        if (embeddedMi > 0) {
+          const stdoutPrefix = rawBuffer.slice(0, embeddedMi);
+          rawBuffer = rawBuffer.slice(embeddedMi);
+          pushInferiorStdout(stdoutPrefix);
+          continue;
+        }
+        if (embeddedMi === -1) {
+          // Stream un-newlined prompt immediately (e.g., `cout << "Enter n: ";`)
+          const chunk = rawBuffer;
+          rawBuffer = '';
+          pushInferiorStdout(chunk);
+        }
+      }
+      break;
+    }
+  };
+
+  const sendMiCommand = (cmd: string, timeoutMs = MI_COMMAND_TIMEOUT_MS): Promise<ParsedMiLine> => {
+    if (closed || !gdbProcess || !gdbProcess.stdin || gdbProcess.stdin.destroyed) {
+      return Promise.reject(new Error('GDB session is closed.'));
+    }
+    const token = nextToken++;
+    return new Promise<ParsedMiLine>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingResults.delete(token);
+        reject(new Error(`GDB MI command timed out: ${cmd}`));
+      }, timeoutMs);
+
+      pendingResults.set(token, { token, resolve, reject, timer });
+      gdbProcess!.stdin!.write(`${token}${cmd}\n`);
+    });
+  };
+
+  const armStdinWatcher = () => {
+    if (stdinPromptTimer) clearTimeout(stdinPromptTimer);
+    stdinPromptTimer = setTimeout(() => {
+      if (closed || !inferiorRunning) return;
+      if (queuedStdinLines.length > 0 && gdbProcess?.stdin && !gdbProcess.stdin.destroyed) {
+        const nextChunk = queuedStdinLines.shift()!;
+        const toSend = nextChunk.endsWith('\n') ? nextChunk : `${nextChunk}\n`;
+        gdbProcess.stdin.write(toSend);
+        armStdinWatcher();
+      } else {
+        emit({
+          type: 'waiting_stdin',
+          prompt: lastUnnewlinedStdout || undefined,
+        });
+      }
+    }, STDIN_PROMPT_WAIT_MS);
+  };
+
+  const runExecAndAwaitStop = async (miExecCmd: string): Promise<ParsedMiLine> => {
+    const stopPromise = new Promise<ParsedMiLine>((resolve, reject) => {
+      stopWaiter = { resolve, reject };
+    });
+
+    const res = await sendMiCommand(miExecCmd);
+    if (res.recordClass === 'error') {
+      stopWaiter = null;
+      throw new Error(asString(res.payload.msg) ?? `GDB execution failed: ${miExecCmd}`);
+    }
+
+    inferiorRunning = true;
+    armStdinWatcher();
+    return stopPromise;
+  };
+
+  const parseVariables = async (
+    items: MiValue[],
+    frameLevel: number,
+    functionName: string
+  ): Promise<{ vars: DebugVariable[]; changedNames: string[] }> => {
+    const vars: DebugVariable[] = [];
+    const changedNames: string[] = [];
+    let pointerDerefCount = 0;
+
+    for (const item of items) {
+      const obj = asObject(item);
+      if (!obj) continue;
+      const name = asString(obj.name);
+      if (!name) continue;
+      const type = asString(obj.type) ?? '';
+      const value = asString(obj.value) ?? '';
+
+      const key = `${functionName}:${frameLevel}:${name}`;
+      const prev = prevVarValues.get(key);
+      const changed = prev !== undefined && prev !== value;
+      if (changed) changedNames.push(name);
+      prevVarValues.set(key, value);
+
+      const isPointer = /\*/.test(type);
+      let pointsTo: string | null | undefined;
+
+      if (
+        isPointer &&
+        frameLevel === 0 &&
+        pointerDerefCount < MAX_POINTER_DEREFS &&
+        /^0x[0-9a-fA-F]+/.test(value) &&
+        !/^0x0+\b/.test(value) &&
+        !/<__xd_z>/.test(value)
+      ) {
+        pointerDerefCount += 1;
+        try {
+          const exprRes = await sendMiCommand(
+            `-data-evaluate-expression --thread 1 --frame 0 "*${name}"`,
+            3000
+          );
+          if (exprRes.recordClass === 'done') {
+            pointsTo = asString(exprRes.payload.value) ?? null;
+          } else {
+            pointsTo = null;
+          }
+        } catch {
+          pointsTo = null;
+        }
+      }
+
+      vars.push({
+        name,
+        type,
+        value,
+        isPointer: isPointer || undefined,
+        pointsTo,
+        changed: changed || undefined,
+        previousValue: changed ? prev : undefined,
+      });
+    }
+
+    return { vars, changedNames };
+  };
+
+  const buildSnapshot = async (stopRecord: ParsedMiLine): Promise<StepSnapshot | null> => {
+    const reason = asString(stopRecord.payload.reason);
+    if (reason === 'exited-normally' || reason === 'exited' || reason === 'exited-signalled') {
+      const codeStr = asString(stopRecord.payload['exit-code']);
+      const exitCode = codeStr ? Number.parseInt(codeStr, 8) || Number.parseInt(codeStr, 10) || 0 : 0;
+      emit({
+        type: 'exited',
+        exitCode,
+        message: reason,
+      });
+      return null;
+    }
+
+    const framesRes = await sendMiCommand(`-stack-list-frames 0 ${MAX_STACK_FRAMES - 1}`);
+    const rawStack = asArray(framesRes.payload.stack);
+
+    const callStack: DebugFrame[] = [];
+    const allChanged: string[] = [];
+
+    for (const rawEntry of rawStack) {
+      const wrapper = asObject(rawEntry);
+      const frameObj = asObject(wrapper?.frame) ?? wrapper;
+      if (!frameObj) continue;
+
+      const level = Number.parseInt(asString(frameObj.level) ?? '0', 10) || 0;
+      const functionName = asString(frameObj.func) ?? '??';
+      const fullname = asString(frameObj.fullname) ?? asString(frameObj.file);
+      const fileName = sanitizeDiagnosticPath(fullname, workDir);
+      const line = Math.max(1, Number.parseInt(asString(frameObj.line) ?? '1', 10) || 1);
+
+      let frameArgs: DebugVariable[] = [];
+      let frameLocals: DebugVariable[] = [];
+
+      if (callStack.length < 8) {
+        try {
+          const argsRes = await sendMiCommand(
+            `-stack-list-arguments --thread 1 --frame ${level} --simple-values ${level} ${level}`,
+            4000
+          );
+          const stackArgs = asArray(argsRes.payload['stack-args']);
+          const firstArgFrame = asObject(stackArgs[0]);
+          const argFrameObj = asObject(firstArgFrame?.frame) ?? firstArgFrame;
+          const argList = asArray(argFrameObj?.args);
+          const parsedArgs = await parseVariables(argList, level, functionName);
+          frameArgs = parsedArgs.vars;
+          allChanged.push(...parsedArgs.changedNames);
+        } catch {
+          // ignore unavailable frame args
+        }
+
+        try {
+          const localsRes = await sendMiCommand(
+            `-stack-list-locals --thread 1 --frame ${level} --simple-values`,
+            4000
+          );
+          const parsedLocals = await parseVariables(
+            asArray(localsRes.payload.locals),
+            level,
+            functionName
+          );
+          frameLocals = parsedLocals.vars;
+          allChanged.push(...parsedLocals.changedNames);
+        } catch {
+          // ignore unavailable locals
+        }
+      }
+
+      callStack.push({
+        level,
+        functionName,
+        fileName,
+        line,
+        arguments: frameArgs,
+        locals: frameLocals,
+      });
+    }
+
+    const topFrame = callStack[0];
+    const stopFrame = asObject(stopRecord.payload.frame);
+    const snapshot: StepSnapshot = {
+      stepIndex: stepIndex++,
+      fileName:
+        topFrame?.fileName ??
+        sanitizeDiagnosticPath(
+          asString(stopFrame?.fullname) ?? asString(stopFrame?.file),
+          workDir
+        ),
+      line: topFrame?.line ?? (Number.parseInt(asString(stopFrame?.line) ?? '1', 10) || 1),
+      reason,
+      callStack,
+      heap: [],
+      stdoutSoFar,
+      changedVariables: Array.from(new Set(allChanged)),
+    };
+
+    emit({ type: 'snapshot', snapshot });
+    return snapshot;
+  };
+
+  const applyBreakpoints = async (lines: number[]): Promise<void> => {
+    if (userBreakpointIds.length > 0) {
+      await sendMiCommand(`-break-delete ${userBreakpointIds.join(' ')}`).catch(() => {});
+      userBreakpointIds = [];
+    }
+
+    const cleanLines = Array.from(
+      new Set(lines.filter((n) => Number.isInteger(n) && n > 0))
+    );
+    const entryBase = path.posix.basename(options.entryFile.replace(/\\/g, '/'));
+
+    for (const line of cleanLines) {
+      try {
+        const res = await sendMiCommand(`-break-insert -f ${entryBase}:${line}`);
+        const bkpt = asObject(res.payload.bkpt);
+        const id = asString(bkpt?.number);
+        if (id) userBreakpointIds.push(id);
+      } catch {
+        // Ignore invalid/non-executable line breakpoints
+      }
+    }
+  };
+
+  const stop = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    clearTimers();
+    failPendingWaiters('Debug session stopped.');
+
+    if (gdbProcess) {
+      const proc = gdbProcess;
+      gdbProcess = null;
+      try {
+        if (proc.stdin && !proc.stdin.destroyed) {
+          proc.stdin.write(`${nextToken++}-gdb-exit\n`);
+        }
+      } catch {
+        // ignore
+      }
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const killTimer = setTimeout(() => {
+          killProcessTree(proc);
+          finish();
+        }, 400);
+        proc.once('close', () => {
+          clearTimeout(killTimer);
+          finish();
+        });
+        if (proc.exitCode !== null) {
+          clearTimeout(killTimer);
+          finish();
+        }
+      });
+    }
+
+    if (compileCleanup) {
+      const cleanup = compileCleanup;
+      compileCleanup = null;
+      await cleanup();
+    }
+  };
+
+  const start = async (): Promise<StepSnapshot | null> => {
+    if (closed) return null;
+    if (started) {
+      throw new Error('Debug session already started.');
+    }
+    started = true;
+    resetIdleTtl();
+
+    const toolchain = await detectCppToolchain();
+    if (!toolchain.gdbAvailable) {
+      const msg = 'GDB debugger is not available on this host.';
+      emit({ type: 'error', message: msg });
+      return null;
+    }
+
+    const compileResult = await compileCpp({
+      files: options.files,
+      entryFile: options.entryFile,
+      standard: options.standard,
+      buildMode: options.buildMode,
+      isC,
+      debugSymbols: true,
+      unbufferedStdout: true,
+    });
+    compileCleanup = compileResult.cleanup;
+    workDir = compileResult.workDir;
+
+    if (!compileResult.success || !compileResult.binaryPath) {
+      const diagnostics: CompilerDiagnostic[] = compileResult.diagnostics;
+      emit({
+        type: 'error',
+        message: compileResult.rawStderr || 'Compilation failed for debug session.',
+        diagnostics,
+      });
+      await stop();
+      return null;
+    }
+
+    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const proc = spawn('gdb', ['-q', '-i=mi', compileResult.binaryPath], {
+      cwd: workDir,
+      env,
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    });
+    gdbProcess = proc;
+
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      rawBuffer += chunk.toString('utf8');
+      processStdoutBuffer();
+    });
+
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      if (text.trim()) {
+        emit({ type: 'stderr', data: text });
+      }
+    });
+
+    proc.stdin?.on('error', () => {});
+
+    proc.on('close', (code) => {
+      clearTimers();
+      failPendingWaiters('GDB process exited.');
+      if (!closed) {
+        closed = true;
+        emit({ type: 'exited', exitCode: code ?? 0 });
+        if (compileCleanup) {
+          const c = compileCleanup;
+          compileCleanup = null;
+          void c();
+        }
+      }
+    });
+
+    // Wait for initial `(gdb)` prompt.
+    if (!readyReceived) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('GDB MI failed to initialize.')), 8000);
+        readyWaiter = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+
+    await sendMiCommand('-gdb-set mi-async on').catch(() => {});
+    await sendMiCommand('-gdb-set pagination off').catch(() => {});
+    await sendMiCommand('-gdb-set print pretty off').catch(() => {});
+    await sendMiCommand('-break-insert main');
+
+    if (pendingBreakpoints.length > 0) {
+      await applyBreakpoints(pendingBreakpoints);
+    }
+
+    emit({ type: 'started', sessionId });
+    const stopRecord = await runExecAndAwaitStop('-exec-run');
+    return buildSnapshot(stopRecord);
+  };
+
+  const stepCommand = async (miCmd: string, skipSystemHeaders = false): Promise<StepSnapshot | null> => {
+    if (closed || !gdbProcess) return null;
+    resetIdleTtl();
+    let stopRecord = await runExecAndAwaitStop(miCmd);
+
+    if (skipSystemHeaders) {
+      for (let hops = 0; hops < 2; hops++) {
+        const reason = asString(stopRecord.payload.reason);
+        if (reason !== 'end-stepping-range') break;
+        const stopFrame = asObject(stopRecord.payload.frame);
+        const fullname = asString(stopFrame?.fullname) ?? asString(stopFrame?.file);
+        if (!fullname || isInsideWorkDir(fullname, workDir)) break;
+        stopRecord = await runExecAndAwaitStop('-exec-finish');
+      }
+    }
+
+    return buildSnapshot(stopRecord);
+  };
+
+  return {
+    sessionId,
+    start,
+    stepOver: () => stepCommand('-exec-next'),
+    stepInto: () => stepCommand('-exec-step', true),
+    stepOut: () => stepCommand('-exec-finish'),
+    continueExec: () => stepCommand('-exec-continue'),
+    setBreakpoints: async (lines: number[]) => {
+      pendingBreakpoints = [...lines];
+      if (!closed && gdbProcess && !inferiorRunning) {
+        resetIdleTtl();
+        await applyBreakpoints(lines);
+      }
+    },
+    sendStdin: (data: string) => {
+      if (closed) return;
+      resetIdleTtl();
+      if (inferiorRunning && gdbProcess?.stdin && !gdbProcess.stdin.destroyed) {
+        gdbProcess.stdin.write(data);
+        armStdinWatcher();
+      } else {
+        queuedStdinLines.push(data);
+      }
+    },
+    stop,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

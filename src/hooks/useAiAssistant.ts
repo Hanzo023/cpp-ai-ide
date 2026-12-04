@@ -1,0 +1,797 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
+import type {
+  AIContextEnvelope,
+  CapabilitiesResponse,
+  ChatMessage,
+  ChatThread,
+  CompilerDiagnostic,
+  EditorSelectionRange,
+  ForeignSyntaxDiagnostic,
+  ProposedPatch,
+  SupportedLanguageId,
+  WatchdogAlert,
+  WorkspaceFile,
+} from '@shared/types';
+import * as apiClient from '@/services/apiClient';
+import { ApiHttpError } from '@/services/apiClient';
+import * as cryptoVault from '@/storage/cryptoVault';
+import * as idbStore from '@/storage/idbStore';
+import type {
+  AISettings,
+  SendMessageOptions,
+  UseAiAssistantResult,
+} from '@/types/workbench';
+
+const AI_SETTINGS_KEY = 'cpp_studio_ai_settings';
+
+const DEFAULT_AI_SETTINGS: AISettings = {
+  provider: 'gemini',
+  model: 'gemini-4-hydrogen',
+  thinkingLevel: 'medium',
+  keySource: 'env',
+  modelCustomized: false,
+  watchdogEnabled: true,
+};
+
+function readAiSettings(): AISettings {
+  try {
+    const raw = localStorage.getItem(AI_SETTINGS_KEY);
+    if (!raw) return DEFAULT_AI_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AISettings>;
+    return {
+      ...DEFAULT_AI_SETTINGS,
+      ...parsed,
+    };
+  } catch {
+    return DEFAULT_AI_SETTINGS;
+  }
+}
+
+function createUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function buildNumberedCodeWindow(code: string, cursorLine: number): {
+  totalLines: number;
+  numberedCodeWindow: string;
+} {
+  const lines = code.split(/\r?\n/);
+  const totalLines = lines.length;
+
+  if (totalLines <= 400) {
+    return {
+      totalLines,
+      numberedCodeWindow: lines.map((line, i) => `${i + 1} | ${line}`).join('\n'),
+    };
+  }
+
+  // Keep header lines 1..25 plus a generous window around the active cursor line
+  const headerEnd = 25;
+  const windowStart = Math.max(headerEnd + 1, cursorLine - 160);
+  const windowEnd = Math.min(totalLines, cursorLine + 160);
+
+  const chunks: string[] = [];
+  for (let i = 0; i < headerEnd; i += 1) {
+    chunks.push(`${i + 1} | ${lines[i]}`);
+  }
+  if (windowStart > headerEnd + 1) {
+    chunks.push(`... (${windowStart - headerEnd - 1} lines omitted) ...`);
+  }
+  for (let i = windowStart - 1; i < windowEnd; i += 1) {
+    chunks.push(`${i + 1} | ${lines[i]}`);
+  }
+  if (windowEnd < totalLines) {
+    chunks.push(`... (${totalLines - windowEnd} trailing lines omitted) ...`);
+  }
+
+  return {
+    totalLines,
+    numberedCodeWindow: chunks.join('\n'),
+  };
+}
+
+export interface UseAiAssistantOptions {
+  activeFile: WorkspaceFile | null;
+  files: WorkspaceFile[];
+  diagnostics: CompilerDiagnostic[];
+  foreignDiagnostics: ForeignSyntaxDiagnostic[];
+  cursorLine: number;
+  selection?: EditorSelectionRange;
+  terminalOutput?: string;
+  capabilities?: CapabilitiesResponse | null;
+  updateFileContent: (id: string, content: string) => void;
+  applyEditorPatch?: (
+    fileName: string,
+    updatedContent: string,
+    startLine?: number,
+    endLine?: number
+  ) => boolean;
+}
+
+export function useAiAssistant({
+  activeFile,
+  files,
+  diagnostics,
+  foreignDiagnostics,
+  cursorLine,
+  selection,
+  terminalOutput,
+  capabilities = null,
+  updateFileContent,
+  applyEditorPatch,
+}: UseAiAssistantOptions): UseAiAssistantResult {
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  const [watchdogAlert, setWatchdogAlert] = useState<WatchdogAlert | null>(null);
+  const [watchdogStatus, setWatchdogStatus] = useState<
+    'idle' | 'checking' | 'clean' | 'alert'
+  >('idle');
+  const [rateLimitRetrySeconds, setRateLimitRetrySeconds] = useState<number | null>(null);
+  const [settings, setSettings] = useState<AISettings>(readAiSettings);
+
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const watchdogAbortRef = useRef<AbortController | null>(null);
+  const threadsRef = useRef<ChatThread[]>(threads);
+  threadsRef.current = threads;
+
+  // Load persisted threads from IndexedDB on mount
+  useEffect(() => {
+    let mounted = true;
+    void idbStore.getAllThreads().then((loaded) => {
+      if (!mounted) return;
+      setThreads(loaded);
+      if (loaded.length > 0) {
+        setActiveThreadId((prev) => prev ?? loaded[0].id);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Sync backend URL override if set in settings
+  useEffect(() => {
+    if (settings.backendUrl !== undefined) {
+      apiClient.setConfiguredBackendUrl(settings.backendUrl);
+    }
+  }, [settings.backendUrl]);
+
+  // Sync default Gemini model from server .env unless the user picked a custom model
+  useEffect(() => {
+    const envModel = capabilities?.aiDefaults?.geminiModel?.trim();
+    if (!envModel) return;
+    if (settings.provider !== 'gemini' || settings.keySource === 'vault' || settings.modelCustomized) {
+      return;
+    }
+    if (settings.model !== envModel) {
+      setSettings((prev) => {
+        if (prev.provider !== 'gemini' || prev.keySource === 'vault' || prev.modelCustomized) {
+          return prev;
+        }
+        const next = { ...prev, model: envModel };
+        try {
+          localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore
+        }
+        return next;
+      });
+    }
+  }, [
+    capabilities?.aiDefaults?.geminiModel,
+    settings.keySource,
+    settings.model,
+    settings.modelCustomized,
+    settings.provider,
+  ]);
+
+  // 429 countdown ticker
+  useEffect(() => {
+    if (rateLimitRetrySeconds === null || rateLimitRetrySeconds <= 0) return;
+    const timer = setInterval(() => {
+      setRateLimitRetrySeconds((prev) => {
+        if (prev === null || prev <= 1) return null;
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [rateLimitRetrySeconds]);
+
+  const updateSettings = useCallback((partial: Partial<AISettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...partial };
+      try {
+        localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      if (partial.backendUrl !== undefined) {
+        apiClient.setConfiguredBackendUrl(partial.backendUrl);
+      }
+      return next;
+    });
+  }, []);
+
+  const createThread = useCallback(async (): Promise<ChatThread> => {
+    const now = Date.now();
+    const thread: ChatThread = {
+      id: createUuid(),
+      title: activeFile ? `${activeFile.name} Session` : 'New Chat',
+      createdAt: now,
+      updatedAt: now,
+      activeFileName: activeFile?.name,
+      messages: [],
+    };
+    await idbStore.saveThread(thread);
+    const nextThreads = [thread, ...threadsRef.current];
+    threadsRef.current = nextThreads;
+    setThreads(nextThreads);
+    setActiveThreadId(thread.id);
+    return thread;
+  }, [activeFile]);
+
+  const selectThread = useCallback((id: string) => {
+    setActiveThreadId(id);
+  }, []);
+
+  const renameThread = useCallback(async (id: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const target = threadsRef.current.find((t) => t.id === id);
+    if (!target) return;
+    const updated: ChatThread = { ...target, title: trimmed, updatedAt: Date.now() };
+    await idbStore.saveThread(updated);
+    const nextThreads = threadsRef.current.map((t) => (t.id === id ? updated : t));
+    threadsRef.current = nextThreads;
+    setThreads(nextThreads);
+  }, []);
+
+  const deleteThread = useCallback(
+    async (id: string) => {
+      await idbStore.deleteThread(id);
+      const remaining = threadsRef.current.filter((t) => t.id !== id);
+      threadsRef.current = remaining;
+      setThreads(remaining);
+      if (activeThreadId === id) {
+        setActiveThreadId(remaining[0]?.id ?? null);
+      }
+    },
+    [activeThreadId]
+  );
+
+  const stopStream = useCallback(() => {
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+      streamAbortRef.current = null;
+    }
+    setIsStreaming(false);
+  }, []);
+
+  const mutateThreadMessage = useCallback(
+    (
+      threadId: string,
+      messageId: string,
+      updater: (msg: ChatMessage) => ChatMessage,
+      persist = false
+    ) => {
+      let modifiedThread: ChatThread | null = null;
+      const nextThreads = threadsRef.current.map((t) => {
+        if (t.id !== threadId) return t;
+        modifiedThread = {
+          ...t,
+          updatedAt: Date.now(),
+          messages: t.messages.map((m) => (m.id === messageId ? updater(m) : m)),
+        };
+        return modifiedThread;
+      });
+      threadsRef.current = nextThreads;
+      setThreads(nextThreads);
+      if (persist && modifiedThread) {
+        void idbStore.saveThread(modifiedThread);
+      }
+    },
+    []
+  );
+
+  const sendMessage = useCallback(
+    async (text: string, options: SendMessageOptions = {}) => {
+      const trimmed = text.trim();
+      if (!trimmed && (!options.attachments || options.attachments.length === 0)) return;
+
+      stopStream();
+
+      let targetThread =
+        threadsRef.current.find((t) => t.id === activeThreadId) ?? null;
+      if (!targetThread) {
+        targetThread = await createThread();
+      }
+      const threadId = targetThread.id;
+
+      const includeFile = options.includeFile !== false;
+      const includeDiagnostics = options.includeDiagnostics !== false;
+      const code = includeFile && activeFile ? activeFile.content : '';
+      const baseHash = activeFile ? await computeSha256(activeFile.content) : '';
+      const { totalLines, numberedCodeWindow } = buildNumberedCodeWindow(code, cursorLine);
+
+      const contextLabels: string[] = [];
+      if (includeFile && activeFile) contextLabels.push(`@${activeFile.name}`);
+      if (options.selection) {
+        contextLabels.push(
+          `L${options.selection.startLine}-${options.selection.endLine}`
+        );
+      }
+      if (includeDiagnostics && diagnostics.length > 0) {
+        contextLabels.push(`${diagnostics.length} diagnostics`);
+      }
+
+      const context: AIContextEnvelope = {
+        fileName: activeFile?.name ?? 'untitled.cpp',
+        baseHash,
+        totalLines,
+        cursorLine,
+        selectionRange: options.selection,
+        activeLanguage: activeFile?.language ?? 'cpp',
+        diagnostics: includeDiagnostics ? diagnostics : [],
+        foreignDiagnostics: includeDiagnostics ? foreignDiagnostics : [],
+        numberedCodeWindow,
+        attachedFiles: options.extraFiles,
+        terminalOutput: options.terminalOutput ?? terminalOutput,
+      };
+
+      const userMsg: ChatMessage = {
+        id: createUuid(),
+        role: 'user',
+        content: trimmed,
+        attachments: options.attachments,
+        contextLabels,
+        timestamp: Date.now(),
+      };
+
+      const assistantMsgId = createUuid();
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        content: '',
+        thought: '',
+        patches: [],
+        timestamp: Date.now(),
+        isStreaming: true,
+      };
+
+      const isFirstMessage = targetThread.messages.length === 0;
+      const updatedTitle = isFirstMessage
+        ? trimmed.slice(0, 48) || targetThread.title
+        : targetThread.title;
+
+      const nextMessages = [...targetThread.messages, userMsg, assistantPlaceholder];
+      const seededThread: ChatThread = {
+        ...targetThread,
+        title: updatedTitle,
+        updatedAt: Date.now(),
+        activeFileName: activeFile?.name ?? targetThread.activeFileName,
+        messages: nextMessages,
+      };
+
+      const nextThreads = threadsRef.current.map((t) =>
+        t.id === threadId ? seededThread : t
+      );
+      threadsRef.current = nextThreads;
+      setThreads(nextThreads);
+      await idbStore.saveThread(seededThread);
+
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+      setIsStreaming(true);
+      setRateLimitRetrySeconds(null);
+
+      try {
+        const serverHasEnvKey = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
+        const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
+        const apiKey = useServerEnvKey
+          ? null
+          : await cryptoVault.getActiveApiKey(settings.provider);
+        const historyTurns = [...targetThread.messages, userMsg].map((m) => ({
+          role: m.role,
+          content: m.content,
+          attachments: m.attachments,
+        }));
+
+        for await (const event of apiClient.streamAiResponse(
+          {
+            provider: settings.provider,
+            model: settings.model,
+            thinkingLevel: settings.thinkingLevel,
+            messages: historyTurns,
+            context,
+            customEndpoint: settings.customEndpoint,
+          },
+          apiKey,
+          controller.signal
+        )) {
+          if (controller.signal.aborted) break;
+
+          switch (event.type) {
+            case 'thought':
+              mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
+                ...msg,
+                thought: (msg.thought ?? '') + event.delta,
+              }));
+              break;
+            case 'text':
+              mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
+                ...msg,
+                content: msg.content + event.delta,
+              }));
+              break;
+            case 'patch': {
+              const incomingPatch: ProposedPatch = {
+                ...event.patch,
+                baseHash: event.patch.baseHash || baseHash,
+                fileName: event.patch.fileName || context.fileName,
+                status: event.patch.status || 'pending',
+              };
+              mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
+                ...msg,
+                patches: [...(msg.patches ?? []), incomingPatch],
+              }));
+              break;
+            }
+            case 'error':
+              if (event.code === 'RATE_LIMIT') {
+                setRateLimitRetrySeconds(event.retryAfterSeconds ?? 15);
+              }
+              mutateThreadMessage(
+                threadId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  isStreaming: false,
+                  error: event.message,
+                }),
+                true
+              );
+              break;
+            case 'done':
+              mutateThreadMessage(
+                threadId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  isStreaming: false,
+                  usage: event.usage,
+                }),
+                true
+              );
+              break;
+          }
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          if (err instanceof ApiHttpError && err.status === 429) {
+            setRateLimitRetrySeconds(err.retryAfterSeconds ?? 15);
+          }
+          const errMessage = err instanceof Error ? err.message : String(err);
+          mutateThreadMessage(
+            threadId,
+            assistantMsgId,
+            (msg) => ({
+              ...msg,
+              isStreaming: false,
+              error: errMessage,
+            }),
+            true
+          );
+        } else {
+          mutateThreadMessage(
+            threadId,
+            assistantMsgId,
+            (msg) => ({ ...msg, isStreaming: false }),
+            true
+          );
+        }
+      } finally {
+        if (streamAbortRef.current === controller) {
+          streamAbortRef.current = null;
+        }
+        setIsStreaming(false);
+        // Ensure final message state is persisted cleanly
+        const finalThread = threadsRef.current.find((t) => t.id === threadId);
+        if (finalThread) {
+          const cleaned: ChatThread = {
+            ...finalThread,
+            messages: finalThread.messages.map((m) =>
+              m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
+            ),
+          };
+          void idbStore.saveThread(cleaned);
+        }
+      }
+    },
+    [
+      activeFile,
+      activeThreadId,
+      createThread,
+      cursorLine,
+      diagnostics,
+      foreignDiagnostics,
+      mutateThreadMessage,
+      settings.customEndpoint,
+      settings.model,
+      settings.provider,
+      settings.thinkingLevel,
+      stopStream,
+      terminalOutput,
+    ]
+  );
+
+  const triggerConvertWithAi = useCallback(
+    async (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => {
+      await sendMessage(
+        `Convert the code in ${activeFile?.name ?? 'this file'} from ${fromLang} to idiomatic ${toLang}. Return a SEARCH/REPLACE patch block targeting the full file.`,
+        {
+          includeFile: true,
+          includeDiagnostics: true,
+        }
+      );
+    },
+    [activeFile?.name, sendMessage]
+  );
+
+  const triggerFixWithAi = useCallback(
+    async (diagnostic: CompilerDiagnostic) => {
+      const ruleText = diagnostic.ruleId ? ` [${diagnostic.ruleId}]` : '';
+      await sendMessage(
+        `Fix this ${diagnostic.severity}${ruleText} at line ${diagnostic.line}, column ${diagnostic.column}: ${diagnostic.message}. Propose a minimal SEARCH/REPLACE patch.`,
+        {
+          includeFile: true,
+          includeDiagnostics: true,
+        }
+      );
+    },
+    [sendMessage]
+  );
+
+  const triggerExplainError = useCallback(
+    async (stderrText: string) => {
+      await sendMessage(
+        `Explain why this runtime/compiler error occurred and suggest a fix if needed:\n\n\`\`\`\n${stderrText.slice(0, 2000)}\n\`\`\``,
+        {
+          includeFile: true,
+          includeDiagnostics: true,
+          terminalOutput: stderrText,
+        }
+      );
+    },
+    [sendMessage]
+  );
+
+  const acceptPatch = useCallback(
+    async (
+      messageId: string,
+      patchId: string
+    ): Promise<{ applied: boolean; reason?: string }> => {
+      const thread = threadsRef.current.find((t) =>
+        t.messages.some((m) => m.id === messageId)
+      );
+      if (!thread) return { applied: false, reason: 'thread_not_found' };
+
+      const message = thread.messages.find((m) => m.id === messageId);
+      const patch = message?.patches?.find((p) => p.id === patchId);
+      if (!patch) return { applied: false, reason: 'patch_not_found' };
+
+      const targetFile =
+        files.find(
+          (f) => f.name === patch.fileName || f.path === patch.fileName
+        ) ?? activeFile;
+
+      if (!targetFile) {
+        return { applied: false, reason: 'file_not_found' };
+      }
+
+      const result = await applySearchReplacePatch(targetFile.content, {
+        baseHash: patch.baseHash,
+        searchBlock: patch.searchBlock,
+        replaceBlock: patch.replaceBlock,
+      });
+
+      if (!result.success || result.updatedContent === undefined) {
+        if (result.reason === 'hash_mismatch') {
+          mutateThreadMessage(
+            thread.id,
+            messageId,
+            (msg) => ({
+              ...msg,
+              patches: msg.patches?.map((p) =>
+                p.id === patchId ? { ...p, status: 'stale' } : p
+              ),
+            }),
+            true
+          );
+        }
+        return { applied: false, reason: result.reason ?? result.error ?? 'apply_failed' };
+      }
+
+      let appliedViaEditor = false;
+      if (applyEditorPatch) {
+        appliedViaEditor = applyEditorPatch(
+          targetFile.name,
+          result.updatedContent,
+          result.startLine,
+          result.endLine
+        );
+      }
+      if (!appliedViaEditor) {
+        updateFileContent(targetFile.id, result.updatedContent);
+      }
+
+      mutateThreadMessage(
+        thread.id,
+        messageId,
+        (msg) => ({
+          ...msg,
+          patches: msg.patches?.map((p) =>
+            p.id === patchId
+              ? {
+                  ...p,
+                  status: 'accepted',
+                  startLine: result.startLine ?? p.startLine,
+                  endLine: result.endLine ?? p.endLine,
+                }
+              : p
+          ),
+        }),
+        true
+      );
+
+      return { applied: true };
+    },
+    [activeFile, applyEditorPatch, files, mutateThreadMessage, updateFileContent]
+  );
+
+  const rejectPatch = useCallback(
+    (messageId: string, patchId: string) => {
+      const thread = threadsRef.current.find((t) =>
+        t.messages.some((m) => m.id === messageId)
+      );
+      if (!thread) return;
+      mutateThreadMessage(
+        thread.id,
+        messageId,
+        (msg) => ({
+          ...msg,
+          patches: msg.patches?.map((p) =>
+            p.id === patchId ? { ...p, status: 'rejected' } : p
+          ),
+        }),
+        true
+      );
+    },
+    [mutateThreadMessage]
+  );
+
+  const dismissWatchdog = useCallback(() => {
+    setWatchdogAlert(null);
+    setWatchdogStatus('clean');
+  }, []);
+
+  // Debounced Watchdog background trap check
+  useEffect(() => {
+    if (!settings.watchdogEnabled || !activeFile || isStreaming || rateLimitRetrySeconds !== null) {
+      return;
+    }
+
+    const code = activeFile.content;
+    if (code.trim().length < 20) {
+      setWatchdogStatus('idle');
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      watchdogAbortRef.current?.abort();
+      const controller = new AbortController();
+      watchdogAbortRef.current = controller;
+
+      setWatchdogStatus('checking');
+
+      void (async () => {
+        try {
+          const serverHasEnvKey = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
+          const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
+          const apiKey = useServerEnvKey
+            ? null
+            : await cryptoVault.getActiveApiKey(settings.provider);
+          const response = await apiClient.requestWatchdog(
+            {
+              fileName: activeFile.name,
+              code,
+              language: activeFile.language,
+              cursorLine,
+              diagnostics,
+              provider: settings.provider,
+              // Let Gemini background watchdog use the fast lite model from server config
+              model: settings.provider === 'gemini' ? undefined : settings.model,
+            },
+            apiKey,
+            controller.signal
+          );
+
+          if (controller.signal.aborted) return;
+
+          if (response.status === 'alert' && response.alert) {
+            setWatchdogAlert(response.alert);
+            setWatchdogStatus('alert');
+          } else if (response.status === 'clean') {
+            setWatchdogAlert(null);
+            setWatchdogStatus('clean');
+          } else {
+            setWatchdogStatus('idle');
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setWatchdogStatus('idle');
+          }
+        }
+      })();
+    }, 1800);
+
+    return () => {
+      clearTimeout(timer);
+      watchdogAbortRef.current?.abort();
+    };
+  }, [
+    activeFile?.id,
+    activeFile?.content,
+    activeFile?.name,
+    activeFile?.language,
+    capabilities?.aiServerKeysConfigured,
+    cursorLine,
+    diagnostics,
+    isStreaming,
+    rateLimitRetrySeconds,
+    settings.keySource,
+    settings.model,
+    settings.provider,
+    settings.watchdogEnabled,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+      watchdogAbortRef.current?.abort();
+    };
+  }, []);
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? null,
+    [activeThreadId, threads]
+  );
+
+  return {
+    threads,
+    activeThreadId,
+    activeThread,
+    isStreaming,
+    watchdogAlert,
+    watchdogStatus,
+    rateLimitRetrySeconds,
+    settings,
+    updateSettings,
+    createThread,
+    selectThread,
+    renameThread,
+    deleteThread,
+    sendMessage,
+    stopStream,
+    triggerConvertWithAi,
+    triggerFixWithAi,
+    triggerExplainError,
+    acceptPatch,
+    rejectPatch,
+    dismissWatchdog,
+  };
+}

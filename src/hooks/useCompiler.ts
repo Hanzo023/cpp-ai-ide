@@ -1,0 +1,577 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { detectForeignLanguageSyntax } from '@shared/foreignSyntaxDetector';
+import { checkPseudocodeSyntax } from '@shared/pseudocode/index';
+import type {
+  AssemblyResult,
+  BuildMode,
+  CapabilitiesResponse,
+  CompilerDiagnostic,
+  CppStandard,
+  ExecWsServerMessage,
+  ExecutionResult,
+  ForeignSyntaxDiagnostic,
+  PseudocodeDialectId,
+  RunRequest,
+  SqlResultSet,
+  WorkspaceFile,
+  WorkspaceFileInput,
+} from '@shared/types';
+import * as apiClient from '@/services/apiClient';
+import {
+  cancelActiveWorkers,
+  runJsWorker,
+  runPseudocodeWorker,
+  runSqlWorker,
+} from '@/services/workerRunner';
+import type { CompilerStatus, UseCompilerResult } from '@/types/workbench';
+
+const CPP_STD_KEY = 'cpp_studio_cpp_std';
+const BUILD_MODE_KEY = 'cpp_studio_build_mode';
+const PSEUDO_DIALECT_KEY = 'cpp_studio_pseudo_dialect';
+
+export interface UseCompilerOptions {
+  activeFile: WorkspaceFile | null;
+  files: WorkspaceFile[];
+  capabilities: CapabilitiesResponse | null;
+}
+
+function readCppStd(defaultStd: CppStandard): CppStandard {
+  try {
+    const saved = localStorage.getItem(CPP_STD_KEY);
+    if (saved === 'c++17' || saved === 'c++20' || saved === 'c++23' || saved === 'c++26') {
+      return saved;
+    }
+  } catch {
+    // Ignore
+  }
+  return defaultStd;
+}
+
+function readBuildMode(): BuildMode {
+  try {
+    const saved = localStorage.getItem(BUILD_MODE_KEY);
+    if (saved === 'single' || saved === 'multi') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'single';
+}
+
+function readDialect(): PseudocodeDialectId {
+  try {
+    const saved = localStorage.getItem(PSEUDO_DIALECT_KEY);
+    if (
+      saved === 'universal' ||
+      saved === 'textbook' ||
+      saved === 'cambridge' ||
+      saved === 'french' ||
+      saved === 'ib_ap'
+    ) {
+      return saved;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'universal';
+}
+
+function toWorkspaceInputs(
+  files: WorkspaceFile[],
+  activeFile: WorkspaceFile | null
+): WorkspaceFileInput[] {
+  const map = new Map<string, WorkspaceFileInput>();
+  for (const f of files) {
+    map.set(f.path || f.name, { name: f.path || f.name, content: f.content });
+  }
+  if (activeFile) {
+    map.set(activeFile.path || activeFile.name, {
+      name: activeFile.path || activeFile.name,
+      content: activeFile.content,
+    });
+  }
+  return Array.from(map.values());
+}
+
+export function useCompiler({
+  activeFile,
+  files,
+  capabilities,
+}: UseCompilerOptions): UseCompilerResult {
+  const [status, setStatus] = useState<CompilerStatus>('idle');
+  const [stdout, setStdout] = useState<string>('');
+  const [stderr, setStderr] = useState<string>('');
+  const [exitCode, setExitCode] = useState<number | null>(null);
+  const [executionTimeMs, setExecutionTimeMs] = useState<number | null>(null);
+  const [diagnostics, setDiagnostics] = useState<CompilerDiagnostic[]>([]);
+  const [foreignDiagnostics, setForeignDiagnostics] = useState<ForeignSyntaxDiagnostic[]>([]);
+  const [sqlResults, setSqlResults] = useState<SqlResultSet[]>([]);
+  const [assembly, setAssembly] = useState<AssemblyResult | null>(null);
+
+  const [cppStandard, setCppStandardState] = useState<CppStandard>(() =>
+    readCppStd(capabilities?.defaultCppStandard ?? 'c++23')
+  );
+  const [buildMode, setBuildModeState] = useState<BuildMode>(readBuildMode);
+  const [pseudocodeDialect, setPseudocodeDialectState] =
+    useState<PseudocodeDialectId>(readDialect);
+  const [batchStdin, setBatchStdin] = useState<string>('');
+  const [waitingForStdin, setWaitingForStdin] = useState<boolean>(false);
+
+  const activeWsRef = useRef<WebSocket | null>(null);
+  const runAbortRef = useRef<AbortController | null>(null);
+  const syntaxAbortRef = useRef<AbortController | null>(null);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+
+  const setCppStandard = useCallback((std: CppStandard) => {
+    setCppStandardState(std);
+    try {
+      localStorage.setItem(CPP_STD_KEY, std);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const setBuildMode = useCallback((mode: BuildMode) => {
+    setBuildModeState(mode);
+    try {
+      localStorage.setItem(BUILD_MODE_KEY, mode);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const setPseudocodeDialect = useCallback((dialect: PseudocodeDialectId) => {
+    setPseudocodeDialectState(dialect);
+    try {
+      localStorage.setItem(PSEUDO_DIALECT_KEY, dialect);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  // Debounced live syntax & cross-language mismatch detection (~150ms)
+  useEffect(() => {
+    if (!activeFile) {
+      setDiagnostics([]);
+      setForeignDiagnostics([]);
+      return;
+    }
+
+    const code = activeFile.content;
+    const language = activeFile.language;
+    const entryFile = activeFile.path || activeFile.name;
+
+    // Immediate deterministic foreign syntax detection
+    setForeignDiagnostics(detectForeignLanguageSyntax(code, language));
+
+    const timer = setTimeout(() => {
+      if (syntaxAbortRef.current) {
+        syntaxAbortRef.current.abort();
+      }
+
+      if (language === 'pseudocode') {
+        setDiagnostics(checkPseudocodeSyntax(code, pseudocodeDialect));
+        return;
+      }
+
+      const supportsRemoteSyntax =
+        language === 'cpp' ||
+        language === 'c' ||
+        language === 'python' ||
+        language === 'javascript' ||
+        language === 'typescript';
+
+      const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+      const langCap = capabilities?.languages.find((l) => l.id === language);
+
+      if (supportsRemoteSyntax && backendOnline && langCap?.available) {
+        const controller = new AbortController();
+        syntaxAbortRef.current = controller;
+
+        void apiClient
+          .checkSyntax(
+            {
+              language,
+              files: toWorkspaceInputs(filesRef.current, activeFile),
+              entryFile,
+              standard: language === 'c' ? 'c17' : cppStandard,
+              buildMode,
+            },
+            controller.signal
+          )
+          .then((res) => {
+            if (!controller.signal.aborted) {
+              setDiagnostics(res.diagnostics ?? []);
+              if (res.foreignDiagnostics) {
+                setForeignDiagnostics(res.foreignDiagnostics);
+              }
+            }
+          })
+          .catch(() => {
+            // Silently ignore aborted or offline background syntax checks
+          });
+      } else {
+        setDiagnostics([]);
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      syntaxAbortRef.current?.abort();
+    };
+  }, [
+    activeFile?.id,
+    activeFile?.content,
+    activeFile?.language,
+    activeFile?.path,
+    activeFile?.name,
+    cppStandard,
+    buildMode,
+    pseudocodeDialect,
+    capabilities,
+  ]);
+
+  const stopExecution = useCallback(() => {
+    if (activeWsRef.current) {
+      try {
+        if (activeWsRef.current.readyState === WebSocket.OPEN) {
+          activeWsRef.current.send(JSON.stringify({ type: 'kill' }));
+        }
+        activeWsRef.current.close();
+      } catch {
+        // Ignore
+      }
+      activeWsRef.current = null;
+    }
+
+    if (runAbortRef.current) {
+      runAbortRef.current.abort();
+      runAbortRef.current = null;
+    }
+
+    cancelActiveWorkers();
+    setWaitingForStdin(false);
+    setStatus((prev) => (prev === 'compiling' || prev === 'running' ? 'idle' : prev));
+  }, []);
+
+  const applyExecutionResult = useCallback((result: ExecutionResult) => {
+    setStdout(result.stdout ?? '');
+    setStderr(result.stderr ?? '');
+    setExitCode(result.exitCode);
+    setExecutionTimeMs(result.executionTimeMs);
+    setDiagnostics(result.diagnostics ?? []);
+    if (result.foreignDiagnostics) {
+      setForeignDiagnostics(result.foreignDiagnostics);
+    }
+    setSqlResults(result.sqlResults ?? []);
+    setWaitingForStdin(false);
+    setStatus(result.success ? 'done' : 'error');
+  }, []);
+
+  const runBatchFallback = useCallback(
+    async (request: RunRequest, signal: AbortSignal) => {
+      try {
+        const result = await apiClient.runBatch(request, signal);
+        if (!signal.aborted) {
+          applyExecutionResult(result);
+        }
+      } catch (err) {
+        if (signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setStderr(`${msg}\n`);
+        setExitCode(1);
+        setWaitingForStdin(false);
+        setStatus('error');
+      }
+    },
+    [applyExecutionResult]
+  );
+
+  const runActiveFile = useCallback(async () => {
+    if (!activeFile) return;
+    stopExecution();
+
+    const language = activeFile.language;
+    const entryFile = activeFile.path || activeFile.name;
+    const allInputs = toWorkspaceInputs(filesRef.current, activeFile);
+
+    setStdout('');
+    setStderr('');
+    setExitCode(null);
+    setExecutionTimeMs(null);
+    setSqlResults([]);
+    setWaitingForStdin(false);
+    setForeignDiagnostics(detectForeignLanguageSyntax(activeFile.content, language));
+
+    if (language === 'html') {
+      setStatus('done');
+      setExitCode(0);
+      setExecutionTimeMs(0);
+      return;
+    }
+
+    if (language === 'pseudocode') {
+      setStatus('running');
+      const result = await runPseudocodeWorker(activeFile.content, {
+        dialect: pseudocodeDialect,
+        stdin: batchStdin,
+      });
+      applyExecutionResult(result);
+      return;
+    }
+
+    const langCap = capabilities?.languages.find((l) => l.id === language);
+    const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+
+    if (language === 'sql') {
+      setStatus('running');
+      if (backendOnline && langCap?.available && langCap.executionMode === 'native') {
+        const controller = new AbortController();
+        runAbortRef.current = controller;
+        try {
+          const result = await apiClient.runBatch(
+            {
+              language: 'sql',
+              files: allInputs,
+              entryFile,
+            },
+            controller.signal
+          );
+          if (!controller.signal.aborted) {
+            applyExecutionResult(result);
+          }
+          return;
+        } catch {
+          if (controller.signal.aborted) return;
+          // Fall back to browser sql.js WASM worker
+        }
+      }
+      const wasmRes = await runSqlWorker(activeFile.content);
+      applyExecutionResult(wasmRes);
+      return;
+    }
+
+    if (language === 'javascript' || language === 'typescript') {
+      if (!backendOnline || !langCap?.available || langCap.executionMode === 'worker') {
+        setStatus('running');
+        const workerRes = await runJsWorker(activeFile.content, language);
+        applyExecutionResult(workerRes);
+        return;
+      }
+    }
+
+    const request: RunRequest = {
+      language,
+      files: allInputs,
+      entryFile,
+      stdin: batchStdin.length > 0 ? batchStdin : undefined,
+      standard: language === 'c' ? 'c17' : cppStandard,
+      buildMode,
+      dialect: pseudocodeDialect,
+      unbufferedStdout: true,
+    };
+
+    // Interactive WebSocket execution for C/C++ (and Python/Node when native backend is up)
+    const canUseInteractiveWs =
+      backendOnline &&
+      (language === 'cpp' ||
+        language === 'c' ||
+        language === 'python' ||
+        language === 'javascript' ||
+        language === 'typescript');
+
+    if (canUseInteractiveWs && typeof WebSocket !== 'undefined') {
+      setStatus(language === 'cpp' || language === 'c' ? 'compiling' : 'running');
+
+      try {
+        const ws = apiClient.createExecWebSocket();
+        activeWsRef.current = ws;
+        let hasStarted = false;
+        let settled = false;
+
+        ws.onopen = () => {
+          ws.send(JSON.stringify({ type: 'start', request }));
+        };
+
+        ws.onmessage = (event) => {
+          if (activeWsRef.current !== ws) return;
+          let msg: ExecWsServerMessage;
+          try {
+            msg = JSON.parse(String(event.data)) as ExecWsServerMessage;
+          } catch {
+            return;
+          }
+
+          switch (msg.type) {
+            case 'compiling':
+              setStatus('compiling');
+              break;
+            case 'compiled':
+              setDiagnostics(msg.diagnostics ?? []);
+              break;
+            case 'started':
+              hasStarted = true;
+              setStatus('running');
+              setWaitingForStdin(batchStdin.length === 0);
+              break;
+            case 'stdout':
+              setStdout((prev) => prev + msg.data);
+              break;
+            case 'stderr':
+              setStderr((prev) => prev + msg.data);
+              break;
+            case 'exit':
+              settled = true;
+              setExitCode(msg.exitCode);
+              setExecutionTimeMs(msg.executionTimeMs);
+              setWaitingForStdin(false);
+              setStatus(msg.exitCode === 0 && !msg.timedOut ? 'done' : 'error');
+              activeWsRef.current = null;
+              ws.close();
+              break;
+            case 'error':
+              settled = true;
+              if (msg.diagnostics) {
+                setDiagnostics(msg.diagnostics);
+              }
+              setStderr((prev) => prev + (msg.message ? `${msg.message}\n` : ''));
+              setExitCode(1);
+              setWaitingForStdin(false);
+              setStatus('error');
+              activeWsRef.current = null;
+              ws.close();
+              break;
+          }
+        };
+
+        ws.onerror = () => {
+          if (activeWsRef.current !== ws || settled) return;
+          activeWsRef.current = null;
+          if (!hasStarted) {
+            // Fallback to batch REST or JS worker
+            if (language === 'javascript' || language === 'typescript') {
+              void runJsWorker(activeFile.content, language).then(applyExecutionResult);
+            } else {
+              const controller = new AbortController();
+              runAbortRef.current = controller;
+              void runBatchFallback(request, controller.signal);
+            }
+          }
+        };
+
+        ws.onclose = () => {
+          if (activeWsRef.current === ws && !settled) {
+            activeWsRef.current = null;
+            setWaitingForStdin(false);
+            setStatus((curr) => (curr === 'compiling' || curr === 'running' ? 'error' : curr));
+          }
+        };
+        return;
+      } catch {
+        // Fall through to batch REST
+      }
+    }
+
+    // Batch REST execution (or JS worker offline fallback)
+    if (!backendOnline && (language === 'javascript' || language === 'typescript')) {
+      setStatus('running');
+      const workerRes = await runJsWorker(activeFile.content, language);
+      applyExecutionResult(workerRes);
+      return;
+    }
+
+    setStatus(language === 'cpp' || language === 'c' ? 'compiling' : 'running');
+    const controller = new AbortController();
+    runAbortRef.current = controller;
+    await runBatchFallback(request, controller.signal);
+  }, [
+    activeFile,
+    applyExecutionResult,
+    batchStdin,
+    buildMode,
+    capabilities,
+    cppStandard,
+    pseudocodeDialect,
+    runBatchFallback,
+    stopExecution,
+  ]);
+
+  const sendInteractiveStdin = useCallback((data: string) => {
+    const ws = activeWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'stdin', data }));
+    setStdout((prev) => prev + data);
+  }, []);
+
+  const fetchAssembly = useCallback(
+    async (optimization: 'O0' | 'O2' = 'O0') => {
+      if (!activeFile || (activeFile.language !== 'cpp' && activeFile.language !== 'c')) {
+        setAssembly(null);
+        return;
+      }
+      try {
+        const res = await apiClient.fetchAssembly({
+          files: toWorkspaceInputs(filesRef.current, activeFile),
+          entryFile: activeFile.path || activeFile.name,
+          standard: activeFile.language === 'c' ? 'c17' : cppStandard,
+          optimization,
+          isC: activeFile.language === 'c',
+        });
+        setAssembly(res);
+      } catch (err) {
+        setAssembly({
+          success: false,
+          asmLines: [],
+          rawAsm: '',
+          standard: activeFile.language === 'c' ? 'c17' : cppStandard,
+          optimization,
+          error: err instanceof Error ? err.message : 'Failed to generate assembly.',
+        });
+      }
+    },
+    [activeFile, cppStandard]
+  );
+
+  const clearOutput = useCallback(() => {
+    setStdout('');
+    setStderr('');
+    setExitCode(null);
+    setExecutionTimeMs(null);
+    setSqlResults([]);
+    setWaitingForStdin(false);
+    setStatus('idle');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopExecution();
+      syntaxAbortRef.current?.abort();
+    };
+  }, [stopExecution]);
+
+  return {
+    status,
+    stdout,
+    stderr,
+    exitCode,
+    executionTimeMs,
+    diagnostics,
+    foreignDiagnostics,
+    sqlResults,
+    assembly,
+    cppStandard,
+    setCppStandard,
+    buildMode,
+    setBuildMode,
+    pseudocodeDialect,
+    setPseudocodeDialect,
+    batchStdin,
+    setBatchStdin,
+    waitingForStdin,
+    runActiveFile,
+    stopExecution,
+    sendInteractiveStdin,
+    fetchAssembly,
+    clearOutput,
+  };
+}

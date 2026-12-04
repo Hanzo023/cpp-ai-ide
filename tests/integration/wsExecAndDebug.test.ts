@@ -1,0 +1,521 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import type { DebugWsServerMessage, ExecWsServerMessage, StepSnapshot } from '../../shared/types';
+import { createHttpServer } from '../../server/index';
+
+let serverHandle: ReturnType<typeof createHttpServer>;
+let wsBaseUrl = '';
+
+function connectWs(
+  pathname: string,
+  headers?: Record<string, string>
+): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${wsBaseUrl}${pathname}`, {
+      headers: {
+        Origin: 'http://localhost:5173',
+        ...headers,
+      },
+    });
+    const onOpen = () => {
+      cleanup();
+      resolve(ws);
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      reject(err);
+    };
+    const cleanup = () => {
+      ws.off('open', onOpen);
+      ws.off('error', onError);
+    };
+    ws.on('open', onOpen);
+    ws.on('error', onError);
+  });
+}
+
+function createMessageQueue<T>(ws: WebSocket) {
+  const queue: T[] = [];
+  const waiters: Array<{
+    predicate: (msg: T) => boolean;
+    resolve: (msg: T) => void;
+    reject: (err: Error) => void;
+    timer: NodeJS.Timeout;
+  }> = [];
+  let closedErr: Error | null = null;
+
+  ws.on('message', (raw) => {
+    let parsed: T;
+    try {
+      parsed = JSON.parse(raw.toString()) as T;
+    } catch {
+      return;
+    }
+
+    const idx = waiters.findIndex((w) => w.predicate(parsed));
+    if (idx !== -1) {
+      const waiter = waiters.splice(idx, 1)[0];
+      clearTimeout(waiter.timer);
+      waiter.resolve(parsed);
+    } else {
+      queue.push(parsed);
+    }
+  });
+
+  ws.on('close', () => {
+    closedErr = new Error('WebSocket closed');
+    while (waiters.length > 0) {
+      const waiter = waiters.shift()!;
+      clearTimeout(waiter.timer);
+      waiter.reject(closedErr);
+    }
+  });
+
+  const waitFor = (predicate: (msg: T) => boolean, timeoutMs = 15_000): Promise<T> => {
+    const existingIdx = queue.findIndex(predicate);
+    if (existingIdx !== -1) {
+      return Promise.resolve(queue.splice(existingIdx, 1)[0]);
+    }
+    if (closedErr) {
+      return Promise.reject(closedErr);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const i = waiters.findIndex((w) => w.timer === timer);
+        if (i !== -1) waiters.splice(i, 1);
+        reject(new Error(`Timed out waiting for WS message (${timeoutMs}ms)`));
+      }, timeoutMs);
+      waiters.push({ predicate, resolve, reject, timer });
+    });
+  };
+
+  return { waitFor, queue };
+}
+
+beforeAll(async () => {
+  serverHandle = createHttpServer({ port: 0, host: '127.0.0.1' });
+  await new Promise<void>((resolve) => {
+    serverHandle.server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = serverHandle.server.address();
+  if (!addr || typeof addr === 'string') {
+    throw new Error('Failed to bind ephemeral WS server port');
+  }
+  wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+});
+
+afterAll(async () => {
+  await serverHandle.close();
+});
+
+describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
+  it('streams un-newlined C++ prompt BEFORE EOF, accepts interactive stdin, and exits 0 on /ws/exec', async () => {
+    const code = [
+      '#include <iostream>',
+      '#include <string>',
+      'int main() {',
+      '    std::string name;',
+      '    std::cout << "Enter student name: ";',
+      '    std::cin >> name;',
+      '    std::cout << "Hello, " << name << "!\\n";',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/exec');
+    const mq = createMessageQueue<ExecWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'cpp',
+            files: [{ name: 'interactive.cpp', content: code }],
+            entryFile: 'interactive.cpp',
+            standard: 'c++23',
+          },
+        })
+      );
+
+      const compiled = await mq.waitFor((m) => m.type === 'compiled');
+      expect(compiled.type).toBe('compiled');
+      if (compiled.type === 'compiled') {
+        expect(compiled.diagnostics).toEqual([]);
+      }
+
+      await mq.waitFor((m) => m.type === 'started');
+
+      // Crucial check: the un-newlined prompt MUST arrive BEFORE we ever write stdin or EOF
+      let accumulatedStdout = '';
+      while (!accumulatedStdout.includes('Enter student name: ')) {
+        const chunk = await mq.waitFor((m) => m.type === 'stdout' || m.type === 'exit');
+        if (chunk.type === 'exit') {
+          throw new Error(`Exited prematurely before prompt; stdout=${accumulatedStdout}`);
+        }
+        if (chunk.type === 'stdout') {
+          accumulatedStdout += chunk.data;
+        }
+      }
+      expect(accumulatedStdout).toContain('Enter student name: ');
+
+      // Now deliver interactive stdin
+      ws.send(JSON.stringify({ type: 'stdin', data: 'Ada\n' }));
+
+      while (!accumulatedStdout.includes('Hello, Ada!')) {
+        const chunk = await mq.waitFor((m) => m.type === 'stdout' || m.type === 'exit');
+        if (chunk.type === 'stdout') {
+          accumulatedStdout += chunk.data;
+        } else {
+          break;
+        }
+      }
+
+      const exitMsg = await mq.waitFor((m) => m.type === 'exit');
+      expect(exitMsg.type).toBe('exit');
+      if (exitMsg.type === 'exit') {
+        expect(exitMsg.exitCode).toBe(0);
+      }
+      expect(accumulatedStdout).toContain('Hello, Ada!');
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('streams workspace/3.cpp prompt and C unbuffered printf prompt BEFORE stdin over /ws/exec', async () => {
+    const cpp3 = await fs.readFile(path.join(process.cwd(), 'workspace', '3.cpp'), 'utf8');
+    const ws = await connectWs('/ws/exec');
+    const mq = createMessageQueue<ExecWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'cpp',
+            files: [{ name: '3.cpp', content: cpp3 }],
+            entryFile: '3.cpp',
+            standard: 'c++23',
+          },
+        })
+      );
+
+      await mq.waitFor((m) => m.type === 'started');
+      let out = '';
+      while (!out.includes('Enter your StudentID: ')) {
+        const msg = await mq.waitFor((m) => m.type === 'stdout' || m.type === 'exit');
+        if (msg.type === 'exit') throw new Error(`Exited before prompt: ${out}`);
+        if (msg.type === 'stdout') out += msg.data;
+      }
+
+      ws.send(JSON.stringify({ type: 'stdin', data: '20269999\n' }));
+      while (!out.includes('20269999@student.curtin.edu.my')) {
+        const msg = await mq.waitFor((m) => m.type === 'stdout' || m.type === 'exit');
+        if (msg.type === 'stdout') out += msg.data;
+        else break;
+      }
+      const exitMsg = await mq.waitFor((m) => m.type === 'exit');
+      expect(exitMsg).toMatchObject({ type: 'exit', exitCode: 0 });
+      expect(out).toContain('20269999@student.curtin.edu.my');
+    } finally {
+      ws.close();
+    }
+
+    // Also test raw C printf without trailing newline using unbufferedStdout: true
+    const cPromptCode = [
+      '#include <stdio.h>',
+      'int main(void) {',
+      '    int n = 0;',
+      '    printf("C_PROMPT:");',
+      '    if (scanf("%d", &n) == 1) printf("VAL=%d\\n", n * 2);',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    const wsC = await connectWs('/ws/exec');
+    const mqC = createMessageQueue<ExecWsServerMessage>(wsC);
+    try {
+      wsC.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'c',
+            files: [{ name: 'prompt.c', content: cPromptCode }],
+            entryFile: 'prompt.c',
+            standard: 'c17',
+            unbufferedStdout: true,
+          },
+        })
+      );
+
+      await mqC.waitFor((m) => m.type === 'started');
+      let cOut = '';
+      while (!cOut.includes('C_PROMPT:')) {
+        const msg = await mqC.waitFor((m) => m.type === 'stdout' || m.type === 'exit');
+        if (msg.type === 'exit') throw new Error(`C exited before prompt: ${cOut}`);
+        if (msg.type === 'stdout') cOut += msg.data;
+      }
+
+      wsC.send(JSON.stringify({ type: 'stdin', data: '21\n' }));
+      const exitC = await mqC.waitFor((m) => m.type === 'exit');
+      expect(exitC).toMatchObject({ type: 'exit', exitCode: 0 });
+      // Drain remaining stdout already queued before exit
+      while (mqC.queue.length > 0) {
+        const next = mqC.queue.shift()!;
+        if (next.type === 'stdout') cOut += next.data;
+      }
+      expect(cOut).toContain('VAL=42');
+    } finally {
+      wsC.close();
+    }
+  });
+
+  it('kills an interactive C++ program cleanly on { type: "kill" } over /ws/exec', async () => {
+    const code = [
+      '#include <iostream>',
+      'int main() {',
+      '    std::cout << "READY\\n" << std::flush;',
+      '    while (true) {}',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/exec');
+    const mq = createMessageQueue<ExecWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'cpp',
+            files: [{ name: 'loop.cpp', content: code }],
+            entryFile: 'loop.cpp',
+            standard: 'c++23',
+          },
+        })
+      );
+
+      await mq.waitFor((m) => m.type === 'stdout' && m.data.includes('READY'));
+      ws.send(JSON.stringify({ type: 'kill' }));
+
+      const exitMsg = await mq.waitFor((m) => m.type === 'exit');
+      expect(exitMsg.type).toBe('exit');
+      if (exitMsg.type === 'exit') {
+        expect(exitMsg.exitCode).not.toBe(0);
+      }
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('streams interactive Python unbuffered prompt + stdin over /ws/exec', async () => {
+    const pyCode = [
+      'name = input("PY_PROMPT: ")',
+      'print(f"PY_HI:{name}")',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/exec');
+    const mq = createMessageQueue<ExecWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'python',
+            files: [{ name: 'ask.py', content: pyCode }],
+            entryFile: 'ask.py',
+          },
+        })
+      );
+
+      await mq.waitFor((m) => m.type === 'started');
+      const promptMsg = await mq.waitFor((m) => m.type === 'stdout' && m.data.includes('PY_PROMPT:'));
+      expect(promptMsg.type).toBe('stdout');
+
+      ws.send(JSON.stringify({ type: 'stdin', data: 'Grace\n' }));
+      const outMsg = await mq.waitFor((m) => m.type === 'stdout' && m.data.includes('PY_HI:Grace'));
+      expect(outMsg.type).toBe('stdout');
+
+      const exitMsg = await mq.waitFor((m) => m.type === 'exit');
+      expect(exitMsg).toMatchObject({ type: 'exit', exitCode: 0 });
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('drives real GDB/MI stepping over /ws/debug with stack frames, locals, pointsTo, changedVariables, waiting_stdin, and exited', async () => {
+    const debugCpp = [
+      '#include <iostream>',
+      'int bump(int val, int* target) {',
+      '    *target = val + 5;',
+      '    return *target;',
+      '}',
+      'int main() {',
+      '    int x = 10;',
+      '    int* ptr = &x;',
+      '    int res = bump(4, ptr);',
+      '    int userVal = 0;',
+      '    std::cout << "Enter val: ";',
+      '    std::cin >> userVal;',
+      '    std::cout << "OUT=" << (res + userVal) << "\\n";',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/debug');
+    const mq = createMessageQueue<DebugWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          files: [{ name: 'debug_demo.cpp', content: debugCpp }],
+          entryFile: 'debug_demo.cpp',
+          standard: 'c++23',
+        })
+      );
+
+      const started = await mq.waitFor((m) => m.type === 'started');
+      expect(started.type).toBe('started');
+
+      const initialSnapMsg = await mq.waitFor((m) => m.type === 'snapshot');
+      expect(initialSnapMsg.type).toBe('snapshot');
+
+      const snapshots: StepSnapshot[] = [];
+      if (initialSnapMsg.type === 'snapshot') {
+        snapshots.push(initialSnapMsg.snapshot);
+        expect(initialSnapMsg.snapshot.callStack[0]?.functionName).toBe('main');
+      }
+
+      // Step over `int x = 10;` and `int* ptr = &x;`
+      ws.send(JSON.stringify({ type: 'step_over' }));
+      const s1 = await mq.waitFor((m) => m.type === 'snapshot');
+      if (s1.type === 'snapshot') snapshots.push(s1.snapshot);
+
+      ws.send(JSON.stringify({ type: 'step_over' }));
+      const s2 = await mq.waitFor((m) => m.type === 'snapshot');
+      if (s2.type === 'snapshot') snapshots.push(s2.snapshot);
+
+      // Step into `bump(4, ptr)`
+      ws.send(JSON.stringify({ type: 'step_into' }));
+      const s3 = await mq.waitFor((m) => m.type === 'snapshot');
+      if (s3.type === 'snapshot') {
+        snapshots.push(s3.snapshot);
+        expect(s3.snapshot.callStack.length).toBeGreaterThanOrEqual(2);
+        expect(s3.snapshot.callStack[0].functionName).toBe('bump');
+        expect(s3.snapshot.callStack[1].functionName).toBe('main');
+
+        const bumpArgs = s3.snapshot.callStack[0].arguments;
+        const valArg = bumpArgs.find((v) => v.name === 'val');
+        const targetArg = bumpArgs.find((v) => v.name === 'target');
+        expect(valArg?.value).toBe('4');
+        expect(targetArg?.isPointer).toBe(true);
+        expect(targetArg?.pointsTo).toBe('10');
+      }
+
+      // Step over `*target = val + 5;` so target deref updates to 9
+      ws.send(JSON.stringify({ type: 'step_over' }));
+      const s4 = await mq.waitFor((m) => m.type === 'snapshot');
+      if (s4.type === 'snapshot') {
+        snapshots.push(s4.snapshot);
+        const targetArg = s4.snapshot.callStack[0].arguments.find((v) => v.name === 'target');
+        expect(targetArg?.pointsTo).toBe('9');
+      }
+
+      // Step out back to main, inspect locals & changedVariables
+      ws.send(JSON.stringify({ type: 'step_out' }));
+      const s5 = await mq.waitFor((m) => m.type === 'snapshot');
+      if (s5.type === 'snapshot') {
+        snapshots.push(s5.snapshot);
+      }
+
+      // Step to `std::cout << "Enter val: ";` and `std::cin >> userVal;`
+      ws.send(JSON.stringify({ type: 'continue' }));
+
+      const waiting = await mq.waitFor((m) => m.type === 'waiting_stdin', 10_000);
+      expect(waiting.type).toBe('waiting_stdin');
+
+      ws.send(JSON.stringify({ type: 'stdin', data: '11\n' }));
+
+      const stdoutOut = await mq.waitFor(
+        (m) => m.type === 'stdout' && m.data.includes('OUT=20')
+      );
+      expect(stdoutOut.type).toBe('stdout');
+
+      const exited = await mq.waitFor((m) => m.type === 'exited');
+      expect(exited.type).toBe('exited');
+      if (exited.type === 'exited') {
+        expect(exited.exitCode).toBe(0);
+      }
+
+      // Verify changedVariables was populated during stepping and ptr deref worked in main too
+      expect(snapshots.some((snap) => snap.changedVariables.length > 0)).toBe(true);
+      expect(
+        snapshots.some((snap) =>
+          snap.callStack.some((f) => f.locals.some((l) => l.name === 'ptr' && l.isPointer))
+        )
+      ).toBe(true);
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('cleans up GDB process cleanly when client disconnects mid-session', async () => {
+    const code = [
+      'int main() {',
+      '    int a = 1;',
+      '    int b = 2;',
+      '    return a + b;',
+      '}',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/debug');
+    const mq = createMessageQueue<DebugWsServerMessage>(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'start',
+        files: [{ name: 'abort_debug.cpp', content: code }],
+        entryFile: 'abort_debug.cpp',
+        standard: 'c++23',
+      })
+    );
+
+    await mq.waitFor((m) => m.type === 'snapshot');
+    ws.close();
+
+    // Wait briefly for server teardown hook to run without throwing
+    await new Promise((r) => setTimeout(r, 500));
+
+    // Verify server still accepts a subsequent debug session cleanly
+    const ws2 = await connectWs('/ws/debug');
+    const mq2 = createMessageQueue<DebugWsServerMessage>(ws2);
+    try {
+      ws2.send(
+        JSON.stringify({
+          type: 'start',
+          files: [{ name: 'after_abort.cpp', content: code }],
+          entryFile: 'after_abort.cpp',
+          standard: 'c++23',
+        })
+      );
+      const snap = await mq2.waitFor((m) => m.type === 'snapshot');
+      expect(snap.type).toBe('snapshot');
+      ws2.send(JSON.stringify({ type: 'stop' }));
+      const exited = await mq2.waitFor((m) => m.type === 'exited');
+      expect(exited.type).toBe('exited');
+    } finally {
+      ws2.close();
+    }
+  });
+});

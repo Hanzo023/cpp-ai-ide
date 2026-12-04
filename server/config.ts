@@ -1,0 +1,600 @@
+import dotenv from 'dotenv';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import type { HostingMode } from '../shared/types';
+import type { ServerConfig } from '../shared/serverContracts';
+
+dotenv.config();
+
+let lastEnvPath: string | null = null;
+let lastEnvMtimeMs: number | null = null;
+const syncedEnvKeys = new Set<string>();
+
+/**
+ * Re-reads `.env` from disk whenever its mtime changes so edits to API keys or
+ * model settings take effect immediately without restarting the dev server.
+ * Skipped under Vitest unless `force: true` so unit tests mutating `process.env`
+ * remain isolated.
+ */
+export function syncDotEnvFromDisk(options?: { force?: boolean; envPath?: string }): boolean {
+  if (process.env.VITEST && !options?.force) {
+    return false;
+  }
+
+  const resolvedPath = options?.envPath
+    ? path.resolve(options.envPath)
+    : path.resolve(process.cwd(), '.env');
+
+  try {
+    const stat = fs.statSync(resolvedPath);
+    if (
+      !options?.force &&
+      lastEnvPath === resolvedPath &&
+      lastEnvMtimeMs === stat.mtimeMs
+    ) {
+      return false;
+    }
+
+    const parsed = dotenv.parse(fs.readFileSync(resolvedPath, 'utf8'));
+    for (const prevKey of syncedEnvKeys) {
+      if (!(prevKey in parsed)) {
+        delete process.env[prevKey];
+      }
+    }
+    syncedEnvKeys.clear();
+
+    for (const [key, value] of Object.entries(parsed)) {
+      process.env[key] = value;
+      syncedEnvKeys.add(key);
+    }
+
+    lastEnvPath = resolvedPath;
+    lastEnvMtimeMs = stat.mtimeMs;
+    return true;
+  } catch {
+    if (lastEnvPath === resolvedPath && lastEnvMtimeMs !== null) {
+      for (const prevKey of syncedEnvKeys) {
+        delete process.env[prevKey];
+      }
+      syncedEnvKeys.clear();
+      lastEnvMtimeMs = null;
+      return true;
+    }
+    return false;
+  }
+}
+
+export interface ServerApiKeys {
+  gemini?: string;
+  anthropic?: string;
+  openai?: string;
+  ollamaBaseUrl: string;
+}
+
+export interface EndpointValidationOptions {
+  allowLoopback?: boolean;
+}
+
+const DEFAULT_DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3001',
+  'http://127.0.0.1:3001',
+];
+
+const METADATA_HOSTNAMES = new Set([
+  'metadata',
+  'metadata.google.internal',
+  'metadata.goog',
+  'instance-data',
+  '169.254.169.254',
+  'fd00:ec2::254',
+]);
+
+function parseBooleanEnv(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value.trim() === '') return fallback;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') return true;
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') return false;
+  return fallback;
+}
+
+function parseBoundedIntEnv(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  if (!value || value.trim() === '') return fallback;
+  const parsed = Number.parseInt(value.trim(), 10);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    return fallback;
+  }
+  return parsed;
+}
+
+function parseAllowedOrigins(raw: string | undefined, port: number): string[] {
+  const entries = (raw ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const combined =
+    entries.length > 0
+      ? entries
+      : [
+          ...DEFAULT_DEV_ORIGINS,
+          `http://localhost:${port}`,
+          `http://127.0.0.1:${port}`,
+        ];
+
+  const normalized = new Set<string>();
+  for (const entry of combined) {
+    try {
+      const parsed = new URL(entry);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        normalized.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin strings rather than failing boot
+    }
+  }
+  return Array.from(normalized);
+}
+
+function detectDockerEnvironment(): boolean {
+  if (process.env.HOSTING_MODE === 'docker') return true;
+  if (process.env.RENDER === 'true' || Boolean(process.env.FLY_APP_NAME) || Boolean(process.env.KOYEB_APP_NAME)) {
+    return true;
+  }
+  try {
+    return fs.existsSync('/.dockerenv');
+  } catch {
+    return false;
+  }
+}
+
+export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfig {
+  syncDotEnvFromDisk();
+  const nodeEnv = (process.env.NODE_ENV || 'development').trim() || 'development';
+  const port = parseBoundedIntEnv(process.env.PORT, 3001, 1, 65535);
+  const publicCloudMode = parseBooleanEnv(process.env.PUBLIC_CLOUD_MODE, false);
+  const isDocker = detectDockerEnvironment();
+  const hostingMode: HostingMode =
+    overrides?.hostingMode ?? (publicCloudMode || isDocker ? 'docker' : 'local');
+  const defaultHost = nodeEnv === 'production' || isDocker ? '0.0.0.0' : '127.0.0.1';
+  const host = (process.env.HOST || defaultHost).trim() || defaultHost;
+
+  const rawOrigins = process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN;
+  const allowedOrigins = parseAllowedOrigins(rawOrigins, port);
+  const allowLocalEndpoints =
+    !publicCloudMode && parseBooleanEnv(process.env.ALLOW_LOCAL_ENDPOINTS, true);
+  const maxConcurrentCompiles = parseBoundedIntEnv(
+    process.env.MAX_CONCURRENT_COMPILES,
+    2,
+    1,
+    16
+  );
+  const workspaceRoot = path.resolve(
+    process.env.WORKSPACE_ROOT?.trim() || path.join(process.cwd(), 'workspace')
+  );
+
+  return {
+    port,
+    host,
+    nodeEnv,
+    publicCloudMode,
+    hostingMode,
+    allowedOrigins,
+    allowLocalEndpoints,
+    maxConcurrentCompiles,
+    workspaceRoot,
+    defaultGeminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen',
+    watchdogGeminiModel: process.env.GEMINI_WATCHDOG_MODEL?.trim() || 'gemini-3.5-flash-lite',
+    ...overrides,
+  };
+}
+
+export function getServerApiKeys(): ServerApiKeys {
+  syncDotEnvFromDisk();
+  const cleanKey = (val: string | undefined): string | undefined => {
+    const trimmed = val?.trim();
+    return trimmed ? trimmed : undefined;
+  };
+  return {
+    gemini: cleanKey(process.env.GEMINI_API_KEY),
+    anthropic: cleanKey(process.env.ANTHROPIC_API_KEY),
+    openai: cleanKey(process.env.OPENAI_API_KEY),
+    ollamaBaseUrl: (process.env.OLLAMA_BASE_URL?.trim() || 'http://127.0.0.1:11434/v1').replace(/\/+$/, ''),
+  };
+}
+
+export function isAllowedOrigin(
+  origin: string | undefined,
+  allowedOrigins?: string[]
+): boolean {
+  if (!origin || typeof origin !== 'string') return false;
+  const list = allowedOrigins ?? loadServerConfig().allowedOrigins;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return list.includes(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Extracts raw authority host before URL normalization so obfuscated
+ * integer, octal, hex, or shorthand IPv4 forms are rejected explicitly.
+ */
+function extractRawAuthorityHost(urlString: string): string | null {
+  const match = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/.exec(urlString.trim());
+  if (!match) return null;
+  let authority = match[1];
+  const atIdx = authority.lastIndexOf('@');
+  if (atIdx !== -1) {
+    authority = authority.slice(atIdx + 1);
+  }
+  if (authority.startsWith('[')) {
+    const closeIdx = authority.indexOf(']');
+    return closeIdx === -1 ? null : authority.slice(1, closeIdx);
+  }
+  const colonIdx = authority.lastIndexOf(':');
+  return colonIdx === -1 ? authority : authority.slice(0, colonIdx);
+}
+
+function hasObfuscatedNumericHost(rawHost: string): boolean {
+  const lower = rawHost.toLowerCase();
+  // Pure decimal integer IP (e.g. 2130706433) or hex integer IP (0x7f000001)
+  if (/^\d+$/.test(lower) || /^0x[0-9a-f]+$/.test(lower)) {
+    return true;
+  }
+  // Shorthand dotted IPv4 (fewer than 4 segments when all segments are numeric)
+  // or octal/hex dotted segments like 0177.0.0.1 or 0x7f.0.0.1
+  const parts = lower.split('.');
+  const allNumericLike = parts.every((p) => /^(?:0x[0-9a-f]+|\d+)$/.test(p));
+  if (allNumericLike) {
+    if (parts.length !== 4) return true;
+    for (const part of parts) {
+      if (part.startsWith('0x')) return true;
+      if (part.length > 1 && part.startsWith('0')) return true;
+    }
+  }
+  return false;
+}
+
+function ipv4ToUint32(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let result = 0;
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const num = Number(part);
+    if (num < 0 || num > 255) return null;
+    result = ((result << 8) | num) >>> 0;
+  }
+  return result;
+}
+
+function isPrivateOrReservedIpv4(ip: string, allowLoopback: boolean): boolean {
+  const addr = ipv4ToUint32(ip);
+  if (addr === null) return true;
+
+  const first = (addr >>> 24) & 0xff;
+  const second = (addr >>> 16) & 0xff;
+
+  // 0.0.0.0/8 ("this network")
+  if (first === 0) return true;
+  // 127.0.0.0/8 (loopback)
+  if (first === 127) return !allowLoopback;
+  // 10.0.0.0/8 (RFC1918)
+  if (first === 10) return true;
+  // 172.16.0.0/12 (RFC1918)
+  if (first === 172 && second >= 16 && second <= 31) return true;
+  // 192.168.0.0/16 (RFC1918)
+  if (first === 192 && second === 168) return true;
+  // 169.254.0.0/16 (link-local & cloud metadata)
+  if (first === 169 && second === 254) return true;
+  // 100.64.0.0/10 (CGNAT)
+  if (first === 100 && second >= 64 && second <= 127) return true;
+  // 192.0.0.0/24, 192.0.2.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24
+  if (first === 192 && second === 0 && (((addr >>> 8) & 0xff) === 0 || ((addr >>> 8) & 0xff) === 2)) {
+    return true;
+  }
+  if (first === 198 && (second === 18 || second === 19)) return true;
+  if (first === 198 && second === 51 && ((addr >>> 8) & 0xff) === 100) return true;
+  if (first === 203 && second === 0 && ((addr >>> 8) & 0xff) === 113) return true;
+  // 224.0.0.0/4 (multicast) & 240.0.0.0/4 (reserved/broadcast)
+  if (first >= 224) return true;
+
+  return false;
+}
+
+function expandIpv6ToWords(ip: string): number[] | null {
+  const zoneIdx = ip.indexOf('%');
+  const clean = zoneIdx === -1 ? ip : ip.slice(0, zoneIdx);
+  const parts = clean.split('::');
+  if (parts.length > 2) return null;
+
+  const parseSegment = (segment: string): number[] | null => {
+    if (!segment) return [];
+    const tokens = segment.split(':');
+    const words: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const ipv4 = ipv4ToUint32(token);
+        if (ipv4 === null) return null;
+        words.push((ipv4 >>> 16) & 0xffff, ipv4 & 0xffff);
+      } else {
+        if (!/^[0-9a-fA-F]{1,4}$/.test(token)) return null;
+        words.push(Number.parseInt(token, 16));
+      }
+    }
+    return words;
+  };
+
+  if (parts.length === 1) {
+    const words = parseSegment(parts[0]);
+    return words && words.length === 8 ? words : null;
+  }
+
+  const head = parseSegment(parts[0]);
+  const tail = parseSegment(parts[1]);
+  if (!head || !tail) return null;
+  const missing = 8 - (head.length + tail.length);
+  if (missing < 1) return null;
+  return [...head, ...new Array<number>(missing).fill(0), ...tail];
+}
+
+function isPrivateOrReservedIpv6(ip: string, allowLoopback: boolean): boolean {
+  const words = expandIpv6ToWords(ip);
+  if (!words) return true;
+
+  const isAllZeroPrefix =
+    words[0] === 0 &&
+    words[1] === 0 &&
+    words[2] === 0 &&
+    words[3] === 0 &&
+    words[4] === 0 &&
+    words[5] === 0;
+
+  // :: (unspecified)
+  if (isAllZeroPrefix && words[6] === 0 && words[7] === 0) return true;
+  // ::1 (loopback)
+  if (isAllZeroPrefix && words[6] === 0 && words[7] === 1) return !allowLoopback;
+
+  // IPv4-mapped ::ffff:0:0/96 or IPv4-compatible ::/96
+  if (
+    words[0] === 0 &&
+    words[1] === 0 &&
+    words[2] === 0 &&
+    words[3] === 0 &&
+    words[4] === 0 &&
+    (words[5] === 0xffff || words[5] === 0)
+  ) {
+    const embeddedIpv4 = [
+      (words[6] >>> 8) & 0xff,
+      words[6] & 0xff,
+      (words[7] >>> 8) & 0xff,
+      words[7] & 0xff,
+    ].join('.');
+    return isPrivateOrReservedIpv4(embeddedIpv4, allowLoopback);
+  }
+
+  // fc00::/7 (ULA private, includes fd00::/8)
+  if ((words[0] & 0xfe00) === 0xfc00) return true;
+  // fe80::/10 (link-local)
+  if ((words[0] & 0xffc0) === 0xfe80) return true;
+  // ff00::/8 (multicast)
+  if ((words[0] & 0xff00) === 0xff00) return true;
+  // 2002::/16 (6to4 tunneling embedding IPv4)
+  if (words[0] === 0x2002) {
+    const embedded = [
+      (words[1] >>> 8) & 0xff,
+      words[1] & 0xff,
+      (words[2] >>> 8) & 0xff,
+      words[2] & 0xff,
+    ].join('.');
+    if (isPrivateOrReservedIpv4(embedded, allowLoopback)) return true;
+  }
+
+  return false;
+}
+
+export function isIpBlocked(ip: string, allowLoopback: boolean): boolean {
+  const family = net.isIP(ip);
+  if (family === 4) return isPrivateOrReservedIpv4(ip, allowLoopback);
+  if (family === 6) return isPrivateOrReservedIpv6(ip, allowLoopback);
+  return true;
+}
+
+export function isSafeEndpoint(
+  urlString: string,
+  options?: EndpointValidationOptions
+): boolean {
+  if (!urlString || typeof urlString !== 'string') return false;
+
+  const config = loadServerConfig();
+  const productionLike = config.publicCloudMode || config.nodeEnv === 'production';
+  const allowLoopback =
+    Boolean(options?.allowLoopback) && !productionLike && config.allowLocalEndpoints;
+
+  const rawHost = extractRawAuthorityHost(urlString);
+  if (!rawHost || hasObfuscatedNumericHost(rawHost)) {
+    return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return false;
+
+  if (METADATA_HOSTNAMES.has(host)) return false;
+
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    if (host === 'localhost' && allowLoopback) {
+      return true;
+    }
+    return false;
+  }
+
+  const ipFamily = net.isIP(host);
+  if (ipFamily !== 0) {
+    return !isIpBlocked(host, allowLoopback);
+  }
+
+  return true;
+}
+
+/**
+ * Validates both static URL safety and resolved DNS addresses against SSRF/DNS rebinding.
+ */
+export async function assertSafeEndpoint(
+  urlString: string,
+  options?: EndpointValidationOptions
+): Promise<void> {
+  if (!isSafeEndpoint(urlString, options)) {
+    throw new Error('Blocked unsafe or private endpoint URL');
+  }
+
+  const config = loadServerConfig();
+  const productionLike = config.publicCloudMode || config.nodeEnv === 'production';
+  const allowLoopback =
+    Boolean(options?.allowLoopback) && !productionLike && config.allowLocalEndpoints;
+
+  const parsed = new URL(urlString);
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (net.isIP(host) !== 0) return;
+  if (host === 'localhost' && allowLoopback) return;
+
+  try {
+    const records = await dns.lookup(host, { all: true });
+    for (const record of records) {
+      if (isIpBlocked(record.address, allowLoopback)) {
+        throw new Error('Endpoint resolved to a blocked private or reserved IP address');
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('blocked')) {
+      throw err;
+    }
+    throw new Error('Failed to verify endpoint DNS resolution safely');
+  }
+}
+
+export function redactSecrets(text: string): string {
+  if (!text) return text;
+  let redacted = text;
+
+  const envSecrets = [
+    process.env.GEMINI_API_KEY,
+    process.env.ANTHROPIC_API_KEY,
+    process.env.OPENAI_API_KEY,
+  ];
+  for (const secret of envSecrets) {
+    const trimmed = secret?.trim();
+    if (trimmed && trimmed.length >= 6) {
+      redacted = redacted.split(trimmed).join('[REDACTED]');
+    }
+  }
+
+  redacted = redacted
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_GEMINI_KEY]')
+    .replace(/sk-ant-[0-9A-Za-z_-]{12,}/g, '[REDACTED_ANTHROPIC_KEY]')
+    .replace(/sk-(?:proj-|live-|svcacct-)?[0-9A-Za-z_-]{16,}/g, '[REDACTED_OPENAI_KEY]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
+    .replace(
+      /((?:x-goog-api-key|x-provider-api-key|x-gemini-api-key|x-api-key|authorization)\s*[:=]\s*["']?)[^\s,;'"}\]]+/gi,
+      '$1[REDACTED]'
+    )
+    .replace(/([?&](?:key|api_key|apikey|token|access_token)=)[^&\s'"]+/gi, '$1[REDACTED]');
+
+  return redacted;
+}
+
+export class AsyncSemaphore {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly maxConcurrency: number) {
+    if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1) {
+      throw new Error('AsyncSemaphore maxConcurrency must be at least 1');
+    }
+  }
+
+  get activeCount(): number {
+    return this.active;
+  }
+
+  get pendingCount(): number {
+    return this.waiters.length;
+  }
+
+  async acquire(): Promise<() => void> {
+    if (this.active < this.maxConcurrency) {
+      this.active += 1;
+      return this.createReleaser();
+    }
+
+    return new Promise<() => void>((resolve) => {
+      this.waiters.push(() => {
+        this.active += 1;
+        resolve(this.createReleaser());
+      });
+    });
+  }
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    const release = await this.acquire();
+    try {
+      return await task();
+    } finally {
+      release();
+    }
+  }
+
+  private createReleaser(): () => void {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active = Math.max(0, this.active - 1);
+      const next = this.waiters.shift();
+      if (next) {
+        next();
+      }
+    };
+  }
+}
+
+export function createSemaphore(maxConcurrency: number): AsyncSemaphore {
+  return new AsyncSemaphore(maxConcurrency);
+}
+
+export const serverConfig: ServerConfig = loadServerConfig();
+export const compileSemaphore = new AsyncSemaphore(serverConfig.maxConcurrentCompiles);

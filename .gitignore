@@ -5,6 +5,10 @@ dist
 !.env.example
 *.env
 *.log
+logs/
+logs/*.log
+logs/*.pid
+logs/*.json
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
@@ -25,3 +29,10 @@ bug_report.md
 .venv/
 .cpp_build_temp/
 workspace/
+preserved_files/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+*.pid
+*.exe

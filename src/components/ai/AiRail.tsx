@@ -1,0 +1,775 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  History,
+  Paperclip,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-react';
+import type {
+  AIAttachment,
+  CapabilitiesResponse,
+  EditorSelectionRange,
+  LLMProvider,
+  ProposedPatch,
+  ThinkingLevel,
+  WorkspaceFile,
+} from '@shared/types';
+import type { UseAiAssistantResult } from '@/types/workbench';
+import { DiffProposalCard } from './DiffProposalCard';
+import { ThreadDrawer } from './ThreadDrawer';
+
+interface AiRailProps {
+  ai: UseAiAssistantResult;
+  activeFile: WorkspaceFile | null;
+  activeFileHash: string | null;
+  selection?: EditorSelectionRange;
+  diagnosticCount: number;
+  terminalOutput: string;
+  capabilities?: CapabilitiesResponse | null;
+  onRefreshCapabilities?: () => void;
+  onOpenAiSettings?: () => void;
+  onJumpToLine: (line: number) => void;
+  onInsertSnippet: (code: string) => void;
+  onPreviewPatch: (messageId: string, patch: ProposedPatch) => void;
+  onCollapseRail: () => void;
+  isMobile?: boolean;
+}
+
+const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string }>> = {
+  gemini: [
+    { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+    { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+    { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+    { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+    { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
+    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  ],
+  anthropic: [
+    { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
+    { value: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
+  ],
+  openai: [
+    { value: 'gpt-4o', label: 'GPT-4o' },
+    { value: 'o3-mini', label: 'o3-mini' },
+  ],
+  ollama: [
+    { value: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder 7B' },
+    { value: 'llama3.2', label: 'Llama 3.2' },
+  ],
+};
+
+function renderFormattedLine(
+  text: string,
+  onJumpToLine: (line: number) => void
+): React.ReactNode[] {
+  // Highlight inline `code`, **bold**, and clickable [Line X] / L12 anchors
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[Line\s+\d+\]|\bL\d+\b)/g;
+  const parts = text.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    const lineMatch = part.match(/^(?:\[Line\s+(\d+)\]|L(\d+))$/);
+    if (lineMatch) {
+      const lineNum = Number(lineMatch[1] || lineMatch[2]);
+      return (
+        <button
+          key={idx}
+          type="button"
+          onClick={() => onJumpToLine(lineNum)}
+          className="mx-0.5 inline-flex items-center rounded bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[11px] text-[var(--accent)] hover:underline"
+        >
+          {part}
+        </button>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+const MarkdownMessageBody: React.FC<{
+  content: string;
+  onJumpToLine: (line: number) => void;
+  onInsertSnippet: (code: string) => void;
+}> = ({ content, onJumpToLine, onInsertSnippet }) => {
+  const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
+  // Strip out raw SEARCH/REPLACE marker blocks so DiffProposalCard owns rendering them cleanly
+  const cleaned = content
+    .replace(/```[\s\S]*?<<<<<<< SEARCH[\s\S]*?>>>>>>> REPLACE[\s\S]*?```/g, '')
+    .replace(/<<<<<<< SEARCH[\s\S]*?>>>>>>> REPLACE/g, '')
+    .trim();
+
+  if (!cleaned) return null;
+
+  const segments = cleaned.split(/(```[a-zA-Z0-9_+-]*\n[\s\S]*?```)/g);
+
+  return (
+    <div className="space-y-2 text-[13px] leading-5 text-[var(--text-primary)]">
+      {segments.map((seg, segIdx) => {
+        if (seg.startsWith('```') && seg.endsWith('```')) {
+          const firstNewline = seg.indexOf('\n');
+          const lang = firstNewline > 3 ? seg.slice(3, firstNewline).trim() : 'text';
+          const codeBody =
+            firstNewline > -1 ? seg.slice(firstNewline + 1, -3) : seg.slice(3, -3);
+          return (
+            <div
+              key={segIdx}
+              className="overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+            >
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] text-[var(--text-muted)]">
+                <span>{lang}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(codeBody);
+                      setCopiedBlockIdx(segIdx);
+                      window.setTimeout(() => setCopiedBlockIdx(null), 1200);
+                    }}
+                    className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+                  >
+                    {copiedBlockIdx === segIdx ? (
+                      <Check className="h-3 w-3 text-[var(--status-success)]" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>Copy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onInsertSnippet(codeBody)}
+                    className="hover:text-[var(--accent)]"
+                  >
+                    Insert
+                  </button>
+                </div>
+              </div>
+              <pre className="overflow-x-auto p-2 font-mono text-[11px] leading-5 text-[var(--text-primary)]">
+                {codeBody}
+              </pre>
+            </div>
+          );
+        }
+
+        const lines = seg.split('\n');
+        return (
+          <div key={segIdx} className="space-y-1">
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim();
+              if (!trimmed) return null;
+              if (trimmed.startsWith('### ')) {
+                return (
+                  <h4 key={lIdx} className="pt-1 text-xs font-semibold text-[var(--text-primary)]">
+                    {renderFormattedLine(trimmed.slice(4), onJumpToLine)}
+                  </h4>
+                );
+              }
+              if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+                return (
+                  <div key={lIdx} className="flex gap-1.5 pl-1">
+                    <span className="text-[var(--text-muted)]">•</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      {renderFormattedLine(trimmed.slice(2), onJumpToLine)}
+                    </span>
+                  </div>
+                );
+              }
+              return (
+                <p key={lIdx} className="break-words">
+                  {renderFormattedLine(line, onJumpToLine)}
+                </p>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export const AiRail: React.FC<AiRailProps> = ({
+  ai,
+  activeFile,
+  activeFileHash,
+  selection,
+  diagnosticCount,
+  terminalOutput,
+  capabilities = null,
+  onRefreshCapabilities,
+  onOpenAiSettings,
+  onJumpToLine,
+  onInsertSnippet,
+  onPreviewPatch,
+  onCollapseRail,
+  isMobile = false,
+}) => {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [prompt, setPrompt] = useState('');
+  const [includeFile, setIncludeFile] = useState(true);
+  const [includeSelection, setIncludeSelection] = useState(false);
+  const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
+  const [includeTerminal, setIncludeTerminal] = useState(false);
+  const [attachments, setAttachments] = useState<AIAttachment[]>([]);
+  const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
+  const [watchdogExpanded, setWatchdogExpanded] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const messages = ai.activeThread?.messages ?? [];
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ block: 'end' });
+  }, [messages.length, ai.isStreaming]);
+
+  useEffect(() => {
+    if (selection) {
+      setIncludeSelection(true);
+    }
+  }, [selection]);
+
+  const handleAttachFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList) return;
+    const loaded: AIAttachment[] = [];
+    for (const file of Array.from(fileList)) {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const dataBase64 = btoa(binary);
+      const isText =
+        file.type.startsWith('text/') ||
+        /\.(cpp|cc|h|hpp|c|py|js|ts|sql|html|md|json|txt|pseudo)$/i.test(file.name);
+      loaded.push({
+        name: file.name,
+        mimeType: file.type || 'text/plain',
+        dataBase64,
+        textPreview: isText ? await file.text() : undefined,
+      });
+    }
+    e.target.value = '';
+    setAttachments((prev) => [...prev, ...loaded]);
+  };
+
+  const handleSend = async () => {
+    const trimmed = prompt.trim();
+    if (!trimmed || ai.isStreaming) return;
+    const currentAttachments = attachments;
+    setPrompt('');
+    setAttachments([]);
+    await ai.sendMessage(trimmed, {
+      includeFile,
+      selection: includeSelection ? selection : undefined,
+      includeDiagnostics,
+      attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
+      terminalOutput: includeTerminal ? terminalOutput : undefined,
+    });
+  };
+
+  const baseModelChoices = PROVIDER_MODELS[ai.settings.provider] ?? PROVIDER_MODELS.gemini;
+  const modelChoices = baseModelChoices.some((m) => m.value === ai.settings.model)
+    ? baseModelChoices
+    : [{ value: ai.settings.model, label: ai.settings.model }, ...baseModelChoices];
+  const serverKeyConfigured = Boolean(
+    capabilities?.aiServerKeysConfigured?.[ai.settings.provider]
+  );
+  const usingEnvKey = ai.settings.keySource !== 'vault' && serverKeyConfigured;
+
+  const formatCountdown = (seconds: number): string => {
+    if (seconds < 60) return `${seconds}s`;
+    const mins = Math.ceil(seconds / 60);
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  };
+
+  return (
+    <aside
+      aria-label="AI Engineering Assistant"
+      data-testid="ai-rail"
+      className="relative flex h-full min-h-0 w-full flex-col rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)]"
+    >
+      {/* Non-Blocking Watchdog Status Strip (28px) */}
+      <div
+        data-testid="watchdog-strip"
+        className={`flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2.5 text-[11px] ${
+          ai.watchdogStatus === 'alert' && ai.watchdogAlert
+            ? 'bg-[var(--bg-elevated)] text-[var(--status-warning)]'
+            : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
+            <>
+              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <span className="truncate font-medium">
+                L{ai.watchdogAlert.line}: {ai.watchdogAlert.title}
+              </span>
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
+              <span className="truncate">
+                {ai.watchdogStatus === 'checking' ? 'Watchdog: Checking...' : 'Watchdog: Clean'}
+              </span>
+            </>
+          )}
+        </div>
+
+        {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                onJumpToLine(ai.watchdogAlert!.line);
+                setWatchdogExpanded((prev) => !prev);
+              }}
+              className="min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              View
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWatchdogExpanded(false);
+                ai.dismissWatchdog();
+              }}
+              className="min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="ai-key-source-pill"
+            onClick={() => {
+              if (usingEnvKey && onRefreshCapabilities) {
+                onRefreshCapabilities();
+              } else {
+                onOpenAiSettings?.();
+              }
+            }}
+            title={
+              usingEnvKey
+                ? 'Synced with server .env key (click to refresh .env)'
+                : ai.settings.keySource === 'vault'
+                  ? 'Using Browser Vault key (click to configure)'
+                  : 'Configure API key in .env or Settings'
+            }
+            className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)]"
+          >
+            {usingEnvKey ? (
+              <span className="text-[var(--status-success)]">.env</span>
+            ) : ai.settings.keySource === 'vault' ? (
+              <span className="text-[var(--text-secondary)]">Vault</span>
+            ) : (
+              <span className="text-[var(--text-muted)]">Key</span>
+            )}
+          </button>
+        )}
+      </div>
+
+      {watchdogExpanded && ai.watchdogAlert && (
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-secondary)]">
+          <div className="mb-1 font-medium text-[var(--text-primary)]">
+            {ai.watchdogAlert.title} (Line {ai.watchdogAlert.line})
+          </div>
+          <p className="text-[11px] leading-4">{ai.watchdogAlert.explanation}</p>
+        </div>
+      )}
+
+      {/* Header & Provider/Thinking Controls */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="ai-threads-btn"
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          >
+            <History className="h-3 w-3 text-[var(--text-secondary)]" />
+            <span>Threads ({ai.threads.length})</span>
+          </button>
+
+          <select
+            aria-label="AI Model"
+            data-testid="ai-model-select"
+            value={ai.settings.model}
+            onChange={(e) => ai.updateSettings({ model: e.target.value, modelCustomized: true })}
+            className="min-h-[44px] md:min-h-0 md:h-6 max-w-[140px] rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {modelChoices.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <div
+            role="group"
+            aria-label="Thinking Level"
+            className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10px]"
+          >
+            {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                data-testid={`thinking-level-${lvl}`}
+                onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
+                className={`min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 capitalize ${
+                  ai.settings.thinkingLevel === lvl
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {lvl === 'medium' ? 'Med' : lvl}
+              </button>
+            ))}
+          </div>
+
+          {!isMobile && (
+            <button
+              type="button"
+              title="Collapse AI Rail (Ctrl+Shift+A)"
+              aria-label="Collapse AI Rail"
+              onClick={onCollapseRail}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Streaming Chat Stream */}
+      <div
+        data-testid="ai-message-stream"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
+      >
+        {messages.length === 0 && (
+          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-secondary)]">
+            <div className="mb-1 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>AI Compiler Copilot</span>
+            </div>
+            <p className="leading-5">
+              Ask about C++23 semantics, compiler diagnostics, pointers, or request a
+              hash-verified diff edit. Context chips below control what gets sent.
+            </p>
+          </div>
+        )}
+
+        {messages.map((msg) => {
+          const isUser = msg.role === 'user';
+          const thoughtOpen = expandedThoughts[msg.id] ?? Boolean(msg.isStreaming && msg.thought);
+
+          return (
+            <div
+              key={msg.id}
+              data-testid={`ai-msg-${msg.role}`}
+              className={`rounded-md border p-2.5 ${
+                isUser
+                  ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
+              }`}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                <span className="font-semibold uppercase tracking-wider">
+                  {isUser ? 'You' : 'Assistant'}
+                </span>
+                {msg.contextLabels && msg.contextLabels.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {msg.contextLabels.map((lbl) => (
+                      <span
+                        key={lbl}
+                        className="rounded bg-[var(--bg-surface)] px-1 font-mono text-[10px] text-[var(--text-secondary)]"
+                      >
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Thinking Accordion */}
+              {!isUser && msg.thought && (
+                <div className="mb-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                  <button
+                    type="button"
+                    data-testid="ai-thinking-toggle"
+                    onClick={() =>
+                      setExpandedThoughts((prev) => ({
+                        ...prev,
+                        [msg.id]: !thoughtOpen,
+                      }))
+                    }
+                    className="flex w-full items-center gap-1.5 px-2 py-1 text-left font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    {thoughtOpen ? (
+                      <ChevronDown className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3 shrink-0" />
+                    )}
+                    <span>{msg.isStreaming ? 'Thinking...' : 'Thought Process'}</span>
+                  </button>
+                  {thoughtOpen && (
+                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2 py-1.5 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
+                      {msg.thought}
+                    </pre>
+                  )}
+                </div>
+              )}
+
+              <MarkdownMessageBody
+                content={msg.content}
+                onJumpToLine={onJumpToLine}
+                onInsertSnippet={onInsertSnippet}
+              />
+
+              {msg.isStreaming && !msg.content && !msg.thought && (
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Streaming response...
+                </div>
+              )}
+
+              {msg.error && (
+                <div className="mt-2 rounded border border-[var(--status-error)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--status-error)]">
+                  {msg.error}
+                </div>
+              )}
+
+              {/* Diff Review Cards */}
+              {msg.patches && msg.patches.length > 0 && (
+                <div className="mt-2">
+                  {msg.patches.map((patch) => (
+                    <DiffProposalCard
+                      key={patch.id}
+                      patch={patch}
+                      currentFileHash={
+                        activeFile && patch.fileName === activeFile.name ? activeFileHash : null
+                      }
+                      onPreview={(p) => onPreviewPatch(msg.id, p)}
+                      onAccept={(patchId) => void ai.acceptPatch(msg.id, patchId)}
+                      onReject={(patchId) => ai.rejectPatch(msg.id, patchId)}
+                      onRegenerate={() =>
+                        void ai.sendMessage(
+                          `Please regenerate the edit for ${patch.fileName} against the latest file contents.`,
+                          { includeFile: true, includeDiagnostics: true }
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {ai.rateLimitRetrySeconds !== null && (
+          <div
+            data-testid="rate-limit-banner"
+            className="flex items-center gap-2 rounded border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs text-[var(--status-warning)]"
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span className="tabular-nums">
+              Rate limited — retry in {formatCountdown(ai.rateLimitRetrySeconds)}
+            </span>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Pinned Composer */}
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+        {/* Context Pills */}
+        <div className="mb-2 flex flex-wrap items-center gap-1">
+          {activeFile && (
+            <button
+              type="button"
+              data-testid="ctx-pill-file"
+              onClick={() => setIncludeFile((p) => !p)}
+              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                includeFile
+                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              @{activeFile.name}
+            </button>
+          )}
+          {selection && (
+            <button
+              type="button"
+              data-testid="ctx-pill-selection"
+              onClick={() => setIncludeSelection((p) => !p)}
+              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors ${
+                includeSelection
+                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              + Selection (L{selection.startLine}–{selection.endLine})
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="ctx-pill-errors"
+            onClick={() => setIncludeDiagnostics((p) => !p)}
+            className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors ${
+              includeDiagnostics
+                ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            + Errors ({diagnosticCount})
+          </button>
+          {terminalOutput.trim().length > 0 && (
+            <button
+              type="button"
+              data-testid="ctx-pill-terminal"
+              onClick={() => setIncludeTerminal((p) => !p)}
+              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                includeTerminal
+                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              + Terminal
+            </button>
+          )}
+        </div>
+
+        {/* Pending Attachment Chips */}
+        {attachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1">
+            {attachments.map((att, idx) => (
+              <span
+                key={`${att.name}-${idx}`}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+              >
+                <span className="max-w-[120px] truncate">{att.name}</span>
+                <button
+                  type="button"
+                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center"
+                  onClick={() =>
+                    setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Composer Input Box */}
+        <div className="flex flex-col gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 focus-within:border-[var(--accent)]">
+          <textarea
+            rows={2}
+            data-testid="ai-composer-input"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder="Ask AI or describe an edit... (Enter to send)"
+            className="max-h-32 w-full resize-none bg-transparent text-[16px] md:text-[13px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          />
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Attach image, PDF, or source file"
+                aria-label="Attach file"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/*,.pdf,.txt,.md,.cpp,.cc,.h,.hpp,.c,.py,.js,.ts,.sql,.html"
+                className="hidden"
+                onChange={handleAttachFiles}
+              />
+            </div>
+
+            {ai.isStreaming ? (
+              <button
+                type="button"
+                data-testid="ai-stop-btn"
+                onClick={ai.stopStream}
+                className="inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1 rounded bg-[var(--status-error)] px-3 md:px-2.5 text-xs font-medium text-[var(--accent-fg)]"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="ai-send-btn"
+                disabled={!prompt.trim()}
+                onClick={() => void handleSend()}
+                className="inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1 rounded bg-[var(--accent)] px-3 md:px-2.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Send className="h-3 w-3" />
+                <span>Send</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Thread Drawer Slide-Over */}
+      {drawerOpen && (
+        <ThreadDrawer
+          threads={ai.threads}
+          activeThreadId={ai.activeThreadId}
+          onSelectThread={ai.selectThread}
+          onCreateThread={async () => {
+            await ai.createThread();
+          }}
+          onRenameThread={ai.renameThread}
+          onDeleteThread={ai.deleteThread}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
+    </aside>
+  );
+};

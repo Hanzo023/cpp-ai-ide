@@ -1,0 +1,1129 @@
+import crypto from 'node:crypto';
+import Anthropic from '@anthropic-ai/sdk';
+import {
+  GoogleGenAI,
+  ThinkingLevel as GenAIThinkingLevel,
+  type Content,
+  type Part,
+} from '@google/genai';
+import { computeSha256, extractSearchReplaceBlocks } from '../../shared/searchReplace';
+import { SseParser } from '../../shared/sseParser';
+import type {
+  AIConversationTurn,
+  AIStreamEvent,
+  AIStreamRequest,
+  InlinePredictRequest,
+  InlinePredictResponse,
+  LLMProvider,
+  ProposedPatch,
+  ThinkingLevel,
+  WatchdogAlert,
+  WatchdogRequest,
+  WatchdogResponse,
+} from '../../shared/types';
+import {
+  assertSafeEndpoint,
+  getServerApiKeys,
+  loadServerConfig,
+  redactSecrets,
+} from '../config';
+import {
+  buildInlinePredictPrompt,
+  buildSystemPrompt,
+  buildUserContextMessage,
+  buildWatchdogPrompt,
+} from './prompts';
+
+export interface AiRequestAuthHeaders {
+  providerApiKey?: string;
+  geminiApiKey?: string;
+}
+
+const WATCHDOG_TTL_MS = 45_000;
+const WATCHDOG_TIMEOUT_MS = 6_000;
+const WATCHDOG_MAX_ENTRIES = 64;
+
+interface WatchdogCacheEntry {
+  response: WatchdogResponse;
+  expiresAt: number;
+}
+
+const watchdogCache = new Map<string, WatchdogCacheEntry>();
+
+function resolveProviderApiKey(
+  provider: LLMProvider,
+  headers?: AiRequestAuthHeaders
+): string | undefined {
+  const headerPrimary = headers?.providerApiKey?.trim();
+  const headerGemini = headers?.geminiApiKey?.trim();
+  const envKeys = getServerApiKeys();
+
+  switch (provider) {
+    case 'gemini':
+      return headerPrimary || headerGemini || envKeys.gemini;
+    case 'anthropic':
+      return headerPrimary || envKeys.anthropic;
+    case 'openai':
+      return headerPrimary || envKeys.openai;
+    case 'ollama':
+      return headerPrimary || undefined;
+  }
+}
+
+function mapGeminiThinkingLevel(level?: ThinkingLevel): GenAIThinkingLevel {
+  switch (level) {
+    case 'low':
+      return GenAIThinkingLevel.LOW;
+    case 'high':
+      return GenAIThinkingLevel.HIGH;
+    case 'medium':
+    default:
+      return GenAIThinkingLevel.MEDIUM;
+  }
+}
+
+function formatRetryDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  const totalMinutes = Math.ceil(seconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+function parseRetrySecondsFromText(text: string): number | undefined {
+  const retryDelayJson = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i.exec(text);
+  if (retryDelayJson) {
+    const val = Math.ceil(Number(retryDelayJson[1]));
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+
+  const hmsMatch = /retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?/i.exec(text);
+  if (hmsMatch && (hmsMatch[1] || hmsMatch[2] || hmsMatch[3])) {
+    const h = Number(hmsMatch[1] ?? 0);
+    const m = Number(hmsMatch[2] ?? 0);
+    const s = Number(hmsMatch[3] ?? 0);
+    const total = Math.ceil(h * 3600 + m * 60 + s);
+    if (Number.isFinite(total) && total > 0) return total;
+  }
+  return undefined;
+}
+
+function unwrapJsonErrorEnvelope(raw: string): {
+  innerMessage: string;
+  retryAfterSeconds?: number;
+  quotaModel?: string;
+  quotaValue?: string;
+  quotaId?: string;
+} {
+  let current = raw.trim();
+  let retryAfterSeconds = parseRetrySecondsFromText(current);
+  let quotaModel: string | undefined;
+  let quotaValue: string | undefined;
+  let quotaId: string | undefined;
+
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (!current.startsWith('{')) break;
+    try {
+      const parsed = JSON.parse(current) as Record<string, unknown>;
+      const errObj =
+        parsed.error && typeof parsed.error === 'object'
+          ? (parsed.error as Record<string, unknown>)
+          : parsed;
+
+      if (Array.isArray(errObj.details)) {
+        for (const detail of errObj.details) {
+          if (!detail || typeof detail !== 'object') continue;
+          const d = detail as Record<string, unknown>;
+          if (typeof d.retryDelay === 'string') {
+            const sec = Number.parseFloat(d.retryDelay.replace(/s$/i, ''));
+            if (Number.isFinite(sec) && sec > 0) {
+              retryAfterSeconds = Math.ceil(sec);
+            }
+          }
+          if (Array.isArray(d.violations) && d.violations.length > 0) {
+            const v = d.violations[0] as Record<string, unknown>;
+            if (typeof v.quotaId === 'string') quotaId = v.quotaId;
+            if (typeof v.quotaValue === 'string') quotaValue = v.quotaValue;
+            const dims = v.quotaDimensions as Record<string, unknown> | undefined;
+            if (dims && typeof dims.model === 'string') quotaModel = dims.model;
+          }
+        }
+      }
+
+      if (typeof errObj.message === 'string' && errObj.message.trim()) {
+        current = errObj.message.trim();
+        retryAfterSeconds = retryAfterSeconds ?? parseRetrySecondsFromText(current);
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  return {
+    innerMessage: current,
+    retryAfterSeconds,
+    quotaModel,
+    quotaValue,
+    quotaId,
+  };
+}
+
+export function classifyProviderError(err: unknown): {
+  message: string;
+  code: string;
+  retryAfterSeconds?: number;
+} {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const statusMatch = /\b(401|403|429|500|502|503|504)\b/.exec(rawMessage);
+  const status = statusMatch?.[1];
+  const { innerMessage, retryAfterSeconds, quotaModel, quotaValue, quotaId } =
+    unwrapJsonErrorEnvelope(rawMessage);
+
+  if (status === '429' || /rate limit|quota|resource_exhausted/i.test(rawMessage)) {
+    const retryText = retryAfterSeconds ? formatRetryDuration(retryAfterSeconds) : '';
+    const isDailyOrFreeTier =
+      Boolean(quotaId && /FreeTier|PerDay/i.test(quotaId)) ||
+      /free tier|per day/i.test(innerMessage) ||
+      (retryAfterSeconds !== undefined && retryAfterSeconds >= 3600);
+
+    const cleanMsg = isDailyOrFreeTier
+      ? `Gemini daily quota exceeded${quotaModel ? ` for ${quotaModel}` : ''}${
+          quotaValue ? ` (Free Tier limit: ${quotaValue}/day)` : ''
+        }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 4 Hydrogen or Gemini 3.5 Flash-Lite, or update GEMINI_API_KEY in .env.`
+      : `Rate limit exceeded${quotaModel ? ` for ${quotaModel}` : ''}.${
+          retryText ? ` Retry in ${retryText}.` : ' Please wait a moment and retry.'
+        }`;
+
+    return {
+      message: redactSecrets(cleanMsg),
+      code: 'RATE_LIMIT',
+      retryAfterSeconds,
+    };
+  }
+
+  if (status === '401' || status === '403' || /api key|unauthorized|permission/i.test(rawMessage)) {
+    return { message: redactSecrets(innerMessage), code: 'AUTH_ERROR' };
+  }
+  if (/abort|cancel|timeout/i.test(rawMessage)) {
+    return { message: redactSecrets(innerMessage), code: 'ABORTED' };
+  }
+  return { message: redactSecrets(innerMessage), code: 'PROVIDER_ERROR' };
+}
+
+function buildConversationTurns(request: AIStreamRequest): {
+  systemPrompt: string;
+  turns: AIConversationTurn[];
+} {
+  const systemPrompt = buildSystemPrompt(request.context);
+  const contextText = buildUserContextMessage(request.context);
+  const turns = request.messages.map((m) => ({ ...m }));
+
+  if (turns.length === 0) {
+    turns.push({ role: 'user', content: contextText });
+  } else {
+    const lastUserIdx = [...turns].reverse().findIndex((t) => t.role === 'user');
+    if (lastUserIdx !== -1) {
+      const targetIdx = turns.length - 1 - lastUserIdx;
+      turns[targetIdx] = {
+        ...turns[targetIdx],
+        content: `${contextText}\n\n[USER REQUEST]\n${turns[targetIdx].content}`,
+      };
+    } else {
+      turns.push({ role: 'user', content: contextText });
+    }
+  }
+
+  return { systemPrompt, turns };
+}
+
+function toGeminiContents(turns: AIConversationTurn[]): Content[] {
+  return turns.map((turn) => {
+    const parts: Part[] = [{ text: turn.content }];
+    if (turn.role === 'user' && turn.attachments) {
+      for (const att of turn.attachments) {
+        if (att.dataBase64 && att.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.dataBase64,
+            },
+          });
+        }
+      }
+    }
+    return {
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts,
+    };
+  });
+}
+
+function createGeminiClient(apiKey: string, customBaseUrl?: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      ...(customBaseUrl ? { baseUrl: customBaseUrl } : {}),
+      // Explicitly pass key via x-goog-api-key header (never query ?key=)
+      headers: {
+        'x-goog-api-key': apiKey,
+      },
+    },
+  });
+}
+
+function buildProposedPatch(
+  block: ReturnType<typeof extractSearchReplaceBlocks>[number],
+  request: AIStreamRequest
+): ProposedPatch {
+  return {
+    id: crypto.randomUUID(),
+    fileName: block.fileName || request.context.fileName,
+    baseHash: request.context.baseHash,
+    searchBlock: block.search,
+    replaceBlock: block.replace,
+    explanation: block.explanation,
+    status: 'pending',
+  };
+}
+
+async function streamGemini(
+  request: AIStreamRequest,
+  apiKey: string,
+  signal: AbortSignal,
+  emit: (event: AIStreamEvent) => void
+): Promise<{
+  fullText: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}> {
+  const config = loadServerConfig();
+  const model = request.model?.trim() || config.defaultGeminiModel;
+  let customBaseUrl: string | undefined;
+
+  if (request.customEndpoint?.trim()) {
+    await assertSafeEndpoint(request.customEndpoint.trim(), { allowLoopback: false });
+    customBaseUrl = request.customEndpoint.trim().replace(/\/+$/, '');
+  }
+
+  const ai = createGeminiClient(apiKey, customBaseUrl);
+  const { systemPrompt, turns } = buildConversationTurns(request);
+  const isLegacyGemini25 = /gemini-2\.5/i.test(model);
+
+  const responseStream = await ai.models.generateContentStream({
+    model,
+    contents: toGeminiContents(turns),
+    config: {
+      systemInstruction: systemPrompt,
+      ...(isLegacyGemini25
+        ? {}
+        : {
+            thinkingConfig: {
+              includeThoughts: true,
+              thinkingLevel: mapGeminiThinkingLevel(request.thinkingLevel),
+            },
+          }),
+      abortSignal: signal,
+    },
+  });
+
+  let fullText = '';
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+
+  for await (const chunk of responseStream) {
+    if (signal.aborted) break;
+
+    const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      if (!part.text) continue;
+      if (part.thought) {
+        emit({ type: 'thought', delta: part.text });
+      } else {
+        fullText += part.text;
+        emit({ type: 'text', delta: part.text });
+      }
+    }
+
+    if (chunk.usageMetadata) {
+      inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
+      const candTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
+      const thoughtTokens = chunk.usageMetadata.thoughtsTokenCount ?? 0;
+      if (candTokens > 0 || thoughtTokens > 0) {
+        outputTokens = candTokens + thoughtTokens;
+      }
+    }
+  }
+
+  return {
+    fullText,
+    usage:
+      inputTokens !== undefined || outputTokens !== undefined
+        ? { inputTokens, outputTokens }
+        : undefined,
+  };
+}
+
+async function streamAnthropic(
+  request: AIStreamRequest,
+  apiKey: string,
+  signal: AbortSignal,
+  emit: (event: AIStreamEvent) => void
+): Promise<{
+  fullText: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}> {
+  let baseURL: string | undefined;
+  if (request.customEndpoint?.trim()) {
+    await assertSafeEndpoint(request.customEndpoint.trim(), { allowLoopback: false });
+    baseURL = request.customEndpoint.trim().replace(/\/+$/, '');
+  }
+
+  const client = new Anthropic({ apiKey, ...(baseURL ? { baseURL } : {}) });
+  const model = request.model?.trim() || 'claude-3-7-sonnet-latest';
+  const { systemPrompt, turns } = buildConversationTurns(request);
+
+  const supportsThinking = /claude-(?:3-7|sonnet-4|opus-4|haiku-4|4)/i.test(model);
+  const thinkingBudget =
+    request.thinkingLevel === 'high' ? 4096 : request.thinkingLevel === 'medium' ? 2048 : 0;
+
+  // Anthropic requires alternating user/assistant turns starting with 'user'
+  const anthropicMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const turn of turns) {
+    const prev = anthropicMessages[anthropicMessages.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.content = `${prev.content}\n\n${turn.content}`;
+    } else if (!prev && turn.role === 'assistant') {
+      anthropicMessages.push({ role: 'user', content: '(Context follows)' });
+      anthropicMessages.push({ role: 'assistant', content: turn.content });
+    } else {
+      anthropicMessages.push({ role: turn.role, content: turn.content });
+    }
+  }
+
+  const stream = await client.messages.create(
+    {
+      model,
+      max_tokens: supportsThinking && thinkingBudget > 0 ? 8192 : 4096,
+      system: systemPrompt,
+      messages: anthropicMessages,
+      stream: true,
+      ...(supportsThinking && thinkingBudget > 0
+        ? { thinking: { type: 'enabled' as const, budget_tokens: thinkingBudget } }
+        : {}),
+    },
+    { signal }
+  );
+
+  let fullText = '';
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+
+  for await (const event of stream) {
+    if (signal.aborted) break;
+
+    if (event.type === 'message_start') {
+      inputTokens = event.message.usage?.input_tokens ?? inputTokens;
+    } else if (event.type === 'message_delta') {
+      outputTokens = event.usage?.output_tokens ?? outputTokens;
+    } else if (event.type === 'content_block_delta') {
+      if (event.delta.type === 'thinking_delta') {
+        emit({ type: 'thought', delta: event.delta.thinking });
+      } else if (event.delta.type === 'text_delta') {
+        fullText += event.delta.text;
+        emit({ type: 'text', delta: event.delta.text });
+      }
+    }
+  }
+
+  return {
+    fullText,
+    usage:
+      inputTokens !== undefined || outputTokens !== undefined
+        ? { inputTokens, outputTokens }
+        : undefined,
+  };
+}
+
+async function streamOpenAiCompatible(
+  request: AIStreamRequest,
+  endpointUrl: string,
+  apiKey: string | undefined,
+  signal: AbortSignal,
+  emit: (event: AIStreamEvent) => void
+): Promise<{
+  fullText: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}> {
+  const { systemPrompt, turns } = buildConversationTurns(request);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  const response = await fetch(endpointUrl, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({
+      model: request.model,
+      stream: true,
+      ...(request.provider === 'openai' ? { stream_options: { include_usage: true } } : {}),
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...turns.map((t) => ({ role: t.role, content: t.content })),
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`HTTP ${response.status}: ${redactSecrets(errBody) || response.statusText}`);
+  }
+
+  if (!response.body) {
+    throw new Error('Upstream AI provider returned an empty response body');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const sseParser = new SseParser();
+
+  let fullText = '';
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+
+  const processFrameData = (rawData: string) => {
+    if (!rawData || rawData === '[DONE]') return;
+    try {
+      const parsed = JSON.parse(rawData) as {
+        choices?: Array<{
+          delta?: {
+            content?: string | null;
+            reasoning_content?: string | null;
+            reasoning?: string | null;
+          };
+        }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+
+      const delta = parsed.choices?.[0]?.delta;
+      const thoughtDelta = delta?.reasoning_content ?? delta?.reasoning;
+      if (thoughtDelta) {
+        emit({ type: 'thought', delta: thoughtDelta });
+      }
+      if (delta?.content) {
+        fullText += delta.content;
+        emit({ type: 'text', delta: delta.content });
+      }
+      if (parsed.usage) {
+        inputTokens = parsed.usage.prompt_tokens ?? inputTokens;
+        outputTokens = parsed.usage.completion_tokens ?? outputTokens;
+      }
+    } catch {
+      // Ignore malformed keepalive fragments
+    }
+  };
+
+  while (!signal.aborted) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const textChunk = decoder.decode(value, { stream: true });
+    for (const frame of sseParser.feed(textChunk)) {
+      processFrameData(frame.data);
+    }
+  }
+
+  for (const frame of sseParser.flush()) {
+    processFrameData(frame.data);
+  }
+
+  return {
+    fullText,
+    usage:
+      inputTokens !== undefined || outputTokens !== undefined
+        ? { inputTokens, outputTokens }
+        : undefined,
+  };
+}
+
+export async function streamAiResponse(
+  request: AIStreamRequest,
+  authHeaders: AiRequestAuthHeaders,
+  signal: AbortSignal,
+  emit: (event: AIStreamEvent) => void
+): Promise<void> {
+  const config = loadServerConfig();
+  const envKeys = getServerApiKeys();
+  const model = request.model?.trim() || config.defaultGeminiModel;
+
+  try {
+    let result: {
+      fullText: string;
+      usage?: { inputTokens?: number; outputTokens?: number };
+    };
+
+    if (request.provider === 'gemini') {
+      const apiKey = resolveProviderApiKey('gemini', authHeaders);
+      if (!apiKey) {
+        emit({
+          type: 'error',
+          code: 'MISSING_API_KEY',
+          message: 'Gemini API key is missing. Add one in Settings > AI & Vault or .env.',
+        });
+        return;
+      }
+      result = await streamGemini(request, apiKey, signal, emit);
+    } else if (request.provider === 'anthropic') {
+      const apiKey = resolveProviderApiKey('anthropic', authHeaders);
+      if (!apiKey) {
+        emit({
+          type: 'error',
+          code: 'MISSING_API_KEY',
+          message: 'Anthropic API key is missing. Add one in Settings > AI & Vault or .env.',
+        });
+        return;
+      }
+      result = await streamAnthropic(request, apiKey, signal, emit);
+    } else if (request.provider === 'openai') {
+      const apiKey = resolveProviderApiKey('openai', authHeaders);
+      if (!apiKey) {
+        emit({
+          type: 'error',
+          code: 'MISSING_API_KEY',
+          message: 'OpenAI API key is missing. Add one in Settings > AI & Vault or .env.',
+        });
+        return;
+      }
+      const rawEndpoint =
+        request.customEndpoint?.trim() || 'https://api.openai.com/v1/chat/completions';
+      const normalizedEndpoint = rawEndpoint.endsWith('/chat/completions')
+        ? rawEndpoint
+        : `${rawEndpoint.replace(/\/+$/, '')}/chat/completions`;
+      await assertSafeEndpoint(normalizedEndpoint, { allowLoopback: false });
+      result = await streamOpenAiCompatible(request, normalizedEndpoint, apiKey, signal, emit);
+    } else if (request.provider === 'ollama') {
+      if (config.publicCloudMode || !config.allowLocalEndpoints) {
+        emit({
+          type: 'error',
+          code: 'OLLAMA_DISABLED',
+          message:
+            'Local Ollama endpoints are disabled when PUBLIC_CLOUD_MODE=true or ALLOW_LOCAL_ENDPOINTS=false.',
+        });
+        return;
+      }
+      const base = request.customEndpoint?.trim() || envKeys.ollamaBaseUrl;
+      const endpoint = base.endsWith('/chat/completions')
+        ? base
+        : `${base.replace(/\/+$/, '')}/chat/completions`;
+      await assertSafeEndpoint(endpoint, { allowLoopback: true });
+      const apiKey = resolveProviderApiKey('ollama', authHeaders);
+      result = await streamOpenAiCompatible(request, endpoint, apiKey, signal, emit);
+    } else {
+      emit({
+        type: 'error',
+        code: 'UNSUPPORTED_PROVIDER',
+        message: `Unsupported LLM provider: ${String(request.provider)}`,
+      });
+      return;
+    }
+
+    if (signal.aborted) return;
+
+    const blocks = extractSearchReplaceBlocks(result.fullText);
+    for (const block of blocks) {
+      emit({
+        type: 'patch',
+        patch: buildProposedPatch(block, request),
+      });
+    }
+
+    emit({
+      type: 'done',
+      model,
+      usage: result.usage,
+    });
+  } catch (err) {
+    if (signal.aborted) return;
+    const { message, code, retryAfterSeconds } = classifyProviderError(err);
+    emit({ type: 'error', message, code, retryAfterSeconds });
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Debounced Watchdog (45s LRU + 6s AbortController Timeout)
+// -----------------------------------------------------------------------------
+
+function isUnfinishedCursorLine(code: string, cursorLine: number): boolean {
+  const lines = code.split(/\r?\n/);
+  const activeLine = lines[cursorLine - 1];
+  if (activeLine === undefined) return false;
+  const trimmed = activeLine.trim();
+  if (!trimmed) return false;
+
+  // Common incomplete typing patterns on the line the developer is actively editing
+  if (/[=+\-*/%&|^!<>?:.,(\[{]$/.test(trimmed)) return true;
+  if (/^(?:#include|import|from|using|namespace|template|class|struct|if|for|while)\s*$/.test(trimmed)) {
+    return true;
+  }
+
+  // Unbalanced quotes on the active line
+  const singleQuotes = (trimmed.match(/(?<!\\)'/g) ?? []).length;
+  const doubleQuotes = (trimmed.match(/(?<!\\)"/g) ?? []).length;
+  if (singleQuotes % 2 !== 0 || doubleQuotes % 2 !== 0) return true;
+
+  return false;
+}
+
+function setWatchdogCache(key: string, response: WatchdogResponse): void {
+  if (watchdogCache.has(key)) {
+    watchdogCache.delete(key);
+  } else if (watchdogCache.size >= WATCHDOG_MAX_ENTRIES) {
+    const oldestKey = watchdogCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      watchdogCache.delete(oldestKey);
+    }
+  }
+  watchdogCache.set(key, {
+    response,
+    expiresAt: Date.now() + WATCHDOG_TTL_MS,
+  });
+}
+
+function parseWatchdogJson(
+  rawText: string,
+  fileName: string,
+  baseHash: string
+): WatchdogResponse {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const parsed = JSON.parse(cleaned) as {
+    status?: 'clean' | 'alert';
+    alert?: {
+      line?: number;
+      severity?: 'warning' | 'info' | 'error';
+      title?: string;
+      explanation?: string;
+      search?: string;
+      replace?: string;
+    };
+  };
+
+  if (parsed.status !== 'alert' || !parsed.alert?.title || !parsed.alert?.explanation) {
+    return { status: 'clean' };
+  }
+
+  const alert: WatchdogAlert = {
+    id: crypto.randomUUID(),
+    line: Math.max(1, Number(parsed.alert.line) || 1),
+    severity:
+      parsed.alert.severity === 'error' ||
+      parsed.alert.severity === 'info' ||
+      parsed.alert.severity === 'warning'
+        ? parsed.alert.severity
+        : 'warning',
+    title: parsed.alert.title,
+    explanation: parsed.alert.explanation,
+    ...(parsed.alert.search && parsed.alert.replace !== undefined
+      ? {
+          suggestedPatch: {
+            id: crypto.randomUUID(),
+            fileName,
+            baseHash,
+            searchBlock: parsed.alert.search,
+            replaceBlock: parsed.alert.replace,
+            status: 'pending' as const,
+          },
+        }
+      : {}),
+  };
+
+  return { status: 'alert', alert };
+}
+
+export async function checkWatchdog(
+  request: WatchdogRequest,
+  authHeaders: AiRequestAuthHeaders,
+  externalSignal?: AbortSignal
+): Promise<WatchdogResponse> {
+  if (!request.code || request.code.trim().length < 5) {
+    return { status: 'skipped' };
+  }
+
+  // Skip while user is mid-statement on active cursor line without unrelated diagnostics
+  const hasNonCursorDiag = request.diagnostics.some((d) => d.line !== request.cursorLine);
+  if (isUnfinishedCursorLine(request.code, request.cursorLine) && !hasNonCursorDiag) {
+    return { status: 'skipped' };
+  }
+
+  const config = loadServerConfig();
+  const provider: LLMProvider = request.provider ?? 'gemini';
+  const apiKey = resolveProviderApiKey(provider, authHeaders);
+
+  if (provider !== 'ollama' && !apiKey) {
+    return { status: 'skipped' };
+  }
+
+  if (provider === 'ollama' && (config.publicCloudMode || !config.allowLocalEndpoints)) {
+    return { status: 'skipped' };
+  }
+
+  const [fileHash, diagHash] = await Promise.all([
+    computeSha256(request.code),
+    computeSha256(JSON.stringify(request.diagnostics ?? [])),
+  ]);
+  const cacheKey = `${fileHash}:${diagHash}:${request.cursorLine}:${request.language}:${provider}`;
+
+  const cached = watchdogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    // Refresh LRU position
+    watchdogCache.delete(cacheKey);
+    watchdogCache.set(cacheKey, cached);
+    return { ...cached.response, cached: true };
+  }
+  if (cached) {
+    watchdogCache.delete(cacheKey);
+  }
+
+  const controller = new AbortController();
+  const timeoutTimer = setTimeout(() => controller.abort(), WATCHDOG_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  try {
+    const { system, user } = buildWatchdogPrompt(request);
+    let rawJson = '';
+
+    if (provider === 'gemini') {
+      const ai = createGeminiClient(apiKey!);
+      const response = await ai.models.generateContent({
+        model: request.model?.trim() || config.watchdogGeminiModel,
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        config: {
+          systemInstruction: system,
+          temperature: 1.0,
+          responseMimeType: 'application/json',
+          abortSignal: controller.signal,
+        },
+      });
+      rawJson = response.text ?? '{"status":"clean"}';
+    } else if (provider === 'anthropic') {
+      const client = new Anthropic({ apiKey: apiKey! });
+      const msg = await client.messages.create(
+        {
+          model: request.model?.trim() || 'claude-3-5-haiku-latest',
+          max_tokens: 512,
+          system,
+          messages: [{ role: 'user', content: user }],
+        },
+        { signal: controller.signal }
+      );
+      const textBlock = msg.content.find((b) => b.type === 'text');
+      rawJson = textBlock && textBlock.type === 'text' ? textBlock.text : '{"status":"clean"}';
+    } else {
+      const envKeys = getServerApiKeys();
+      const isOllama = provider === 'ollama';
+      const endpoint = isOllama
+        ? `${envKeys.ollamaBaseUrl}/chat/completions`
+        : 'https://api.openai.com/v1/chat/completions';
+      await assertSafeEndpoint(endpoint, { allowLoopback: isOllama });
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: request.model?.trim() || (isOllama ? 'llama3.2' : 'gpt-4o-mini'),
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        return { status: 'skipped' };
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      rawJson = data.choices?.[0]?.message?.content ?? '{"status":"clean"}';
+    }
+
+    const result = parseWatchdogJson(rawJson, request.fileName, fileHash);
+    setWatchdogCache(cacheKey, result);
+    return result;
+  } catch {
+    return { status: 'skipped' };
+  } finally {
+    clearTimeout(timeoutTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+export function clearWatchdogCache(): void {
+  watchdogCache.clear();
+}
+
+// -----------------------------------------------------------------------------
+// Low-Latency Inline Code Prediction (Gemini FIM + Comment-to-Code + LRU/TTL)
+// -----------------------------------------------------------------------------
+
+const INLINE_PREDICT_TTL_MS = 30_000;
+const INLINE_PREDICT_TIMEOUT_MS = 4_000;
+const INLINE_PREDICT_MAX_ENTRIES = 128;
+const INLINE_PREDICT_MAX_LINES = 24;
+const INLINE_PREDICT_MAX_CHARS = 1600;
+const INLINE_OVERLAP_WINDOW = 200;
+
+interface InlinePredictCacheEntry {
+  response: InlinePredictResponse;
+  expiresAt: number;
+}
+
+const inlinePredictCache = new Map<string, InlinePredictCacheEntry>();
+
+function setInlinePredictCache(key: string, response: InlinePredictResponse): void {
+  if (inlinePredictCache.has(key)) {
+    inlinePredictCache.delete(key);
+  } else if (inlinePredictCache.size >= INLINE_PREDICT_MAX_ENTRIES) {
+    const oldestKey = inlinePredictCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      inlinePredictCache.delete(oldestKey);
+    }
+  }
+  inlinePredictCache.set(key, {
+    response,
+    expiresAt: Date.now() + INLINE_PREDICT_TTL_MS,
+  });
+}
+
+function buildInlinePredictCacheKey(
+  request: InlinePredictRequest,
+  model: string
+): string {
+  const prefixTail = request.prefix.slice(-500);
+  const suffixHead = request.suffix.slice(0, 250);
+  const rawKey = JSON.stringify([
+    request.fileName,
+    request.language,
+    model,
+    prefixTail,
+    suffixHead,
+  ]);
+  return crypto.createHash('sha256').update(rawKey).digest('hex');
+}
+
+function breaksInternalBracketPair(text: string, overlapLen: number): boolean {
+  const candidate = text.slice(0, text.length - overlapLen);
+  const pairs: Array<[string, string]> = [
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+  ];
+  for (const [open, close] of pairs) {
+    let textBalance = 0;
+    let textMinExcess = 0;
+    for (const ch of text) {
+      if (ch === open) textBalance += 1;
+      else if (ch === close) {
+        textBalance -= 1;
+        textMinExcess = Math.min(textMinExcess, textBalance);
+      }
+    }
+    const textUnmatchedClose = -textMinExcess;
+    let overlapClose = 0;
+    for (const ch of text.slice(text.length - overlapLen)) {
+      if (ch === close) overlapClose += 1;
+    }
+    if (overlapClose > textUnmatchedClose && candidate.includes(open)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function sanitizeInlineCompletion(
+  rawText: string,
+  prefix: string,
+  suffix: string
+): string {
+  if (!rawText) return '';
+
+  let text = rawText.replace(/\r\n/g, '\n');
+
+  // Strip accidental FIM marker echoes if the model emitted them
+  text = text
+    .replace(/^\s*<CURSOR>\s*/i, '')
+    .replace(/^\s*<PREFIX>[\s\S]*?<\/PREFIX>\s*/i, '')
+    .replace(/\s*<SUFFIX>[\s\S]*$/i, '');
+
+  // Strip markdown code fences (complete or unclosed leading fence)
+  const trimmed = text.trim();
+  if (trimmed.startsWith('```')) {
+    text = trimmed
+      .replace(/^```[a-zA-Z0-9_+-]*[ \t]*\n?/, '')
+      .replace(/\n?```[ \t]*$/, '');
+  }
+
+  // Trim leading overlap with the end of prefix
+  const normalizedPrefix = prefix.replace(/\r\n/g, '\n');
+  const prefixTail = normalizedPrefix.slice(-INLINE_OVERLAP_WINDOW);
+  const maxPrefixOverlap = Math.min(prefixTail.length, text.length);
+  for (let len = maxPrefixOverlap; len >= 1; len--) {
+    if (prefixTail.endsWith(text.slice(0, len))) {
+      text = text.slice(len);
+      break;
+    }
+  }
+
+  // Trim trailing overlap with the start of suffix without breaking balanced pairs
+  const normalizedSuffix = suffix.replace(/\r\n/g, '\n');
+  const suffixHead = normalizedSuffix.slice(0, INLINE_OVERLAP_WINDOW);
+  const maxSuffixOverlap = Math.min(suffixHead.length, text.length);
+  for (let len = maxSuffixOverlap; len >= 1; len--) {
+    if (
+      suffixHead.startsWith(text.slice(text.length - len)) &&
+      !breaksInternalBracketPair(text, len)
+    ) {
+      text = text.slice(0, text.length - len);
+      break;
+    }
+  }
+
+  // Cap excessive lines while preserving valid code indentation
+  const lines = text.split('\n');
+  if (lines.length > INLINE_PREDICT_MAX_LINES) {
+    text = lines.slice(0, INLINE_PREDICT_MAX_LINES).join('\n');
+  }
+
+  // Drop trailing blank lines that add ghost-text noise
+  text = text.replace(/\n[ \t]*$/, '');
+
+  if (text.length > INLINE_PREDICT_MAX_CHARS) {
+    text = text.slice(0, INLINE_PREDICT_MAX_CHARS);
+  }
+
+  if (!text.trim()) {
+    return '';
+  }
+
+  return text;
+}
+
+export async function predictInlineCompletion(
+  request: InlinePredictRequest,
+  apiKeyOverride?: string,
+  externalSignal?: AbortSignal
+): Promise<InlinePredictResponse> {
+  const startedAt = Date.now();
+
+  if (externalSignal?.aborted) {
+    return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
+  }
+
+  if (request.provider && request.provider !== 'gemini') {
+    return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
+  }
+
+  const apiKey = resolveProviderApiKey('gemini', {
+    geminiApiKey: apiKeyOverride,
+  });
+  if (!apiKey) {
+    return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
+  }
+
+  const config = loadServerConfig();
+  const model =
+    request.model?.trim() || config.watchdogGeminiModel || config.defaultGeminiModel;
+  const cacheKey = buildInlinePredictCacheKey(request, model);
+
+  const cached = inlinePredictCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    inlinePredictCache.delete(cacheKey);
+    inlinePredictCache.set(cacheKey, cached);
+    return {
+      ...cached.response,
+      cached: true,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+  if (cached) {
+    inlinePredictCache.delete(cacheKey);
+  }
+
+  const controller = new AbortController();
+  const timeoutTimer = setTimeout(() => controller.abort(), INLINE_PREDICT_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  try {
+    const { system, user } = buildInlinePredictPrompt(request);
+    const ai = createGeminiClient(apiKey);
+    const isGemini25 = /gemini-2\.5/i.test(model);
+
+    const response = await ai.models.generateContent({
+      model,
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      config: {
+        systemInstruction: system,
+        temperature: 0.2,
+        maxOutputTokens: 256,
+        thinkingConfig: isGemini25
+          ? { includeThoughts: false, thinkingBudget: 0 }
+          : {
+              includeThoughts: false,
+              thinkingLevel: GenAIThinkingLevel.MINIMAL,
+            },
+        abortSignal: controller.signal,
+      },
+    });
+
+    if (controller.signal.aborted) {
+      return {
+        completion: '',
+        multiLine: false,
+        source: 'local',
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+
+    const completion = sanitizeInlineCompletion(
+      response.text ?? '',
+      request.prefix,
+      request.suffix
+    );
+    const result: InlinePredictResponse = {
+      completion,
+      multiLine: completion.includes('\n'),
+      source: 'gemini',
+      cached: false,
+      latencyMs: Date.now() - startedAt,
+    };
+
+    setInlinePredictCache(cacheKey, result);
+    return result;
+  } catch {
+    return {
+      completion: '',
+      multiLine: false,
+      source: 'local',
+      latencyMs: Date.now() - startedAt,
+    };
+  } finally {
+    clearTimeout(timeoutTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+export function clearInlinePredictCache(): void {
+  inlinePredictCache.clear();
+}

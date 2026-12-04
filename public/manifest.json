@@ -1,19 +1,19 @@
 {
   "short_name": "C++ AI Studio",
-  "name": "C++ AI Studio & Introspective Compiler",
-  "description": "Offline-capable C++ IDE with AI Doctor, Introspective Compiler, and Multi-Tier Backend Failover",
+  "name": "C++ AI Studio & Compiler Workbench",
+  "description": "Local-first C++23/26 compiler, GDB debugger, polyglot runner, and AI coding workbench.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#060910",
-  "theme_color": "#0284c7",
+  "background_color": "#09090b",
+  "theme_color": "#0ea5e9",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23060910'/><text x='50%' y='55%' dominant-baseline='central' text-anchor='middle' font-size='60'>⚡</text></svg>",
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='16' fill='%2309090b'/><text x='50%' y='54%' dominant-baseline='central' text-anchor='middle' font-family='monospace' font-weight='700' font-size='44' fill='%230ea5e9'>C++</text></svg>",
       "sizes": "192x192 512x512",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ],
-  "categories": ["developer-tools", "education", "utilities"]
+  "categories": ["developer-tools", "education"]
 }

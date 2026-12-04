@@ -1,0 +1,542 @@
+// =============================================================================
+// Shared Domain & Protocol Contracts (Client + Server + Workers + Tests)
+// =============================================================================
+
+export type HostingMode = 'local' | 'docker' | 'browser-only';
+export type StorageMode = 'disk' | 'indexeddb';
+
+export type SupportedLanguageId =
+  // Executable languages (Local / Docker / Browser Workers)
+  | 'cpp'
+  | 'c'
+  | 'python'
+  | 'javascript'
+  | 'typescript'
+  | 'sql'
+  | 'html'
+  | 'pseudocode'
+  // Capability-detected server/Docker toolchains
+  | 'java'
+  | 'go'
+  | 'rust'
+  | 'csharp'
+  // Syntax-highlighted languages (Monaco built-in grammars)
+  | 'kotlin'
+  | 'swift'
+  | 'r'
+  | 'bash'
+  | 'php'
+  | 'ruby'
+  | 'scala'
+  | 'dart'
+  | 'lua'
+  | 'perl'
+  | 'julia'
+  | 'elixir'
+  | 'clojure'
+  | 'fsharp'
+  | 'pascal'
+  | 'objective-c'
+  | 'mips'
+  | 'solidity'
+  | 'wgsl'
+  | 'systemverilog'
+  | 'css'
+  | 'scss'
+  | 'less'
+  | 'json'
+  | 'yaml'
+  | 'xml'
+  | 'markdown'
+  | 'graphql'
+  | 'dockerfile'
+  | 'powershell'
+  | 'bat'
+  | 'ini'
+  | 'tcl'
+  | 'scheme'
+  | 'abap'
+  | 'apex';
+
+export type LanguageCategory =
+  | 'core'
+  | 'algorithms'
+  | 'scripting'
+  | 'web'
+  | 'enterprise'
+  | 'highlight';
+
+export type PseudocodeDialectId =
+  | 'universal'
+  | 'textbook'
+  | 'cambridge'
+  | 'french'
+  | 'ib_ap';
+
+export type CppStandard = 'c++17' | 'c++20' | 'c++23' | 'c++26';
+export type CStandard = 'c11' | 'c17' | 'c23';
+export type BuildMode = 'single' | 'multi';
+
+export interface LanguageDefinition {
+  id: SupportedLanguageId;
+  name: string;
+  runtime: string;
+  category: LanguageCategory;
+  executable: boolean;
+  requiresServerToolchain?: boolean;
+  extensions: string[];
+  defaultFileName: string;
+  monacoLang: string;
+  supportsDebug?: boolean;
+  supportsAssembly?: boolean;
+  defaultDialect?: PseudocodeDialectId;
+}
+
+export interface DialectDefinition {
+  id: PseudocodeDialectId;
+  name: string;
+  description: string;
+  badge: string;
+  sampleCode: string;
+}
+
+// -----------------------------------------------------------------------------
+// Diagnostics (SARIF 2.1.0 + LSP-Compatible + Foreign Language Detector)
+// -----------------------------------------------------------------------------
+
+export type DiagnosticSeverity = 'error' | 'warning' | 'info' | 'hint';
+
+export interface DiagnosticFix {
+  title: string;
+  replacement: string;
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+}
+
+export interface CompilerDiagnostic {
+  fileName?: string;
+  severity: DiagnosticSeverity;
+  message: string;
+  line: number;
+  column: number;
+  endLine?: number;
+  endColumn?: number;
+  ruleId?: string;
+  source?: 'gcc' | 'sarif' | 'clangd' | 'python' | 'ts' | 'sql' | 'pseudocode' | 'runner';
+  codeSnippet?: string;
+  fixes?: DiagnosticFix[];
+}
+
+export type ForeignSyntaxAction =
+  | { type: 'switch_language'; label: string; targetLanguage: SupportedLanguageId }
+  | {
+      type: 'convert_with_ai';
+      label: string;
+      sourceLanguage: SupportedLanguageId;
+      targetLanguage: SupportedLanguageId;
+    };
+
+export interface ForeignSyntaxDiagnostic {
+  category: 'foreign_syntax';
+  line: number;
+  column: number;
+  endColumn: number;
+  selectedLanguage: SupportedLanguageId;
+  detectedLanguage: SupportedLanguageId;
+  matchedConstruct: string;
+  message: string;
+  actions: [
+    { type: 'switch_language'; label: string; targetLanguage: SupportedLanguageId },
+    {
+      type: 'convert_with_ai';
+      label: string;
+      sourceLanguage: SupportedLanguageId;
+      targetLanguage: SupportedLanguageId;
+    }
+  ];
+}
+
+// -----------------------------------------------------------------------------
+// Debugger, Stepper & Intel Assembly
+// -----------------------------------------------------------------------------
+
+export interface DebugVariable {
+  name: string;
+  type: string;
+  value: string;
+  address?: string;
+  isPointer?: boolean;
+  pointsTo?: string | null;
+  changed?: boolean;
+  previousValue?: string;
+}
+
+export interface DebugFrame {
+  level: number;
+  functionName: string;
+  fileName?: string;
+  line: number;
+  arguments: DebugVariable[];
+  locals: DebugVariable[];
+}
+
+export interface HeapBlock {
+  address: string;
+  type: string;
+  size: number;
+  value: string;
+  allocatedAtLine: number;
+  freed: boolean;
+}
+
+export interface StepSnapshot {
+  stepIndex: number;
+  fileName?: string;
+  line: number;
+  reason?: string;
+  callStack: DebugFrame[];
+  heap: HeapBlock[];
+  stdoutSoFar: string;
+  changedVariables: string[];
+  explanation?: string;
+}
+
+export interface AsmLine {
+  text: string;
+  sourceLine?: number;
+  sourceFile?: string;
+  address?: string;
+  isDirective?: boolean;
+}
+
+export interface AssemblyResult {
+  success: boolean;
+  asmLines: AsmLine[];
+  rawAsm: string;
+  standard: CppStandard | CStandard;
+  optimization: 'O0' | 'O2';
+  error?: string;
+}
+
+// -----------------------------------------------------------------------------
+// Execution, SQL Results & Interactive WebSocket Protocol
+// -----------------------------------------------------------------------------
+
+export type SqlCellValue = string | number | boolean | null;
+
+export interface SqlResultSet {
+  statementIndex: number;
+  sql: string;
+  columns: string[];
+  rows: SqlCellValue[][];
+  rowsAffected?: number;
+  executionTimeMs?: number;
+}
+
+export type ExecutionEngineId =
+  | 'g++'
+  | 'gcc'
+  | 'python'
+  | 'node'
+  | 'tsx'
+  | 'sqlite3'
+  | 'sql.js'
+  | 'worker'
+  | 'pseudocode'
+  | 'iframe'
+  | 'toolchain';
+
+export interface WorkspaceFileInput {
+  name: string;
+  content: string;
+}
+
+export interface WorkspaceFile {
+  id: string;
+  name: string;
+  path: string;
+  content: string;
+  language: SupportedLanguageId;
+  isDirty?: boolean;
+  isReadOnly?: boolean;
+  updatedAt: number;
+}
+
+export interface RunRequest {
+  language: SupportedLanguageId;
+  files: WorkspaceFileInput[];
+  entryFile: string;
+  stdin?: string;
+  standard?: CppStandard | CStandard;
+  buildMode?: BuildMode;
+  dialect?: PseudocodeDialectId;
+  unbufferedStdout?: boolean;
+}
+
+export interface ExecutionResult {
+  success: boolean;
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  executionTimeMs: number;
+  peakMemoryKb?: number;
+  timedOut?: boolean;
+  diagnostics: CompilerDiagnostic[];
+  foreignDiagnostics?: ForeignSyntaxDiagnostic[];
+  sqlResults?: SqlResultSet[];
+  steps?: StepSnapshot[];
+  language: SupportedLanguageId;
+  engine: ExecutionEngineId;
+  cached?: boolean;
+}
+
+export type ExecWsClientMessage =
+  | { type: 'start'; request: RunRequest }
+  | { type: 'stdin'; data: string }
+  | { type: 'kill' };
+
+export type ExecWsServerMessage =
+  | { type: 'compiling'; message: string }
+  | {
+      type: 'compiled';
+      cached: boolean;
+      compileTimeMs: number;
+      diagnostics: CompilerDiagnostic[];
+    }
+  | { type: 'started'; sessionId: string }
+  | { type: 'stdout'; data: string }
+  | { type: 'stderr'; data: string }
+  | {
+      type: 'exit';
+      exitCode: number;
+      executionTimeMs: number;
+      timedOut?: boolean;
+      peakMemoryKb?: number;
+    }
+  | { type: 'error'; message: string; diagnostics?: CompilerDiagnostic[] };
+
+export type DebugWsClientMessage =
+  | {
+      type: 'start';
+      files: WorkspaceFileInput[];
+      entryFile: string;
+      standard?: CppStandard | CStandard;
+      buildMode?: BuildMode;
+      stdin?: string;
+      breakpoints?: number[];
+    }
+  | { type: 'step_over' | 'step_into' | 'step_out' | 'continue' | 'stop' }
+  | { type: 'set_breakpoints'; lines: number[] }
+  | { type: 'stdin'; data: string };
+
+export type DebugWsServerMessage =
+  | { type: 'started'; sessionId: string }
+  | { type: 'snapshot'; snapshot: StepSnapshot }
+  | { type: 'stdout'; data: string }
+  | { type: 'stderr'; data: string }
+  | { type: 'waiting_stdin'; prompt?: string }
+  | { type: 'exited'; exitCode: number; message?: string }
+  | { type: 'error'; message: string; diagnostics?: CompilerDiagnostic[] };
+
+// -----------------------------------------------------------------------------
+// Server Capabilities
+// -----------------------------------------------------------------------------
+
+export type LLMProvider = 'gemini' | 'anthropic' | 'openai' | 'ollama';
+
+export interface ToolchainCapability {
+  id: SupportedLanguageId;
+  available: boolean;
+  version?: string;
+  binary?: string;
+  executionMode: 'native' | 'worker' | 'iframe' | 'highlight-only';
+  supportsDebug?: boolean;
+  supportsAssembly?: boolean;
+  note?: string;
+}
+
+export interface CapabilitiesResponse {
+  hostingMode: HostingMode;
+  publicCloudMode: boolean;
+  diskWorkspaceAvailable: boolean;
+  sandboxAvailable: boolean;
+  platform: string;
+  cppStandards: CppStandard[];
+  defaultCppStandard: CppStandard;
+  languages: ToolchainCapability[];
+  aiServerKeysConfigured: Record<LLMProvider, boolean>;
+  aiDefaults?: {
+    geminiModel: string;
+    geminiWatchdogModel: string;
+  };
+}
+
+// -----------------------------------------------------------------------------
+// AI Assistant, SSE Streaming & Hash-Verified SEARCH/REPLACE Diffs
+// -----------------------------------------------------------------------------
+
+export type ThinkingLevel = 'low' | 'medium' | 'high';
+
+export interface ProposedPatch {
+  id: string;
+  fileName: string;
+  baseHash: string;
+  searchBlock: string;
+  replaceBlock: string;
+  startLine?: number;
+  endLine?: number;
+  explanation?: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'stale';
+}
+
+export interface SearchReplaceBlock {
+  search: string;
+  replace: string;
+  fileName?: string;
+  explanation?: string;
+}
+
+export interface SearchReplaceApplyResult {
+  success: boolean;
+  updatedContent?: string;
+  startLine?: number;
+  endLine?: number;
+  error?: string;
+  reason?: 'hash_mismatch' | 'not_found' | 'ambiguous_match' | 'empty_search';
+}
+
+export type AIStreamEvent =
+  | { type: 'thought'; delta: string }
+  | { type: 'text'; delta: string }
+  | { type: 'patch'; patch: ProposedPatch }
+  | { type: 'error'; message: string; code?: string; retryAfterSeconds?: number }
+  | { type: 'done'; model: string; usage?: { inputTokens?: number; outputTokens?: number } };
+
+export interface AIAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+  textPreview?: string;
+}
+
+export interface EditorSelectionRange {
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+}
+
+export interface AIContextEnvelope {
+  fileName: string;
+  baseHash: string;
+  totalLines: number;
+  cursorLine: number;
+  selectionRange?: EditorSelectionRange;
+  activeLanguage: SupportedLanguageId;
+  diagnostics: CompilerDiagnostic[];
+  foreignDiagnostics: ForeignSyntaxDiagnostic[];
+  numberedCodeWindow: string;
+  attachedFiles?: WorkspaceFileInput[];
+  terminalOutput?: string;
+}
+
+export interface AIConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+  attachments?: AIAttachment[];
+}
+
+export interface AIStreamRequest {
+  provider: LLMProvider;
+  model: string;
+  thinkingLevel?: ThinkingLevel;
+  messages: AIConversationTurn[];
+  context: AIContextEnvelope;
+  customEndpoint?: string;
+}
+
+export interface WatchdogRequest {
+  fileName: string;
+  code: string;
+  language: SupportedLanguageId;
+  cursorLine: number;
+  diagnostics: CompilerDiagnostic[];
+  provider?: LLMProvider;
+  model?: string;
+}
+
+export interface WatchdogAlert {
+  id: string;
+  line: number;
+  severity: 'warning' | 'info' | 'error';
+  title: string;
+  explanation: string;
+  suggestedPatch?: ProposedPatch;
+}
+
+export interface WatchdogResponse {
+  status: 'clean' | 'alert' | 'skipped';
+  alert?: WatchdogAlert;
+  cached?: boolean;
+}
+
+export interface InlinePredictRequest {
+  fileName: string;
+  language: SupportedLanguageId;
+  prefix: string;
+  suffix: string;
+  cursorLine: number;
+  cursorColumn: number;
+  localSymbols?: string[];
+  includes?: string[];
+  diagnostics?: CompilerDiagnostic[];
+  provider?: LLMProvider;
+  model?: string;
+}
+
+export interface InlinePredictResponse {
+  completion: string;
+  multiLine: boolean;
+  source: 'gemini' | 'local';
+  cached?: boolean;
+  latencyMs?: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thought?: string;
+  patches?: ProposedPatch[];
+  attachments?: AIAttachment[];
+  contextLabels?: string[];
+  timestamp: number;
+  isStreaming?: boolean;
+  error?: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  activeFileName?: string;
+  messages: ChatMessage[];
+}
+
+// -----------------------------------------------------------------------------
+// Unified Export Contracts (PDF, DOCX, ZIP, Raw)
+// -----------------------------------------------------------------------------
+
+export type ExportFormat = 'pdf' | 'docx' | 'zip' | 'raw';
+
+export interface ExportOptions {
+  format: ExportFormat;
+  fileName: string;
+  includeLineNumbers: boolean;
+  includeCompilerOutput: boolean;
+  forceLightTheme: boolean;
+}
