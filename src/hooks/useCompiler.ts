@@ -480,6 +480,18 @@ export function useCompiler({
       return;
     }
 
+    if (!backendOnline) {
+      setStderr(
+        `Offline / Standalone mode: ${language.toUpperCase()} requires a compiler backend.\n` +
+          '• Pseudocode, JavaScript, TypeScript, SQL (WASM), and HTML run directly in-app.\n' +
+          '• To compile/run C, C++, Python, or native languages, set your Backend Server URL in Settings → AI & Connection.\n'
+      );
+      setExitCode(1);
+      setWaitingForStdin(false);
+      setStatus('error');
+      return;
+    }
+
     setStatus(language === 'cpp' || language === 'c' ? 'compiling' : 'running');
     const controller = new AbortController();
     runAbortRef.current = controller;
@@ -509,6 +521,19 @@ export function useCompiler({
         setAssembly(null);
         return;
       }
+      const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+      if (!backendOnline) {
+        setAssembly({
+          success: false,
+          asmLines: [],
+          rawAsm: '',
+          standard: activeFile.language === 'c' ? 'c17' : cppStandard,
+          optimization,
+          error:
+            'Offline / Standalone mode: Assembly inspection requires a GCC backend. Set your Backend Server URL in Settings → AI & Connection.',
+        });
+        return;
+      }
       try {
         const res = await apiClient.fetchAssembly({
           files: toWorkspaceInputs(filesRef.current, activeFile),
@@ -529,7 +554,7 @@ export function useCompiler({
         });
       }
     },
-    [activeFile, cppStandard]
+    [activeFile, capabilities, cppStandard]
   );
 
   const clearOutput = useCallback(() => {

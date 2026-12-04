@@ -106,7 +106,7 @@ export const App: React.FC = () => {
     capabilitiesResolved
   );
   const compiler = useCompiler({ activeFile: workspace.activeFile, files: workspace.files, capabilities });
-  const dbg = useDebugger({ activeFile: workspace.activeFile, files: workspace.files, cppStandard: compiler.cppStandard, buildMode: compiler.buildMode, pseudocodeDialect: compiler.pseudocodeDialect });
+  const dbg = useDebugger({ activeFile: workspace.activeFile, files: workspace.files, cppStandard: compiler.cppStandard, buildMode: compiler.buildMode, pseudocodeDialect: compiler.pseudocodeDialect, capabilities });
   const applyEditorPatch = useCallback(
     (fileName: string, updatedContent: string, startLine?: number, endLine?: number) =>
       workspace.activeFile?.name === fileName ? editorRef.current?.applyPatchContent(updatedContent, startLine, endLine) ?? false : false,

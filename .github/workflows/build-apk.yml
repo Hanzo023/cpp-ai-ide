@@ -39,8 +39,8 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Run Test Suites
-        run: npx vitest run
+      - name: Run Unit Test Suites
+        run: npm run test:unit
 
       - name: Build Web Production Bundle
         run: npm run client:build
@@ -73,23 +73,20 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}-apk
-          name: "C++ AI Studio - Standalone Offline Android APK v1.0.${{ github.run_number }}"
+          tag_name: v2.0.${{ github.run_number }}-apk
+          name: "C++ AI Studio v2.0 - Android APK (${{ github.run_number }})"
           body: |
-            ## 📱 C++ AI Studio - Standalone Offline Android APK
+            ## C++ AI Studio v2.0 — Android APK
 
-            ### 🚀 Features Included in this Build:
-            - **100% Offline C++ Engine**: Runs local Lexer, AST Parser, Semantic Analyzer, and Introspective Virtual Machine.
-            - **Step-by-Step Memory Debugger**: Stack frames and heap allocations inspected live on your Android device.
-            - **In-App Offline AI Doctor**: Heuristic memory leak detector and instant auto-fix without internet.
-            - **Dynamic Online / Offline Auto-Switching**: Automatically activates Online Mode (Cloud Gemini / Claude / GPT) when connected to Wi-Fi or cellular network.
-            - **Multi-Language Polyglot Support**: C, C++, Pseudocode, Python, Java, JavaScript, TypeScript, and SQL.
-            - **Hardened Mobile Security**: Strict Content Security Policy (CSP), encrypted Web Crypto vault, zero cleartext HTTP, and disabled ADB backup extraction.
+            ### Included Capabilities
+            - **In-App Offline Execution**: Runs **Pseudocode** (5 dialects with step-by-step memory inspector), **JavaScript**, **TypeScript**, **SQL (WebAssembly sql.js)**, and **HTML/CSS/JS live preview** directly on-device.
+            - **Local IndexedDB Workspace**: Persistent multi-file workspace and encrypted Web Crypto API key vault stored on-device.
+            - **Direct & Remote AI Assistant**: Supports direct Gemini / Anthropic / OpenAI streaming with a Vault key, or full server-backed tooling via a custom Backend Server URL in Settings.
+            - **Remote C/C++/Native Toolchain Support**: Connect to your local PC or Docker runner in Settings → Backend Server URL Override to compile with GCC/G++ and step-debug with GDB/MI.
 
-            ### 📥 Installation:
+            ### Installation
             1. Download `cpp-ai-studio-offline.apk` below.
-            2. Open on your Android phone or tablet.
-            3. Enjoy full offline C++ compilation and local AI!
+            2. Install on your Android phone or tablet.
           files: release-apk/cpp-ai-studio-offline.apk
           draft: false
           prerelease: false

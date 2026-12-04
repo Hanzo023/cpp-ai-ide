@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BuildMode,
+  CapabilitiesResponse,
   CppStandard,
   DebugFrame,
   DebugVariable,
@@ -19,6 +20,7 @@ export interface UseDebuggerOptions {
   cppStandard: CppStandard;
   buildMode: BuildMode;
   pseudocodeDialect: PseudocodeDialectId;
+  capabilities?: CapabilitiesResponse | null;
 }
 
 function collectFrameVariables(frames: DebugFrame[]): Map<string, string> {
@@ -77,6 +79,7 @@ export function useDebugger({
   cppStandard,
   buildMode,
   pseudocodeDialect,
+  capabilities = null,
 }: UseDebuggerOptions): UseDebuggerResult {
   const [status, setStatus] = useState<DebugStatus>('idle');
   const [snapshots, setSnapshots] = useState<StepSnapshot[]>([]);
@@ -153,6 +156,15 @@ export function useDebugger({
 
       if (activeFile.language !== 'cpp' && activeFile.language !== 'c') {
         setError(`Step debugging is supported for C, C++, and Pseudocode (active: ${activeFile.language}).`);
+        setStatus('error');
+        return;
+      }
+
+      const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+      if (!backendOnline) {
+        setError(
+          'Offline / Standalone mode: C/C++ step debugging requires a GDB/MI backend. Set a Backend Server URL in Settings (or switch to Pseudocode to step-debug on-device).'
+        );
         setStatus('error');
         return;
       }
@@ -250,7 +262,7 @@ export function useDebugger({
         setStatus('error');
       }
     },
-    [activeFile, breakpoints, buildMode, closeSocket, cppStandard, files, pseudocodeDialect]
+    [activeFile, breakpoints, buildMode, capabilities, closeSocket, cppStandard, files, pseudocodeDialect]
   );
 
   const sendGdbCommand = useCallback(

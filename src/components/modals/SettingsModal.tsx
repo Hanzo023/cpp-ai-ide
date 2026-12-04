@@ -518,6 +518,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       setConfiguredBackendUrl(backendUrlInput);
                       onUpdateAiSettings({ backendUrl: backendUrlInput });
+                      onRefreshCapabilities?.();
                       setBackendSaved(true);
                       window.setTimeout(() => setBackendSaved(false), 1500);
                     }}

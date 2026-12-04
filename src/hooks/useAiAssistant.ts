@@ -15,6 +15,7 @@ import type {
 } from '@shared/types';
 import * as apiClient from '@/services/apiClient';
 import { ApiHttpError } from '@/services/apiClient';
+import { streamDirectProviderAi } from '@/services/directAiClient';
 import * as cryptoVault from '@/storage/cryptoVault';
 import * as idbStore from '@/storage/idbStore';
 import type {
@@ -401,18 +402,29 @@ export function useAiAssistant({
           attachments: m.attachments,
         }));
 
-        for await (const event of apiClient.streamAiResponse(
-          {
-            provider: settings.provider,
-            model: settings.model,
-            thinkingLevel: settings.thinkingLevel,
-            messages: historyTurns,
-            context,
-            customEndpoint: settings.customEndpoint,
-          },
-          apiKey,
-          controller.signal
-        )) {
+        const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+        const streamReq = {
+          provider: settings.provider,
+          model: settings.model,
+          thinkingLevel: settings.thinkingLevel,
+          messages: historyTurns,
+          context,
+          customEndpoint: settings.customEndpoint,
+        };
+
+        let streamSource: AsyncGenerator<import('@shared/types').AIStreamEvent>;
+        if (backendOnline) {
+          streamSource = apiClient.streamAiResponse(streamReq, apiKey, controller.signal);
+        } else {
+          if (!apiKey || !apiKey.trim()) {
+            throw new Error(
+              `Offline / Standalone mode: Add a ${settings.provider} API key in Settings → AI & Connection (Encrypted Browser Vault), or configure a Backend Server URL.`
+            );
+          }
+          streamSource = streamDirectProviderAi(streamReq, apiKey, controller.signal);
+        }
+
+        for await (const event of streamSource) {
           if (controller.signal.aborted) break;
 
           switch (event.type) {
@@ -515,6 +527,7 @@ export function useAiAssistant({
     [
       activeFile,
       activeThreadId,
+      capabilities,
       createThread,
       cursorLine,
       diagnostics,
@@ -681,7 +694,8 @@ export function useAiAssistant({
 
   // Debounced Watchdog background trap check
   useEffect(() => {
-    if (!settings.watchdogEnabled || !activeFile || isStreaming || rateLimitRetrySeconds !== null) {
+    const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+    if (!backendOnline || !settings.watchdogEnabled || !activeFile || isStreaming || rateLimitRetrySeconds !== null) {
       return;
     }
 
@@ -748,6 +762,7 @@ export function useAiAssistant({
     activeFile?.content,
     activeFile?.name,
     activeFile?.language,
+    capabilities?.hostingMode,
     capabilities?.aiServerKeysConfigured,
     cursorLine,
     diagnostics,
