@@ -1,5 +1,6 @@
 import type {
   AIAttachment,
+  AdminUnlockStatusResponse,
   AssemblyResult,
   BuildMode,
   CapabilitiesResponse,
@@ -169,6 +170,11 @@ export interface SendMessageOptions {
   terminalOutput?: string;
 }
 
+export interface AdminKeyLockState {
+  required: boolean;
+  unlocked: boolean;
+}
+
 export interface UseAiAssistantResult {
   threads: ChatThread[];
   activeThreadId: string | null;
@@ -177,6 +183,9 @@ export interface UseAiAssistantResult {
   watchdogAlert: WatchdogAlert | null;
   watchdogStatus: 'idle' | 'checking' | 'clean' | 'alert';
   rateLimitRetrySeconds: number | null;
+  adminKeyLock: AdminKeyLockState | null;
+  unlockAdminKey: (password: string) => Promise<AdminUnlockStatusResponse>;
+  lockAdminKey: () => Promise<AdminUnlockStatusResponse>;
   settings: AISettings;
   updateSettings: (partial: Partial<AISettings>) => void;
   createThread: () => Promise<ChatThread>;

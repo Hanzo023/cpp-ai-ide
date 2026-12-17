@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
   AIContextEnvelope,
+  AdminUnlockStatusResponse,
   CapabilitiesResponse,
   ChatMessage,
   ChatThread,
@@ -20,6 +21,7 @@ import * as cryptoVault from '@/storage/cryptoVault';
 import * as idbStore from '@/storage/idbStore';
 import type {
   AISettings,
+  AdminKeyLockState,
   SendMessageOptions,
   UseAiAssistantResult,
 } from '@/types/workbench';
@@ -104,6 +106,7 @@ export interface UseAiAssistantOptions {
   selection?: EditorSelectionRange;
   terminalOutput?: string;
   capabilities?: CapabilitiesResponse | null;
+  onAdminKeyLockChange?: (lock: AdminKeyLockState) => void;
   updateFileContent: (id: string, content: string) => void;
   applyEditorPatch?: (
     fileName: string,
@@ -122,6 +125,7 @@ export function useAiAssistant({
   selection,
   terminalOutput,
   capabilities = null,
+  onAdminKeyLockChange,
   updateFileContent,
   applyEditorPatch,
 }: UseAiAssistantOptions): UseAiAssistantResult {
@@ -133,10 +137,14 @@ export function useAiAssistant({
     'idle' | 'checking' | 'clean' | 'alert'
   >('idle');
   const [rateLimitRetrySeconds, setRateLimitRetrySeconds] = useState<number | null>(null);
+  const [adminKeyLock, setAdminKeyLock] = useState<AdminKeyLockState | null>(
+    capabilities?.adminKeyLock ?? null
+  );
   const [settings, setSettings] = useState<AISettings>(readAiSettings);
 
   const streamAbortRef = useRef<AbortController | null>(null);
   const watchdogAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const threadsRef = useRef<ChatThread[]>(threads);
   threadsRef.current = threads;
 
@@ -154,6 +162,50 @@ export function useAiAssistant({
       mounted = false;
     };
   }, []);
+
+  // Sync adminKeyLock from capabilities probe
+  useEffect(() => {
+    if (capabilities?.adminKeyLock) {
+      setAdminKeyLock(capabilities.adminKeyLock);
+    } else if (capabilities === null) {
+      setAdminKeyLock(null);
+    }
+  }, [capabilities?.adminKeyLock?.required, capabilities?.adminKeyLock?.unlocked, capabilities]);
+
+  const markAdminKeyLocked = useCallback(() => {
+    const nextLock: AdminKeyLockState = { required: true, unlocked: false };
+    setAdminKeyLock(nextLock);
+    onAdminKeyLockChange?.(nextLock);
+  }, [onAdminKeyLockChange]);
+
+  const unlockAdminKey = useCallback(
+    async (password: string): Promise<AdminUnlockStatusResponse> => {
+      const res = await apiClient.unlockAdminKey(password);
+      const nextLock: AdminKeyLockState = {
+        required: res.required,
+        unlocked: res.unlocked,
+      };
+      if (mountedRef.current) {
+        setAdminKeyLock(nextLock);
+      }
+      onAdminKeyLockChange?.(nextLock);
+      return res;
+    },
+    [onAdminKeyLockChange]
+  );
+
+  const lockAdminKey = useCallback(async (): Promise<AdminUnlockStatusResponse> => {
+    const res = await apiClient.lockAdminKey();
+    const nextLock: AdminKeyLockState = {
+      required: res.required,
+      unlocked: res.unlocked,
+    };
+    if (mountedRef.current) {
+      setAdminKeyLock(nextLock);
+    }
+    onAdminKeyLockChange?.(nextLock);
+    return res;
+  }, [onAdminKeyLockChange]);
 
   // Sync backend URL override if set in settings
   useEffect(() => {
@@ -291,7 +343,9 @@ export function useAiAssistant({
         return modifiedThread;
       });
       threadsRef.current = nextThreads;
-      setThreads(nextThreads);
+      if (mountedRef.current) {
+        setThreads(nextThreads);
+      }
       if (persist && modifiedThread) {
         void idbStore.saveThread(modifiedThread);
       }
@@ -306,17 +360,22 @@ export function useAiAssistant({
 
       stopStream();
 
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+
       let targetThread =
         threadsRef.current.find((t) => t.id === activeThreadId) ?? null;
       if (!targetThread) {
         targetThread = await createThread();
       }
+      if (!mountedRef.current || controller.signal.aborted) return;
       const threadId = targetThread.id;
 
       const includeFile = options.includeFile !== false;
       const includeDiagnostics = options.includeDiagnostics !== false;
       const code = includeFile && activeFile ? activeFile.content : '';
       const baseHash = activeFile ? await computeSha256(activeFile.content) : '';
+      if (!mountedRef.current || controller.signal.aborted) return;
       const { totalLines, numberedCodeWindow } = buildNumberedCodeWindow(code, cursorLine);
 
       const contextLabels: string[] = [];
@@ -384,9 +443,8 @@ export function useAiAssistant({
       threadsRef.current = nextThreads;
       setThreads(nextThreads);
       await idbStore.saveThread(seededThread);
+      if (!mountedRef.current || controller.signal.aborted) return;
 
-      const controller = new AbortController();
-      streamAbortRef.current = controller;
       setIsStreaming(true);
       setRateLimitRetrySeconds(null);
 
@@ -396,6 +454,7 @@ export function useAiAssistant({
         const apiKey = useServerEnvKey
           ? null
           : await cryptoVault.getActiveApiKey(settings.provider);
+        if (!mountedRef.current || controller.signal.aborted) return;
         const historyTurns = [...targetThread.messages, userMsg].map((m) => ({
           role: m.role,
           content: m.content,
@@ -457,6 +516,9 @@ export function useAiAssistant({
               if (event.code === 'RATE_LIMIT') {
                 setRateLimitRetrySeconds(event.retryAfterSeconds ?? 15);
               }
+              if (event.code === 'ADMIN_KEY_LOCKED') {
+                markAdminKeyLocked();
+              }
               mutateThreadMessage(
                 threadId,
                 assistantMsgId,
@@ -487,6 +549,9 @@ export function useAiAssistant({
           if (err instanceof ApiHttpError && err.status === 429) {
             setRateLimitRetrySeconds(err.retryAfterSeconds ?? 15);
           }
+          if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
+            markAdminKeyLocked();
+          }
           const errMessage = err instanceof Error ? err.message : String(err);
           mutateThreadMessage(
             threadId,
@@ -510,7 +575,9 @@ export function useAiAssistant({
         if (streamAbortRef.current === controller) {
           streamAbortRef.current = null;
         }
-        setIsStreaming(false);
+        if (mountedRef.current) {
+          setIsStreaming(false);
+        }
         // Ensure final message state is persisted cleanly
         const finalThread = threadsRef.current.find((t) => t.id === threadId);
         if (finalThread) {
@@ -532,8 +599,10 @@ export function useAiAssistant({
       cursorLine,
       diagnostics,
       foreignDiagnostics,
+      markAdminKeyLocked,
       mutateThreadMessage,
       settings.customEndpoint,
+      settings.keySource,
       settings.model,
       settings.provider,
       settings.thinkingLevel,
@@ -695,7 +764,15 @@ export function useAiAssistant({
   // Debounced Watchdog background trap check
   useEffect(() => {
     const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
-    if (!backendOnline || !settings.watchdogEnabled || !activeFile || isStreaming || rateLimitRetrySeconds !== null) {
+    const adminLocked = Boolean(adminKeyLock?.required && !adminKeyLock.unlocked);
+    if (
+      !backendOnline ||
+      !settings.watchdogEnabled ||
+      !activeFile ||
+      isStreaming ||
+      rateLimitRetrySeconds !== null ||
+      (adminLocked && settings.keySource !== 'vault')
+    ) {
       return;
     }
 
@@ -734,7 +811,7 @@ export function useAiAssistant({
             controller.signal
           );
 
-          if (controller.signal.aborted) return;
+          if (!mountedRef.current || controller.signal.aborted) return;
 
           if (response.status === 'alert' && response.alert) {
             setWatchdogAlert(response.alert);
@@ -745,8 +822,11 @@ export function useAiAssistant({
           } else {
             setWatchdogStatus('idle');
           }
-        } catch {
-          if (!controller.signal.aborted) {
+        } catch (err) {
+          if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
+            markAdminKeyLocked();
+          }
+          if (mountedRef.current && !controller.signal.aborted) {
             setWatchdogStatus('idle');
           }
         }
@@ -762,11 +842,14 @@ export function useAiAssistant({
     activeFile?.content,
     activeFile?.name,
     activeFile?.language,
+    adminKeyLock?.required,
+    adminKeyLock?.unlocked,
     capabilities?.hostingMode,
     capabilities?.aiServerKeysConfigured,
     cursorLine,
     diagnostics,
     isStreaming,
+    markAdminKeyLocked,
     rateLimitRetrySeconds,
     settings.keySource,
     settings.model,
@@ -775,7 +858,9 @@ export function useAiAssistant({
   ]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       streamAbortRef.current?.abort();
       watchdogAbortRef.current?.abort();
     };
@@ -794,6 +879,9 @@ export function useAiAssistant({
     watchdogAlert,
     watchdogStatus,
     rateLimitRetrySeconds,
+    adminKeyLock,
+    unlockAdminKey,
+    lockAdminKey,
     settings,
     updateSettings,
     createThread,

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ChevronDown,
@@ -105,6 +105,16 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const [showBatchDrawer, setShowBatchDrawer] = useState(false);
   const [copied, setCopied] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const errorCount = useMemo(
     () => diagnostics.filter((d) => d.severity === 'error').length,
@@ -150,7 +160,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     if (!combined) return;
     await navigator.clipboard.writeText(combined);
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1200);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 1200);
   };
 
   return (

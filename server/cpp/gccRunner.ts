@@ -22,6 +22,12 @@ import type {
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
 import {
+  getMinimalRunnerEnv,
+  killProcessTree,
+  registerActiveChild,
+  removeTempDir,
+} from '../runners/processHelpers';
+import {
   parseSarifOutput,
   sanitizeCompilerStderr,
   sanitizeDiagnosticPath,
@@ -56,55 +62,84 @@ interface CommandProbeResult {
   stderr: string;
 }
 
+const MAX_GCC_OUTPUT_BYTES = 8 * 1024 * 1024; // 8 MB cap for SARIF/ASM compiler output
+
 function runCommand(
   cmd: string,
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}
 ): Promise<CommandProbeResult> {
   return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let totalBytes = 0;
+    let outputExceeded = false;
     let settled = false;
 
     const child = spawn(cmd, args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env: options.env ?? getMinimalRunnerEnv(),
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    registerActiveChild(child);
 
     const timer =
       options.timeoutMs && options.timeoutMs > 0
         ? setTimeout(() => {
             if (settled) return;
             settled = true;
-            try {
-              child.kill('SIGKILL');
-            } catch {
-              // ignore
-            }
-            resolve({ code: 124, stdout, stderr: stderr + '\nCommand timed out.' });
+            killProcessTree(child);
+            resolve({
+              code: 124,
+              stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+              stderr: Buffer.concat(stderrChunks).toString('utf8') + '\nCommand timed out.',
+            });
           }, options.timeoutMs)
         : null;
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
+    const appendChunk = (target: Buffer[], chunk: Buffer) => {
+      if (outputExceeded) return;
+      const remaining = MAX_GCC_OUTPUT_BYTES - totalBytes;
+      if (remaining <= 0) {
+        outputExceeded = true;
+        killProcessTree(child);
+        return;
+      }
+      if (chunk.length > remaining) {
+        target.push(chunk.subarray(0, remaining));
+        totalBytes += remaining;
+        outputExceeded = true;
+        killProcessTree(child);
+      } else {
+        target.push(chunk);
+        totalBytes += chunk.length;
+      }
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => appendChunk(stdoutChunks, chunk));
+    child.stderr?.on('data', (chunk: Buffer) => appendChunk(stderrChunks, chunk));
     child.on('error', (err) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      resolve({ code: 127, stdout, stderr: err.message });
+      resolve({
+        code: 127,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: err.message,
+      });
     });
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr });
+      resolve({
+        code: code ?? 1,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+      });
     });
   });
 }
@@ -203,55 +238,58 @@ export async function detectCppToolchain(forceRefresh = false): Promise<CppToolc
   }
 
   detectingToolchainPromise = (async () => {
-    const [gpp, gcc, gdb] = await Promise.all([
-      probeBinaryVersion('g++'),
-      probeBinaryVersion('gcc'),
-      probeBinaryVersion('gdb'),
-    ]);
+    try {
+      const [gpp, gcc, gdb] = await Promise.all([
+        probeBinaryVersion('g++'),
+        probeBinaryVersion('gcc'),
+        probeBinaryVersion('gdb'),
+      ]);
 
-    if (gpp.available) {
-      cachedStdcppExpSupported = await probeStdcppExpSupport(gpp.resolvedPath ?? 'g++');
-    } else {
-      cachedStdcppExpSupported = false;
-    }
-
-    const mingwBinDir = detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath);
-    const sandboxDir = path.join(REPO_ROOT, 'sandbox');
-    const winSandboxExe = path.join(sandboxDir, 'win32_sandbox.exe');
-    const winSandboxCpp = path.join(sandboxDir, 'win32_sandbox.cpp');
-    const unixSandboxSh = path.join(sandboxDir, 'unix_sandbox.sh');
-
-    let sandboxAvailable = false;
-    let sandboxBinaryPath: string | undefined;
-
-    if (process.platform === 'win32') {
-      if (fs.existsSync(winSandboxExe)) {
-        sandboxAvailable = true;
-        sandboxBinaryPath = winSandboxExe;
-      } else if (fs.existsSync(winSandboxCpp) && gpp.available) {
-        sandboxAvailable = true;
-        sandboxBinaryPath = winSandboxExe;
+      if (gpp.available) {
+        cachedStdcppExpSupported = await probeStdcppExpSupport(gpp.resolvedPath ?? 'g++');
+      } else {
+        cachedStdcppExpSupported = false;
       }
-    } else if (fs.existsSync(unixSandboxSh)) {
-      sandboxAvailable = true;
-      sandboxBinaryPath = unixSandboxSh;
+
+      const mingwBinDir = detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath);
+      const sandboxDir = path.join(REPO_ROOT, 'sandbox');
+      const winSandboxExe = path.join(sandboxDir, 'win32_sandbox.exe');
+      const winSandboxCpp = path.join(sandboxDir, 'win32_sandbox.cpp');
+      const unixSandboxSh = path.join(sandboxDir, 'unix_sandbox.sh');
+
+      let sandboxAvailable = false;
+      let sandboxBinaryPath: string | undefined;
+
+      if (process.platform === 'win32') {
+        if (fs.existsSync(winSandboxExe)) {
+          sandboxAvailable = true;
+          sandboxBinaryPath = winSandboxExe;
+        } else if (fs.existsSync(winSandboxCpp) && gpp.available) {
+          sandboxAvailable = true;
+          sandboxBinaryPath = winSandboxExe;
+        }
+      } else if (fs.existsSync(unixSandboxSh)) {
+        sandboxAvailable = true;
+        sandboxBinaryPath = unixSandboxSh;
+      }
+
+      const info: CppToolchainInfo = {
+        gppAvailable: gpp.available,
+        gppVersion: gpp.version,
+        gccAvailable: gcc.available,
+        gccVersion: gcc.version,
+        gdbAvailable: gdb.available,
+        gdbVersion: gdb.version,
+        sandboxAvailable,
+        sandboxBinaryPath,
+        mingwBinDir,
+      };
+
+      cachedToolchainInfo = info;
+      return info;
+    } finally {
+      detectingToolchainPromise = null;
     }
-
-    const info: CppToolchainInfo = {
-      gppAvailable: gpp.available,
-      gppVersion: gpp.version,
-      gccAvailable: gcc.available,
-      gccVersion: gcc.version,
-      gdbAvailable: gdb.available,
-      gdbVersion: gdb.version,
-      sandboxAvailable,
-      sandboxBinaryPath,
-      mingwBinDir,
-    };
-
-    cachedToolchainInfo = info;
-    detectingToolchainPromise = null;
-    return info;
   })();
 
   return detectingToolchainPromise;
@@ -524,7 +562,7 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
 
   const workDir = await createEphemeralWorkDir('cpp-studio-run-');
   const cleanupWorkDirOnly = async () => {
-    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    await removeTempDir(workDir);
   };
 
   if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
@@ -553,184 +591,194 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
   const unbufferedStdout = Boolean(options.unbufferedStdout);
   const extraFlags = options.extraFlags ?? [];
 
-  await materializeWorkspace(workDir, options.files);
+  try {
+    await materializeWorkspace(workDir, options.files);
 
-  const cacheKey = computeCompileCacheKey({
-    compilerVersion,
-    isC,
-    standard,
-    buildMode,
-    debugSymbols,
-    unbufferedStdout,
-    extraFlags,
-    entryFile: options.entryFile,
-    files: options.files,
-  });
+    const cacheKey = computeCompileCacheKey({
+      compilerVersion,
+      isC,
+      standard,
+      buildMode,
+      debugSymbols,
+      unbufferedStdout,
+      extraFlags,
+      entryFile: options.entryFile,
+      files: options.files,
+    });
 
-  const existing = binaryCache.get(cacheKey);
-  if (existing && fs.existsSync(existing.binaryPath)) {
-    touchCacheEntry(existing);
-    existing.inUse += 1;
+    const existing = binaryCache.get(cacheKey);
+    if (existing && fs.existsSync(existing.binaryPath)) {
+      touchCacheEntry(existing);
+      existing.inUse += 1;
+      let cleaned = false;
+      return {
+        success: true,
+        binaryPath: existing.binaryPath,
+        workDir,
+        diagnostics: [],
+        rawStderr: '',
+        compileTimeMs: Date.now() - startedAt,
+        cached: true,
+        cleanup: async () => {
+          if (cleaned) return;
+          cleaned = true;
+          existing.inUse = Math.max(0, existing.inUse - 1);
+          if (!binaryCache.has(existing.key) && existing.inUse === 0) {
+            await fs.promises.unlink(existing.binaryPath).catch(() => {});
+          }
+          await cleanupWorkDirOnly();
+        },
+      };
+    }
+
+    // Ensure cache directory exists with strict permissions.
+    await fs.promises.mkdir(BIN_CACHE_DIR, { recursive: true });
+    if (process.platform !== 'win32') {
+      await fs.promises.chmod(BIN_CACHE_DIR, 0o700).catch(() => {});
+    }
+
+    const exeExt = process.platform === 'win32' ? '.exe' : '.out';
+    const cachedBinaryPath = path.join(BIN_CACHE_DIR, `${cacheKey}${exeExt}`);
+
+    const runCompile = async () => {
+      const tuRelPaths = resolveTranslationUnits(options.files, options.entryFile, buildMode, isC);
+      const tuFullPaths = tuRelPaths.map((rel) => path.resolve(workDir, rel));
+
+      if (unbufferedStdout) {
+        const helperName = isC ? '_studio_unbuffered_io.c' : '_studio_unbuffered_io.cpp';
+        const helperPath = path.join(workDir, helperName);
+        const helperCode = isC
+          ? `#include <stdio.h>\n__attribute__((constructor)) static void _studio_unbuf(void) { setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); }\n`
+          : `#include <cstdio>\n__attribute__((constructor)) static void _studio_unbuf(void) { std::setvbuf(stdout, nullptr, _IONBF, 0); std::setvbuf(stderr, nullptr, _IONBF, 0); }\n`;
+        await fs.promises.writeFile(helperPath, helperCode, 'utf8');
+        tuFullPaths.push(helperPath);
+      }
+
+      const tempOutPath = path.join(
+        BIN_CACHE_DIR,
+        `${cacheKey}.${crypto.randomBytes(4).toString('hex')}${exeExt}`
+      );
+
+      const linkArgs: string[] =
+        !isC &&
+        (standard === 'c++23' || standard === 'c++26') &&
+        cachedStdcppExpSupported
+          ? ['-lstdc++exp']
+          : [];
+
+      const args: string[] = [
+        `-std=${standard}`,
+        debugSymbols ? '-g' : '-O0',
+        ...(debugSymbols ? ['-O0'] : []),
+        '-pipe',
+        '-Wall',
+        '-Wextra',
+        '-fdiagnostics-format=sarif-stderr',
+        `-I${workDir}`,
+        ...extraFlags,
+        ...tuFullPaths,
+        ...linkArgs,
+        '-o',
+        tempOutPath,
+      ];
+
+      try {
+        const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
+        const res = await runCommand(compilerBin, args, {
+          cwd: workDir,
+          env,
+          timeoutMs: 30_000,
+        });
+
+        const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+        const diagnostics = parseSarifOutput(combinedRaw, workDir);
+        const sanitizedStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+        const hasErrors = diagnostics.some((d) => d.severity === 'error');
+        const ok = res.code === 0 && !hasErrors && fs.existsSync(tempOutPath);
+
+        if (ok) {
+          try {
+            await fs.promises.rename(tempOutPath, cachedBinaryPath);
+          } catch {
+            await fs.promises.copyFile(tempOutPath, cachedBinaryPath);
+            await fs.promises.unlink(tempOutPath).catch(() => {});
+          }
+          return { ok: true, binaryPath: cachedBinaryPath, diagnostics, rawStderr: sanitizedStderr };
+        }
+
+        await fs.promises.unlink(tempOutPath).catch(() => {});
+        if (diagnostics.length === 0 && sanitizedStderr) {
+          diagnostics.push({
+            severity: 'error',
+            message: sanitizedStderr,
+            line: 1,
+            column: 1,
+            source: 'gcc',
+          });
+        }
+        return { ok: false, diagnostics, rawStderr: sanitizedStderr };
+      } catch (err) {
+        await fs.promises.unlink(tempOutPath).catch(() => {});
+        throw err;
+      }
+    };
+
+    let compilePromise = pendingCompiles.get(cacheKey);
+    if (!compilePromise) {
+      compilePromise = runCompile().finally(() => {
+        pendingCompiles.delete(cacheKey);
+      });
+      pendingCompiles.set(cacheKey, compilePromise);
+    }
+
+    const outcome = await compilePromise;
+    const compileTimeMs = Date.now() - startedAt;
+
+    if (!outcome.ok || !outcome.binaryPath) {
+      await cleanupWorkDirOnly();
+      return {
+        success: false,
+        workDir,
+        diagnostics: outcome.diagnostics,
+        rawStderr: outcome.rawStderr || formatDiagnosticsAsStderr(outcome.diagnostics),
+        compileTimeMs,
+        cached: false,
+        cleanup: cleanupWorkDirOnly,
+      };
+    }
+
+    const cacheEntry: CacheEntry = binaryCache.get(cacheKey) ?? {
+      key: cacheKey,
+      binaryPath: outcome.binaryPath,
+      inUse: 0,
+    };
+    cacheEntry.inUse += 1;
+    touchCacheEntry(cacheEntry);
+    evictCacheIfNeeded();
+
     let cleaned = false;
     return {
       success: true,
-      binaryPath: existing.binaryPath,
+      binaryPath: outcome.binaryPath,
       workDir,
-      diagnostics: [],
-      rawStderr: '',
-      compileTimeMs: Date.now() - startedAt,
-      cached: true,
+      diagnostics: outcome.diagnostics,
+      rawStderr: outcome.rawStderr,
+      compileTimeMs,
+      cached: false,
       cleanup: async () => {
         if (cleaned) return;
         cleaned = true;
-        existing.inUse = Math.max(0, existing.inUse - 1);
-        if (!binaryCache.has(existing.key) && existing.inUse === 0) {
-          await fs.promises.unlink(existing.binaryPath).catch(() => {});
+        cacheEntry.inUse = Math.max(0, cacheEntry.inUse - 1);
+        if (!binaryCache.has(cacheEntry.key) && cacheEntry.inUse === 0) {
+          await fs.promises.unlink(cacheEntry.binaryPath).catch(() => {});
         }
         await cleanupWorkDirOnly();
       },
     };
-  }
-
-  // Ensure cache directory exists with strict permissions.
-  await fs.promises.mkdir(BIN_CACHE_DIR, { recursive: true });
-  if (process.platform !== 'win32') {
-    await fs.promises.chmod(BIN_CACHE_DIR, 0o700).catch(() => {});
-  }
-
-  const exeExt = process.platform === 'win32' ? '.exe' : '.out';
-  const cachedBinaryPath = path.join(BIN_CACHE_DIR, `${cacheKey}${exeExt}`);
-
-  const runCompile = async () => {
-    const tuRelPaths = resolveTranslationUnits(options.files, options.entryFile, buildMode, isC);
-    const tuFullPaths = tuRelPaths.map((rel) => path.resolve(workDir, rel));
-
-    if (unbufferedStdout) {
-      const helperName = isC ? '_studio_unbuffered_io.c' : '_studio_unbuffered_io.cpp';
-      const helperPath = path.join(workDir, helperName);
-      const helperCode = isC
-        ? `#include <stdio.h>\n__attribute__((constructor)) static void _studio_unbuf(void) { setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); }\n`
-        : `#include <cstdio>\n__attribute__((constructor)) static void _studio_unbuf(void) { std::setvbuf(stdout, nullptr, _IONBF, 0); std::setvbuf(stderr, nullptr, _IONBF, 0); }\n`;
-      await fs.promises.writeFile(helperPath, helperCode, 'utf8');
-      tuFullPaths.push(helperPath);
-    }
-
-    const tempOutPath = path.join(
-      BIN_CACHE_DIR,
-      `${cacheKey}.${crypto.randomBytes(4).toString('hex')}${exeExt}`
-    );
-
-    const linkArgs: string[] =
-      !isC &&
-      (standard === 'c++23' || standard === 'c++26') &&
-      cachedStdcppExpSupported
-        ? ['-lstdc++exp']
-        : [];
-
-    const args: string[] = [
-      `-std=${standard}`,
-      debugSymbols ? '-g' : '-O0',
-      ...(debugSymbols ? ['-O0'] : []),
-      '-pipe',
-      '-Wall',
-      '-Wextra',
-      '-fdiagnostics-format=sarif-stderr',
-      `-I${workDir}`,
-      ...extraFlags,
-      ...tuFullPaths,
-      ...linkArgs,
-      '-o',
-      tempOutPath,
-    ];
-
-    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
-    const res = await runCommand(compilerBin, args, {
-      cwd: workDir,
-      env,
-      timeoutMs: 30_000,
-    });
-
-    const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
-    const diagnostics = parseSarifOutput(combinedRaw, workDir);
-    const sanitizedStderr = sanitizeCompilerStderr(combinedRaw, workDir);
-    const hasErrors = diagnostics.some((d) => d.severity === 'error');
-    const ok = res.code === 0 && !hasErrors && fs.existsSync(tempOutPath);
-
-    if (ok) {
-      try {
-        await fs.promises.rename(tempOutPath, cachedBinaryPath);
-      } catch {
-        await fs.promises.copyFile(tempOutPath, cachedBinaryPath);
-        await fs.promises.unlink(tempOutPath).catch(() => {});
-      }
-      return { ok: true, binaryPath: cachedBinaryPath, diagnostics, rawStderr: sanitizedStderr };
-    }
-
-    await fs.promises.unlink(tempOutPath).catch(() => {});
-    if (diagnostics.length === 0 && sanitizedStderr) {
-      diagnostics.push({
-        severity: 'error',
-        message: sanitizedStderr,
-        line: 1,
-        column: 1,
-        source: 'gcc',
-      });
-    }
-    return { ok: false, diagnostics, rawStderr: sanitizedStderr };
-  };
-
-  let compilePromise = pendingCompiles.get(cacheKey);
-  if (!compilePromise) {
-    compilePromise = runCompile().finally(() => {
-      pendingCompiles.delete(cacheKey);
-    });
-    pendingCompiles.set(cacheKey, compilePromise);
-  }
-
-  const outcome = await compilePromise;
-  const compileTimeMs = Date.now() - startedAt;
-
-  if (!outcome.ok || !outcome.binaryPath) {
+  } catch (err) {
     await cleanupWorkDirOnly();
-    return {
-      success: false,
-      workDir,
-      diagnostics: outcome.diagnostics,
-      rawStderr: outcome.rawStderr || formatDiagnosticsAsStderr(outcome.diagnostics),
-      compileTimeMs,
-      cached: false,
-      cleanup: cleanupWorkDirOnly,
-    };
+    throw err;
   }
-
-  const cacheEntry: CacheEntry = binaryCache.get(cacheKey) ?? {
-    key: cacheKey,
-    binaryPath: outcome.binaryPath,
-    inUse: 0,
-  };
-  cacheEntry.inUse += 1;
-  touchCacheEntry(cacheEntry);
-  evictCacheIfNeeded();
-
-  let cleaned = false;
-  return {
-    success: true,
-    binaryPath: outcome.binaryPath,
-    workDir,
-    diagnostics: outcome.diagnostics,
-    rawStderr: outcome.rawStderr,
-    compileTimeMs,
-    cached: false,
-    cleanup: async () => {
-      if (cleaned) return;
-      cleaned = true;
-      cacheEntry.inUse = Math.max(0, cacheEntry.inUse - 1);
-      if (!binaryCache.has(cacheEntry.key) && cacheEntry.inUse === 0) {
-        await fs.promises.unlink(cacheEntry.binaryPath).catch(() => {});
-      }
-      await cleanupWorkDirOnly();
-    },
-  };
 }
 
 /**
@@ -781,7 +829,7 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       ...tuFullPaths,
     ];
 
-    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
     const res = await runCommand(compilerBin, args, {
       cwd: workDir,
       env,
@@ -800,7 +848,7 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       checkTimeMs: Date.now() - startedAt,
     };
   } finally {
-    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    await removeTempDir(workDir);
   }
 }
 
@@ -932,7 +980,7 @@ export async function generateAssembly(options: AssemblyOptions): Promise<Assemb
       asmPath,
     ];
 
-    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
     const res = await runCommand(compilerBin, args, {
       cwd: workDir,
       env,
@@ -967,6 +1015,6 @@ export async function generateAssembly(options: AssemblyOptions): Promise<Assemb
       optimization,
     };
   } finally {
-    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    await removeTempDir(workDir);
   }
 }

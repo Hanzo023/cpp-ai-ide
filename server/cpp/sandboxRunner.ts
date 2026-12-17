@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,11 @@ import type {
   SandboxOptions,
   SandboxRunResult,
 } from '../../shared/serverContracts';
+import {
+  getMinimalRunnerEnv,
+  killProcessTree,
+  registerActiveChild,
+} from '../runners/processHelpers';
 import {
   compileCpp,
   detectCppToolchain,
@@ -35,6 +40,7 @@ interface SandboxReport {
 function runRawProcess(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { env, shell: false, stdio: 'pipe', windowsHide: true });
+    registerActiveChild(child);
     let stderr = '';
     child.stderr?.on('data', (d: Buffer) => {
       stderr += d.toString('utf8');
@@ -74,7 +80,7 @@ async function ensureSandboxLauncher(): Promise<{ command: string; isWin32: bool
       }
       if (!sandboxBuildPromise) {
         sandboxBuildPromise = (async () => {
-          const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+          const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
           let code = await runRawProcess(
             'g++',
             ['-std=c++23', '-O2', '-static', cppPath, '-o', exePath],
@@ -103,34 +109,6 @@ async function ensureSandboxLauncher(): Promise<{ command: string; isWin32: bool
   }
   await fs.promises.chmod(shPath, 0o755).catch(() => {});
   return { command: shPath, isWin32: false };
-}
-
-function killProcessTree(child: ChildProcess): void {
-  if (!child.pid) return;
-  if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-      shell: false,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    killer.on('error', () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    });
-  } else {
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    }
-  }
 }
 
 async function readSandboxReport(reportPath: string): Promise<SandboxReport | null> {
@@ -177,7 +155,7 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
   const cmd = launcher.isWin32 ? launcher.command : 'bash';
   const args = launcher.isWin32 ? wrapperArgs : [launcher.command, ...wrapperArgs];
   const mergedEnv = withToolchainPath(
-    { ...process.env, ...(options.env ?? {}) },
+    { ...getMinimalRunnerEnv(), ...(options.env ?? {}) },
     toolchain.mingwBinDir
   );
 
@@ -192,6 +170,7 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
       detached: !launcher.isWin32,
       windowsHide: true,
     });
+    registerActiveChild(child);
 
     let totalBytes = 0;
     let outputTruncated = false;
@@ -377,8 +356,16 @@ export async function startInteractiveExec(
     };
   }
 
-  const toolchain = await detectCppToolchain();
-  const launcher = await ensureSandboxLauncher();
+  let toolchain: Awaited<ReturnType<typeof detectCppToolchain>>;
+  let launcher: { command: string; isWin32: boolean };
+  try {
+    toolchain = await detectCppToolchain();
+    launcher = await ensureSandboxLauncher();
+  } catch (err) {
+    await compileResult.cleanup();
+    throw err;
+  }
+
   const reportPath = path.join(
     os.tmpdir(),
     `cpp-sb-int-${crypto.randomBytes(6).toString('hex')}.json`
@@ -399,7 +386,7 @@ export async function startInteractiveExec(
 
   const cmd = launcher.isWin32 ? launcher.command : 'bash';
   const args = launcher.isWin32 ? wrapperArgs : [launcher.command, ...wrapperArgs];
-  const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+  const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
 
   const startedAt = Date.now();
   const child = spawn(cmd, args, {
@@ -410,6 +397,7 @@ export async function startInteractiveExec(
     detached: !launcher.isWin32,
     windowsHide: true,
   });
+  registerActiveChild(child);
 
   const sessionId = crypto.randomUUID();
   const stdoutListeners = new Set<(chunk: string) => void>();
@@ -489,18 +477,27 @@ export async function startInteractiveExec(
   }
 
   let finalResult: SandboxRunResult | null = null;
+  const clearAllTimers = () => {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    clearTimeout(wallTimer);
+  };
+
   const cleanupAll = async () => {
+    clearAllTimers();
     if (!settled) {
       killProcessTree(child);
     }
+    await fs.promises.unlink(reportPath).catch(() => {});
     await compileResult.cleanup();
   };
 
   child.on('close', async (code) => {
     if (settled) return;
     settled = true;
-    if (idleTimer) clearTimeout(idleTimer);
-    clearTimeout(wallTimer);
+    clearAllTimers();
 
     const report = await readSandboxReport(reportPath);
     const exitCode = code ?? report?.exitCode ?? 1;
@@ -518,14 +515,18 @@ export async function startInteractiveExec(
     };
 
     for (const listener of exitListeners) listener(finalResult);
+    stdoutListeners.clear();
+    stderrListeners.clear();
+    exitListeners.clear();
+    pendingStdout.length = 0;
+    pendingStderr.length = 0;
     await compileResult.cleanup();
   });
 
   child.on('error', async (err) => {
     if (settled) return;
     settled = true;
-    if (idleTimer) clearTimeout(idleTimer);
-    clearTimeout(wallTimer);
+    clearAllTimers();
     await fs.promises.unlink(reportPath).catch(() => {});
 
     emitStderr(err.message);
@@ -538,6 +539,11 @@ export async function startInteractiveExec(
       killedBySandbox: true,
     };
     for (const listener of exitListeners) listener(finalResult);
+    stdoutListeners.clear();
+    stderrListeners.clear();
+    exitListeners.clear();
+    pendingStdout.length = 0;
+    pendingStderr.length = 0;
     await compileResult.cleanup();
   });
 
@@ -546,11 +552,14 @@ export async function startInteractiveExec(
     writeStdin: (data: string) => {
       if (settled || !child.stdin || child.stdin.destroyed) return;
       resetIdleTimer();
-      child.stdin.write(data);
+      try {
+        child.stdin.write(data);
+      } catch {
+        // Ignore write-after-destroy race
+      }
     },
     kill: () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      clearTimeout(wallTimer);
+      clearAllTimers();
       killProcessTree(child);
     },
     onStdout: (listener) => {

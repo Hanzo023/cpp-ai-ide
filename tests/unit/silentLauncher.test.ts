@@ -165,4 +165,43 @@ describe('Windows silent dev launcher', () => {
     expect(parsed.staleCleaned).toBe(true);
     expect(fs.existsSync(statePath)).toBe(false);
   });
+
+  it('rejects reused PIDs belonging to unrelated processes during status and stop', () => {
+    const tempWs = createTempWorkspace();
+    const logsDir = path.join(tempWs, 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const statePath = path.join(logsDir, 'dev-server.json');
+
+    // Point state at the live Vitest/Node PID so an unguarded PID check would falsely match it.
+    fs.writeFileSync(
+      statePath,
+      JSON.stringify({
+        pid: process.pid,
+        startedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      }),
+      'utf8'
+    );
+
+    const statusRes = runPsAction('status', tempWs);
+    expect(statusRes.parsed.running).toBe(false);
+    expect(statusRes.parsed.status).toBe('stopped');
+    expect(statusRes.parsed.staleCleaned).toBe(true);
+    expect(fs.existsSync(statePath)).toBe(false);
+
+    fs.writeFileSync(
+      statePath,
+      JSON.stringify({
+        pid: process.pid,
+        processName: 'cmd',
+        processStartTime: new Date(Date.now() - 86_400_000).toISOString(),
+      }),
+      'utf8'
+    );
+
+    const stopRes = runPsAction('stop', tempWs);
+    expect(stopRes.parsed.stopped).toBe(true);
+    expect(stopRes.parsed.wasRunning).toBe(false);
+    expect(stopRes.parsed.staleCleaned).toBe(true);
+    expect(fs.existsSync(statePath)).toBe(false);
+  });
 });

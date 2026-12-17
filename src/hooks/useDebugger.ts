@@ -91,20 +91,28 @@ export function useDebugger({
   const wsRef = useRef<WebSocket | null>(null);
   const snapshotsRef = useRef<StepSnapshot[]>(snapshots);
   snapshotsRef.current = snapshots;
+  const mountedRef = useRef(true);
+  const debugSeqRef = useRef(0);
 
   const isPseudocodeMode = activeFile?.language === 'pseudocode';
 
   const closeSocket = useCallback(() => {
+    debugSeqRef.current += 1;
     if (wsRef.current) {
+      const ws = wsRef.current;
+      wsRef.current = null;
       try {
-        if (wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'stop' }));
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'stop' }));
         }
-        wsRef.current.close();
+        ws.close();
       } catch {
         // Ignore
       }
-      wsRef.current = null;
     }
   }, []);
 
@@ -133,11 +141,13 @@ export function useDebugger({
       setCurrentStepIndex(0);
 
       if (activeFile.language === 'pseudocode') {
+        const seq = ++debugSeqRef.current;
         setStatus('starting');
         const result = await runPseudocodeWorker(activeFile.content, {
           dialect: pseudocodeDialect,
           stdin,
         });
+        if (!mountedRef.current || debugSeqRef.current !== seq) return;
         if (!result.success && result.diagnostics.length > 0 && (!result.steps || result.steps.length === 0)) {
           setError(result.diagnostics[0].message);
           setStatus('error');
@@ -185,6 +195,10 @@ export function useDebugger({
         wsRef.current = ws;
 
         ws.onopen = () => {
+          if (wsRef.current !== ws || !mountedRef.current) {
+            ws.close();
+            return;
+          }
           ws.send(
             JSON.stringify({
               type: 'start',
@@ -349,7 +363,9 @@ export function useDebugger({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       closeSocket();
     };
   }, [closeSocket]);

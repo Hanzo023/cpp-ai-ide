@@ -14,6 +14,28 @@ export const DEFAULT_INTERACTIVE_TIMEOUT_MS = 60_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 export const MAX_PROCESS_OUTPUT_BYTES = 1024 * 1024; // 1 MB
 
+const activeChildProcesses = new Set<ChildProcess>();
+
+/**
+ * Tracks a spawned child process so server shutdown (`SIGTERM`/`SIGINT`) can kill
+ * any in-flight compilers, debuggers, or user runners reliably.
+ */
+export function registerActiveChild(child: ChildProcess): void {
+  activeChildProcesses.add(child);
+  const unregister = () => {
+    activeChildProcesses.delete(child);
+  };
+  child.once('close', unregister);
+  child.once('error', unregister);
+}
+
+export function killAllActiveProcesses(): void {
+  for (const child of Array.from(activeChildProcesses)) {
+    killProcessTree(child);
+  }
+  activeChildProcesses.clear();
+}
+
 export function getMinimalRunnerEnv(extra?: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   const allowKeys =
@@ -135,6 +157,13 @@ export function killProcessTree(child: ChildProcess): void {
         windowsHide: true,
         shell: false,
       });
+      killer.on('error', () => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Ignore already exited
+        }
+      });
       killer.unref();
     } else {
       try {
@@ -184,6 +213,7 @@ export async function runBoundedProcess(
       windowsHide: true,
       detached: process.platform !== 'win32',
     });
+    registerActiveChild(child);
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -272,6 +302,8 @@ export function createInteractiveChildHandle(
   let totalBytes = 0;
   let stdoutAcc = '';
   let stderrAcc = '';
+  let finalResult: SandboxRunResult | null = null;
+  let idleTimer: NodeJS.Timeout | null = null;
 
   const child = spawn(command, args, {
     cwd,
@@ -280,19 +312,32 @@ export function createInteractiveChildHandle(
     windowsHide: true,
     detached: process.platform !== 'win32',
   });
+  registerActiveChild(child);
+
+  const clearAllTimers = () => {
+    clearTimeout(wallTimer);
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
 
   const emitExit = (result: SandboxRunResult) => {
     if (exited) return;
     exited = true;
-    clearTimeout(wallTimer);
-    clearTimeout(idleTimer);
+    finalResult = result;
+    clearAllTimers();
     for (const listener of exitListeners) {
       listener(result);
     }
+    stdoutListeners.clear();
+    stderrListeners.clear();
+    exitListeners.clear();
   };
 
   const resetIdleTimer = () => {
-    clearTimeout(idleTimer);
+    if (exited) return;
+    if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       timedOut = true;
       for (const listener of stderrListeners) {
@@ -310,16 +355,14 @@ export function createInteractiveChildHandle(
     killProcessTree(child);
   }, wallTimeoutMs);
 
-  let idleTimer = setTimeout(() => {
-    timedOut = true;
-    killProcessTree(child);
-  }, idleTimeoutMs);
+  resetIdleTimer();
 
   const forwardStream = (
     chunk: Buffer,
     listeners: Set<(data: string) => void>,
     isStderr: boolean
   ) => {
+    if (exited) return;
     resetIdleTimer();
     const remaining = maxBytes - totalBytes;
     if (remaining <= 0) {
@@ -381,10 +424,15 @@ export function createInteractiveChildHandle(
     writeStdin(data: string) {
       if (exited || !child.stdin || child.stdin.destroyed) return;
       resetIdleTimer();
-      child.stdin.write(data);
+      try {
+        child.stdin.write(data);
+      } catch {
+        // Ignore write-after-destroy race
+      }
     },
     kill() {
       if (exited) return;
+      clearAllTimers();
       killProcessTree(child);
     },
     onStdout(listener) {
@@ -396,6 +444,10 @@ export function createInteractiveChildHandle(
       return () => stderrListeners.delete(listener);
     },
     onExit(listener) {
+      if (finalResult) {
+        listener(finalResult);
+        return () => {};
+      }
       exitListeners.add(listener);
       return () => exitListeners.delete(listener);
     },

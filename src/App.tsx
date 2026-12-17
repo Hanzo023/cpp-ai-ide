@@ -18,7 +18,7 @@ import { useDebugger } from '@/hooks/useDebugger';
 import { useTheme } from '@/hooks/useTheme';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { fetchCapabilities } from '@/services/apiClient';
-import type { DockTabId, EditorJumpTarget, MobileNavTab, PanelLayoutState } from '@/types/workbench';
+import type { AdminKeyLockState, DockTabId, EditorJumpTarget, MobileNavTab, PanelLayoutState } from '@/types/workbench';
 
 const LAYOUT_KEY = 'cpp_studio_layout';
 const FONT_SIZE_KEY = 'cpp_studio_font_size';
@@ -63,24 +63,29 @@ export const App: React.FC = () => {
   const prevWidthRef = useRef(viewportWidth);
   const lastCapSyncRef = useRef(0);
 
-  const refreshCapabilities = useCallback(async (force = true) => {
+  const refreshCapabilities = useCallback(async (force = true, signal?: AbortSignal) => {
     try {
-      const fresh = await fetchCapabilities(force);
+      const fresh = await fetchCapabilities(force, signal);
+      if (signal?.aborted) return;
       lastCapSyncRef.current = Date.now();
       setCapabilities(fresh);
     } catch {
+      if (signal?.aborted) return;
       if (!capabilitiesResolved) setCapabilities(null);
     } finally {
-      setCapabilitiesResolved(true);
+      if (!signal?.aborted) {
+        setCapabilitiesResolved(true);
+      }
     }
   }, [capabilitiesResolved]);
 
   useEffect(() => {
-    void refreshCapabilities(false);
+    const controller = new AbortController();
+    void refreshCapabilities(false, controller.signal);
     const syncOnReturn = () => {
       if (document.visibilityState === 'hidden') return;
       if (Date.now() - lastCapSyncRef.current < 2500) return;
-      void refreshCapabilities(true);
+      void refreshCapabilities(true, controller.signal);
     };
     const onResize = () => {
       const w = window.innerWidth;
@@ -92,6 +97,7 @@ export const App: React.FC = () => {
     window.addEventListener('focus', syncOnReturn);
     document.addEventListener('visibilitychange', syncOnReturn);
     return () => {
+      controller.abort();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('focus', syncOnReturn);
       document.removeEventListener('visibilitychange', syncOnReturn);
@@ -112,11 +118,16 @@ export const App: React.FC = () => {
       workspace.activeFile?.name === fileName ? editorRef.current?.applyPatchContent(updatedContent, startLine, endLine) ?? false : false,
     [workspace.activeFile?.name]
   );
+  const handleAdminKeyLockChange = useCallback((nextLock: AdminKeyLockState) => {
+    setCapabilities((prev) => (prev ? { ...prev, adminKeyLock: nextLock } : prev));
+  }, []);
+
   const terminalOutput = useMemo(() => [compiler.stdout, compiler.stderr].filter(Boolean).join('\n'), [compiler.stdout, compiler.stderr]);
   const ai = useAiAssistant({
     activeFile: workspace.activeFile, files: workspace.files, diagnostics: compiler.diagnostics,
     foreignDiagnostics: compiler.foreignDiagnostics, cursorLine, selection, terminalOutput,
-    capabilities, updateFileContent: workspace.updateFileContent, applyEditorPatch,
+    capabilities, onAdminKeyLockChange: handleAdminKeyLockChange,
+    updateFileContent: workspace.updateFileContent, applyEditorPatch,
   });
 
   useEffect(() => {
@@ -243,12 +254,16 @@ export const App: React.FC = () => {
       onAskAiExplain={(errText: string) => openAiAction(() => ai.triggerExplainError(errText))}
       highlightedSourceLine={highlightedSourceLine} onHoverSourceLine={setHighlightedSourceLine} isMobile={isMobile} />
   );
+  const serverGeminiUnlocked =
+    Boolean(capabilities?.aiServerKeysConfigured?.gemini) &&
+    !(capabilities?.adminKeyLock?.required && !capabilities?.adminKeyLock?.unlocked);
   const editorNode = (
     <CodeEditor ref={editorRef} files={workspace.files} openTabIds={workspace.openTabIds} activeFile={workspace.activeFile}
       monacoTheme={monacoTheme} fontSize={fontSize} diagnostics={compiler.diagnostics} foreignDiagnostics={compiler.foreignDiagnostics}
       geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? 'gemini-3.5-flash-lite'}
-      serverHasGeminiKey={Boolean(capabilities?.aiServerKeysConfigured?.gemini)}
-      useServerEnvKey={Boolean(capabilities?.aiServerKeysConfigured?.gemini) && ai.settings.keySource !== 'vault'}
+      serverHasGeminiKey={serverGeminiUnlocked}
+      useServerEnvKey={serverGeminiUnlocked && ai.settings.keySource !== 'vault'}
+      onAdminKeyLocked={() => handleAdminKeyLockChange({ required: true, unlocked: false })}
       activeDebugLine={activeDebugLine} highlightedSourceLine={highlightedSourceLine} breakpoints={dbg.breakpoints}
       jumpTarget={jumpTarget} diffPreview={diffPreview} onSelectTab={workspace.selectFile} onCloseTab={workspace.closeTab}
       onCreateNewTab={() => void workspace.createFile(`untitled_${workspace.files.length + 1}.cpp`)}
@@ -320,7 +335,9 @@ export const App: React.FC = () => {
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} theme={theme} onSetTheme={setTheme} fontSize={fontSize} onSetFontSize={setFontSize}
         storageMode={workspace.storageMode} diskAvailable={workspace.diskAvailable} onSetStorageMode={workspace.setStorageMode}
         aiSettings={ai.settings} onUpdateAiSettings={ai.updateSettings} cppStandard={compiler.cppStandard} onSetCppStandard={compiler.setCppStandard}
-        buildMode={compiler.buildMode} onSetBuildMode={compiler.setBuildMode} pseudocodeDialect={compiler.pseudocodeDialect} onSetPseudocodeDialect={compiler.setPseudocodeDialect} capabilities={capabilities} onRefreshCapabilities={() => void refreshCapabilities(true)} />
+        buildMode={compiler.buildMode} onSetBuildMode={compiler.setBuildMode} pseudocodeDialect={compiler.pseudocodeDialect} onSetPseudocodeDialect={compiler.setPseudocodeDialect}
+        capabilities={capabilities} onRefreshCapabilities={() => void refreshCapabilities(true)}
+        adminKeyLock={ai.adminKeyLock} onUnlockAdminKey={ai.unlockAdminKey} onLockAdminKey={ai.lockAdminKey} />
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} activeFile={workspace.activeFile} allFiles={workspace.files}
         compilerOutput={{ stdout: compiler.stdout, stderr: compiler.stderr, exitCode: compiler.exitCode }} />
       <CommandPalette open={paletteQuery !== null} initialQuery={paletteQuery ?? ''} onClose={() => setPaletteQuery(null)}

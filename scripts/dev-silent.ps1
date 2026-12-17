@@ -120,6 +120,65 @@ function Test-ProcessAlive {
     return ($null -ne $proc -and -not $proc.HasExited)
 }
 
+function Test-TrackedProcessAlive {
+    param([object]$State)
+    if ($null -eq $State) {
+        return $false
+    }
+    $rawPid = Get-StateProp -State $State -Name 'pid'
+    if ($null -eq $rawPid) {
+        return $false
+    }
+    $processId = [int]$rawPid
+    if ($processId -le 0) {
+        return $false
+    }
+
+    $proc = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($null -eq $proc -or $proc.HasExited) {
+        return $false
+    }
+
+    # Guard against Windows PID reuse across reboots (e.g. svchost.exe reusing an old launcher PID).
+    $expectedName = [string](Get-StateProp -State $State -Name 'processName')
+    if ([string]::IsNullOrWhiteSpace($expectedName)) {
+        $expectedName = 'cmd'
+    }
+    if ($proc.ProcessName -ine $expectedName) {
+        return $false
+    }
+
+    $actualStartUtc = $null
+    try {
+        $actualStartUtc = $proc.StartTime.ToUniversalTime()
+    } catch {
+        # Protected system processes deny StartTime access; never treat them as our launcher.
+        return $false
+    }
+
+    $recordedStartRaw = [string](Get-StateProp -State $State -Name 'processStartTime')
+    if (-not [string]::IsNullOrWhiteSpace($recordedStartRaw)) {
+        try {
+            $recordedStartUtc = ([datetimeOffset]::Parse($recordedStartRaw)).UtcDateTime
+            return ([Math]::Abs(($actualStartUtc - $recordedStartUtc).TotalSeconds) -le 5)
+        } catch {
+            return $false
+        }
+    }
+
+    $startedAtRaw = [string](Get-StateProp -State $State -Name 'startedAt')
+    if (-not [string]::IsNullOrWhiteSpace($startedAtRaw)) {
+        try {
+            $startedAtUtc = ([datetimeOffset]::Parse($startedAtRaw)).UtcDateTime
+            return ([Math]::Abs(($actualStartUtc - $startedAtUtc).TotalSeconds) -le 60)
+        } catch {
+            return $false
+        }
+    }
+
+    return $true
+}
+
 function Get-DescendantPids {
     param([int]$RootPid)
     if ($RootPid -le 0) {
@@ -258,7 +317,7 @@ function Invoke-StatusAction {
     $state = Get-TrackedState
     $rawPid = Get-StateProp -State $state -Name 'pid'
     $trackedPid = if ($null -ne $rawPid) { [int]$rawPid } else { 0 }
-    $pidAlive = Test-ProcessAlive -ProcessId $trackedPid
+    $pidAlive = Test-TrackedProcessAlive -State $state
     $staleCleaned = $false
 
     $effectiveClientPort = $ClientPort
@@ -334,7 +393,7 @@ function Invoke-StopAction {
     $state = Get-TrackedState
     $rawPid = Get-StateProp -State $state -Name 'pid'
     $trackedPid = if ($null -ne $rawPid) { [int]$rawPid } else { 0 }
-    $pidAlive = Test-ProcessAlive -ProcessId $trackedPid
+    $pidAlive = Test-TrackedProcessAlive -State $state
 
     $targets = New-Object System.Collections.Generic.HashSet[int]
     if ($trackedPid -gt 0 -and $pidAlive) {
@@ -454,10 +513,9 @@ function Invoke-StartAction {
     $serverUrl = "http://127.0.0.1:$ServerPort"
 
     $state = Get-TrackedState
-    $rawPid = Get-StateProp -State $state -Name 'pid'
-    if ($null -ne $rawPid) {
-        $existingPid = [int]$rawPid
-        if (Test-ProcessAlive -ProcessId $existingPid) {
+    if ($null -ne $state) {
+        if (Test-TrackedProcessAlive -State $state) {
+            $existingPid = [int](Get-StateProp -State $state -Name 'pid')
             $existingClientUrl = Get-StateProp -State $state -Name 'clientUrl'
             $existingServerUrl = Get-StateProp -State $state -Name 'serverUrl'
             $payload = @{
@@ -528,16 +586,27 @@ function Invoke-StartAction {
         exit 1
     }
 
+    $procName = 'cmd'
+    $procStartIso = (Get-Date).ToUniversalTime().ToString('o')
+    try {
+        $procName = $proc.ProcessName
+        $procStartIso = $proc.StartTime.ToUniversalTime().ToString('o')
+    } catch {
+        # Fallback if the child exited immediately before StartTime was read.
+    }
+
     $newState = @{
-        pid           = $proc.Id
-        startedAt     = (Get-Date).ToString('o')
-        workspaceRoot = $WorkspaceRoot
-        logFile       = $LogFile
-        stateFile     = $StateFile
-        clientPort    = $ClientPort
-        serverPort    = $ServerPort
-        clientUrl     = $clientUrl
-        serverUrl     = $serverUrl
+        pid              = $proc.Id
+        processName      = $procName
+        processStartTime = $procStartIso
+        startedAt        = (Get-Date).ToString('o')
+        workspaceRoot    = $WorkspaceRoot
+        logFile          = $LogFile
+        stateFile        = $StateFile
+        clientPort       = $ClientPort
+        serverPort       = $ServerPort
+        clientUrl        = $clientUrl
+        serverUrl        = $serverUrl
     }
     Save-TrackedState -State $newState
 

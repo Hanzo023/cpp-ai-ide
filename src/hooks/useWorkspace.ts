@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   detectLanguageFromFilename,
   getLanguageDefinition,
-  getStarterTemplate,
 } from '@shared/languages';
 import type { StorageMode, SupportedLanguageId, WorkspaceFile, WorkspaceFileInput } from '@shared/types';
 import * as apiClient from '@/services/apiClient';
@@ -374,7 +373,7 @@ function buildDefaultSandboxFiles(): WorkspaceFile[] {
       id: 'sandbox:main.cpp',
       name: 'main.cpp',
       path: 'main.cpp',
-      content: getStarterTemplate('cpp'),
+      content: '',
       language: 'cpp',
       isDirty: false,
       updatedAt: now,
@@ -383,7 +382,7 @@ function buildDefaultSandboxFiles(): WorkspaceFile[] {
       id: 'sandbox:algorithm.pseudo',
       name: 'algorithm.pseudo',
       path: 'algorithm.pseudo',
-      content: getStarterTemplate('pseudocode', 'universal'),
+      content: '',
       language: 'pseudocode',
       isDirty: false,
       updatedAt: now,
@@ -418,6 +417,7 @@ export function useWorkspace(
   const activeFileIdRef = useRef<string | null>(activeFileId);
   activeFileIdRef.current = activeFileId;
   const refreshSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const controllerRef = useRef<WorkspacePersistenceController | null>(null);
   if (!controllerRef.current) {
@@ -498,7 +498,7 @@ export function useWorkspace(
     try {
       if (storageMode === 'disk' && diskAvailable) {
         const serverFiles = await apiClient.listWorkspaceFiles();
-        if (seq !== refreshSeqRef.current) return;
+        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
 
         const normalized: WorkspaceFile[] = serverFiles.map((f) => ({
           ...f,
@@ -517,12 +517,12 @@ export function useWorkspace(
         }
       } else {
         let sandboxFiles = await idbStore.getAllSandboxFiles();
-        if (seq !== refreshSeqRef.current) return;
+        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
 
         if (sandboxFiles.length === 0) {
           try {
             const remoteTemplates = await apiClient.listWorkspaceFiles();
-            if (seq !== refreshSeqRef.current) return;
+            if (!mountedRef.current || seq !== refreshSeqRef.current) return;
             if (remoteTemplates.length > 0) {
               sandboxFiles = remoteTemplates.map((f) => ({
                 ...f,
@@ -555,7 +555,7 @@ export function useWorkspace(
         }
       }
     } finally {
-      if (seq === refreshSeqRef.current) {
+      if (mountedRef.current && seq === refreshSeqRef.current) {
         setIsLoading(false);
       }
     }
@@ -572,6 +572,7 @@ export function useWorkspace(
 
   // Flush & guard on visibilitychange, pagehide, and beforeunload
   useEffect(() => {
+    mountedRef.current = true;
     const ctrl = controllerRef.current!;
 
     const onVisibilityChange = () => {
@@ -603,6 +604,7 @@ export function useWorkspace(
         window.removeEventListener('beforeunload', onBeforeUnload);
       }
       ctrl.dispose();
+      mountedRef.current = false;
     };
   }, []);
 
@@ -647,8 +649,7 @@ export function useWorkspace(
         throw new Error('File name cannot be empty.');
       }
       const resolvedLang = language ?? detectLanguageFromFilename(cleanName);
-      const initialContent =
-        content !== undefined ? content : getStarterTemplate(resolvedLang);
+      const initialContent = content ?? '';
 
       let created: WorkspaceFile;
       if (storageMode === 'disk' && diskAvailable) {

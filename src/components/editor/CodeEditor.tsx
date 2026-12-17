@@ -30,7 +30,7 @@ import type {
   SupportedLanguageId,
   WorkspaceFile,
 } from '@shared/types';
-import { requestInlinePrediction } from '@/services/apiClient';
+import { ApiHttpError, requestInlinePrediction } from '@/services/apiClient';
 import { registerCppIntellisenseProvider } from '@/services/cppIntellisense';
 import { PredictionCache, registerHybridPredictionProvider } from '@/services/hybridPrediction';
 import { getActiveApiKey } from '@/storage/cryptoVault';
@@ -136,6 +136,7 @@ interface CodeEditorProps {
   geminiModel?: string;
   serverHasGeminiKey?: boolean;
   useServerEnvKey?: boolean;
+  onAdminKeyLocked?: () => void;
   activeDebugLine: number | null;
   highlightedSourceLine: number | null;
   breakpoints: number[];
@@ -180,6 +181,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     geminiModel = 'gemini-3.5-flash-lite',
     serverHasGeminiKey = false,
     useServerEnvKey = false,
+    onAdminKeyLocked,
     activeDebugLine,
     highlightedSourceLine,
     breakpoints,
@@ -202,6 +204,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof monaco | null>(null);
   const providerDisposablesRef = useRef<monaco.IDisposable[]>([]);
+  const editorDisposablesRef = useRef<monaco.IDisposable[]>([]);
   const predictionCacheRef = useRef<PredictionCache>(new PredictionCache());
   const predictionCtxRef = useRef({
     files,
@@ -210,6 +213,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     geminiModel,
     serverHasGeminiKey,
     useServerEnvKey,
+    onAdminKeyLocked,
   });
   predictionCtxRef.current = {
     files,
@@ -218,6 +222,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     geminiModel,
     serverHasGeminiKey,
     useServerEnvKey,
+    onAdminKeyLocked,
   };
   const foreignDecoIdsRef = useRef<string[]>([]);
   const debugDecoIdsRef = useRef<string[]>([]);
@@ -236,12 +241,48 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 
   useEffect(() => {
     return () => {
+      for (const disp of editorDisposablesRef.current) {
+        disp.dispose();
+      }
+      editorDisposablesRef.current = [];
       for (const disp of providerDisposablesRef.current) {
         disp.dispose();
       }
       providerDisposablesRef.current = [];
     };
   }, []);
+
+  // Dispose temporary DiffEditor models after the DiffEditor unmounts
+  useEffect(() => {
+    if (!diffPreview) return;
+    const origPath = `diff-orig://${diffPreview.patch.id}`;
+    const modPath = `diff-mod://${diffPreview.patch.id}`;
+    return () => {
+      const monacoApi = monacoRef.current;
+      if (!monacoApi) return;
+      queueMicrotask(() => {
+        monacoApi.editor.getModel(monacoApi.Uri.parse(origPath))?.dispose();
+        monacoApi.editor.getModel(monacoApi.Uri.parse(modPath))?.dispose();
+      });
+    };
+  }, [diffPreview?.patch.id]);
+
+  // Dispose stale cached file models when files are deleted or renamed
+  useEffect(() => {
+    const monacoApi = monacoRef.current;
+    if (!monacoApi) return;
+    const activeUri = editorRef.current?.getModel()?.uri.toString();
+    const validUris = new Set(
+      files.map((f) => monacoApi.Uri.parse(f.path || f.name).toString())
+    );
+    for (const model of monacoApi.editor.getModels()) {
+      const uriStr = model.uri.toString();
+      if (model.uri.scheme === 'diff-orig' || model.uri.scheme === 'diff-mod') continue;
+      if (uriStr !== activeUri && !validUris.has(uriStr)) {
+        model.dispose();
+      }
+    }
+  }, [files]);
 
   const openTabs = useMemo(() => {
     const map = new Map(files.map((f) => [f.id, f]));
@@ -320,7 +361,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           serverHasGeminiKey: predictionCtxRef.current.serverHasGeminiKey,
           getApiKey: async () =>
             predictionCtxRef.current.useServerEnvKey ? null : getActiveApiKey('gemini'),
-          requestPrediction: requestInlinePrediction,
+          requestPrediction: async (payload, apiKey, signal) => {
+            try {
+              return await requestInlinePrediction(payload, apiKey, signal);
+            } catch (err) {
+              if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
+                predictionCtxRef.current.onAdminKeyLocked?.();
+              }
+              throw err;
+            }
+          },
         }),
         predictionCacheRef.current
       ),
@@ -343,33 +393,37 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       'inlineSuggestionVisible'
     );
 
-    editor.onDidChangeCursorSelection((e) => {
-      const sel = e.selection;
-      const hasRange =
-        sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn;
-      onCursorChange(
-        sel.positionLineNumber,
-        hasRange
-          ? {
-              startLine: sel.startLineNumber,
-              startColumn: sel.startColumn,
-              endLine: sel.endLineNumber,
-              endColumn: sel.endColumn,
-            }
-          : undefined
-      );
-    });
-
-    editor.onMouseDown((e) => {
-      const targetType = e.target.type;
-      if (
-        targetType === monacoInstance.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
-        targetType === monacoInstance.editor.MouseTargetType.GUTTER_LINE_NUMBERS
-      ) {
-        const line = e.target.position?.lineNumber;
-        if (line) onToggleBreakpoint(line);
-      }
-    });
+    for (const disp of editorDisposablesRef.current) {
+      disp.dispose();
+    }
+    editorDisposablesRef.current = [
+      editor.onDidChangeCursorSelection((e) => {
+        const sel = e.selection;
+        const hasRange =
+          sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn;
+        onCursorChange(
+          sel.positionLineNumber,
+          hasRange
+            ? {
+                startLine: sel.startLineNumber,
+                startColumn: sel.startColumn,
+                endLine: sel.endLineNumber,
+                endColumn: sel.endColumn,
+              }
+            : undefined
+        );
+      }),
+      editor.onMouseDown((e) => {
+        const targetType = e.target.type;
+        if (
+          targetType === monacoInstance.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
+          targetType === monacoInstance.editor.MouseTargetType.GUTTER_LINE_NUMBERS
+        ) {
+          const line = e.target.position?.lineNumber;
+          if (line) onToggleBreakpoint(line);
+        }
+      }),
+    ];
   };
 
   // Sync theme live

@@ -9,6 +9,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { detectForeignLanguageSyntax } from '../shared/foreignSyntaxDetector';
 import { encodeSseEvent } from '../shared/sseParser';
 import type {
+  AdminUnlockStatusResponse,
   AIStreamRequest,
   AssemblyResult,
   BuildMode,
@@ -20,6 +21,7 @@ import type {
   ExecWsClientMessage,
   ExecWsServerMessage,
   InlinePredictRequest,
+  LLMProvider,
   RunRequest,
   SupportedLanguageId,
   WatchdogRequest,
@@ -32,16 +34,27 @@ import type {
 } from '../shared/serverContracts';
 import {
   checkWatchdog,
+  clearInlinePredictCache,
+  clearWatchdogCache,
+  hasByokKeyForProvider,
   predictInlineCompletion,
   streamAiResponse,
+  type AiRequestAuthHeaders,
 } from './ai/aiService';
 import {
+  ADMIN_UNLOCK_COOKIE_NAME,
+  ADMIN_UNLOCK_TTL_MS,
   compileSemaphore,
-  isAllowedOrigin,
+  createAdminUnlockToken,
+  isAdminKeyLockRequired,
+  isRequestOriginAllowed,
   loadServerConfig,
   redactSecrets,
+  verifyAdminPassword,
+  verifyAdminUnlockToken,
 } from './config';
-import { cppEngine } from './cpp/index';
+import { clearCompileCache, cppEngine } from './cpp/index';
+import { killAllActiveProcesses } from './runners/processHelpers';
 import {
   checkLanguageSyntax,
   probeCapabilities,
@@ -51,17 +64,24 @@ import {
 import {
   createWorkspaceService,
   WorkspaceError,
+  WorkspacePathError,
   type WorkspaceService,
 } from './workspace/workspaceService';
 
 const DEBUG_IDLE_TTL_MS = 60_000;
+const MAX_RATE_BUCKETS = 10_000;
+const SSE_KEEPALIVE_MS = 15_000;
+const WS_HEARTBEAT_MS = 30_000;
 
 interface RateBucket {
   count: number;
   resetAt: number;
 }
 
-function createRateLimiter(config: ServerConfig): express.RequestHandler {
+function createRateLimiter(config: ServerConfig): {
+  handler: express.RequestHandler;
+  dispose: () => void;
+} {
   const buckets = new Map<string, RateBucket>();
   const windowMs = 60_000;
 
@@ -75,7 +95,7 @@ function createRateLimiter(config: ServerConfig): express.RequestHandler {
   }, 60_000);
   cleanupTimer.unref();
 
-  return (req: Request, res: Response, next: NextFunction) => {
+  const handler: express.RequestHandler = (req: Request, res: Response, next: NextFunction) => {
     if (req.path === '/health' || req.path === '/api/health') {
       next();
       return;
@@ -104,6 +124,17 @@ function createRateLimiter(config: ServerConfig): express.RequestHandler {
     const existing = buckets.get(bucketKey);
 
     if (!existing || existing.resetAt <= now) {
+      if (existing) {
+        buckets.delete(bucketKey);
+      } else if (buckets.size >= MAX_RATE_BUCKETS) {
+        for (const [k, b] of buckets.entries()) {
+          if (b.resetAt <= now) buckets.delete(k);
+        }
+        if (buckets.size >= MAX_RATE_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey !== undefined) buckets.delete(oldestKey);
+        }
+      }
       buckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
       next();
       return;
@@ -122,6 +153,138 @@ function createRateLimiter(config: ServerConfig): express.RequestHandler {
 
     next();
   };
+
+  return {
+    handler,
+    dispose: () => {
+      clearInterval(cleanupTimer);
+      buckets.clear();
+    },
+  };
+}
+
+function createUnlockRateLimiter(): {
+  handler: express.RequestHandler;
+  dispose: () => void;
+} {
+  const buckets = new Map<string, RateBucket>();
+  const windowMs = 15 * 60_000; // 15 minutes
+  const maxAttempts = 10;
+
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, bucket] of buckets.entries()) {
+      if (bucket.resetAt <= now) {
+        buckets.delete(key);
+      }
+    }
+  }, 60_000);
+  cleanupTimer.unref();
+
+  const handler: express.RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const existing = buckets.get(clientIp);
+
+    if (!existing || existing.resetAt <= now) {
+      if (existing) {
+        buckets.delete(clientIp);
+      } else if (buckets.size >= MAX_RATE_BUCKETS) {
+        for (const [k, b] of buckets.entries()) {
+          if (b.resetAt <= now) buckets.delete(k);
+        }
+        if (buckets.size >= MAX_RATE_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey !== undefined) buckets.delete(oldestKey);
+        }
+      }
+      buckets.set(clientIp, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+
+    existing.count += 1;
+    if (existing.count > maxAttempts) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        unlocked: false,
+        required: true,
+        error: `Too many unlock attempts. Please retry in ${retryAfterSec}s.`,
+      } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    next();
+  };
+
+  return {
+    handler,
+    dispose: () => {
+      clearInterval(cleanupTimer);
+      buckets.clear();
+    },
+  };
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwardedProto = req.header('x-forwarded-proto');
+  return Boolean(
+    forwardedProto && forwardedProto.split(',')[0].trim().toLowerCase() === 'https'
+  );
+}
+
+function buildAdminUnlockCookie(token: string, maxAgeSec: number, secure: boolean): string {
+  const parts = [
+    `${ADMIN_UNLOCK_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (maxAgeSec <= 0) {
+    parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  }
+  if (secure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function isAdminUnlockedForRequest(req: Request, config: ServerConfig): boolean {
+  if (!isAdminKeyLockRequired(config)) return true;
+  if (!config.adminSessionSecret) return false;
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[ADMIN_UNLOCK_COOKIE_NAME];
+  return verifyAdminUnlockToken(token, config.adminSessionSecret).valid;
+}
+
+function extractAiAuthHeaders(req: Request): AiRequestAuthHeaders {
+  return {
+    providerApiKey: req.header('x-provider-api-key'),
+    geminiApiKey: req.header('x-gemini-api-key'),
+    anthropicApiKey: req.header('x-anthropic-api-key'),
+    openaiApiKey: req.header('x-openai-api-key'),
+  };
 }
 
 function extractWildcardFilePath(req: Request): string {
@@ -136,12 +299,16 @@ function extractWildcardFilePath(req: Request): string {
   if (bodyPath) return bodyPath;
 
   const prefix = '/api/workspace/files/';
-  if (req.path.startsWith(prefix)) {
-    const rawTail = req.path.slice(prefix.length);
-    return decodeURIComponent(rawTail);
+  try {
+    if (req.path.startsWith(prefix)) {
+      const rawTail = req.path.slice(prefix.length);
+      return decodeURIComponent(rawTail);
+    }
+    const paramZero = (req.params as Record<string, string | undefined>)['0'];
+    return paramZero ? decodeURIComponent(paramZero) : '';
+  } catch {
+    throw new WorkspacePathError('Invalid encoded file path');
   }
-  const paramZero = (req.params as Record<string, string | undefined>)['0'];
-  return paramZero ? decodeURIComponent(paramZero) : '';
 }
 
 function isValidRunPayload(body: unknown): body is RunRequest {
@@ -169,18 +336,12 @@ function isLoopbackAddress(addr: string | undefined): boolean {
 function isWebSocketOriginAllowed(req: http.IncomingMessage, config: ServerConfig): boolean {
   const origin = req.headers.origin;
   if (origin !== undefined) {
-    if (isAllowedOrigin(origin, config.allowedOrigins)) {
-      return true;
-    }
-    try {
-      const parsed = new URL(origin);
-      if (req.headers.host && parsed.host === req.headers.host) {
-        return true;
-      }
-    } catch {
-      return false;
-    }
-    return false;
+    return isRequestOriginAllowed(
+      origin,
+      req.headers.host,
+      config.allowedOrigins,
+      req.headers['x-forwarded-host']
+    );
   }
 
   // Non-browser clients (e.g. Node `ws` integration tests) omit Origin;
@@ -194,6 +355,8 @@ export interface CreateAppResult {
   workspaceService: WorkspaceService;
 }
 
+const appCleanupRegistry = new WeakMap<Express, () => void>();
+
 export function createApp(overrides?: Partial<ServerConfig>): Express {
   const config = loadServerConfig(overrides);
   const workspaceService = createWorkspaceService({
@@ -203,34 +366,57 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
   const app = express();
   app.disable('x-powered-by');
+  if (config.publicCloudMode || config.nodeEnv === 'production' || process.env.RENDER === 'true') {
+    app.set('trust proxy', 1);
+  }
 
   app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        if (isAllowedOrigin(origin, config.allowedOrigins)) {
-          callback(null, true);
-          return;
-        }
-        callback(new Error('CORS_ORIGIN_DENIED'));
-      },
-      credentials: false,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'x-provider-api-key', 'x-gemini-api-key'],
+    cors((req, callback) => {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      const baseOptions = {
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: [
+          'Content-Type',
+          'x-provider-api-key',
+          'x-gemini-api-key',
+          'x-anthropic-api-key',
+          'x-openai-api-key',
+        ],
+      };
+      if (!origin) {
+        callback(null, { ...baseOptions, origin: true });
+        return;
+      }
+      if (
+        isRequestOriginAllowed(
+          origin,
+          req.headers.host,
+          config.allowedOrigins,
+          req.headers['x-forwarded-host']
+        )
+      ) {
+        callback(null, { ...baseOptions, origin: true });
+        return;
+      }
+      callback(new Error('CORS_ORIGIN_DENIED'));
     })
   );
 
   app.use(express.json({ limit: '2mb' }));
-  app.use('/api', createRateLimiter(config));
+  const rateLimiter = createRateLimiter(config);
+  const unlockRateLimiter = createUnlockRateLimiter();
+  app.use('/api', rateLimiter.handler);
+  appCleanupRegistry.set(app, () => {
+    rateLimiter.dispose();
+    unlockRateLimiter.dispose();
+  });
 
   // ---------------------------------------------------------------------------
   // Health & Capabilities
   // ---------------------------------------------------------------------------
 
-  app.get('/api/health', (_req, res) => {
+  const handleHealth = (_req: Request, res: Response) => {
     res.json({
       ok: true,
       status: 'ok',
@@ -239,13 +425,24 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       uptimeSec: Math.floor(process.uptime()),
       timestamp: Date.now(),
     });
-  });
+  };
+
+  app.get('/api/health', handleHealth);
+  app.get('/health', handleHealth);
 
   app.get('/api/capabilities', async (req, res, next) => {
     try {
       const forceRefresh = req.query.refresh === 'true';
       const capabilities = await probeCapabilities(forceRefresh);
-      res.json(capabilities);
+      const required = isAdminKeyLockRequired(config);
+      const unlocked = !required || isAdminUnlockedForRequest(req, config);
+      res.json({
+        ...capabilities,
+        adminKeyLock: {
+          required,
+          unlocked,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -420,8 +617,93 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
   });
 
   // ---------------------------------------------------------------------------
-  // AI Streaming (SSE) & Debounced Watchdog
+  // Admin Key Unlock / Lock & AI Streaming (SSE) / Watchdog / Inline Predict
   // ---------------------------------------------------------------------------
+
+  const authorizeAiRequest = (
+    req: Request,
+    res: Response,
+    provider: LLMProvider | undefined,
+    authHeaders: AiRequestAuthHeaders
+  ): AiRequestAuthHeaders | null => {
+    const lockRequired = isAdminKeyLockRequired(config);
+    if (!lockRequired) {
+      return { ...authHeaders, allowServerKeys: true };
+    }
+
+    if (isAdminUnlockedForRequest(req, config)) {
+      return { ...authHeaders, allowServerKeys: true };
+    }
+
+    if (hasByokKeyForProvider(provider, authHeaders)) {
+      return { ...authHeaders, allowServerKeys: false };
+    }
+
+    if (provider === 'ollama' && !config.publicCloudMode && config.allowLocalEndpoints) {
+      return { ...authHeaders, allowServerKeys: false };
+    }
+
+    res.status(403).json({
+      error:
+        'Admin API key is locked. Enter the admin password to unlock it, or use your own API key in Settings.',
+      code: 'ADMIN_KEY_LOCKED',
+    });
+    return null;
+  };
+
+  app.post('/api/ai/unlock', unlockRateLimiter.handler, (req, res) => {
+    const required = isAdminKeyLockRequired(config);
+    if (!required) {
+      res.json({ ok: true, unlocked: true, required: false } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    if (!config.adminUnlockPassword || !config.adminSessionSecret) {
+      res.status(403).json({
+        ok: false,
+        unlocked: false,
+        required: true,
+        error: 'Admin unlock password is not configured on this server. Use your own API key in Settings.',
+      } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!verifyAdminPassword(password, config.adminUnlockPassword)) {
+      res.status(401).json({
+        ok: false,
+        unlocked: false,
+        required: true,
+        error: 'Invalid admin password.',
+      } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    const { token, expiresAt } = createAdminUnlockToken(config.adminSessionSecret);
+    res.setHeader(
+      'Set-Cookie',
+      buildAdminUnlockCookie(token, Math.floor(ADMIN_UNLOCK_TTL_MS / 1000), isSecureRequest(req))
+    );
+    res.json({
+      ok: true,
+      unlocked: true,
+      required: true,
+      expiresAt,
+    } satisfies AdminUnlockStatusResponse);
+  });
+
+  app.post('/api/ai/lock', (req, res) => {
+    const required = isAdminKeyLockRequired(config);
+    res.setHeader(
+      'Set-Cookie',
+      buildAdminUnlockCookie('', 0, isSecureRequest(req))
+    );
+    res.json({
+      ok: true,
+      unlocked: false,
+      required,
+    } satisfies AdminUnlockStatusResponse);
+  });
 
   app.post('/api/ai/stream', async (req, res) => {
     const body = req.body as Partial<AIStreamRequest> | undefined;
@@ -433,6 +715,16 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       typeof body.context.fileName !== 'string'
     ) {
       res.status(400).json({ error: 'Invalid AI stream request payload.' });
+      return;
+    }
+
+    const authHeaders = authorizeAiRequest(
+      req,
+      res,
+      body.provider as LLMProvider,
+      extractAiAuthHeaders(req)
+    );
+    if (!authHeaders) {
       return;
     }
 
@@ -454,11 +746,14 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
     req.on('aborted', handleDisconnect);
     res.on('close', handleDisconnect);
+    res.on('error', handleDisconnect);
 
-    const authHeaders = {
-      providerApiKey: req.header('x-provider-api-key'),
-      geminiApiKey: req.header('x-gemini-api-key'),
-    };
+    const keepaliveTimer = setInterval(() => {
+      if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, SSE_KEEPALIVE_MS);
+    keepaliveTimer.unref();
 
     try {
       await streamAiResponse(
@@ -473,8 +768,10 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       );
     } finally {
       streamFinished = true;
+      clearInterval(keepaliveTimer);
       req.off('aborted', handleDisconnect);
       res.off('close', handleDisconnect);
+      res.off('error', handleDisconnect);
       if (!res.writableEnded) {
         res.end();
       }
@@ -490,6 +787,16 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       typeof body.language !== 'string'
     ) {
       res.status(400).json({ error: 'Invalid watchdog request payload.' });
+      return;
+    }
+
+    const authHeaders = authorizeAiRequest(
+      req,
+      res,
+      body.provider ?? 'gemini',
+      extractAiAuthHeaders(req)
+    );
+    if (!authHeaders) {
       return;
     }
 
@@ -512,10 +819,7 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
           provider: body.provider,
           model: body.model,
         },
-        {
-          providerApiKey: req.header('x-provider-api-key'),
-          geminiApiKey: req.header('x-gemini-api-key'),
-        },
+        authHeaders,
         abortController.signal
       );
       if (!res.headersSent) {
@@ -545,6 +849,16 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       return;
     }
 
+    const authHeaders = authorizeAiRequest(
+      req,
+      res,
+      body.provider ?? 'gemini',
+      extractAiAuthHeaders(req)
+    );
+    if (!authHeaders) {
+      return;
+    }
+
     const abortController = new AbortController();
     let finished = false;
     const onDisconnect = () => {
@@ -554,8 +868,6 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
     res.on('close', onDisconnect);
 
     try {
-      const apiKeyOverride =
-        req.header('x-gemini-api-key') || req.header('x-provider-api-key');
       const result = await predictInlineCompletion(
         {
           fileName: body.fileName,
@@ -570,7 +882,7 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
           provider: body.provider,
           model: body.model,
         },
-        apiKeyOverride,
+        authHeaders,
         abortController.signal
       );
       if (!res.headersSent) {
@@ -589,9 +901,11 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
   // Production Static Assets + SPA Fallback
   // ---------------------------------------------------------------------------
 
-  const distDir = path.resolve(process.cwd(), 'dist');
+  const cwdDistDir = path.resolve(process.cwd(), 'dist');
+  const moduleDistDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+  const distDir = fs.existsSync(path.join(cwdDistDir, 'index.html')) ? cwdDistDir : moduleDistDir;
   const distIndex = path.join(distDir, 'index.html');
-  if (config.nodeEnv === 'production' && fs.existsSync(distIndex)) {
+  if ((config.nodeEnv === 'production' || config.hostingMode === 'docker') && fs.existsSync(distIndex)) {
     app.use(express.static(distDir, { index: false }));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
@@ -601,6 +915,10 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       res.sendFile(distIndex);
     });
   }
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found', code: 'NOT_FOUND' });
+  });
 
   // ---------------------------------------------------------------------------
   // Error Handler (Sanitized via redactSecrets)
@@ -650,6 +968,7 @@ export function attachWebSockets(
     let activeHandle: InteractiveProcessHandle | null = null;
     let activeCleanup: (() => Promise<void>) | null = null;
     let closed = false;
+    let startGeneration = 0;
 
     const teardownActive = async () => {
       const handle = activeHandle;
@@ -691,7 +1010,10 @@ export function attachWebSockets(
       }
 
       if (msg.type === 'start') {
+        const myGeneration = ++startGeneration;
         await teardownActive();
+        if (closed || myGeneration !== startGeneration) return;
+
         const request = msg.request;
         if (!request || !Array.isArray(request.files) || !request.entryFile) {
           sendWsJson(ws, { type: 'error', message: 'Invalid execution request.' });
@@ -699,6 +1021,7 @@ export function attachWebSockets(
         }
 
         let resolvedHandle: InteractiveProcessHandle | null = null;
+        let localCleanup: (() => Promise<void>) | null = null;
 
         try {
           if (request.language === 'cpp' || request.language === 'c') {
@@ -706,7 +1029,15 @@ export function attachWebSockets(
             const startedExec = await compileSemaphore.run(() =>
               cppEngine.startInteractiveExec(request)
             );
-            activeCleanup = startedExec.cleanup;
+            localCleanup = startedExec.cleanup;
+
+            if (closed || myGeneration !== startGeneration) {
+              startedExec.handle?.kill();
+              await localCleanup().catch(() => {});
+              return;
+            }
+
+            activeCleanup = localCleanup;
 
             sendWsJson(ws, {
               type: 'compiled',
@@ -715,14 +1046,12 @@ export function attachWebSockets(
               diagnostics: startedExec.diagnostics,
             });
 
-            if (!startedExec.started || !startedExec.handle || closed) {
-              if (!closed) {
-                sendWsJson(ws, {
-                  type: 'error',
-                  message: 'Compilation failed.',
-                  diagnostics: startedExec.diagnostics,
-                });
-              }
+            if (!startedExec.started || !startedExec.handle) {
+              sendWsJson(ws, {
+                type: 'error',
+                message: 'Compilation failed.',
+                diagnostics: startedExec.diagnostics,
+              });
               await teardownActive();
               return;
             }
@@ -734,9 +1063,17 @@ export function attachWebSockets(
             request.language === 'typescript'
           ) {
             const startedScript = await startInteractiveScriptExec(request);
-            activeCleanup = startedScript.cleanup;
+            localCleanup = startedScript.cleanup;
 
-            if (!startedScript.started || !startedScript.handle || closed) {
+            if (closed || myGeneration !== startGeneration) {
+              startedScript.handle?.kill();
+              await localCleanup().catch(() => {});
+              return;
+            }
+
+            activeCleanup = localCleanup;
+
+            if (!startedScript.started || !startedScript.handle) {
               sendWsJson(ws, {
                 type: 'error',
                 message: startedScript.diagnostics[0]?.message || 'Unable to start runtime.',
@@ -749,6 +1086,7 @@ export function attachWebSockets(
             resolvedHandle = startedScript.handle;
           } else {
             const batchResult = await runLanguageBatch(request);
+            if (closed || myGeneration !== startGeneration) return;
             sendWsJson(ws, { type: 'started', sessionId: crypto.randomUUID() });
             if (batchResult.stdout) {
               sendWsJson(ws, { type: 'stdout', data: batchResult.stdout });
@@ -767,10 +1105,14 @@ export function attachWebSockets(
           }
 
           activeHandle = resolvedHandle;
-          resolvedHandle.onStdout((chunk) => sendWsJson(ws, { type: 'stdout', data: chunk }));
-          resolvedHandle.onStderr((chunk) => sendWsJson(ws, { type: 'stderr', data: chunk }));
+          resolvedHandle.onStdout((chunk) => {
+            if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stdout', data: chunk });
+          });
+          resolvedHandle.onStderr((chunk) => {
+            if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stderr', data: chunk });
+          });
           resolvedHandle.onExit(async (exitRes) => {
-            if (!closed) {
+            if (!closed && myGeneration === startGeneration) {
               sendWsJson(ws, {
                 type: 'exit',
                 exitCode: exitRes.exitCode,
@@ -779,11 +1121,13 @@ export function attachWebSockets(
                 peakMemoryKb: exitRes.peakMemoryKb,
               });
             }
-            const cleanup = activeCleanup;
-            activeHandle = null;
-            activeCleanup = null;
-            if (cleanup) {
-              await cleanup().catch(() => {});
+            if (activeHandle === resolvedHandle) {
+              const cleanup = activeCleanup;
+              activeHandle = null;
+              activeCleanup = null;
+              if (cleanup) {
+                await cleanup().catch(() => {});
+              }
             }
           });
 
@@ -792,10 +1136,15 @@ export function attachWebSockets(
             resolvedHandle.writeStdin(request.stdin);
           }
         } catch (err) {
-          sendWsJson(ws, {
-            type: 'error',
-            message: redactSecrets(err instanceof Error ? err.message : 'Execution failed'),
-          });
+          if (localCleanup && activeCleanup !== localCleanup) {
+            await localCleanup().catch(() => {});
+          }
+          if (!closed && myGeneration === startGeneration) {
+            sendWsJson(ws, {
+              type: 'error',
+              message: redactSecrets(err instanceof Error ? err.message : 'Execution failed'),
+            });
+          }
           await teardownActive();
         }
       }
@@ -803,6 +1152,7 @@ export function attachWebSockets(
 
     const onDisconnect = () => {
       closed = true;
+      startGeneration += 1;
       activeTearDowns.delete(teardownActive);
       void teardownActive();
     };
@@ -820,6 +1170,7 @@ export function attachWebSockets(
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let lastSentStepIndex = -1;
     let closed = false;
+    let startGeneration = 0;
 
     const clearIdle = () => {
       if (idleTimer) {
@@ -878,6 +1229,7 @@ export function attachWebSockets(
       resetIdle();
 
       if (msg.type === 'stop') {
+        startGeneration += 1;
         await stopSession();
         sendWsJson(ws, { type: 'exited', exitCode: 0, message: 'Debug session stopped.' });
         return;
@@ -896,7 +1248,9 @@ export function attachWebSockets(
       }
 
       if (msg.type === 'start') {
+        const myGeneration = ++startGeneration;
         await stopSession();
+        if (closed || myGeneration !== startGeneration) return;
         resetIdle();
 
         if (!Array.isArray(msg.files) || !msg.entryFile) {
@@ -916,14 +1270,14 @@ export function attachWebSockets(
             })
           );
 
-          if (closed) {
+          if (closed || myGeneration !== startGeneration) {
             await session.stop().catch(() => {});
             return;
           }
 
           activeSession = session;
           unsubEvent = session.onEvent((event) => {
-            if (closed) return;
+            if (closed || myGeneration !== startGeneration) return;
             if (event.type === 'snapshot') {
               if (event.snapshot.stepIndex === lastSentStepIndex) return;
               lastSentStepIndex = event.snapshot.stepIndex;
@@ -933,19 +1287,23 @@ export function attachWebSockets(
 
           sendWsJson(ws, { type: 'started', sessionId: session.sessionId });
           const initialSnap = await session.start();
-          emitSnapshotIfNew(initialSnap);
+          if (myGeneration === startGeneration) {
+            emitSnapshotIfNew(initialSnap);
+          }
         } catch (err) {
           const diagnostics: CompilerDiagnostic[] | undefined =
             err && typeof err === 'object' && 'diagnostics' in err
               ? ((err as { diagnostics?: CompilerDiagnostic[] }).diagnostics ?? undefined)
               : undefined;
-          sendWsJson(ws, {
-            type: 'error',
-            message: redactSecrets(
-              err instanceof Error ? err.message : 'Failed to start debug session'
-            ),
-            diagnostics,
-          });
+          if (!closed && myGeneration === startGeneration) {
+            sendWsJson(ws, {
+              type: 'error',
+              message: redactSecrets(
+                err instanceof Error ? err.message : 'Failed to start debug session'
+              ),
+              diagnostics,
+            });
+          }
           await stopSession();
         }
         return;
@@ -976,6 +1334,7 @@ export function attachWebSockets(
 
     const onDisconnect = () => {
       closed = true;
+      startGeneration += 1;
       activeTearDowns.delete(stopSession);
       void stopSession();
     };
@@ -983,6 +1342,32 @@ export function attachWebSockets(
     ws.on('close', onDisconnect);
     ws.on('error', onDisconnect);
   });
+
+  const wsAliveState = new WeakMap<WebSocket, boolean>();
+  const trackHeartbeat = (ws: WebSocket) => {
+    wsAliveState.set(ws, true);
+    ws.on('pong', () => {
+      wsAliveState.set(ws, true);
+    });
+  };
+  execWss.on('connection', trackHeartbeat);
+  debugWss.on('connection', trackHeartbeat);
+
+  const heartbeatTimer = setInterval(() => {
+    for (const wss of [execWss, debugWss]) {
+      for (const client of wss.clients) {
+        if (wsAliveState.get(client) === false) {
+          client.terminate();
+          continue;
+        }
+        wsAliveState.set(client, false);
+        if (client.readyState === WebSocket.OPEN) {
+          client.ping();
+        }
+      }
+    }
+  }, WS_HEARTBEAT_MS);
+  heartbeatTimer.unref();
 
   // ---------------------------------------------------------------------------
   // Strict Origin-Validated HTTP Upgrade Routing
@@ -1022,6 +1407,7 @@ export function attachWebSockets(
 
   return {
     async close(): Promise<void> {
+      clearInterval(heartbeatTimer);
       await Promise.all(Array.from(activeTearDowns).map((fn) => fn().catch(() => {})));
       for (const client of execWss.clients) client.terminate();
       for (const client of debugWss.clients) client.terminate();
@@ -1049,8 +1435,14 @@ export function createHttpServer(overrides?: Partial<ServerConfig>): {
     server,
     config,
     async close() {
+      appCleanupRegistry.get(app)?.();
       await wsController.close();
+      killAllActiveProcesses();
+      await clearCompileCache().catch(() => {});
+      clearWatchdogCache();
+      clearInlinePredictCache();
       if (server.listening) {
+        server.closeIdleConnections?.();
         await new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));
         });
@@ -1084,7 +1476,10 @@ if (isDirectEntrypoint()) {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[C++ AI Studio] Received ${signal}, shutting down gracefully...`);
-    const forceTimer = setTimeout(() => process.exit(1), 5_000);
+    const forceTimer = setTimeout(() => {
+      server.closeAllConnections?.();
+      process.exit(1);
+    }, 5_000);
     forceTimer.unref();
     try {
       await close();

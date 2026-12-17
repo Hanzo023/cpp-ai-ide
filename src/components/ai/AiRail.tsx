@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   History,
+  Lock,
   Paperclip,
   Send,
   ShieldCheck,
@@ -116,6 +117,16 @@ const MarkdownMessageBody: React.FC<{
   onInsertSnippet: (code: string) => void;
 }> = ({ content, onJumpToLine, onInsertSnippet }) => {
   const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
   // Strip out raw SEARCH/REPLACE marker blocks so DiffProposalCard owns rendering them cleanly
   const cleaned = content
     .replace(/```[\s\S]*?<<<<<<< SEARCH[\s\S]*?>>>>>>> REPLACE[\s\S]*?```/g, '')
@@ -147,7 +158,13 @@ const MarkdownMessageBody: React.FC<{
                     onClick={() => {
                       void navigator.clipboard.writeText(codeBody);
                       setCopiedBlockIdx(segIdx);
-                      window.setTimeout(() => setCopiedBlockIdx(null), 1200);
+                      if (copiedTimerRef.current !== null) {
+                        window.clearTimeout(copiedTimerRef.current);
+                      }
+                      copiedTimerRef.current = window.setTimeout(() => {
+                        copiedTimerRef.current = null;
+                        setCopiedBlockIdx(null);
+                      }, 1200);
                     }}
                     className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
                   >
@@ -235,8 +252,19 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [attachments, setAttachments] = useState<AIAttachment[]>([]);
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [watchdogExpanded, setWatchdogExpanded] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const messages = ai.activeThread?.messages ?? [];
 
@@ -299,6 +327,34 @@ export const AiRail: React.FC<AiRailProps> = ({
     capabilities?.aiServerKeysConfigured?.[ai.settings.provider]
   );
   const usingEnvKey = ai.settings.keySource !== 'vault' && serverKeyConfigured;
+  const adminKeyLocked =
+    Boolean(ai.adminKeyLock?.required && !ai.adminKeyLock.unlocked) &&
+    ai.settings.keySource !== 'vault';
+  const adminKeyUnlocked =
+    Boolean(ai.adminKeyLock?.required && ai.adminKeyLock.unlocked) &&
+    ai.settings.keySource !== 'vault';
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminPassword || unlockBusy) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    try {
+      await ai.unlockAdminKey(adminPassword);
+      if (mountedRef.current) {
+        setAdminPassword('');
+        setUnlockError(null);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setUnlockError(err instanceof Error ? err.message : 'Unable to unlock admin key.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setUnlockBusy(false);
+      }
+    }
+  };
 
   const formatCountdown = (seconds: number): string => {
     if (seconds < 60) return `${seconds}s`;
@@ -366,33 +422,51 @@ export const AiRail: React.FC<AiRailProps> = ({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            data-testid="ai-key-source-pill"
-            onClick={() => {
-              if (usingEnvKey && onRefreshCapabilities) {
-                onRefreshCapabilities();
-              } else {
-                onOpenAiSettings?.();
-              }
-            }}
-            title={
-              usingEnvKey
-                ? 'Synced with server .env key (click to refresh .env)'
-                : ai.settings.keySource === 'vault'
-                  ? 'Using Browser Vault key (click to configure)'
-                  : 'Configure API key in .env or Settings'
-            }
-            className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)]"
-          >
-            {usingEnvKey ? (
-              <span className="text-[var(--status-success)]">.env</span>
-            ) : ai.settings.keySource === 'vault' ? (
-              <span className="text-[var(--text-secondary)]">Vault</span>
-            ) : (
-              <span className="text-[var(--text-muted)]">Key</span>
+          <div className="flex shrink-0 items-center gap-1">
+            {adminKeyUnlocked && (
+              <button
+                type="button"
+                data-testid="ai-lock-admin-btn"
+                onClick={() => void ai.lockAdminKey()}
+                title="Lock server admin API key"
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <Lock className="h-2.5 w-2.5" />
+                <span>Lock</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              data-testid="ai-key-source-pill"
+              onClick={() => {
+                if (usingEnvKey && !adminKeyLocked && onRefreshCapabilities) {
+                  onRefreshCapabilities();
+                } else {
+                  onOpenAiSettings?.();
+                }
+              }}
+              title={
+                adminKeyLocked
+                  ? 'Admin key locked — unlock or switch to Browser Vault'
+                  : usingEnvKey
+                    ? 'Synced with server .env key (click to refresh .env)'
+                    : ai.settings.keySource === 'vault'
+                      ? 'Using Browser Vault key (click to configure)'
+                      : 'Configure API key in .env or Settings'
+              }
+              className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)]"
+            >
+              {adminKeyLocked ? (
+                <span className="text-[var(--status-warning)]">Locked</span>
+              ) : usingEnvKey ? (
+                <span className="text-[var(--status-success)]">.env</span>
+              ) : ai.settings.keySource === 'vault' ? (
+                <span className="text-[var(--text-secondary)]">Vault</span>
+              ) : (
+                <span className="text-[var(--text-muted)]">Key</span>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
@@ -469,6 +543,59 @@ export const AiRail: React.FC<AiRailProps> = ({
           )}
         </div>
       </div>
+
+      {/* Compact Admin Key Locked Bar */}
+      {adminKeyLocked && (
+        <div
+          data-testid="admin-key-lock-bar"
+          className="shrink-0 space-y-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[var(--status-warning)]">
+              <Lock className="h-3 w-3 shrink-0" />
+              <span className="truncate">Admin Key Locked</span>
+            </div>
+            <button
+              type="button"
+              data-testid="admin-use-own-key-btn"
+              onClick={() => {
+                ai.updateSettings({ keySource: 'vault' });
+                onOpenAiSettings?.();
+              }}
+              className="min-h-[44px] md:min-h-0 shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              Use My Own Key
+            </button>
+          </div>
+          <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
+            <input
+              type="password"
+              data-testid="admin-unlock-password-input"
+              value={adminPassword}
+              onChange={(e) => {
+                setAdminPassword(e.target.value);
+                if (unlockError) setUnlockError(null);
+              }}
+              placeholder="Admin unlock password..."
+              autoComplete="current-password"
+              className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              data-testid="admin-unlock-submit-btn"
+              disabled={unlockBusy || !adminPassword}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-7 shrink-0 items-center rounded bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {unlockBusy ? 'Unlocking...' : 'Unlock'}
+            </button>
+          </form>
+          {unlockError && (
+            <div role="alert" className="text-[11px] text-[var(--status-error)]">
+              {unlockError}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Streaming Chat Stream */}
       <div

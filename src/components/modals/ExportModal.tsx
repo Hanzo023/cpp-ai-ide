@@ -110,6 +110,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   // Reset default selection, filename, and focus whenever the modal opens
   useEffect(() => {
+    let rafId: number | null = null;
     if (open && !wasOpenRef.current) {
       const initialPaths = activeFile
         ? [activeFile.path]
@@ -125,12 +126,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setFilenameError(null);
       setErrorMsg(null);
 
-      requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
         filenameInputRef.current?.focus();
         filenameInputRef.current?.select();
       });
     }
     wasOpenRef.current = open;
+    return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
   }, [open, activeFile, availableFiles, format]);
 
   // Close modal on Escape

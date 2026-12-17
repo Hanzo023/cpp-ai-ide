@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 
 export default defineConfig({
+  base: '/',
   plugins: [react()],
   resolve: {
     alias: {
@@ -28,6 +29,7 @@ export default defineConfig({
       '/ws': {
         target: 'ws://127.0.0.1:3001',
         ws: true,
+        changeOrigin: true,
       },
     },
   },

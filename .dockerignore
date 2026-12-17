@@ -1,0 +1,67 @@
+# Secrets & Environment Files (NEVER include in Docker build context)
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.cert
+*.pfx
+*.p12
+*.jks
+*.keystore
+credentials.json
+token.json
+
+# Version Control & Local Metadata
+.git
+.gitignore
+.github
+.agents
+AGENTS.md
+GEMINI.md
+.DS_Store
+Thumbs.db
+
+# Dependencies & Build Outputs
+node_modules
+dist
+coverage
+*.tsbuildinfo
+.cache
+.eslintcache
+
+# Logs, Test Artifacts & Temp Files
+logs
+*.log
+*.pid
+*.tmp
+*.temp
+*.swp
+*.swo
+test-results
+playwright-report
+blob-report
+playwright/.cache
+.cpp_build_temp
+local_out*
+a_out*
+__pycache__
+*.pyc
+.venv
+.bridge.pid
+
+# Windows Binaries & Excluded Subprojects
+*.exe
+sandbox/win32_sandbox.exe
+sandbox/win32_sandbox.cpp
+android
+preserved_files
+workspace
+e2e
+tests
+scripts
+*.md
+capacitor.config.ts
+playwright.config.ts
+vitest.config.ts

@@ -1,5 +1,6 @@
 node_modules
 dist
+coverage
 .env
 .env.*
 !.env.example
@@ -10,17 +11,23 @@ logs/*.log
 logs/*.pid
 logs/*.json
 *.tsbuildinfo
+.eslintcache
 .DS_Store
 Thumbs.db
 *.pem
 *.key
 *.cert
 *.pfx
+*.p12
+*.jks
+*.keystore
 credentials.json
 token.json
 .cache
 .bridge.pid
 *.exe
+*.tmp
+*.temp
 local_out*
 a_out*
 __pycache__/
@@ -35,4 +42,3 @@ playwright-report/
 blob-report/
 playwright/.cache/
 *.pid
-*.exe

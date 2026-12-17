@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -6,7 +7,13 @@ import path from 'node:path';
 import type { HostingMode } from '../shared/types';
 import type { ServerConfig } from '../shared/serverContracts';
 
-dotenv.config();
+if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+  dotenv.config();
+}
+
+export const ADMIN_UNLOCK_COOKIE_NAME = 'cpp_ai_admin_unlock';
+export const ADMIN_UNLOCK_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DEFAULT_EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 let lastEnvPath: string | null = null;
 let lastEnvMtimeMs: number | null = null;
@@ -82,6 +89,10 @@ const DEFAULT_DEV_ORIGINS = [
   'http://127.0.0.1:5173',
   'http://localhost:3001',
   'http://127.0.0.1:3001',
+  'http://localhost',
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
 ];
 
 const METADATA_HOSTNAMES = new Set([
@@ -115,30 +126,62 @@ function parseBoundedIntEnv(
   return parsed;
 }
 
+function normalizeAllowedOriginEntry(entry: string): string | null {
+  const trimmed = entry.trim();
+  if (!trimmed) return null;
+
+  // Allow explicit wildcard subdomain patterns such as https://*.onrender.com
+  const wildcardMatch = /^(https?):\/\/\*\.([a-zA-Z0-9.-]+)$/.exec(trimmed);
+  if (wildcardMatch) {
+    return `${wildcardMatch[1].toLowerCase()}://*.${wildcardMatch[2].toLowerCase()}`;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+    if (
+      (parsed.protocol === 'capacitor:' || parsed.protocol === 'ionic:') &&
+      parsed.hostname.toLowerCase() === 'localhost'
+    ) {
+      return `${parsed.protocol}//${parsed.hostname.toLowerCase()}`;
+    }
+  } catch {
+    // Ignore malformed origin strings rather than failing boot
+  }
+  return null;
+}
+
 function parseAllowedOrigins(raw: string | undefined, port: number): string[] {
   const entries = (raw ?? '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
 
+  const renderExternalUrl = process.env.RENDER_EXTERNAL_URL?.trim();
   const combined =
     entries.length > 0
-      ? entries
+      ? [
+          ...entries,
+          ...(renderExternalUrl ? [renderExternalUrl] : []),
+          'http://localhost',
+          'https://localhost',
+          'capacitor://localhost',
+          'ionic://localhost',
+        ]
       : [
           ...DEFAULT_DEV_ORIGINS,
           `http://localhost:${port}`,
           `http://127.0.0.1:${port}`,
+          ...(renderExternalUrl ? [renderExternalUrl] : []),
         ];
 
   const normalized = new Set<string>();
   for (const entry of combined) {
-    try {
-      const parsed = new URL(entry);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        normalized.add(parsed.origin);
-      }
-    } catch {
-      // Ignore malformed origin strings rather than failing boot
+    const norm = normalizeAllowedOriginEntry(entry);
+    if (norm) {
+      normalized.add(norm);
     }
   }
   return Array.from(normalized);
@@ -167,7 +210,11 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
   const defaultHost = nodeEnv === 'production' || isDocker ? '0.0.0.0' : '127.0.0.1';
   const host = (process.env.HOST || defaultHost).trim() || defaultHost;
 
-  const rawOrigins = process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN;
+  const rawOrigins =
+    process.env.ALLOWED_ORIGINS ||
+    process.env.ALLOWED_ORIGIN ||
+    process.env.CORS_ORIGINS ||
+    process.env.CORS_ORIGIN;
   const allowedOrigins = parseAllowedOrigins(rawOrigins, port);
   const allowLocalEndpoints =
     !publicCloudMode && parseBooleanEnv(process.env.ALLOW_LOCAL_ENDPOINTS, true);
@@ -181,6 +228,10 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
     process.env.WORKSPACE_ROOT?.trim() || path.join(process.cwd(), 'workspace')
   );
 
+  const adminUnlockPassword = process.env.ADMIN_UNLOCK_PASSWORD?.trim() || undefined;
+  const adminSessionSecret =
+    process.env.ADMIN_SESSION_SECRET?.trim() || DEFAULT_EPHEMERAL_SESSION_SECRET;
+
   return {
     port,
     host,
@@ -193,8 +244,68 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
     workspaceRoot,
     defaultGeminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen',
     watchdogGeminiModel: process.env.GEMINI_WATCHDOG_MODEL?.trim() || 'gemini-3.5-flash-lite',
+    adminUnlockPassword,
+    adminSessionSecret,
     ...overrides,
   };
+}
+
+export function isAdminKeyLockRequired(config: Pick<ServerConfig, 'adminUnlockPassword' | 'publicCloudMode'>): boolean {
+  return Boolean(config.adminUnlockPassword) || config.publicCloudMode;
+}
+
+export function verifyAdminPassword(candidate: string, expectedPassword: string | undefined): boolean {
+  if (!expectedPassword || typeof candidate !== 'string' || !candidate) {
+    return false;
+  }
+  const candidateDigest = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const expectedDigest = crypto.createHash('sha256').update(expectedPassword, 'utf8').digest();
+  return crypto.timingSafeEqual(candidateDigest, expectedDigest);
+}
+
+export function createAdminUnlockToken(
+  sessionSecret: string,
+  nowMs = Date.now()
+): { token: string; expiresAt: number } {
+  const expiresAt = nowMs + ADMIN_UNLOCK_TTL_MS;
+  const payload = String(expiresAt);
+  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('hex');
+  return {
+    token: `${payload}.${sig}`,
+    expiresAt,
+  };
+}
+
+export function verifyAdminUnlockToken(
+  token: string | undefined,
+  sessionSecret: string,
+  nowMs = Date.now()
+): { valid: boolean; expiresAt?: number } {
+  if (!token || typeof token !== 'string' || !sessionSecret) {
+    return { valid: false };
+  }
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0 || dotIdx === token.length - 1) {
+    return { valid: false };
+  }
+  const payload = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  if (!/^\d+$/.test(payload) || !/^[0-9a-f]{64}$/i.test(providedSig)) {
+    return { valid: false };
+  }
+
+  const expiresAt = Number(payload);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowMs || expiresAt > nowMs + ADMIN_UNLOCK_TTL_MS + 60_000) {
+    return { valid: false };
+  }
+
+  const expectedSig = crypto.createHmac('sha256', sessionSecret).update(payload).digest();
+  const providedBuf = Buffer.from(providedSig, 'hex');
+  if (expectedSig.length !== providedBuf.length || !crypto.timingSafeEqual(expectedSig, providedBuf)) {
+    return { valid: false };
+  }
+
+  return { valid: true, expiresAt };
 }
 
 export function getServerApiKeys(): ServerApiKeys {
@@ -211,6 +322,15 @@ export function getServerApiKeys(): ServerApiKeys {
   };
 }
 
+function matchesWildcardOrigin(originUrl: URL, pattern: string): boolean {
+  const match = /^(https?):\/\/\*\.([a-zA-Z0-9.-]+)$/.exec(pattern);
+  if (!match) return false;
+  const [, proto, domain] = match;
+  if (originUrl.protocol !== `${proto}:`) return false;
+  const hostname = originUrl.hostname.toLowerCase();
+  return hostname.endsWith(`.${domain}`) && hostname.length > domain.length + 1;
+}
+
 export function isAllowedOrigin(
   origin: string | undefined,
   allowedOrigins?: string[]
@@ -219,10 +339,46 @@ export function isAllowedOrigin(
   const list = allowedOrigins ?? loadServerConfig().allowedOrigins;
   try {
     const parsed = new URL(origin);
+    if (
+      (parsed.protocol === 'capacitor:' || parsed.protocol === 'ionic:') &&
+      parsed.hostname.toLowerCase() === 'localhost'
+    ) {
+      return list.includes(`${parsed.protocol}//localhost`);
+    }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return false;
     }
-    return list.includes(parsed.origin);
+    if (list.includes(parsed.origin)) {
+      return true;
+    }
+    return list.some((entry) => matchesWildcardOrigin(parsed, entry));
+  } catch {
+    return false;
+  }
+}
+
+export function isRequestOriginAllowed(
+  origin: string | undefined,
+  hostHeader: string | undefined,
+  allowedOrigins?: string[],
+  forwardedHost?: string | string[]
+): boolean {
+  if (!origin || typeof origin !== 'string') return false;
+  if (isAllowedOrigin(origin, allowedOrigins)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const originHost = parsed.host.toLowerCase();
+    const rawForwarded = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+    const candidates = [hostHeader, rawForwarded?.split(',')[0]]
+      .map((h) => h?.trim().toLowerCase())
+      .filter((h): h is string => Boolean(h));
+
+    return candidates.includes(originHost);
   } catch {
     return false;
   }
@@ -507,7 +663,7 @@ export async function assertSafeEndpoint(
   }
 }
 
-export function redactSecrets(text: string): string {
+export function redactSecrets(text: string, extraSecrets?: Array<string | undefined>): string {
   if (!text) return text;
   let redacted = text;
 
@@ -515,6 +671,10 @@ export function redactSecrets(text: string): string {
     process.env.GEMINI_API_KEY,
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
+    process.env.RENDER_API_KEY,
+    process.env.ADMIN_UNLOCK_PASSWORD,
+    process.env.ADMIN_SESSION_SECRET,
+    ...(extraSecrets ?? []),
   ];
   for (const secret of envSecrets) {
     const trimmed = secret?.trim();
@@ -529,7 +689,7 @@ export function redactSecrets(text: string): string {
     .replace(/sk-(?:proj-|live-|svcacct-)?[0-9A-Za-z_-]{16,}/g, '[REDACTED_OPENAI_KEY]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
     .replace(
-      /((?:x-goog-api-key|x-provider-api-key|x-gemini-api-key|x-api-key|authorization)\s*[:=]\s*["']?)[^\s,;'"}\]]+/gi,
+      /((?:x-goog-api-key|x-provider-api-key|x-gemini-api-key|x-anthropic-api-key|x-openai-api-key|x-api-key|authorization)\s*[:=]\s*["']?)[^\s,;'"}\]]+/gi,
       '$1[REDACTED]'
     )
     .replace(/([?&](?:key|api_key|apikey|token|access_token)=)[^&\s'"]+/gi, '$1[REDACTED]');

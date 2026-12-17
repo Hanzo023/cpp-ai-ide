@@ -3,6 +3,7 @@ import type { SyntaxCheckOutput } from '@shared/serverContracts';
 import type {
   AIStreamEvent,
   AIStreamRequest,
+  AdminUnlockStatusResponse,
   AssemblyResult,
   BuildMode,
   CapabilitiesResponse,
@@ -58,8 +59,27 @@ export function getConfiguredBackendUrl(): string {
     // Ignore storage restriction
   }
   const envBase =
-    typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_BASE_URL : undefined;
+    typeof import.meta !== 'undefined'
+      ? import.meta.env?.VITE_API_BASE_URL || import.meta.env?.VITE_API_URL
+      : undefined;
   return normalizeBaseUrl(envBase);
+}
+
+function isHttpsBrowserPage(): boolean {
+  return typeof window !== 'undefined' && window.location?.protocol === 'https:';
+}
+
+function isLoopbackUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function setConfiguredBackendUrl(url: string): void {
@@ -80,20 +100,35 @@ export function setConfiguredBackendUrl(url: string): void {
 export function resolveApiUrl(path: string): string {
   const base = getConfiguredBackendUrl();
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return base ? `${base}${normalizedPath}` : normalizedPath;
+  if (!base) {
+    return normalizedPath;
+  }
+  // Prevent mixed-content blocking when served over HTTPS (e.g. Render)
+  if (isHttpsBrowserPage() && base.startsWith('http://') && !isLoopbackUrl(base)) {
+    return `https://${base.slice(7)}${normalizedPath}`;
+  }
+  return `${base}${normalizedPath}`;
 }
 
 export function resolveWsUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const base = getConfiguredBackendUrl();
+  const httpsPage = isHttpsBrowserPage();
 
   if (base.startsWith('https://')) {
     return `wss://${base.slice(8)}${normalizedPath}`;
   }
   if (base.startsWith('http://')) {
-    return `ws://${base.slice(7)}${normalizedPath}`;
+    const protocol = httpsPage && !isLoopbackUrl(base) ? 'wss://' : 'ws://';
+    return `${protocol}${base.slice(7)}${normalizedPath}`;
   }
-  if (base.startsWith('wss://') || base.startsWith('ws://')) {
+  if (base.startsWith('wss://')) {
+    return `${base}${normalizedPath}`;
+  }
+  if (base.startsWith('ws://')) {
+    if (httpsPage && !isLoopbackUrl(base.replace(/^ws:\/\//, 'http://'))) {
+      return `wss://${base.slice(5)}${normalizedPath}`;
+    }
     return `${base}${normalizedPath}`;
   }
 
@@ -102,7 +137,7 @@ export function resolveWsUrl(path: string): string {
     return `${protocol}//${window.location.host}${normalizedPath}`;
   }
 
-  return `ws://127.0.0.1:3001${normalizedPath}`;
+  return normalizedPath;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiHttpError> {
@@ -157,6 +192,7 @@ async function fetchJson<T>(
   init?: RequestInit
 ): Promise<T> {
   const response = await fetch(resolveApiUrl(path), {
+    credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -250,7 +286,7 @@ export async function renameWorkspaceFile(
 export async function deleteWorkspaceFile(path: string): Promise<void> {
   const response = await fetch(
     resolveApiUrl(`/api/workspace/files?path=${encodeURIComponent(path)}`),
-    { method: 'DELETE' }
+    { method: 'DELETE', credentials: 'include' }
   );
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -333,6 +369,7 @@ export async function* streamAiResponse(
 
   const response = await fetch(resolveApiUrl('/api/ai/stream'), {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify(request),
     signal,
@@ -380,6 +417,19 @@ export async function requestInlinePrediction(
     headers,
     body: JSON.stringify(request),
     signal,
+  });
+}
+
+export async function unlockAdminKey(password: string): Promise<AdminUnlockStatusResponse> {
+  return fetchJson<AdminUnlockStatusResponse>('/api/ai/unlock', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function lockAdminKey(): Promise<AdminUnlockStatusResponse> {
+  return fetchJson<AdminUnlockStatusResponse>('/api/ai/lock', {
+    method: 'POST',
   });
 }
 

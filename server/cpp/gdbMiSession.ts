@@ -10,6 +10,12 @@ import type {
 } from '../../shared/types';
 import type { DebugSessionOptions, GdbSessionHandle } from '../../shared/serverContracts';
 import {
+  getMinimalRunnerEnv,
+  killProcessTree,
+  MAX_PROCESS_OUTPUT_BYTES,
+  registerActiveChild,
+} from '../runners/processHelpers';
+import {
   compileCpp,
   detectCppToolchain,
   withToolchainPath,
@@ -244,34 +250,6 @@ function isInsideWorkDir(filePath: string | undefined, workDir: string): boolean
   return normFile.startsWith(normWork + '/') || !normFile.includes('/');
 }
 
-function killProcessTree(child: ChildProcess): void {
-  if (!child.pid) return;
-  if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-      shell: false,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    killer.on('error', () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    });
-  } else {
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    }
-  }
-}
-
 interface PendingResultWaiter {
   token: number;
   resolve: (record: ParsedMiLine) => void;
@@ -319,11 +297,12 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   const prevVarValues = new Map<string, string>();
   const pendingResults = new Map<number, PendingResultWaiter>();
   let stopWaiter: PendingStopWaiter | null = null;
-  let readyWaiter: (() => void) | null = null;
+  let readyWaiter: { resolve: () => void; reject: (err: Error) => void; timer: NodeJS.Timeout } | null = null;
   let readyReceived = false;
   let stdinPromptTimer: NodeJS.Timeout | null = null;
   let idleTtlTimer: NodeJS.Timeout | null = null;
   let rawBuffer = '';
+  let stdoutTruncated = false;
 
   const clearTimers = () => {
     if (stdinPromptTimer) {
@@ -355,11 +334,30 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       stopWaiter = null;
       sw.reject(new Error(reason));
     }
+    if (readyWaiter) {
+      const rw = readyWaiter;
+      readyWaiter = null;
+      clearTimeout(rw.timer);
+      rw.reject(new Error(reason));
+    }
   };
 
   const pushInferiorStdout = (chunk: string) => {
     if (!chunk) return;
-    stdoutSoFar += chunk;
+    if (stdoutSoFar.length < MAX_PROCESS_OUTPUT_BYTES) {
+      const remaining = MAX_PROCESS_OUTPUT_BYTES - stdoutSoFar.length;
+      if (chunk.length <= remaining) {
+        stdoutSoFar += chunk;
+      } else {
+        stdoutSoFar += chunk.slice(0, remaining);
+        stdoutTruncated = true;
+      }
+    } else if (!stdoutTruncated) {
+      stdoutTruncated = true;
+      emit({ type: 'stderr', data: '\n[Debug output truncated: 1 MB limit exceeded]\n' });
+      void stop();
+      return;
+    }
     const lastNl = chunk.lastIndexOf('\n');
     if (lastNl >= 0) {
       lastUnnewlinedStdout = chunk.slice(lastNl + 1);
@@ -374,8 +372,12 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     if (isMiPrompt(line)) {
       if (!readyReceived) {
         readyReceived = true;
-        readyWaiter?.();
-        readyWaiter = null;
+        if (readyWaiter) {
+          const rw = readyWaiter;
+          readyWaiter = null;
+          clearTimeout(rw.timer);
+          rw.resolve();
+        }
       }
       return;
     }
@@ -519,14 +521,22 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   };
 
   const runExecAndAwaitStop = async (miExecCmd: string): Promise<ParsedMiLine> => {
+    if (stopWaiter || inferiorRunning) {
+      throw new Error('Another debug execution step is already in progress.');
+    }
     const stopPromise = new Promise<ParsedMiLine>((resolve, reject) => {
       stopWaiter = { resolve, reject };
     });
 
-    const res = await sendMiCommand(miExecCmd);
-    if (res.recordClass === 'error') {
+    try {
+      const res = await sendMiCommand(miExecCmd);
+      if (res.recordClass === 'error') {
+        stopWaiter = null;
+        throw new Error(asString(res.payload.msg) ?? `GDB execution failed: ${miExecCmd}`);
+      }
+    } catch (err) {
       stopWaiter = null;
-      throw new Error(asString(res.payload.msg) ?? `GDB execution failed: ${miExecCmd}`);
+      throw err;
     }
 
     inferiorRunning = true;
@@ -763,6 +773,9 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       compileCleanup = null;
       await cleanup();
     }
+    listeners.clear();
+    prevVarValues.clear();
+    queuedStdinLines.length = 0;
   };
 
   const start = async (): Promise<StepSnapshot | null> => {
@@ -774,6 +787,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     resetIdleTtl();
 
     const toolchain = await detectCppToolchain();
+    if (closed) return null;
     if (!toolchain.gdbAvailable) {
       const msg = 'GDB debugger is not available on this host.';
       emit({ type: 'error', message: msg });
@@ -789,6 +803,10 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       debugSymbols: true,
       unbufferedStdout: true,
     });
+    if (closed) {
+      await compileResult.cleanup();
+      return null;
+    }
     compileCleanup = compileResult.cleanup;
     workDir = compileResult.workDir;
 
@@ -803,7 +821,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       return null;
     }
 
-    const env = withToolchainPath(process.env, toolchain.mingwBinDir);
+    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
     const proc = spawn('gdb', ['-q', '-i=mi', compileResult.binaryPath], {
       cwd: workDir,
       env,
@@ -812,9 +830,13 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    registerActiveChild(proc);
     gdbProcess = proc;
 
     proc.stdout?.on('data', (chunk: Buffer) => {
+      if (rawBuffer.length > MAX_PROCESS_OUTPUT_BYTES * 2) {
+        rawBuffer = rawBuffer.slice(-MAX_PROCESS_OUTPUT_BYTES);
+      }
       rawBuffer += chunk.toString('utf8');
       processStdoutBuffer();
     });
@@ -827,6 +849,20 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     });
 
     proc.stdin?.on('error', () => {});
+
+    proc.on('error', (err) => {
+      clearTimers();
+      failPendingWaiters(`GDB failed to start: ${err.message}`);
+      if (!closed) {
+        closed = true;
+        emit({ type: 'error', message: `GDB failed to start: ${err.message}` });
+        if (compileCleanup) {
+          const c = compileCleanup;
+          compileCleanup = null;
+          void c();
+        }
+      }
+    });
 
     proc.on('close', (code) => {
       clearTimers();
@@ -842,29 +878,35 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       }
     });
 
-    // Wait for initial `(gdb)` prompt.
-    if (!readyReceived) {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('GDB MI failed to initialize.')), 8000);
-        readyWaiter = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-      });
+    try {
+      // Wait for initial `(gdb)` prompt.
+      if (!readyReceived) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            readyWaiter = null;
+            reject(new Error('GDB MI failed to initialize.'));
+          }, 8000);
+          readyWaiter = { resolve, reject, timer };
+        });
+      }
+
+      if (closed) return null;
+      await sendMiCommand('-gdb-set mi-async on').catch(() => {});
+      await sendMiCommand('-gdb-set pagination off').catch(() => {});
+      await sendMiCommand('-gdb-set print pretty off').catch(() => {});
+      await sendMiCommand('-break-insert main');
+
+      if (pendingBreakpoints.length > 0) {
+        await applyBreakpoints(pendingBreakpoints);
+      }
+
+      emit({ type: 'started', sessionId });
+      const stopRecord = await runExecAndAwaitStop('-exec-run');
+      return buildSnapshot(stopRecord);
+    } catch (err) {
+      await stop();
+      throw err;
     }
-
-    await sendMiCommand('-gdb-set mi-async on').catch(() => {});
-    await sendMiCommand('-gdb-set pagination off').catch(() => {});
-    await sendMiCommand('-gdb-set print pretty off').catch(() => {});
-    await sendMiCommand('-break-insert main');
-
-    if (pendingBreakpoints.length > 0) {
-      await applyBreakpoints(pendingBreakpoints);
-    }
-
-    emit({ type: 'started', sessionId });
-    const stopRecord = await runExecAndAwaitStop('-exec-run');
-    return buildSnapshot(stopRecord);
   };
 
   const stepCommand = async (miCmd: string, skipSystemHeaders = false): Promise<StepSnapshot | null> => {

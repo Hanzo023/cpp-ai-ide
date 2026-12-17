@@ -50,7 +50,7 @@ fi
 # Prevent core dumps and runaway disk output; bound processes, virtual memory, and CPU seconds.
 ulimit -c 0 2>/dev/null || true
 ulimit -f 16384 2>/dev/null || true
-ulimit -u 32 2>/dev/null || true
+ulimit -u 128 2>/dev/null || true
 
 if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null; then
   ulimit -v $((MEMORY_MB * 1024)) 2>/dev/null || true

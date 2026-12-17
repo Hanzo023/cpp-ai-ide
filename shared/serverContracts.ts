@@ -32,6 +32,8 @@ export interface ServerConfig {
   workspaceRoot: string;
   defaultGeminiModel: string;
   watchdogGeminiModel: string;
+  adminUnlockPassword?: string;
+  adminSessionSecret?: string;
 }
 
 export interface CompileOptions {

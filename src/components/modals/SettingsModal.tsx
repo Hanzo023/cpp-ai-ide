@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Check, KeyRound, Plus, RefreshCw, Shield, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, KeyRound, Lock, Plus, RefreshCw, Shield, Trash2, X } from 'lucide-react';
 import { CPP_STANDARDS, PSEUDOCODE_DIALECTS } from '@shared/languages';
 import type {
+  AdminUnlockStatusResponse,
   BuildMode,
   CapabilitiesResponse,
   CppStandard,
@@ -21,7 +22,7 @@ import {
   setActiveProviderKey,
   type StoredApiKeyEntry,
 } from '@/storage/cryptoVault';
-import type { AISettings, ThemeMode } from '@/types/workbench';
+import type { AISettings, AdminKeyLockState, ThemeMode } from '@/types/workbench';
 
 interface SettingsModalProps {
   open: boolean;
@@ -43,6 +44,9 @@ interface SettingsModalProps {
   onSetPseudocodeDialect: (dialect: PseudocodeDialectId) => void;
   capabilities: CapabilitiesResponse | null;
   onRefreshCapabilities?: () => void;
+  adminKeyLock?: AdminKeyLockState | null;
+  onUnlockAdminKey?: (password: string) => Promise<AdminUnlockStatusResponse>;
+  onLockAdminKey?: () => Promise<AdminUnlockStatusResponse>;
 }
 
 type SettingsTab = 'general' | 'ai' | 'compiler';
@@ -74,6 +78,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSetPseudocodeDialect,
   capabilities,
   onRefreshCapabilities,
+  adminKeyLock,
+  onUnlockAdminKey,
+  onLockAdminKey,
 }) => {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [vaultKeys, setVaultKeys] = useState<StoredApiKeyEntry[]>([]);
@@ -82,24 +89,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
   const [backendSaved, setBackendSaved] = useState(false);
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [adminUnlockBusy, setAdminUnlockBusy] = useState(false);
+  const [adminUnlockError, setAdminUnlockError] = useState<string | null>(null);
+  const backendSavedTimerRef = useRef<number | null>(null);
+  const vaultKeyInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
 
-  const refreshKeys = async (provider: LLMProvider) => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (backendSavedTimerRef.current !== null) {
+        window.clearTimeout(backendSavedTimerRef.current);
+        backendSavedTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const refreshKeys = async (provider: LLMProvider, isCancelled?: () => boolean) => {
     try {
       const list = await listProviderKeys(provider);
-      setVaultKeys(list);
+      if (!isCancelled?.()) {
+        setVaultKeys(list);
+      }
     } catch (err) {
-      setVaultError(err instanceof Error ? err.message : 'Unable to read IndexedDB vault.');
+      if (!isCancelled?.()) {
+        setVaultError(err instanceof Error ? err.message : 'Unable to read IndexedDB vault.');
+      }
     }
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setAdminPasswordInput('');
+      setAdminUnlockError(null);
+      return;
+    }
+    let cancelled = false;
     setBackendUrlInput(getConfiguredBackendUrl());
     onRefreshCapabilities?.();
-    void refreshKeys(aiSettings.provider);
+    void refreshKeys(aiSettings.provider, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [open, aiSettings.provider]);
 
   if (!open) return null;
+
+  const effectiveAdminLock = adminKeyLock ?? capabilities?.adminKeyLock ?? null;
+  const isAdminKeyLocked = Boolean(effectiveAdminLock?.required && !effectiveAdminLock.unlocked);
+
+  const handleAdminUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUnlockAdminKey || !adminPasswordInput || adminUnlockBusy) return;
+    setAdminUnlockBusy(true);
+    setAdminUnlockError(null);
+    try {
+      await onUnlockAdminKey(adminPasswordInput);
+      if (mountedRef.current) {
+        setAdminPasswordInput('');
+        setAdminUnlockError(null);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setAdminUnlockError(
+          err instanceof Error ? err.message : 'Unable to unlock server admin key.'
+        );
+      }
+    } finally {
+      if (mountedRef.current) {
+        setAdminUnlockBusy(false);
+      }
+    }
+  };
 
   const handleSaveKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,57 +398,127 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Key Source (.env Sync vs Browser Vault) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
-                <div>
-                  <div className="text-xs font-medium text-[var(--text-primary)]">
-                    API Key Source
+              <div className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-medium text-[var(--text-primary)]">
+                      API Key Source
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {aiSettings.keySource === 'vault'
+                        ? serverKeyConfigured
+                          ? 'Using your Browser Vault key (BYOK).'
+                          : 'Using your Browser Vault key.'
+                        : isAdminKeyLocked
+                          ? 'Server admin key is locked — enter admin password or use your own key.'
+                          : serverKeyConfigured
+                            ? 'Synced with .env on the server — no browser key needed.'
+                            : 'No key detected in .env for this provider; using Browser Vault.'}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    {aiSettings.keySource !== 'vault' && serverKeyConfigured
-                      ? 'Synced with .env on the server — no browser key needed.'
-                      : serverKeyConfigured
-                        ? 'Overriding .env with Browser Vault key.'
-                        : 'No key detected in .env for this provider; using Browser Vault.'}
+                  <div className="flex items-center gap-1.5">
+                    <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateAiSettings({ keySource: 'env' })}
+                        className={`rounded px-2 py-0.5 ${
+                          aiSettings.keySource !== 'vault'
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        Server .env
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateAiSettings({ keySource: 'vault' })}
+                        className={`rounded px-2 py-0.5 ${
+                          aiSettings.keySource === 'vault'
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        Browser Vault
+                      </button>
+                    </div>
+                    {effectiveAdminLock?.required && effectiveAdminLock.unlocked && onLockAdminKey && (
+                      <button
+                        type="button"
+                        data-testid="settings-lock-admin-btn"
+                        onClick={() => void onLockAdminKey()}
+                        title="Lock server admin key"
+                        className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <Lock className="h-3 w-3" />
+                        <span>Lock</span>
+                      </button>
+                    )}
+                    {onRefreshCapabilities && (
+                      <button
+                        type="button"
+                        data-testid="sync-env-btn"
+                        onClick={onRefreshCapabilities}
+                        title="Re-read .env from server"
+                        className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>Sync .env</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateAiSettings({ keySource: 'env' })}
-                      className={`rounded px-2 py-0.5 ${
-                        aiSettings.keySource !== 'vault'
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      Server .env
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateAiSettings({ keySource: 'vault' })}
-                      className={`rounded px-2 py-0.5 ${
-                        aiSettings.keySource === 'vault'
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      Browser Vault
-                    </button>
+
+                {isAdminKeyLocked && aiSettings.keySource !== 'vault' && onUnlockAdminKey && (
+                  <div
+                    data-testid="settings-admin-lock-box"
+                    className="space-y-2 border-t border-[var(--border-subtle)] pt-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-warning)]">
+                        <Lock className="h-3 w-3" />
+                        <span>Admin Key Locked</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="settings-use-own-key-btn"
+                        onClick={() => {
+                          onUpdateAiSettings({ keySource: 'vault' });
+                          vaultKeyInputRef.current?.focus();
+                        }}
+                        className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        Use My Own Key
+                      </button>
+                    </div>
+                    <form onSubmit={(e) => void handleAdminUnlock(e)} className="flex gap-1.5">
+                      <input
+                        type="password"
+                        data-testid="settings-admin-unlock-input"
+                        value={adminPasswordInput}
+                        onChange={(e) => {
+                          setAdminPasswordInput(e.target.value);
+                          if (adminUnlockError) setAdminUnlockError(null);
+                        }}
+                        placeholder="Enter admin unlock password..."
+                        autoComplete="current-password"
+                        className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="settings-admin-unlock-btn"
+                        disabled={adminUnlockBusy || !adminPasswordInput}
+                        className="inline-flex min-h-[44px] md:min-h-0 items-center rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)] disabled:opacity-45"
+                      >
+                        {adminUnlockBusy ? 'Unlocking...' : 'Unlock'}
+                      </button>
+                    </form>
+                    {adminUnlockError && (
+                      <div role="alert" className="text-[11px] text-[var(--status-error)]">
+                        {adminUnlockError}
+                      </div>
+                    )}
                   </div>
-                  {onRefreshCapabilities && (
-                    <button
-                      type="button"
-                      data-testid="sync-env-btn"
-                      onClick={onRefreshCapabilities}
-                      title="Re-read .env from server"
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      <span>Sync .env</span>
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
 
               {/* Web Crypto Non-Extractable Vault */}
@@ -411,6 +544,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="w-28 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                   <input
+                    ref={vaultKeyInputRef}
                     type="password"
                     data-testid="vault-key-input"
                     value={keyInput}
@@ -503,7 +637,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Backend URL Override */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[var(--text-secondary)]">
-                  Backend Server URL Override (Optional — leave blank for local proxy)
+                  Backend Server URL Override (Optional — leave blank for same-origin / local proxy)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -520,7 +654,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onUpdateAiSettings({ backendUrl: backendUrlInput });
                       onRefreshCapabilities?.();
                       setBackendSaved(true);
-                      window.setTimeout(() => setBackendSaved(false), 1500);
+                      if (backendSavedTimerRef.current !== null) {
+                        window.clearTimeout(backendSavedTimerRef.current);
+                      }
+                      backendSavedTimerRef.current = window.setTimeout(() => {
+                        backendSavedTimerRef.current = null;
+                        setBackendSaved(false);
+                      }, 1500);
                     }}
                     className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
                   >

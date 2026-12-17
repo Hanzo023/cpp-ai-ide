@@ -37,6 +37,9 @@ import {
 export interface AiRequestAuthHeaders {
   providerApiKey?: string;
   geminiApiKey?: string;
+  anthropicApiKey?: string;
+  openaiApiKey?: string;
+  allowServerKeys?: boolean;
 }
 
 const WATCHDOG_TTL_MS = 45_000;
@@ -56,18 +59,30 @@ function resolveProviderApiKey(
 ): string | undefined {
   const headerPrimary = headers?.providerApiKey?.trim();
   const headerGemini = headers?.geminiApiKey?.trim();
-  const envKeys = getServerApiKeys();
+  const headerAnthropic = headers?.anthropicApiKey?.trim();
+  const headerOpenai = headers?.openaiApiKey?.trim();
+  const allowServer = headers?.allowServerKeys !== false;
+  const envKeys = allowServer ? getServerApiKeys() : undefined;
 
   switch (provider) {
     case 'gemini':
-      return headerPrimary || headerGemini || envKeys.gemini;
+      return headerPrimary || headerGemini || envKeys?.gemini;
     case 'anthropic':
-      return headerPrimary || envKeys.anthropic;
+      return headerPrimary || headerAnthropic || envKeys?.anthropic;
     case 'openai':
-      return headerPrimary || envKeys.openai;
+      return headerPrimary || headerOpenai || envKeys?.openai;
     case 'ollama':
       return headerPrimary || undefined;
   }
+}
+
+export function hasByokKeyForProvider(
+  provider: LLMProvider | undefined,
+  headers?: AiRequestAuthHeaders
+): boolean {
+  const target = provider ?? 'gemini';
+  if (target === 'ollama') return false;
+  return Boolean(resolveProviderApiKey(target, { ...headers, allowServerKeys: false }));
 }
 
 function mapGeminiThinkingLevel(level?: ThinkingLevel): GenAIThinkingLevel {
@@ -172,7 +187,10 @@ function unwrapJsonErrorEnvelope(raw: string): {
   };
 }
 
-export function classifyProviderError(err: unknown): {
+export function classifyProviderError(
+  err: unknown,
+  extraSecrets?: Array<string | undefined>
+): {
   message: string;
   code: string;
   retryAfterSeconds?: number;
@@ -199,19 +217,19 @@ export function classifyProviderError(err: unknown): {
         }`;
 
     return {
-      message: redactSecrets(cleanMsg),
+      message: redactSecrets(cleanMsg, extraSecrets),
       code: 'RATE_LIMIT',
       retryAfterSeconds,
     };
   }
 
   if (status === '401' || status === '403' || /api key|unauthorized|permission/i.test(rawMessage)) {
-    return { message: redactSecrets(innerMessage), code: 'AUTH_ERROR' };
+    return { message: redactSecrets(innerMessage, extraSecrets), code: 'AUTH_ERROR' };
   }
   if (/abort|cancel|timeout/i.test(rawMessage)) {
-    return { message: redactSecrets(innerMessage), code: 'ABORTED' };
+    return { message: redactSecrets(innerMessage, extraSecrets), code: 'ABORTED' };
   }
-  return { message: redactSecrets(innerMessage), code: 'PROVIDER_ERROR' };
+  return { message: redactSecrets(innerMessage, extraSecrets), code: 'PROVIDER_ERROR' };
 }
 
 function buildConversationTurns(request: AIStreamRequest): {
@@ -469,6 +487,7 @@ async function streamOpenAiCompatible(
     method: 'POST',
     headers,
     signal,
+    redirect: 'error',
     body: JSON.stringify({
       model: request.model,
       stream: true,
@@ -482,7 +501,7 @@ async function streamOpenAiCompatible(
 
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status}: ${redactSecrets(errBody) || response.statusText}`);
+    throw new Error(`HTTP ${response.status}: ${redactSecrets(errBody, [apiKey]) || response.statusText}`);
   }
 
   if (!response.body) {
@@ -529,17 +548,26 @@ async function streamOpenAiCompatible(
     }
   };
 
-  while (!signal.aborted) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const textChunk = decoder.decode(value, { stream: true });
-    for (const frame of sseParser.feed(textChunk)) {
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const textChunk = decoder.decode(value, { stream: true });
+      for (const frame of sseParser.feed(textChunk)) {
+        processFrameData(frame.data);
+      }
+    }
+
+    for (const frame of sseParser.flush()) {
       processFrameData(frame.data);
     }
-  }
-
-  for (const frame of sseParser.flush()) {
-    processFrameData(frame.data);
+  } finally {
+    await reader.cancel().catch(() => {});
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore already released lock
+    }
   }
 
   return {
@@ -649,7 +677,12 @@ export async function streamAiResponse(
     });
   } catch (err) {
     if (signal.aborted) return;
-    const { message, code, retryAfterSeconds } = classifyProviderError(err);
+    const { message, code, retryAfterSeconds } = classifyProviderError(err, [
+      authHeaders.providerApiKey,
+      authHeaders.geminiApiKey,
+      authHeaders.anthropicApiKey,
+      authHeaders.openaiApiKey,
+    ]);
     emit({ type: 'error', message, code, retryAfterSeconds });
   }
 }
@@ -680,6 +713,12 @@ function isUnfinishedCursorLine(code: string, cursorLine: number): boolean {
 }
 
 function setWatchdogCache(key: string, response: WatchdogResponse): void {
+  const now = Date.now();
+  for (const [k, v] of watchdogCache.entries()) {
+    if (v.expiresAt <= now) {
+      watchdogCache.delete(k);
+    }
+  }
   if (watchdogCache.has(key)) {
     watchdogCache.delete(key);
   } else if (watchdogCache.size >= WATCHDOG_MAX_ENTRIES) {
@@ -690,7 +729,7 @@ function setWatchdogCache(key: string, response: WatchdogResponse): void {
   }
   watchdogCache.set(key, {
     response,
-    expiresAt: Date.now() + WATCHDOG_TTL_MS,
+    expiresAt: now + WATCHDOG_TTL_MS,
   });
 }
 
@@ -752,6 +791,9 @@ export async function checkWatchdog(
   authHeaders: AiRequestAuthHeaders,
   externalSignal?: AbortSignal
 ): Promise<WatchdogResponse> {
+  if (externalSignal?.aborted) {
+    return { status: 'skipped' };
+  }
   if (!request.code || request.code.trim().length < 5) {
     return { status: 'skipped' };
   }
@@ -841,6 +883,7 @@ export async function checkWatchdog(
         method: 'POST',
         headers,
         signal: controller.signal,
+        redirect: 'error',
         body: JSON.stringify({
           model: request.model?.trim() || (isOllama ? 'llama3.2' : 'gpt-4o-mini'),
           messages: [
@@ -892,6 +935,12 @@ interface InlinePredictCacheEntry {
 const inlinePredictCache = new Map<string, InlinePredictCacheEntry>();
 
 function setInlinePredictCache(key: string, response: InlinePredictResponse): void {
+  const now = Date.now();
+  for (const [k, v] of inlinePredictCache.entries()) {
+    if (v.expiresAt <= now) {
+      inlinePredictCache.delete(k);
+    }
+  }
   if (inlinePredictCache.has(key)) {
     inlinePredictCache.delete(key);
   } else if (inlinePredictCache.size >= INLINE_PREDICT_MAX_ENTRIES) {
@@ -902,7 +951,7 @@ function setInlinePredictCache(key: string, response: InlinePredictResponse): vo
   }
   inlinePredictCache.set(key, {
     response,
-    expiresAt: Date.now() + INLINE_PREDICT_TTL_MS,
+    expiresAt: now + INLINE_PREDICT_TTL_MS,
   });
 }
 
@@ -1021,7 +1070,7 @@ export function sanitizeInlineCompletion(
 
 export async function predictInlineCompletion(
   request: InlinePredictRequest,
-  apiKeyOverride?: string,
+  apiKeyOverride?: string | AiRequestAuthHeaders,
   externalSignal?: AbortSignal
 ): Promise<InlinePredictResponse> {
   const startedAt = Date.now();
@@ -1034,9 +1083,12 @@ export async function predictInlineCompletion(
     return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
   }
 
-  const apiKey = resolveProviderApiKey('gemini', {
-    geminiApiKey: apiKeyOverride,
-  });
+  const authHeaders: AiRequestAuthHeaders =
+    typeof apiKeyOverride === 'string'
+      ? { geminiApiKey: apiKeyOverride }
+      : (apiKeyOverride ?? {});
+
+  const apiKey = resolveProviderApiKey('gemini', authHeaders);
   if (!apiKey) {
     return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
   }

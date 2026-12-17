@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Database } from 'lucide-react';
 import type { SqlCellValue, SqlResultSet } from '@shared/types';
 
@@ -21,6 +21,16 @@ function formatCsv(rs: SqlResultSet): string {
 export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr }) => {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [copiedType, setCopiedType] = useState<'csv' | 'json' | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const safeIdx = Math.min(selectedIdx, Math.max(0, results.length - 1));
   const activeResult = results[safeIdx] ?? null;
@@ -39,7 +49,13 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
           );
     await navigator.clipboard.writeText(payload);
     setCopiedType(mode);
-    window.setTimeout(() => setCopiedType(null), 1500);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedType(null);
+    }, 1500);
   };
 
   return (

@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: cpp-ai-studio
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Render injects PORT automatically at runtime (e.g., 10000); do not hardcode PORT here.
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PUBLIC_CLOUD_MODE
+        value: "true"
+      - key: ALLOW_LOCAL_ENDPOINTS
+        value: "false"
+      - key: MAX_CONCURRENT_COMPILES
+        value: "2"
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: GEMINI_WATCHDOG_MODEL
+        value: gemini-3.5-flash-lite
+      # Secret API keys & admin unlock — prompted safely by Render on deploy without storing secrets in git
+      - key: ADMIN_UNLOCK_PASSWORD
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

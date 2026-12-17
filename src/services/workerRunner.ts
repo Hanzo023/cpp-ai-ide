@@ -8,21 +8,29 @@ import type { JsWorkerResponse } from './js.worker';
 import type { PseudocodeWorkerResponse } from './pseudocode.worker';
 import type { SqlWorkerResponse } from './sql.worker';
 
-const activeWorkers = new Set<Worker>();
+const activeWorkerCancelers = new Set<() => void>();
 
 function createRequestId(): string {
   return `wrk_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-export function cancelActiveWorkers(): void {
-  for (const worker of activeWorkers) {
-    try {
-      worker.terminate();
-    } catch {
-      // Ignore already terminated worker
-    }
+function terminateWorkerSafely(worker: Worker): void {
+  try {
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+  } catch {
+    // Ignore already terminated worker
   }
-  activeWorkers.clear();
+}
+
+export function cancelActiveWorkers(): void {
+  // Snapshot because each canceler deletes itself from the set
+  const cancelers = Array.from(activeWorkerCancelers);
+  for (const cancel of cancelers) {
+    cancel();
+  }
+  activeWorkerCancelers.clear();
 }
 
 export function runJsWorker(
@@ -34,18 +42,32 @@ export function runJsWorker(
     const id = createRequestId();
     const startedAt = performance.now();
     const worker = new Worker(new URL('./js.worker.ts', import.meta.url), { type: 'module' });
-    activeWorkers.add(worker);
     let settled = false;
 
     const cleanup = () => {
       clearTimeout(timer);
-      activeWorkers.delete(worker);
-      try {
-        worker.terminate();
-      } catch {
-        // Ignore
-      }
+      activeWorkerCancelers.delete(cancel);
+      terminateWorkerSafely(worker);
     };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({
+        success: false,
+        stdout: '',
+        stderr: 'Execution cancelled.\n',
+        exitCode: 130,
+        executionTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        diagnostics: [],
+        foreignDiagnostics: detectForeignLanguageSyntax(code, language),
+        language,
+        engine: 'worker',
+      });
+    };
+
+    activeWorkerCancelers.add(cancel);
 
     const timer = setTimeout(() => {
       if (settled) return;
@@ -118,18 +140,33 @@ export function runSqlWorker(sql: string, timeoutMs = 10000): Promise<ExecutionR
     const id = createRequestId();
     const startedAt = performance.now();
     const worker = new Worker(new URL('./sql.worker.ts', import.meta.url), { type: 'module' });
-    activeWorkers.add(worker);
     let settled = false;
 
     const cleanup = () => {
       clearTimeout(timer);
-      activeWorkers.delete(worker);
-      try {
-        worker.terminate();
-      } catch {
-        // Ignore
-      }
+      activeWorkerCancelers.delete(cancel);
+      terminateWorkerSafely(worker);
     };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({
+        success: false,
+        stdout: '',
+        stderr: 'SQL execution cancelled.\n',
+        exitCode: 130,
+        executionTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        diagnostics: [],
+        foreignDiagnostics: detectForeignLanguageSyntax(sql, 'sql'),
+        sqlResults: [],
+        language: 'sql',
+        engine: 'sql.js',
+      });
+    };
+
+    activeWorkerCancelers.add(cancel);
 
     const timer = setTimeout(() => {
       if (settled) return;
@@ -216,18 +253,33 @@ export function runPseudocodeWorker(
     const worker = new Worker(new URL('./pseudocode.worker.ts', import.meta.url), {
       type: 'module',
     });
-    activeWorkers.add(worker);
     let settled = false;
 
     const cleanup = () => {
       clearTimeout(timer);
-      activeWorkers.delete(worker);
-      try {
-        worker.terminate();
-      } catch {
-        // Ignore
-      }
+      activeWorkerCancelers.delete(cancel);
+      terminateWorkerSafely(worker);
     };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({
+        success: false,
+        stdout: '',
+        stderr: 'Pseudocode execution cancelled.\n',
+        exitCode: 130,
+        executionTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        diagnostics: [],
+        foreignDiagnostics: detectForeignLanguageSyntax(code, 'pseudocode'),
+        steps: [],
+        language: 'pseudocode',
+        engine: 'pseudocode',
+      });
+    };
+
+    activeWorkerCancelers.add(cancel);
 
     const timer = setTimeout(() => {
       if (settled) return;
@@ -312,12 +364,18 @@ export function checkPseudocodeWorker(
 
     const cleanup = () => {
       clearTimeout(timer);
-      try {
-        worker.terminate();
-      } catch {
-        // Ignore
-      }
+      activeWorkerCancelers.delete(cancel);
+      terminateWorkerSafely(worker);
     };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve([]);
+    };
+
+    activeWorkerCancelers.add(cancel);
 
     const timer = setTimeout(() => {
       if (settled) return;

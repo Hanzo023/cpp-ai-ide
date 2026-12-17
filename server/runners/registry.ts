@@ -21,7 +21,7 @@ import type {
   LanguageRunner,
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
-import { compileSemaphore, getServerApiKeys, loadServerConfig } from '../config';
+import { compileSemaphore, createSemaphore, getServerApiKeys, loadServerConfig } from '../config';
 import { cppEngine } from '../cpp/index';
 import {
   createInteractiveChildHandle,
@@ -48,6 +48,7 @@ interface BinaryProbeResult {
 }
 
 const CAPABILITY_TTL_MS = 30_000;
+const runnerSemaphore = createSemaphore(4);
 let cachedCapabilities: { value: CapabilitiesResponse; expiresAt: number } | null = null;
 let cachedPythonProbe: PythonProbeInfo | null = null;
 
@@ -754,7 +755,7 @@ const sqlRunner: LanguageRunner = {
           {
             success: false,
             stdout: '',
-            stderr: res.stderr || 'SQL execution timed out.',
+            stderr: sanitizeStderrPaths(res.stderr, workDir) || 'SQL execution timed out.',
             exitCode: res.exitCode,
             executionTimeMs: res.executionTimeMs,
             timedOut: true,
@@ -978,7 +979,8 @@ const javaRunner: LanguageRunner = {
 
       const content = getEntryContent(request);
       const classMatch = /public\s+class\s+([A-Za-z_]\w*)/.exec(content);
-      const mainClass = classMatch?.[1] ?? path.basename(request.entryFile, '.java');
+      const rawMainClass = classMatch?.[1] ?? path.basename(request.entryFile, '.java');
+      const mainClass = /^[A-Za-z_][A-Za-z0-9_$.]*$/.test(rawMainClass) ? rawMainClass : 'Main';
       const runRes = await runBoundedProcess({
         command: 'java',
         args: ['-Xmx256m', '-cp', workDir, mainClass],
@@ -1411,7 +1413,10 @@ export async function runLanguageBatch(request: RunRequest): Promise<ExecutionRe
 
   const runner = REGISTERED_RUNNERS.get(request.language);
   if (runner) {
-    return runner.runBatch(request);
+    if (request.language === 'pseudocode' || request.language === 'html') {
+      return runner.runBatch(request);
+    }
+    return runnerSemaphore.run(() => runner.runBatch(request));
   }
 
   return attachForeignDiagnostics(
@@ -1497,21 +1502,26 @@ export async function startInteractiveScriptExec(
       request.entryFile,
       'cpp-studio-pyexec-'
     );
-    // `-u` unbuffers stdout/stderr so prompts like `input("Name: ")` flush immediately
-    const handle = createInteractiveChildHandle(
-      sessionId,
-      py.binary,
-      ['-u', '-I', '-B', entryAbsPath],
-      workDir
-    );
-    return {
-      started: true,
-      compileTimeMs: 0,
-      cached: false,
-      diagnostics: [],
-      handle,
-      cleanup: () => removeTempDir(workDir),
-    };
+    try {
+      // `-u` unbuffers stdout/stderr so prompts like `input("Name: ")` flush immediately
+      const handle = createInteractiveChildHandle(
+        sessionId,
+        py.binary,
+        ['-u', '-I', '-B', entryAbsPath],
+        workDir
+      );
+      return {
+        started: true,
+        compileTimeMs: 0,
+        cached: false,
+        diagnostics: [],
+        handle,
+        cleanup: () => removeTempDir(workDir),
+      };
+    } catch (err) {
+      await removeTempDir(workDir);
+      throw err;
+    }
   }
 
   if (request.language === 'javascript') {
@@ -1520,20 +1530,25 @@ export async function startInteractiveScriptExec(
       request.entryFile,
       'cpp-studio-jsexec-'
     );
-    const handle = createInteractiveChildHandle(
-      sessionId,
-      process.execPath,
-      ['--max-old-space-size=256', entryAbsPath],
-      workDir
-    );
-    return {
-      started: true,
-      compileTimeMs: 0,
-      cached: false,
-      diagnostics: [],
-      handle,
-      cleanup: () => removeTempDir(workDir),
-    };
+    try {
+      const handle = createInteractiveChildHandle(
+        sessionId,
+        process.execPath,
+        ['--max-old-space-size=256', entryAbsPath],
+        workDir
+      );
+      return {
+        started: true,
+        compileTimeMs: 0,
+        cached: false,
+        diagnostics: [],
+        handle,
+        cleanup: () => removeTempDir(workDir),
+      };
+    } catch (err) {
+      await removeTempDir(workDir);
+      throw err;
+    }
   }
 
   if (request.language === 'typescript') {
@@ -1560,20 +1575,25 @@ export async function startInteractiveScriptExec(
       request.entryFile,
       'cpp-studio-tsexec-'
     );
-    const handle = createInteractiveChildHandle(
-      sessionId,
-      process.execPath,
-      ['--max-old-space-size=256', tsxCli, entryAbsPath],
-      workDir
-    );
-    return {
-      started: true,
-      compileTimeMs: 0,
-      cached: false,
-      diagnostics: [],
-      handle,
-      cleanup: () => removeTempDir(workDir),
-    };
+    try {
+      const handle = createInteractiveChildHandle(
+        sessionId,
+        process.execPath,
+        ['--max-old-space-size=256', tsxCli, entryAbsPath],
+        workDir
+      );
+      return {
+        started: true,
+        compileTimeMs: 0,
+        cached: false,
+        diagnostics: [],
+        handle,
+        cleanup: () => removeTempDir(workDir),
+      };
+    } catch (err) {
+      await removeTempDir(workDir);
+      throw err;
+    }
   }
 
   return {

@@ -119,6 +119,9 @@ export function useCompiler({
   const activeWsRef = useRef<WebSocket | null>(null);
   const runAbortRef = useRef<AbortController | null>(null);
   const syntaxAbortRef = useRef<AbortController | null>(null);
+  const assemblyAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  const runSeqRef = useRef(0);
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -232,16 +235,22 @@ export function useCompiler({
   ]);
 
   const stopExecution = useCallback(() => {
+    runSeqRef.current += 1;
     if (activeWsRef.current) {
+      const ws = activeWsRef.current;
+      activeWsRef.current = null;
       try {
-        if (activeWsRef.current.readyState === WebSocket.OPEN) {
-          activeWsRef.current.send(JSON.stringify({ type: 'kill' }));
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'kill' }));
         }
-        activeWsRef.current.close();
+        ws.close();
       } catch {
         // Ignore
       }
-      activeWsRef.current = null;
     }
 
     if (runAbortRef.current) {
@@ -250,6 +259,7 @@ export function useCompiler({
     }
 
     cancelActiveWorkers();
+    if (!mountedRef.current) return;
     setWaitingForStdin(false);
     setStatus((prev) => (prev === 'compiling' || prev === 'running' ? 'idle' : prev));
   }, []);
@@ -290,6 +300,8 @@ export function useCompiler({
   const runActiveFile = useCallback(async () => {
     if (!activeFile) return;
     stopExecution();
+    const runSeq = ++runSeqRef.current;
+    const isStaleRun = () => !mountedRef.current || runSeqRef.current !== runSeq;
 
     const language = activeFile.language;
     const entryFile = activeFile.path || activeFile.name;
@@ -316,6 +328,7 @@ export function useCompiler({
         dialect: pseudocodeDialect,
         stdin: batchStdin,
       });
+      if (isStaleRun()) return;
       applyExecutionResult(result);
       return;
     }
@@ -337,16 +350,17 @@ export function useCompiler({
             },
             controller.signal
           );
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && !isStaleRun()) {
             applyExecutionResult(result);
           }
           return;
         } catch {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || isStaleRun()) return;
           // Fall back to browser sql.js WASM worker
         }
       }
       const wasmRes = await runSqlWorker(activeFile.content);
+      if (isStaleRun()) return;
       applyExecutionResult(wasmRes);
       return;
     }
@@ -355,6 +369,7 @@ export function useCompiler({
       if (!backendOnline || !langCap?.available || langCap.executionMode === 'worker') {
         setStatus('running');
         const workerRes = await runJsWorker(activeFile.content, language);
+        if (isStaleRun()) return;
         applyExecutionResult(workerRes);
         return;
       }
@@ -390,6 +405,10 @@ export function useCompiler({
         let settled = false;
 
         ws.onopen = () => {
+          if (activeWsRef.current !== ws || isStaleRun()) {
+            ws.close();
+            return;
+          }
           ws.send(JSON.stringify({ type: 'start', request }));
         };
 
@@ -450,7 +469,9 @@ export function useCompiler({
           if (!hasStarted) {
             // Fallback to batch REST or JS worker
             if (language === 'javascript' || language === 'typescript') {
-              void runJsWorker(activeFile.content, language).then(applyExecutionResult);
+              void runJsWorker(activeFile.content, language).then((res) => {
+                if (!isStaleRun()) applyExecutionResult(res);
+              });
             } else {
               const controller = new AbortController();
               runAbortRef.current = controller;
@@ -476,6 +497,7 @@ export function useCompiler({
     if (!backendOnline && (language === 'javascript' || language === 'typescript')) {
       setStatus('running');
       const workerRes = await runJsWorker(activeFile.content, language);
+      if (isStaleRun()) return;
       applyExecutionResult(workerRes);
       return;
     }
@@ -517,6 +539,7 @@ export function useCompiler({
 
   const fetchAssembly = useCallback(
     async (optimization: 'O0' | 'O2' = 'O0') => {
+      assemblyAbortRef.current?.abort();
       if (!activeFile || (activeFile.language !== 'cpp' && activeFile.language !== 'c')) {
         setAssembly(null);
         return;
@@ -534,16 +557,24 @@ export function useCompiler({
         });
         return;
       }
+      const controller = new AbortController();
+      assemblyAbortRef.current = controller;
       try {
-        const res = await apiClient.fetchAssembly({
-          files: toWorkspaceInputs(filesRef.current, activeFile),
-          entryFile: activeFile.path || activeFile.name,
-          standard: activeFile.language === 'c' ? 'c17' : cppStandard,
-          optimization,
-          isC: activeFile.language === 'c',
-        });
-        setAssembly(res);
+        const res = await apiClient.fetchAssembly(
+          {
+            files: toWorkspaceInputs(filesRef.current, activeFile),
+            entryFile: activeFile.path || activeFile.name,
+            standard: activeFile.language === 'c' ? 'c17' : cppStandard,
+            optimization,
+            isC: activeFile.language === 'c',
+          },
+          controller.signal
+        );
+        if (!controller.signal.aborted && mountedRef.current) {
+          setAssembly(res);
+        }
       } catch (err) {
+        if (controller.signal.aborted || !mountedRef.current) return;
         setAssembly({
           success: false,
           asmLines: [],
@@ -552,6 +583,10 @@ export function useCompiler({
           optimization,
           error: err instanceof Error ? err.message : 'Failed to generate assembly.',
         });
+      } finally {
+        if (assemblyAbortRef.current === controller) {
+          assemblyAbortRef.current = null;
+        }
       }
     },
     [activeFile, capabilities, cppStandard]
@@ -568,9 +603,12 @@ export function useCompiler({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopExecution();
       syntaxAbortRef.current?.abort();
+      assemblyAbortRef.current?.abort();
     };
   }, [stopExecution]);
 

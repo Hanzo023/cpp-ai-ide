@@ -371,6 +371,18 @@ export interface CapabilitiesResponse {
     geminiModel: string;
     geminiWatchdogModel: string;
   };
+  adminKeyLock?: {
+    required: boolean;
+    unlocked: boolean;
+  };
+}
+
+export interface AdminUnlockStatusResponse {
+  ok: boolean;
+  unlocked: boolean;
+  required: boolean;
+  expiresAt?: number;
+  error?: string;
 }
 
 // -----------------------------------------------------------------------------
