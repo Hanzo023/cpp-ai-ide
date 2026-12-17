@@ -51,6 +51,9 @@ const pendingCompiles = new Map<string, Promise<{ ok: boolean; binaryPath?: stri
 let cachedToolchainInfo: CppToolchainInfo | null = null;
 let detectingToolchainPromise: Promise<CppToolchainInfo> | null = null;
 let cachedStdcppExpSupported: boolean | null = null;
+let cachedSarifStderrSupported: boolean | null = null;
+let cachedCpp26Supported: boolean | null = null;
+let cachedC23Flag: string | null = null;
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(MODULE_DIR, '../..');
@@ -227,6 +230,19 @@ async function probeStdcppExpSupport(gppCmd: string): Promise<boolean> {
 }
 
 /**
+ * Probes whether GCC accepts a flag (e.g. `-fdiagnostics-format=sarif-stderr` on GCC 13+
+ * or `-std=c++26` / `-std=c23` on GCC 14+) without writing temp files.
+ */
+async function probeGccFlagSupport(
+  cmd: string,
+  flag: string,
+  lang: 'c' | 'c++'
+): Promise<boolean> {
+  const res = await runCommand(cmd, [flag, '-E', '-x', lang, '-'], { timeoutMs: 3000 });
+  return res.code === 0;
+}
+
+/**
  * Probes host `g++`, `gcc`, `gdb`, MinGW DLL directory, and OS sandbox launcher availability.
  */
 export async function detectCppToolchain(forceRefresh = false): Promise<CppToolchainInfo> {
@@ -245,11 +261,28 @@ export async function detectCppToolchain(forceRefresh = false): Promise<CppToolc
         probeBinaryVersion('gdb'),
       ]);
 
-      if (gpp.available) {
-        cachedStdcppExpSupported = await probeStdcppExpSupport(gpp.resolvedPath ?? 'g++');
-      } else {
-        cachedStdcppExpSupported = false;
-      }
+      const gppCmd = gpp.resolvedPath ?? 'g++';
+      const gccCmd = gcc.resolvedPath ?? 'gcc';
+
+      const [stdcppExp, sarifGpp, sarifGcc, cpp26Ok, c23Ok, c2xOk] = await Promise.all([
+        gpp.available ? probeStdcppExpSupport(gppCmd) : Promise.resolve(false),
+        gpp.available
+          ? probeGccFlagSupport(gppCmd, '-fdiagnostics-format=sarif-stderr', 'c++')
+          : Promise.resolve(false),
+        !gpp.available && gcc.available
+          ? probeGccFlagSupport(gccCmd, '-fdiagnostics-format=sarif-stderr', 'c')
+          : Promise.resolve(false),
+        gpp.available
+          ? probeGccFlagSupport(gppCmd, '-std=c++26', 'c++')
+          : Promise.resolve(false),
+        gcc.available ? probeGccFlagSupport(gccCmd, '-std=c23', 'c') : Promise.resolve(false),
+        gcc.available ? probeGccFlagSupport(gccCmd, '-std=c2x', 'c') : Promise.resolve(false),
+      ]);
+
+      cachedStdcppExpSupported = stdcppExp;
+      cachedSarifStderrSupported = gpp.available ? sarifGpp : sarifGcc;
+      cachedCpp26Supported = cpp26Ok;
+      cachedC23Flag = c23Ok ? 'c23' : c2xOk ? 'c2x' : 'c17';
 
       const mingwBinDir = detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath);
       const sandboxDir = path.join(REPO_ROOT, 'sandbox');
@@ -477,9 +510,21 @@ async function materializeWorkspace(workDir: string, files: WorkspaceFileInput[]
 
 function resolveStandard(standard: CppStandard | CStandard | undefined, isC: boolean): string {
   if (isC) {
-    return standard && C_STANDARD_SET.has(standard as CStandard) ? standard : 'c17';
+    const chosen = standard && C_STANDARD_SET.has(standard as CStandard) ? standard : 'c17';
+    if (chosen === 'c23' && cachedC23Flag) {
+      return cachedC23Flag;
+    }
+    return chosen;
   }
-  return standard && CPP_STANDARD_SET.has(standard as CppStandard) ? standard : 'c++23';
+  const chosen = standard && CPP_STANDARD_SET.has(standard as CppStandard) ? standard : 'c++23';
+  if (chosen === 'c++26' && cachedCpp26Supported === false) {
+    return 'c++23';
+  }
+  return chosen;
+}
+
+function getDiagnosticFormatArgs(): string[] {
+  return cachedSarifStderrSupported ? ['-fdiagnostics-format=sarif-stderr'] : [];
 }
 
 function formatDiagnosticsAsStderr(diagnostics: CompilerDiagnostic[]): string {
@@ -673,7 +718,7 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
         '-pipe',
         '-Wall',
         '-Wextra',
-        '-fdiagnostics-format=sarif-stderr',
+        ...getDiagnosticFormatArgs(),
         `-I${workDir}`,
         ...extraFlags,
         ...tuFullPaths,
@@ -824,7 +869,7 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       '-fsyntax-only',
       '-Wall',
       '-Wextra',
-      '-fdiagnostics-format=sarif-stderr',
+      ...getDiagnosticFormatArgs(),
       `-I${workDir}`,
       ...tuFullPaths,
     ];
@@ -943,9 +988,9 @@ function parseIntelAsmWithLoc(
  */
 export async function generateAssembly(options: AssemblyOptions): Promise<AssemblyResult> {
   const isC = Boolean(options.isC);
+  const toolchain = await detectCppToolchain();
   const standard = resolveStandard(options.standard, isC) as CppStandard | CStandard;
   const optimization: 'O0' | 'O2' = options.optimization === 'O2' ? 'O2' : 'O0';
-  const toolchain = await detectCppToolchain();
   const compilerBin = isC ? 'gcc' : 'g++';
 
   if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
@@ -973,7 +1018,7 @@ export async function generateAssembly(options: AssemblyOptions): Promise<Assemb
       '-S',
       '-masm=intel',
       '-fverbose-asm',
-      '-fdiagnostics-format=sarif-stderr',
+      ...getDiagnosticFormatArgs(),
       `-I${workDir}`,
       entryPath,
       '-o',
