@@ -35,8 +35,8 @@ __pycache__/
 bug_report.md
 .venv/
 .cpp_build_temp/
-workspace/
-preserved_files/
+/workspace/
+/preserved_files/
 test-results/
 playwright-report/
 blob-report/

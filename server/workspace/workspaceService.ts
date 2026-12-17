@@ -1,0 +1,310 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { SUPPORTED_LANGUAGES } from '../../shared/languages';
+import type { SupportedLanguageId, WorkspaceFile } from '../../shared/types';
+import type { WorkspaceServiceContract } from '../../shared/serverContracts';
+
+export class WorkspaceError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+    public readonly code: string
+  ) {
+    super(message);
+    this.name = 'WorkspaceError';
+  }
+}
+
+export class WorkspacePathError extends WorkspaceError {
+  constructor(message: string) {
+    super(message, 403, 'WORKSPACE_PATH_FORBIDDEN');
+    this.name = 'WorkspacePathError';
+  }
+}
+
+export class WorkspaceNotFoundError extends WorkspaceError {
+  constructor(message: string) {
+    super(message, 404, 'WORKSPACE_NOT_FOUND');
+    this.name = 'WorkspaceNotFoundError';
+  }
+}
+
+export class WorkspaceReadOnlyError extends WorkspaceError {
+  constructor(message = 'Workspace is read-only in public cloud mode') {
+    super(message, 403, 'WORKSPACE_READ_ONLY');
+    this.name = 'WorkspaceReadOnlyError';
+  }
+}
+
+export class WorkspaceConflictError extends WorkspaceError {
+  constructor(message: string) {
+    super(message, 409, 'WORKSPACE_CONFLICT');
+    this.name = 'WorkspaceConflictError';
+  }
+}
+
+const EXTENSION_LANGUAGE_MAP = new Map<string, SupportedLanguageId>();
+for (const lang of SUPPORTED_LANGUAGES) {
+  for (const ext of lang.extensions) {
+    EXTENSION_LANGUAGE_MAP.set(ext.toLowerCase(), lang.id);
+  }
+}
+
+export function inferLanguageFromPath(filePath: string): SupportedLanguageId {
+  const baseName = path.basename(filePath).toLowerCase();
+  if (baseName === 'dockerfile') return 'dockerfile';
+  const ext = path.extname(baseName);
+  return EXTENSION_LANGUAGE_MAP.get(ext) ?? 'cpp';
+}
+
+function normalizeRelativeInput(rawPath: string): string {
+  if (!rawPath || typeof rawPath !== 'string') {
+    throw new WorkspacePathError('File path is required');
+  }
+  if (rawPath.includes('\0')) {
+    throw new WorkspacePathError('Invalid null byte in path');
+  }
+
+  const trimmed = rawPath.trim().replace(/\\/g, '/');
+  if (!trimmed) {
+    throw new WorkspacePathError('File path cannot be empty');
+  }
+  if (
+    trimmed.startsWith('/') ||
+    /^[a-zA-Z]:/.test(trimmed) ||
+    path.isAbsolute(trimmed)
+  ) {
+    throw new WorkspacePathError('Absolute paths are not allowed');
+  }
+
+  const stripped = trimmed.replace(/^\.\/+/, '');
+  const segments = stripped.split('/').filter((s) => s.length > 0 && s !== '.');
+  if (segments.length === 0) {
+    throw new WorkspacePathError('File path must reference a file inside workspace');
+  }
+
+  for (const seg of segments) {
+    if (seg === '..' || seg.includes('\0')) {
+      throw new WorkspacePathError('Path traversal is not allowed');
+    }
+    if (seg.startsWith('.')) {
+      throw new WorkspacePathError('Hidden dotfiles and dot-directories are not allowed');
+    }
+  }
+
+  return segments.join('/');
+}
+
+export interface WorkspaceServiceOptions {
+  workspaceRoot: string;
+  publicCloudMode?: boolean;
+}
+
+export class WorkspaceService implements WorkspaceServiceContract {
+  private readonly workspaceRoot: string;
+  private readonly publicCloudMode: boolean;
+
+  constructor(options: WorkspaceServiceOptions) {
+    this.workspaceRoot = path.resolve(options.workspaceRoot);
+    this.publicCloudMode = Boolean(options.publicCloudMode);
+  }
+
+  private getRealRoot(): string {
+    if (!fs.existsSync(this.workspaceRoot)) {
+      fs.mkdirSync(this.workspaceRoot, { recursive: true });
+    }
+    return fs.realpathSync(this.workspaceRoot);
+  }
+
+  private isInsideRoot(targetRealPath: string, realRoot: string): boolean {
+    if (process.platform === 'win32') {
+      const targetLower = targetRealPath.toLowerCase();
+      const rootLower = realRoot.toLowerCase();
+      return (
+        targetLower === rootLower ||
+        targetLower.startsWith(rootLower + path.sep.toLowerCase())
+      );
+    }
+    return targetRealPath === realRoot || targetRealPath.startsWith(realRoot + path.sep);
+  }
+
+  private isStrictlyInsideRoot(targetRealPath: string, realRoot: string): boolean {
+    if (process.platform === 'win32') {
+      return targetRealPath.toLowerCase().startsWith(realRoot.toLowerCase() + path.sep.toLowerCase());
+    }
+    return targetRealPath.startsWith(realRoot + path.sep);
+  }
+
+  ensureSafePath(relativePath: string): string {
+    const normalized = normalizeRelativeInput(relativePath);
+    const realRoot = this.getRealRoot();
+    const resolvedTarget = path.resolve(realRoot, normalized);
+
+    if (!this.isStrictlyInsideRoot(resolvedTarget, realRoot)) {
+      throw new WorkspacePathError('Path escapes workspace root');
+    }
+
+    // Verify existing target or nearest existing ancestor via realpathSync against symlink escapes.
+    let probe = resolvedTarget;
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+
+    if (fs.existsSync(probe)) {
+      const realProbe = fs.realpathSync(probe);
+      if (!this.isInsideRoot(realProbe, realRoot)) {
+        throw new WorkspacePathError('Symlink path escapes workspace root');
+      }
+      if (probe === resolvedTarget && !this.isStrictlyInsideRoot(realProbe, realRoot)) {
+        throw new WorkspacePathError('Path cannot resolve to workspace root itself');
+      }
+    }
+
+    return resolvedTarget;
+  }
+
+  private toRelativePosix(absPath: string, realRoot: string): string {
+    return path.relative(realRoot, absPath).split(path.sep).join('/');
+  }
+
+  private buildWorkspaceFile(
+    relPosixPath: string,
+    content: string,
+    mtimeMs: number
+  ): WorkspaceFile {
+    return {
+      id: relPosixPath,
+      name: path.posix.basename(relPosixPath),
+      path: relPosixPath,
+      content,
+      language: inferLanguageFromPath(relPosixPath),
+      isReadOnly: this.publicCloudMode,
+      updatedAt: Math.round(mtimeMs),
+    };
+  }
+
+  async listFiles(): Promise<WorkspaceFile[]> {
+    const realRoot = this.getRealRoot();
+    const collected: WorkspaceFile[] = [];
+
+    const walk = async (dirPath: string): Promise<void> => {
+      const entries = await fsp.readdir(dirPath, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const fullPath = path.join(dirPath, entry.name);
+        let realEntry: string;
+        try {
+          realEntry = fs.realpathSync(fullPath);
+        } catch {
+          continue;
+        }
+        if (!this.isStrictlyInsideRoot(realEntry, realRoot)) {
+          continue;
+        }
+        const stat = await fsp.stat(realEntry);
+        if (stat.isDirectory()) {
+          await walk(realEntry);
+        } else if (stat.isFile()) {
+          const relPosix = this.toRelativePosix(realEntry, realRoot);
+          const content = await fsp.readFile(realEntry, 'utf8');
+          collected.push(this.buildWorkspaceFile(relPosix, content, stat.mtimeMs));
+        }
+      }
+    };
+
+    await walk(realRoot);
+
+    collected.sort((a, b) =>
+      a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' })
+    );
+    return collected;
+  }
+
+  async readFile(relativePath: string): Promise<WorkspaceFile> {
+    const absPath = this.ensureSafePath(relativePath);
+    if (!fs.existsSync(absPath)) {
+      throw new WorkspaceNotFoundError(`File not found: ${relativePath}`);
+    }
+    const stat = await fsp.stat(absPath);
+    if (!stat.isFile()) {
+      throw new WorkspacePathError(`Target is not a file: ${relativePath}`);
+    }
+    const realRoot = this.getRealRoot();
+    const realFile = fs.realpathSync(absPath);
+    if (!this.isStrictlyInsideRoot(realFile, realRoot)) {
+      throw new WorkspacePathError('Symlink escapes workspace root');
+    }
+    const content = await fsp.readFile(realFile, 'utf8');
+    return this.buildWorkspaceFile(
+      this.toRelativePosix(realFile, realRoot),
+      content,
+      stat.mtimeMs
+    );
+  }
+
+  async writeFile(relativePath: string, content: string): Promise<WorkspaceFile> {
+    if (this.publicCloudMode) {
+      throw new WorkspaceReadOnlyError();
+    }
+    if (typeof content !== 'string') {
+      throw new WorkspaceError('File content must be a string', 400, 'INVALID_CONTENT');
+    }
+    const absPath = this.ensureSafePath(relativePath);
+    await fsp.mkdir(path.dirname(absPath), { recursive: true });
+    // Re-verify post-mkdir containment before writing
+    const verifiedAbs = this.ensureSafePath(relativePath);
+    await fsp.writeFile(verifiedAbs, content, 'utf8');
+    const stat = await fsp.stat(verifiedAbs);
+    const realRoot = this.getRealRoot();
+    const realFile = fs.realpathSync(verifiedAbs);
+    return this.buildWorkspaceFile(
+      this.toRelativePosix(realFile, realRoot),
+      content,
+      stat.mtimeMs
+    );
+  }
+
+  async renameFile(oldRelativePath: string, newRelativePath: string): Promise<WorkspaceFile> {
+    if (this.publicCloudMode) {
+      throw new WorkspaceReadOnlyError();
+    }
+    const oldAbs = this.ensureSafePath(oldRelativePath);
+    const newAbs = this.ensureSafePath(newRelativePath);
+
+    if (!fs.existsSync(oldAbs)) {
+      throw new WorkspaceNotFoundError(`Source file not found: ${oldRelativePath}`);
+    }
+    const sameCaseInsensitiveTarget =
+      process.platform === 'win32' && oldAbs.toLowerCase() === newAbs.toLowerCase();
+    if (oldAbs !== newAbs && !sameCaseInsensitiveTarget && fs.existsSync(newAbs)) {
+      throw new WorkspaceConflictError(`Target file already exists: ${newRelativePath}`);
+    }
+
+    await fsp.mkdir(path.dirname(newAbs), { recursive: true });
+    const verifiedNew = this.ensureSafePath(newRelativePath);
+    await fsp.rename(oldAbs, verifiedNew);
+    return this.readFile(newRelativePath);
+  }
+
+  async deleteFile(relativePath: string): Promise<void> {
+    if (this.publicCloudMode) {
+      throw new WorkspaceReadOnlyError();
+    }
+    const absPath = this.ensureSafePath(relativePath);
+    if (!fs.existsSync(absPath)) {
+      throw new WorkspaceNotFoundError(`File not found: ${relativePath}`);
+    }
+    const stat = await fsp.stat(absPath);
+    if (!stat.isFile()) {
+      throw new WorkspacePathError(`Target is not a file: ${relativePath}`);
+    }
+    await fsp.unlink(absPath);
+  }
+}
+
+export function createWorkspaceService(options: WorkspaceServiceOptions): WorkspaceService {
+  return new WorkspaceService(options);
+}
