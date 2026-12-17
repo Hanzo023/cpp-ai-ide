@@ -58,6 +58,10 @@ let cachedC23Flag: string | null = null;
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(MODULE_DIR, '../..');
 const BIN_CACHE_DIR = path.join(os.tmpdir(), 'cpp-studio-bincache');
+const PCH_CACHE_DIR = path.join(os.tmpdir(), 'cpp-studio-pch');
+const pchInFlight = new Map<string, Promise<string | null>>();
+const pchReadyDirs = new Map<string, string>();
+const pchFailedKeys = new Set<string>();
 
 interface CommandProbeResult {
   code: number;
@@ -527,6 +531,107 @@ function getDiagnosticFormatArgs(): string[] {
   return cachedSarifStderrSupported ? ['-fdiagnostics-format=sarif-stderr'] : [];
 }
 
+function getCompilerPipelineArgs(): string[] {
+  // On low-RAM cloud containers (512 MB), omitting -pipe avoids keeping cc1plus + as in memory simultaneously.
+  return process.env.PUBLIC_CLOUD_MODE === 'true' ? [] : ['-pipe'];
+}
+
+function hasWorkspaceHeaderNamed(files: WorkspaceFileInput[], headerName: string): boolean {
+  const lower = headerName.toLowerCase();
+  return files.some((f) => path.posix.basename(f.name.replace(/\\/g, '/')).toLowerCase() === lower);
+}
+
+/**
+ * Builds/reuses a precompiled `<iostream>` header (`.gch`) matching exact compiler version + flags
+ * so repeated C++ compiles on constrained cloud CPUs skip re-parsing 30k+ stdlib header lines.
+ */
+async function ensureIostreamPchArgs(params: {
+  compilerBin: 'g++' | 'gcc';
+  compilerVersion: string;
+  standard: string;
+  debugSymbols: boolean;
+  extraFlags: string[];
+  files: WorkspaceFileInput[];
+  mingwBinDir?: string;
+}): Promise<string[]> {
+  if (params.compilerBin !== 'g++' || params.debugSymbols || params.extraFlags.length > 0) {
+    return [];
+  }
+  if (hasWorkspaceHeaderNamed(params.files, 'iostream')) {
+    return [];
+  }
+
+  const key = crypto
+    .createHash('sha256')
+    .update(`${params.compilerVersion}|${params.standard}|-O0|-Wall|-Wextra`)
+    .digest('hex')
+    .slice(0, 16);
+
+  if (pchFailedKeys.has(key)) return [];
+
+  const cachedDir = pchReadyDirs.get(key);
+  if (cachedDir && fs.existsSync(path.join(cachedDir, 'iostream.gch'))) {
+    return ['-isystem', cachedDir];
+  }
+
+  let pending = pchInFlight.get(key);
+  if (!pending) {
+    pending = (async (): Promise<string | null> => {
+      const pchDir = path.join(PCH_CACHE_DIR, key);
+      const headerPath = path.join(pchDir, 'iostream');
+      const gchPath = path.join(pchDir, 'iostream.gch');
+      try {
+        await fs.promises.mkdir(pchDir, { recursive: true });
+        if (!fs.existsSync(headerPath)) {
+          await fs.promises.writeFile(headerPath, '#include_next <iostream>\n', 'utf8');
+        }
+        if (fs.existsSync(gchPath)) {
+          pchReadyDirs.set(key, pchDir);
+          return pchDir;
+        }
+        const env = withToolchainPath(getMinimalRunnerEnv(), params.mingwBinDir);
+        const res = await runCommand(
+          'g++',
+          [`-std=${params.standard}`, '-O0', '-Wall', '-Wextra', '-x', 'c++-header', headerPath, '-o', gchPath],
+          { cwd: pchDir, env, timeoutMs: 45_000 }
+        );
+        if (res.code === 0 && fs.existsSync(gchPath)) {
+          pchReadyDirs.set(key, pchDir);
+          return pchDir;
+        }
+        pchFailedKeys.add(key);
+        return null;
+      } catch {
+        pchFailedKeys.add(key);
+        return null;
+      } finally {
+        pchInFlight.delete(key);
+      }
+    })();
+    pchInFlight.set(key, pending);
+  }
+
+  const readyDir = await pending;
+  return readyDir ? ['-isystem', readyDir] : [];
+}
+
+/**
+ * Pre-warms toolchain detection and the default `c++23` `<iostream>` precompiled header on server boot.
+ */
+export async function warmCppToolchain(): Promise<void> {
+  const toolchain = await detectCppToolchain();
+  if (!toolchain.gppAvailable) return;
+  await ensureIostreamPchArgs({
+    compilerBin: 'g++',
+    compilerVersion: toolchain.gppVersion ?? 'unknown',
+    standard: 'c++23',
+    debugSymbols: false,
+    extraFlags: [],
+    files: [],
+    mingwBinDir: toolchain.mingwBinDir,
+  });
+}
+
 function formatDiagnosticsAsStderr(diagnostics: CompilerDiagnostic[]): string {
   return diagnostics
     .map((d) => {
@@ -711,15 +816,26 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
           ? ['-lstdc++exp']
           : [];
 
+      const pchArgs = await ensureIostreamPchArgs({
+        compilerBin,
+        compilerVersion,
+        standard,
+        debugSymbols,
+        extraFlags,
+        files: options.files,
+        mingwBinDir: toolchain.mingwBinDir,
+      });
+
       const args: string[] = [
         `-std=${standard}`,
         debugSymbols ? '-g' : '-O0',
         ...(debugSymbols ? ['-O0'] : []),
-        '-pipe',
+        ...getCompilerPipelineArgs(),
         '-Wall',
         '-Wextra',
         ...getDiagnosticFormatArgs(),
         `-I${workDir}`,
+        ...pchArgs,
         ...extraFlags,
         ...tuFullPaths,
         ...linkArgs,
@@ -732,7 +848,7 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
         const res = await runCommand(compilerBin, args, {
           cwd: workDir,
           env,
-          timeoutMs: 30_000,
+          timeoutMs: 45_000,
         });
 
         const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
@@ -864,6 +980,16 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
     );
     const tuFullPaths = tuRelPaths.map((rel) => path.resolve(workDir, rel));
 
+    const pchArgs = await ensureIostreamPchArgs({
+      compilerBin,
+      compilerVersion: (isC ? toolchain.gccVersion : toolchain.gppVersion) ?? 'unknown',
+      standard,
+      debugSymbols: false,
+      extraFlags: [],
+      files: options.files,
+      mingwBinDir: toolchain.mingwBinDir,
+    });
+
     const args = [
       `-std=${standard}`,
       '-fsyntax-only',
@@ -871,6 +997,7 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       '-Wextra',
       ...getDiagnosticFormatArgs(),
       `-I${workDir}`,
+      ...pchArgs,
       ...tuFullPaths,
     ];
 
@@ -878,7 +1005,7 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
     const res = await runCommand(compilerBin, args, {
       cwd: workDir,
       env,
-      timeoutMs: 20_000,
+      timeoutMs: 35_000,
     });
 
     const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');

@@ -53,7 +53,7 @@ import {
   verifyAdminPassword,
   verifyAdminUnlockToken,
 } from './config';
-import { clearCompileCache, cppEngine } from './cpp/index';
+import { clearCompileCache, cppEngine, warmCppToolchain } from './cpp/index';
 import { killAllActiveProcesses } from './runners/processHelpers';
 import {
   checkLanguageSyntax,
@@ -1469,6 +1469,7 @@ if (isDirectEntrypoint()) {
     console.log(
       `[C++ AI Studio] Server listening at http://${config.host}:${config.port} (mode=${config.hostingMode}, publicCloud=${config.publicCloudMode})`
     );
+    void warmCppToolchain().catch(() => {});
   });
 
   let shuttingDown = false;

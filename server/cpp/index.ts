@@ -14,6 +14,7 @@ import {
   generateAssembly,
   REPO_ROOT,
   resolveTranslationUnits,
+  warmCppToolchain,
   withToolchainPath,
 } from './gccRunner';
 import {
@@ -35,6 +36,7 @@ export {
   generateAssembly,
   resolveTranslationUnits,
   clearCompileCache,
+  warmCppToolchain,
   withToolchainPath,
   REPO_ROOT,
   runInSandbox,

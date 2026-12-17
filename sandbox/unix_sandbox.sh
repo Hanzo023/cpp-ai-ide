@@ -47,10 +47,12 @@ if [[ -n "$CWD" ]]; then
   cd "$CWD" || exit 125
 fi
 
-# Prevent core dumps and runaway disk output; bound processes, virtual memory, and CPU seconds.
+# Prevent core dumps and runaway disk output; bound virtual memory and CPU seconds.
+# Note: Do NOT set a fixed `ulimit -u` (RLIMIT_NPROC) here; on shared-UID containers
+# (e.g. Render Node runtime), Node/V8/platform threads under the same UID already count
+# toward RLIMIT_NPROC and a low cap triggers `fork: retry: Resource temporarily unavailable`.
 ulimit -c 0 2>/dev/null || true
 ulimit -f 16384 2>/dev/null || true
-ulimit -u 128 2>/dev/null || true
 
 if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null; then
   ulimit -v $((MEMORY_MB * 1024)) 2>/dev/null || true
@@ -67,7 +69,8 @@ TIMED_OUT=false
 MEMORY_HIT=false
 
 if command -v timeout >/dev/null 2>&1 && [[ "$TIMEOUT_MS" -gt 0 ]]; then
-  TIMEOUT_FLOAT=$(awk "BEGIN { printf \"%.3f\", $TIMEOUT_MS / 1000.0 }")
+  MS_PAD=$(printf '%04d' "$TIMEOUT_MS" 2>/dev/null || echo "10000")
+  TIMEOUT_FLOAT="${MS_PAD%???}.${MS_PAD: -3}"
   timeout --signal=KILL --kill-after=1s "${TIMEOUT_FLOAT}s" "$@"
   EXIT_CODE=$?
   if [[ "$EXIT_CODE" -eq 124 || "$EXIT_CODE" -eq 137 ]]; then
