@@ -27,8 +27,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
-    "@capacitor/android": "^8.6.0",
-    "@capacitor/cli": "^8.6.0",
     "@capacitor/core": "^8.6.0",
     "@google/genai": "^3.6.1",
     "@monaco-editor/react": "^4.7.0",
@@ -67,8 +65,13 @@
     "ws": "^8.18.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/cli": "^8.6.0",
     "@playwright/test": "^1.65.1",
     "concurrently": "^9.1.2",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "tar": "^8.1.9"
   }
 }
