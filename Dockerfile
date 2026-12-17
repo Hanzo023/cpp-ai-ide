@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 
-COPY tsconfig.json vite.config.ts tailwind.config.js postcss.config.js index.html ./
+COPY tsconfig.json tsconfig.build.json vite.config.ts tailwind.config.js postcss.config.js index.html ./
 COPY public ./public
 COPY shared ./shared
 COPY src ./src

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "shared",
+    "server",
+    "src",
+    "vite.config.ts"
+  ]
+}
