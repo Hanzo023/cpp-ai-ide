@@ -360,6 +360,7 @@ export interface ToolchainCapability {
 export interface CapabilitiesResponse {
   hostingMode: HostingMode;
   publicCloudMode: boolean;
+  dockerEnvDetected?: boolean;
   diskWorkspaceAvailable: boolean;
   sandboxAvailable: boolean;
   platform: string;

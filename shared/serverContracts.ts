@@ -149,6 +149,7 @@ export interface CppToolchainInfo {
   gccVersion?: string;
   gdbAvailable: boolean;
   gdbVersion?: string;
+  gdbProbeError?: string;
   sandboxAvailable: boolean;
   sandboxBinaryPath?: string;
   mingwBinDir?: string;

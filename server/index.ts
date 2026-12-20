@@ -46,6 +46,7 @@ import {
   ADMIN_UNLOCK_TTL_MS,
   compileSemaphore,
   createAdminUnlockToken,
+  hasDockerEnvFile,
   isAdminKeyLockRequired,
   isRequestOriginAllowed,
   loadServerConfig,
@@ -1468,7 +1469,7 @@ if (isDirectEntrypoint()) {
 
   server.listen(config.port, config.host, () => {
     console.log(
-      `[C++ AI Studio] Server listening at http://${config.host}:${config.port} (mode=${config.hostingMode}, publicCloud=${config.publicCloudMode})`
+      `[C++ AI Studio] Server listening at http://${config.host}:${config.port} (mode=${config.hostingMode}, publicCloud=${config.publicCloudMode}, dockerenv=${hasDockerEnvFile()})`
     );
     void warmCppToolchain().catch(() => {});
   });

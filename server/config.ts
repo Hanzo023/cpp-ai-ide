@@ -187,16 +187,20 @@ function parseAllowedOrigins(raw: string | undefined, port: number): string[] {
   return Array.from(normalized);
 }
 
-function detectDockerEnvironment(): boolean {
-  if (process.env.HOSTING_MODE === 'docker') return true;
-  if (process.env.RENDER === 'true' || Boolean(process.env.FLY_APP_NAME) || Boolean(process.env.KOYEB_APP_NAME)) {
-    return true;
-  }
+export function hasDockerEnvFile(): boolean {
   try {
     return fs.existsSync('/.dockerenv');
   } catch {
     return false;
   }
+}
+
+function detectDockerEnvironment(): boolean {
+  if (process.env.HOSTING_MODE === 'docker') return true;
+  if (process.env.RENDER === 'true' || Boolean(process.env.FLY_APP_NAME) || Boolean(process.env.KOYEB_APP_NAME)) {
+    return true;
+  }
+  return hasDockerEnvFile();
 }
 
 export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfig {

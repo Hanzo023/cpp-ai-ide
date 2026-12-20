@@ -31,6 +31,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && if [ "$INSTALL_POLYGLOT_TOOLCHAINS" = "true" ]; then \
        apt-get install -y --no-install-recommends default-jdk-headless golang-go rustc; \
      fi \
+  && g++ --version >/dev/null \
+  && gdb --version >/dev/null \
   && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system sandbox && useradd --system --gid sandbox --create-home sandbox

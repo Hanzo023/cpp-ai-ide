@@ -46,9 +46,13 @@ interface CacheEntry {
   inUse: number;
 }
 
+const TOOLCHAIN_NEGATIVE_TTL_MS = 30_000;
+const GDB_PROBE_TIMEOUT_MS = 15_000;
+
 const binaryCache = new Map<string, CacheEntry>();
 const pendingCompiles = new Map<string, Promise<{ ok: boolean; binaryPath?: string; diagnostics: CompilerDiagnostic[]; rawStderr: string }>>();
 let cachedToolchainInfo: CppToolchainInfo | null = null;
+let cachedToolchainTimestamp = 0;
 let detectingToolchainPromise: Promise<CppToolchainInfo> | null = null;
 let cachedStdcppExpSupported: boolean | null = null;
 let cachedSarifStderrSupported: boolean | null = null;
@@ -193,19 +197,56 @@ async function resolveExecutableLocation(name: string): Promise<string | undefin
   return first;
 }
 
-async function probeBinaryVersion(binary: string): Promise<{ available: boolean; version?: string; resolvedPath?: string }> {
-  const resolvedPath = await resolveExecutableLocation(binary);
-  const cmd = resolvedPath ?? binary;
-  const res = await runCommand(cmd, ['--version'], { timeoutMs: 4000 });
-  if (res.code !== 0) {
-    return { available: false };
+function formatProbeFailure(res: CommandProbeResult, timeoutMs: number): string {
+  if (res.code === 124) {
+    return `timeout (${Math.round(timeoutMs / 1000)}s)`;
   }
-  const firstLine = res.stdout.split(/\r?\n/)[0]?.trim() ?? '';
-  const verMatch = firstLine.match(/\b(\d+\.\d+(?:\.\d+)?)\b/);
+  if (/\bENOENT\b/i.test(res.stderr)) {
+    return 'ENOENT (binary not found)';
+  }
+  const firstErrLine = res.stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (firstErrLine) {
+    const compact = firstErrLine.replace(/\s+/g, ' ').slice(0, 120);
+    return `exit ${res.code}: ${compact}`;
+  }
+  return `exit ${res.code}`;
+}
+
+async function probeBinaryVersion(
+  binary: string,
+  options: { timeoutMs?: number; retriesOnTimeout?: number } = {}
+): Promise<{ available: boolean; version?: string; resolvedPath?: string; error?: string }> {
+  const timeoutMs = options.timeoutMs ?? 4000;
+  const maxAttempts = 1 + (options.retriesOnTimeout ?? 0);
+  // On Linux/Unix, spawn the binary directly to avoid `which` adding 3s overhead under contention;
+  // keep `resolveExecutableLocation` on Windows for MinGW DLL directory discovery.
+  const resolvedPath =
+    process.platform === 'win32' ? await resolveExecutableLocation(binary) : undefined;
+  const cmd = resolvedPath ?? binary;
+
+  let lastRes: CommandProbeResult = { code: 1, stdout: '', stderr: '' };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    lastRes = await runCommand(cmd, ['--version'], { timeoutMs });
+    if (lastRes.code === 0) {
+      const firstLine = lastRes.stdout.split(/\r?\n/)[0]?.trim() ?? '';
+      const verMatch = firstLine.match(/\b(\d+\.\d+(?:\.\d+)?)\b/);
+      return {
+        available: true,
+        version: verMatch ? verMatch[1] : firstLine,
+        resolvedPath,
+      };
+    }
+    if (lastRes.code !== 124) {
+      break;
+    }
+  }
+
   return {
-    available: true,
-    version: verMatch ? verMatch[1] : firstLine,
-    resolvedPath,
+    available: false,
+    error: formatProbeFailure(lastRes, timeoutMs),
   };
 }
 
@@ -251,7 +292,13 @@ async function probeGccFlagSupport(
  */
 export async function detectCppToolchain(forceRefresh = false): Promise<CppToolchainInfo> {
   if (cachedToolchainInfo && !forceRefresh) {
-    return cachedToolchainInfo;
+    const allAvailable =
+      cachedToolchainInfo.gppAvailable &&
+      cachedToolchainInfo.gccAvailable &&
+      cachedToolchainInfo.gdbAvailable;
+    if (allAvailable || Date.now() - cachedToolchainTimestamp < TOOLCHAIN_NEGATIVE_TTL_MS) {
+      return cachedToolchainInfo;
+    }
   }
   if (detectingToolchainPromise && !forceRefresh) {
     return detectingToolchainPromise;
@@ -259,11 +306,18 @@ export async function detectCppToolchain(forceRefresh = false): Promise<CppToolc
 
   detectingToolchainPromise = (async () => {
     try {
-      const [gpp, gcc, gdb] = await Promise.all([
+      // Probe GCC compilers first, then GDB sequentially to avoid CPU starvation on 0.1 vCPU hosts.
+      const [gpp, gcc] = await Promise.all([
         probeBinaryVersion('g++'),
         probeBinaryVersion('gcc'),
-        probeBinaryVersion('gdb'),
       ]);
+      const gdb = await probeBinaryVersion('gdb', {
+        timeoutMs: GDB_PROBE_TIMEOUT_MS,
+        retriesOnTimeout: 1,
+      });
+      if (!gdb.available) {
+        console.warn(`[cpp-toolchain] gdb probe failed: ${gdb.error ?? 'unknown error'}`);
+      }
 
       const gppCmd = gpp.resolvedPath ?? 'g++';
       const gccCmd = gcc.resolvedPath ?? 'gcc';
@@ -317,12 +371,14 @@ export async function detectCppToolchain(forceRefresh = false): Promise<CppToolc
         gccVersion: gcc.version,
         gdbAvailable: gdb.available,
         gdbVersion: gdb.version,
+        gdbProbeError: gdb.available ? undefined : gdb.error,
         sandboxAvailable,
         sandboxBinaryPath,
         mingwBinDir,
       };
 
       cachedToolchainInfo = info;
+      cachedToolchainTimestamp = Date.now();
       return info;
     } finally {
       detectingToolchainPromise = null;

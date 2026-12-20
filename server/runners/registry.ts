@@ -21,7 +21,7 @@ import type {
   LanguageRunner,
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
-import { compileSemaphore, createSemaphore, getServerApiKeys, loadServerConfig } from '../config';
+import { compileSemaphore, createSemaphore, getServerApiKeys, hasDockerEnvFile, loadServerConfig } from '../config';
 import { cppEngine, detectCppToolchain } from '../cpp/index';
 import {
   createInteractiveChildHandle,
@@ -1321,9 +1321,10 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
     };
   }
 
-  const [cppInfo, pyCap, jsCap, tsCap, sqlCap, htmlCap, pseudoCap, javaCap, goCap, rustCap, csCap] =
+  // Probe C/C++ toolchain sequentially first so GDB isn't starved by an 11-way Promise.all on 0.1 vCPU hosts.
+  const cppInfo = await detectCppToolchain(forceRefresh);
+  const [pyCap, jsCap, tsCap, sqlCap, htmlCap, pseudoCap, javaCap, goCap, rustCap, csCap] =
     await Promise.all([
-      detectCppToolchain(forceRefresh),
       pythonRunner.detectCapability(),
       jsRunner.detectCapability(),
       tsRunner.detectCapability(),
@@ -1335,6 +1336,11 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
       rustRunner.detectCapability(),
       csharpRunner.detectCapability(),
     ]);
+
+  const missingGdbNote = (compiler: 'g++' | 'gcc'): string =>
+    cppInfo.gdbProbeError
+      ? `GCC ${compiler} available (GDB unavailable: ${cppInfo.gdbProbeError} — step debug disabled)`
+      : `GCC ${compiler} available (GDB missing/unavailable — step debug disabled)`;
 
   const cppCap: ToolchainCapability = {
     id: 'cpp',
@@ -1348,7 +1354,7 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
       ? 'Server g++ unavailable'
       : cppInfo.gdbAvailable
         ? 'GCC g++ + GDB/MI'
-        : 'GCC g++ available (GDB missing/unavailable — step debug disabled)',
+        : missingGdbNote('g++'),
   };
 
   const cCap: ToolchainCapability = {
@@ -1363,7 +1369,7 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
       ? 'Server gcc unavailable'
       : cppInfo.gdbAvailable
         ? 'GCC gcc + GDB/MI'
-        : 'GCC gcc available (GDB missing/unavailable — step debug disabled)',
+        : missingGdbNote('gcc'),
   };
 
   const primaryCaps = new Map<SupportedLanguageId, ToolchainCapability>([
@@ -1395,6 +1401,7 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
   const response: CapabilitiesResponse = {
     hostingMode: config.hostingMode,
     publicCloudMode: config.publicCloudMode,
+    dockerEnvDetected: hasDockerEnvFile(),
     diskWorkspaceAvailable: !config.publicCloudMode && fs.existsSync(config.workspaceRoot),
     sandboxAvailable: cppInfo.sandboxAvailable,
     platform: process.platform,

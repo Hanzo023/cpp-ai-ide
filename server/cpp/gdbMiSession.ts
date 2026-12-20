@@ -814,11 +814,16 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     started = true;
     resetIdleTtl();
 
-    const toolchain = await detectCppToolchain();
+    let toolchain = await detectCppToolchain();
     if (closed) return null;
     if (!toolchain.gdbAvailable) {
+      toolchain = await detectCppToolchain(true);
+      if (closed) return null;
+    }
+    if (!toolchain.gdbAvailable) {
+      const detail = toolchain.gdbProbeError ? ` (${toolchain.gdbProbeError})` : '';
       const msg =
-        'GDB debugger is missing or unavailable on this backend host. On Render, ensure the service runs with runtime: docker (Dockerfile installs gdb) rather than runtime: node.';
+        `GDB debugger is missing or unavailable on this backend host${detail}. On Render, ensure the service runs with runtime: docker (Dockerfile installs gdb) rather than runtime: node.`;
       emit({ type: 'error', message: msg });
       await stop();
       return null;
@@ -854,7 +859,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     }
 
     const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
-    const proc = spawn('gdb', ['-q', '-i=mi', compileResult.binaryPath], {
+    const proc = spawn('gdb', ['-q', '-nx', '-i=mi', compileResult.binaryPath], {
       cwd: workDir,
       env,
       shell: false,
@@ -917,7 +922,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
           const timer = setTimeout(() => {
             readyWaiter = null;
             reject(new Error('GDB MI failed to initialize.'));
-          }, 8000);
+          }, 15_000);
           readyWaiter = { resolve, reject, timer };
         });
       }
