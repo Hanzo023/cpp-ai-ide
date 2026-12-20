@@ -112,7 +112,7 @@ export const App: React.FC = () => {
     capabilitiesResolved
   );
   const compiler = useCompiler({ activeFile: workspace.activeFile, files: workspace.files, capabilities });
-  const dbg = useDebugger({ activeFile: workspace.activeFile, files: workspace.files, cppStandard: compiler.cppStandard, buildMode: compiler.buildMode, pseudocodeDialect: compiler.pseudocodeDialect, capabilities });
+  const dbg = useDebugger({ activeFile: workspace.activeFile, files: workspace.files, cppStandard: compiler.cppStandard, buildMode: compiler.buildMode, pseudocodeDialect: compiler.pseudocodeDialect, capabilities, capabilitiesResolved });
   const applyEditorPatch = useCallback(
     (fileName: string, updatedContent: string, startLine?: number, endLine?: number) =>
       workspace.activeFile?.name === fileName ? editorRef.current?.applyPatchContent(updatedContent, startLine, endLine) ?? false : false,
@@ -248,7 +248,7 @@ export const App: React.FC = () => {
       diagnostics={compiler.diagnostics} foreignDiagnostics={compiler.foreignDiagnostics} sqlResults={compiler.sqlResults} assembly={compiler.assembly}
       waitingForStdin={compiler.waitingForStdin} batchStdin={compiler.batchStdin} onChangeBatchStdin={compiler.setBatchStdin}
       onSendInteractiveStdin={compiler.sendInteractiveStdin} onClearOutput={compiler.clearOutput} onFetchAssembly={compiler.fetchAssembly}
-      debuggerState={dbg} onStartDebug={handleStepDebug} onJumpToLocation={handleJumpToLocation} onSwitchLanguage={switchActiveLanguage}
+      debuggerState={dbg} onStartDebug={handleStepDebug} capabilities={capabilities} capabilitiesResolved={capabilitiesResolved} onJumpToLocation={handleJumpToLocation} onSwitchLanguage={switchActiveLanguage}
       onConvertWithAi={(from, to) => openAiAction(() => ai.triggerConvertWithAi(from, to))}
       onFixWithAi={(diag: CompilerDiagnostic) => openAiAction(() => ai.triggerFixWithAi(diag))}
       onAskAiExplain={(errText: string) => openAiAction(() => ai.triggerExplainError(errText))}
@@ -282,7 +282,7 @@ export const App: React.FC = () => {
         pseudocodeDialect={compiler.pseudocodeDialect} onChangePseudocodeDialect={compiler.setPseudocodeDialect}
         buildMode={compiler.buildMode} onChangeBuildMode={compiler.setBuildMode} showBuildModeToggle={cppFileCount >= 2}
         compilerStatus={compiler.status} onRun={handleRun} onStop={compiler.stopExecution} onStepDebug={handleStepDebug}
-        capabilities={capabilities} storageMode={workspace.storageMode} errorCount={errorCount} warningCount={warningCount}
+        capabilities={capabilities} capabilitiesResolved={capabilitiesResolved} storageMode={workspace.storageMode} errorCount={errorCount} warningCount={warningCount}
         foreignCount={compiler.foreignDiagnostics.length} onClickProblems={() => openDockTab('problems')}
         leftRailOpen={layout.leftRailOpen} onToggleLeftRail={toggleLeftRail} rightRailOpen={layout.rightRailOpen}
         onToggleRightRail={toggleRightRail} focusMode={layout.focusMode} onToggleFocusMode={toggleFocusMode}

@@ -2,17 +2,99 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BuildMode,
   CapabilitiesResponse,
+  CompilerDiagnostic,
   CppStandard,
   DebugFrame,
   DebugVariable,
   DebugWsServerMessage,
   PseudocodeDialectId,
   StepSnapshot,
+  SupportedLanguageId,
   WorkspaceFile,
 } from '@shared/types';
 import * as apiClient from '@/services/apiClient';
 import { runPseudocodeWorker } from '@/services/workerRunner';
 import type { DebugStatus, UseDebuggerResult } from '@/types/workbench';
+
+const MAX_DEBUG_STREAM_CHARS = 65_536;
+
+function appendCapped(prev: string, chunk: string): string {
+  const next = prev + chunk;
+  return next.length > MAX_DEBUG_STREAM_CHARS ? next.slice(next.length - MAX_DEBUG_STREAM_CHARS) : next;
+}
+
+export interface StepDebugAvailability {
+  available: boolean;
+  state:
+    | 'ready'
+    | 'loading'
+    | 'offline'
+    | 'unreachable'
+    | 'missing_compiler'
+    | 'missing_gdb'
+    | 'unsupported';
+  reason?: string;
+}
+
+export function getStepDebugAvailability(
+  language: SupportedLanguageId | undefined,
+  capabilities: CapabilitiesResponse | null,
+  capabilitiesResolved = true
+): StepDebugAvailability {
+  if (!language) {
+    return { available: false, state: 'unsupported', reason: 'No active file selected.' };
+  }
+  if (language === 'pseudocode') {
+    return { available: true, state: 'ready' };
+  }
+  if (language !== 'cpp' && language !== 'c') {
+    return {
+      available: false,
+      state: 'unsupported',
+      reason: `Step debugging is supported for C, C++, and Pseudocode (active: ${language}).`,
+    };
+  }
+  if (capabilities === null) {
+    if (!capabilitiesResolved) {
+      return {
+        available: false,
+        state: 'loading',
+        reason: 'Checking backend toolchain availability. Please wait a moment and retry Step Debug.',
+      };
+    }
+    return {
+      available: false,
+      state: 'unreachable',
+      reason:
+        'Unable to reach the compiler backend. Verify the server is running or set a Backend Server URL in Settings (or switch to Pseudocode to step-debug on-device).',
+    };
+  }
+  if (capabilities.hostingMode === 'browser-only') {
+    return {
+      available: false,
+      state: 'offline',
+      reason:
+        'Offline / Standalone mode: C/C++ step debugging requires a GDB/MI backend. Set a Backend Server URL in Settings (or switch to Pseudocode to step-debug on-device).',
+    };
+  }
+  const langCap = capabilities.languages.find((l) => l.id === language);
+  if (langCap && !langCap.available) {
+    const compiler = language === 'c' ? 'gcc' : 'g++';
+    return {
+      available: false,
+      state: 'missing_compiler',
+      reason: `Step debugging unavailable: ${compiler} compiler is not installed on this backend host.${langCap.note ? ` ${langCap.note}` : ''}`,
+    };
+  }
+  if (langCap && langCap.supportsDebug === false) {
+    return {
+      available: false,
+      state: 'missing_gdb',
+      reason: `Step debugging unavailable: GDB is not installed or unavailable on this backend host.${langCap.note ? ` ${langCap.note}` : ''}`,
+    };
+  }
+  return { available: true, state: 'ready' };
+}
 
 export interface UseDebuggerOptions {
   activeFile: WorkspaceFile | null;
@@ -21,6 +103,7 @@ export interface UseDebuggerOptions {
   buildMode: BuildMode;
   pseudocodeDialect: PseudocodeDialectId;
   capabilities?: CapabilitiesResponse | null;
+  capabilitiesResolved?: boolean;
 }
 
 function collectFrameVariables(frames: DebugFrame[]): Map<string, string> {
@@ -80,6 +163,7 @@ export function useDebugger({
   buildMode,
   pseudocodeDialect,
   capabilities = null,
+  capabilitiesResolved = true,
 }: UseDebuggerOptions): UseDebuggerResult {
   const [status, setStatus] = useState<DebugStatus>('idle');
   const [snapshots, setSnapshots] = useState<StepSnapshot[]>([]);
@@ -87,6 +171,10 @@ export function useDebugger({
   const [breakpoints, setBreakpoints] = useState<number[]>([]);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<CompilerDiagnostic[]>([]);
+  const [exitMessage, setExitMessage] = useState<string | null>(null);
+  const [stdout, setStdout] = useState<string>('');
+  const [stderr, setStderr] = useState<string>('');
 
   const wsRef = useRef<WebSocket | null>(null);
   const snapshotsRef = useRef<StepSnapshot[]>(snapshots);
@@ -123,6 +211,10 @@ export function useDebugger({
     setSnapshots([]);
     setCurrentStepIndex(0);
     setError(null);
+    setDiagnostics([]);
+    setExitMessage(null);
+    setStdout('');
+    setStderr('');
   }, [closeSocket]);
 
   const stopDebug = useCallback(async () => {
@@ -137,6 +229,10 @@ export function useDebugger({
       closeSocket();
       setIsPlaying(false);
       setError(null);
+      setDiagnostics([]);
+      setExitMessage(null);
+      setStdout('');
+      setStderr('');
       setSnapshots([]);
       setCurrentStepIndex(0);
 
@@ -150,6 +246,7 @@ export function useDebugger({
         if (!mountedRef.current || debugSeqRef.current !== seq) return;
         if (!result.success && result.diagnostics.length > 0 && (!result.steps || result.steps.length === 0)) {
           setError(result.diagnostics[0].message);
+          setDiagnostics(result.diagnostics);
           setStatus('error');
           return;
         }
@@ -164,17 +261,13 @@ export function useDebugger({
         return;
       }
 
-      if (activeFile.language !== 'cpp' && activeFile.language !== 'c') {
-        setError(`Step debugging is supported for C, C++, and Pseudocode (active: ${activeFile.language}).`);
-        setStatus('error');
-        return;
-      }
-
-      const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
-      if (!backendOnline) {
-        setError(
-          'Offline / Standalone mode: C/C++ step debugging requires a GDB/MI backend. Set a Backend Server URL in Settings (or switch to Pseudocode to step-debug on-device).'
-        );
+      const availability = getStepDebugAvailability(
+        activeFile.language,
+        capabilities,
+        capabilitiesResolved
+      );
+      if (!availability.available) {
+        setError(availability.reason ?? 'Step debugging is unavailable.');
         setStatus('error');
         return;
       }
@@ -223,7 +316,7 @@ export function useDebugger({
 
           switch (msg.type) {
             case 'started':
-              setStatus('running');
+              setStatus((curr) => (curr === 'paused' || curr === 'waiting_stdin' ? curr : 'running'));
               break;
             case 'snapshot': {
               setSnapshots((prev) => {
@@ -235,11 +328,24 @@ export function useDebugger({
               setStatus('paused');
               break;
             }
+            case 'stdout':
+              if (msg.data) {
+                setStdout((prev) => appendCapped(prev, msg.data));
+              }
+              break;
+            case 'stderr':
+              if (msg.data) {
+                setStderr((prev) => appendCapped(prev, msg.data));
+              }
+              break;
             case 'waiting_stdin':
               setStatus('waiting_stdin');
               break;
             case 'exited':
               setIsPlaying(false);
+              if (msg.message) {
+                setExitMessage(msg.message);
+              }
               setStatus('ended');
               wsRef.current = null;
               ws.close();
@@ -247,6 +353,9 @@ export function useDebugger({
             case 'error':
               setIsPlaying(false);
               setError(msg.message);
+              if (Array.isArray(msg.diagnostics) && msg.diagnostics.length > 0) {
+                setDiagnostics(msg.diagnostics);
+              }
               setStatus('error');
               wsRef.current = null;
               ws.close();
@@ -276,7 +385,17 @@ export function useDebugger({
         setStatus('error');
       }
     },
-    [activeFile, breakpoints, buildMode, capabilities, closeSocket, cppStandard, files, pseudocodeDialect]
+    [
+      activeFile,
+      breakpoints,
+      buildMode,
+      capabilities,
+      capabilitiesResolved,
+      closeSocket,
+      cppStandard,
+      files,
+      pseudocodeDialect,
+    ]
   );
 
   const sendGdbCommand = useCallback(
@@ -380,6 +499,10 @@ export function useDebugger({
     breakpoints,
     isPlaying,
     error,
+    diagnostics,
+    exitMessage,
+    stdout,
+    stderr,
     startDebug,
     stepOver,
     stepInto,

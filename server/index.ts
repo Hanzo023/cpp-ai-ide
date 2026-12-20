@@ -432,7 +432,7 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
   app.get('/api/capabilities', async (req, res, next) => {
     try {
-      const forceRefresh = req.query.refresh === 'true';
+      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
       const capabilities = await probeCapabilities(forceRefresh);
       const required = isAdminKeyLockRequired(config);
       const unlocked = !required || isAdminUnlockedForRequest(req, config);
@@ -1259,16 +1259,14 @@ export function attachWebSockets(
         }
 
         try {
-          const session = await compileSemaphore.run(() =>
-            cppEngine.startDebugSession({
-              files: msg.files,
-              entryFile: msg.entryFile,
-              standard: msg.standard,
-              buildMode: msg.buildMode,
-              stdin: msg.stdin,
-              breakpoints: msg.breakpoints,
-            })
-          );
+          const session = await cppEngine.startDebugSession({
+            files: msg.files,
+            entryFile: msg.entryFile,
+            standard: msg.standard,
+            buildMode: msg.buildMode,
+            stdin: msg.stdin,
+            breakpoints: msg.breakpoints,
+          });
 
           if (closed || myGeneration !== startGeneration) {
             await session.stop().catch(() => {});
@@ -1285,10 +1283,13 @@ export function attachWebSockets(
             sendWsJson(ws, event);
           });
 
-          sendWsJson(ws, { type: 'started', sessionId: session.sessionId });
           const initialSnap = await session.start();
           if (myGeneration === startGeneration) {
-            emitSnapshotIfNew(initialSnap);
+            if (initialSnap) {
+              emitSnapshotIfNew(initialSnap);
+            } else {
+              await stopSession();
+            }
           }
         } catch (err) {
           const diagnostics: CompilerDiagnostic[] | undefined =

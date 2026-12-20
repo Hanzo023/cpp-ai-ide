@@ -137,6 +137,10 @@ export interface UseDebuggerResult {
   breakpoints: number[];
   isPlaying: boolean;
   error: string | null;
+  diagnostics: CompilerDiagnostic[];
+  exitMessage: string | null;
+  stdout: string;
+  stderr: string;
   startDebug: (stdin?: string) => Promise<void>;
   stepOver: () => Promise<void>;
   stepInto: () => Promise<void>;

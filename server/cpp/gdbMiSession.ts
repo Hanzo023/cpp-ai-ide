@@ -9,6 +9,7 @@ import type {
   StepSnapshot,
 } from '../../shared/types';
 import type { DebugSessionOptions, GdbSessionHandle } from '../../shared/serverContracts';
+import { compileSemaphore } from '../config';
 import {
   getMinimalRunnerEnv,
   killProcessTree,
@@ -262,6 +263,14 @@ interface PendingStopWaiter {
   reject: (err: Error) => void;
 }
 
+function formatMiExecError(miExecCmd: string, rawMsg?: string): string {
+  const base = rawMsg?.trim() || `GDB execution failed: ${miExecCmd}`;
+  if (/ptrace|could not trace|cannot attach|operation not permitted/i.test(base)) {
+    return `${base} — This host container (e.g., Render) may block ptrace / CAP_SYS_PTRACE required by GDB to trace processes.`;
+  }
+  return base;
+}
+
 /**
  * Starts a real `gdb -q -i=mi` step debugging session against `-g -O0` compiled C/C++ code.
  * Note: `start()` and step methods both emit `{ type: 'snapshot', snapshot }` to `onEvent`
@@ -299,6 +308,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let stopWaiter: PendingStopWaiter | null = null;
   let readyWaiter: { resolve: () => void; reject: (err: Error) => void; timer: NodeJS.Timeout } | null = null;
   let readyReceived = false;
+  let activeThreadId = '1';
   let stdinPromptTimer: NodeJS.Timeout | null = null;
   let idleTtlTimer: NodeJS.Timeout | null = null;
   let rawBuffer = '';
@@ -532,7 +542,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       const res = await sendMiCommand(miExecCmd);
       if (res.recordClass === 'error') {
         stopWaiter = null;
-        throw new Error(asString(res.payload.msg) ?? `GDB execution failed: ${miExecCmd}`);
+        throw new Error(formatMiExecError(miExecCmd, asString(res.payload.msg)));
       }
     } catch (err) {
       stopWaiter = null;
@@ -547,7 +557,8 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   const parseVariables = async (
     items: MiValue[],
     frameLevel: number,
-    functionName: string
+    functionName: string,
+    threadId: string
   ): Promise<{ vars: DebugVariable[]; changedNames: string[] }> => {
     const vars: DebugVariable[] = [];
     const changedNames: string[] = [];
@@ -581,7 +592,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
         pointerDerefCount += 1;
         try {
           const exprRes = await sendMiCommand(
-            `-data-evaluate-expression --thread 1 --frame 0 "*${name}"`,
+            `-data-evaluate-expression --thread ${threadId} --frame 0 "*${name}"`,
             3000
           );
           if (exprRes.recordClass === 'done') {
@@ -621,6 +632,22 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       return null;
     }
 
+    let threadId = asString(stopRecord.payload['thread-id']);
+    if (!threadId || !/^\d+$/.test(threadId)) {
+      try {
+        const threadInfo = await sendMiCommand('-thread-info', 2000);
+        const currentThread = asString(threadInfo.payload['current-thread-id']);
+        if (currentThread && /^\d+$/.test(currentThread)) {
+          threadId = currentThread;
+        }
+      } catch {
+        // Fall back to previous activeThreadId ('1' initially)
+      }
+    }
+    if (threadId && /^\d+$/.test(threadId)) {
+      activeThreadId = threadId;
+    }
+
     const framesRes = await sendMiCommand(`-stack-list-frames 0 ${MAX_STACK_FRAMES - 1}`);
     const rawStack = asArray(framesRes.payload.stack);
 
@@ -644,14 +671,14 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       if (callStack.length < 8) {
         try {
           const argsRes = await sendMiCommand(
-            `-stack-list-arguments --thread 1 --frame ${level} --simple-values ${level} ${level}`,
+            `-stack-list-arguments --thread ${activeThreadId} --frame ${level} --simple-values ${level} ${level}`,
             4000
           );
           const stackArgs = asArray(argsRes.payload['stack-args']);
           const firstArgFrame = asObject(stackArgs[0]);
           const argFrameObj = asObject(firstArgFrame?.frame) ?? firstArgFrame;
           const argList = asArray(argFrameObj?.args);
-          const parsedArgs = await parseVariables(argList, level, functionName);
+          const parsedArgs = await parseVariables(argList, level, functionName, activeThreadId);
           frameArgs = parsedArgs.vars;
           allChanged.push(...parsedArgs.changedNames);
         } catch {
@@ -660,13 +687,14 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
         try {
           const localsRes = await sendMiCommand(
-            `-stack-list-locals --thread 1 --frame ${level} --simple-values`,
+            `-stack-list-locals --thread ${activeThreadId} --frame ${level} --simple-values`,
             4000
           );
           const parsedLocals = await parseVariables(
             asArray(localsRes.payload.locals),
             level,
-            functionName
+            functionName,
+            activeThreadId
           );
           frameLocals = parsedLocals.vars;
           allChanged.push(...parsedLocals.changedNames);
@@ -789,20 +817,24 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     const toolchain = await detectCppToolchain();
     if (closed) return null;
     if (!toolchain.gdbAvailable) {
-      const msg = 'GDB debugger is not available on this host.';
+      const msg =
+        'GDB debugger is missing or unavailable on this backend host. On Render, ensure the service runs with runtime: docker (Dockerfile installs gdb) rather than runtime: node.';
       emit({ type: 'error', message: msg });
+      await stop();
       return null;
     }
 
-    const compileResult = await compileCpp({
-      files: options.files,
-      entryFile: options.entryFile,
-      standard: options.standard,
-      buildMode: options.buildMode,
-      isC,
-      debugSymbols: true,
-      unbufferedStdout: true,
-    });
+    const compileResult = await compileSemaphore.run(() =>
+      compileCpp({
+        files: options.files,
+        entryFile: options.entryFile,
+        standard: options.standard,
+        buildMode: options.buildMode,
+        isC,
+        debugSymbols: true,
+        unbufferedStdout: true,
+      })
+    );
     if (closed) {
       await compileResult.cleanup();
       return null;
@@ -894,7 +926,14 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       await sendMiCommand('-gdb-set mi-async on').catch(() => {});
       await sendMiCommand('-gdb-set pagination off').catch(() => {});
       await sendMiCommand('-gdb-set print pretty off').catch(() => {});
-      await sendMiCommand('-break-insert main');
+      const mainBreakRes = await sendMiCommand('-break-insert main');
+      if (mainBreakRes.recordClass === 'error') {
+        const reason = asString(mainBreakRes.payload.msg) ?? 'Could not set breakpoint on main.';
+        emit({
+          type: 'stderr',
+          data: `[GDB warning] Failed to set breakpoint on main (missing debug symbols or main symbol): ${reason}\n`,
+        });
+      }
 
       if (pendingBreakpoints.length > 0) {
         await applyBreakpoints(pendingBreakpoints);

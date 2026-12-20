@@ -35,6 +35,7 @@ import type {
   StorageMode,
   SupportedLanguageId,
 } from '@shared/types';
+import { getStepDebugAvailability } from '@/hooks/useDebugger';
 import type { CompilerStatus, ThemeMode } from '@/types/workbench';
 
 interface TopBarProps {
@@ -53,6 +54,7 @@ interface TopBarProps {
   onStop: () => void;
   onStepDebug: () => void;
   capabilities: CapabilitiesResponse | null;
+  capabilitiesResolved?: boolean;
   storageMode: StorageMode;
   errorCount: number;
   warningCount: number;
@@ -87,6 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onStop,
   onStepDebug,
   capabilities,
+  capabilitiesResolved = true,
   storageMode,
   errorCount,
   warningCount,
@@ -127,6 +130,18 @@ export const TopBar: React.FC<TopBarProps> = ({
     if (!capabilities) return true; // Optimistic until capabilities load; server handles errors cleanly
     return capabilityForActive ? capabilityForActive.available : true;
   }, [langDef, capabilities, capabilityForActive]);
+
+  const stepDebugAvailability = useMemo(
+    () => getStepDebugAvailability(activeLanguage, capabilities, capabilitiesResolved),
+    [activeLanguage, capabilities, capabilitiesResolved]
+  );
+
+  const stepButtonTitle = stepDebugAvailability.available
+    ? 'Step Debug & Memory (Ctrl+Shift+D)'
+    : stepDebugAvailability.reason || 'Step Debug unavailable';
+
+  const stepUnavailableVisual =
+    !stepDebugAvailability.available && stepDebugAvailability.state !== 'loading';
 
   const runtimeLabel = useMemo(() => {
     if (!capabilities) return 'Browser-Only';
@@ -349,11 +364,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             data-testid="step-btn"
-            title="Step Debug & Memory (Ctrl+Shift+D)"
+            aria-disabled={stepUnavailableVisual || undefined}
+            title={stepButtonTitle}
             onClick={onStepDebug}
-            className="hidden md:inline-flex h-7 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+            className={`hidden md:inline-flex h-7 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] ${
+              stepUnavailableVisual
+                ? 'text-[var(--text-muted)] opacity-65'
+                : 'text-[var(--text-primary)]'
+            }`}
           >
-            <StepForward className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <StepForward
+              className={`h-3.5 w-3.5 ${
+                stepUnavailableVisual ? 'text-[var(--text-muted)]' : 'text-[var(--accent)]'
+              }`}
+            />
             <span>Step</span>
           </button>
         )}
@@ -623,14 +647,35 @@ export const TopBar: React.FC<TopBarProps> = ({
               {langDef.supportsDebug && (
                 <button
                   type="button"
+                  aria-disabled={stepUnavailableVisual || undefined}
+                  title={stepButtonTitle}
                   onClick={() => {
                     setMobileSheetOpen(false);
                     onStepDebug();
                   }}
-                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded px-3 text-left text-xs font-medium hover:bg-[var(--bg-hover)] ${
+                    stepUnavailableVisual
+                      ? 'text-[var(--text-muted)] opacity-70'
+                      : 'text-[var(--text-primary)]'
+                  }`}
                 >
-                  <StepForward className="h-4 w-4 text-[var(--accent)]" />
-                  <span>Step Debug &amp; Memory</span>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <StepForward
+                      className={`h-4 w-4 shrink-0 ${
+                        stepUnavailableVisual ? 'text-[var(--text-muted)]' : 'text-[var(--accent)]'
+                      }`}
+                    />
+                    <span className="truncate">Step Debug &amp; Memory</span>
+                  </span>
+                  {stepUnavailableVisual && (
+                    <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+                      {stepDebugAvailability.state === 'missing_gdb'
+                        ? 'No GDB'
+                        : stepDebugAvailability.state === 'missing_compiler'
+                          ? 'No GCC'
+                          : 'Offline'}
+                    </span>
+                  )}
                 </button>
               )}
 

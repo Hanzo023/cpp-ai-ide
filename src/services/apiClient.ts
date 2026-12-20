@@ -224,7 +224,7 @@ export async function fetchCapabilities(
 ): Promise<CapabilitiesResponse> {
   const refresh = typeof signalOrRefresh === 'boolean' ? signalOrRefresh : false;
   const signal = typeof signalOrRefresh === 'boolean' ? signalArg : signalOrRefresh;
-  const endpoint = refresh ? '/api/capabilities?refresh=1' : '/api/capabilities';
+  const endpoint = refresh ? '/api/capabilities?refresh=true' : '/api/capabilities';
   return fetchJson<CapabilitiesResponse>(endpoint, {
     method: 'GET',
     signal,

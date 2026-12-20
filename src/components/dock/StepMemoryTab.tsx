@@ -12,19 +12,30 @@ import {
   Square,
   StepForward,
 } from 'lucide-react';
-import type { DebugVariable } from '@shared/types';
+import type {
+  CapabilitiesResponse,
+  DebugVariable,
+  SupportedLanguageId,
+} from '@shared/types';
+import { getStepDebugAvailability } from '@/hooks/useDebugger';
 import type { UseDebuggerResult } from '@/types/workbench';
 
 interface StepMemoryTabProps {
   dbg: UseDebuggerResult;
   onStartDebug: () => void;
   onJumpToLine?: (line: number, fileName?: string) => void;
+  activeLanguage?: SupportedLanguageId;
+  capabilities?: CapabilitiesResponse | null;
+  capabilitiesResolved?: boolean;
 }
 
 export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
   dbg,
   onStartDebug,
   onJumpToLine,
+  activeLanguage,
+  capabilities = null,
+  capabilitiesResolved = true,
 }) => {
   const [stdinText, setStdinText] = useState('');
   const {
@@ -34,6 +45,10 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
     currentSnapshot,
     isPlaying,
     error,
+    diagnostics,
+    exitMessage,
+    stdout,
+    stderr,
     stepOver,
     stepInto,
     stepOut,
@@ -44,6 +59,14 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
     stopDebug,
     resetDebug,
   } = dbg;
+
+  const availability = getStepDebugAvailability(
+    activeLanguage,
+    capabilities,
+    capabilitiesResolved
+  );
+  const startBlocked =
+    Boolean(activeLanguage) && !availability.available && availability.state !== 'loading';
 
   const isLiveSession =
     status === 'starting' ||
@@ -98,7 +121,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
     );
   };
 
-  if (totalSteps === 0 && !isLiveSession && !error) {
+  if (totalSteps === 0 && !isLiveSession && !error && !exitMessage && !stdout && !stderr) {
     return (
       <div
         data-testid="step-memory-tab-panel"
@@ -107,11 +130,25 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
         <p className="max-w-md text-xs text-[var(--text-secondary)]">
           Run Step Debug (Ctrl+Shift+D) to trace stack frames, pointers, and line-by-line state.
         </p>
+        {!availability.available && availability.reason && (
+          <div
+            data-testid="step-memory-unavailable-banner"
+            className={`max-w-lg rounded border px-3 py-2 text-xs ${
+              availability.state === 'loading'
+                ? 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--status-warning)]'
+            }`}
+          >
+            {availability.reason}
+          </div>
+        )}
         <button
           type="button"
           data-testid="step-memory-start-btn"
+          disabled={startBlocked}
+          title={availability.available ? 'Start Step Debugger' : availability.reason}
           onClick={onStartDebug}
-          className="inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90"
+          className="inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <StepForward className="h-3.5 w-3.5" />
           <span>Start Step Debugger</span>
@@ -215,8 +252,8 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           </span>
         </div>
 
-        {/* Live GDB Controls when active */}
-        {isLiveSession && (
+        {/* Live GDB Controls when active; Start/Restart when stopped with 0 steps */}
+        {isLiveSession ? (
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
@@ -265,6 +302,20 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               <span>Stop</span>
             </button>
           </div>
+        ) : (
+          totalSteps === 0 && (
+            <button
+              type="button"
+              data-testid="step-memory-start-btn"
+              disabled={startBlocked}
+              title={availability.available ? 'Start Step Debugger' : availability.reason}
+              onClick={onStartDebug}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--accent)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <StepForward className="h-3 w-3" />
+              <span>Start Step Debugger</span>
+            </button>
+          )
         )}
       </div>
 
@@ -300,8 +351,44 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
       )}
 
       {error && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--status-error)]">
-          {error}
+        <div
+          data-testid="step-memory-error-banner"
+          className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--status-error)]"
+        >
+          <div className="whitespace-pre-wrap break-words">{error}</div>
+          {diagnostics.length > 0 && (
+            <div className="mt-2 space-y-1 border-t border-[var(--border-subtle)] pt-2">
+              {diagnostics.slice(0, 12).map((d, idx) => (
+                <button
+                  key={`${d.fileName ?? 'diag'}-${d.line}-${d.column}-${idx}`}
+                  type="button"
+                  onClick={() => onJumpToLine?.(d.line, d.fileName)}
+                  className="flex w-full items-start gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-left font-mono text-[11px] hover:bg-[var(--bg-hover)]"
+                >
+                  <span
+                    className={
+                      d.severity === 'error'
+                        ? 'shrink-0 text-[var(--status-error)]'
+                        : 'shrink-0 text-[var(--status-warning)]'
+                    }
+                  >
+                    {d.fileName ? `${d.fileName}:` : 'L'}
+                    {d.line}:{d.column}
+                  </span>
+                  <span className="min-w-0 break-words text-[var(--text-primary)]">{d.message}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {exitMessage && !error && (
+        <div
+          data-testid="step-memory-exit-banner"
+          className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+        >
+          {exitMessage}
         </div>
       )}
 
@@ -402,13 +489,24 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               </div>
             )}
 
-            {currentSnapshot?.stdoutSoFar && (
-              <div>
+            {(currentSnapshot?.stdoutSoFar || stdout) && (
+              <div className="mb-3 last:mb-0">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Stdout at Step {currentStepIndex + 1}
+                  {currentSnapshot ? `Stdout at Step ${currentStepIndex + 1}` : 'Debug Stdout'}
                 </div>
                 <pre className="max-h-36 overflow-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
-                  {currentSnapshot.stdoutSoFar}
+                  {currentSnapshot?.stdoutSoFar || stdout}
+                </pre>
+              </div>
+            )}
+
+            {stderr && (
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--status-error)]">
+                  Debug Stderr
+                </div>
+                <pre className="max-h-36 overflow-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--status-error)]">
+                  {stderr}
                 </pre>
               </div>
             )}

@@ -22,7 +22,7 @@ import type {
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
 import { compileSemaphore, createSemaphore, getServerApiKeys, loadServerConfig } from '../config';
-import { cppEngine } from '../cpp/index';
+import { cppEngine, detectCppToolchain } from '../cpp/index';
 import {
   createInteractiveChildHandle,
   DEFAULT_BATCH_TIMEOUT_MS,
@@ -1323,7 +1323,7 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
 
   const [cppInfo, pyCap, jsCap, tsCap, sqlCap, htmlCap, pseudoCap, javaCap, goCap, rustCap, csCap] =
     await Promise.all([
-      cppEngine.detectCppToolchain(),
+      detectCppToolchain(forceRefresh),
       pythonRunner.detectCapability(),
       jsRunner.detectCapability(),
       tsRunner.detectCapability(),
@@ -1344,7 +1344,11 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
     executionMode: cppInfo.gppAvailable ? 'native' : 'worker',
     supportsDebug: cppInfo.gppAvailable && cppInfo.gdbAvailable,
     supportsAssembly: cppInfo.gppAvailable,
-    note: cppInfo.gppAvailable ? 'GCC g++ + GDB/MI' : 'Server g++ unavailable',
+    note: !cppInfo.gppAvailable
+      ? 'Server g++ unavailable'
+      : cppInfo.gdbAvailable
+        ? 'GCC g++ + GDB/MI'
+        : 'GCC g++ available (GDB missing/unavailable — step debug disabled)',
   };
 
   const cCap: ToolchainCapability = {
@@ -1355,7 +1359,11 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
     executionMode: cppInfo.gccAvailable ? 'native' : 'worker',
     supportsDebug: cppInfo.gccAvailable && cppInfo.gdbAvailable,
     supportsAssembly: cppInfo.gccAvailable,
-    note: cppInfo.gccAvailable ? 'GCC gcc + GDB/MI' : 'Server gcc unavailable',
+    note: !cppInfo.gccAvailable
+      ? 'Server gcc unavailable'
+      : cppInfo.gdbAvailable
+        ? 'GCC gcc + GDB/MI'
+        : 'GCC gcc available (GDB missing/unavailable — step debug disabled)',
   };
 
   const primaryCaps = new Map<SupportedLanguageId, ToolchainCapability>([

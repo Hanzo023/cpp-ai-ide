@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   AssemblyResult,
+  CapabilitiesResponse,
   CompilerDiagnostic,
   ForeignSyntaxDiagnostic,
   SqlResultSet,
@@ -55,6 +56,8 @@ interface BottomDockProps {
   onFetchAssembly: (optimization?: 'O0' | 'O2') => Promise<void>;
   debuggerState: UseDebuggerResult;
   onStartDebug: () => void;
+  capabilities?: CapabilitiesResponse | null;
+  capabilitiesResolved?: boolean;
   onJumpToLocation: (line: number, column?: number, fileName?: string) => void;
   onSwitchLanguage: (lang: SupportedLanguageId) => void;
   onConvertWithAi: (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => void;
@@ -93,6 +96,8 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onFetchAssembly,
   debuggerState,
   onStartDebug,
+  capabilities = null,
+  capabilitiesResolved = true,
   onJumpToLocation,
   onSwitchLanguage,
   onConvertWithAi,
@@ -363,6 +368,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               dbg={debuggerState}
               onStartDebug={onStartDebug}
               onJumpToLine={(line, fileName) => onJumpToLocation(line, 1, fileName)}
+              activeLanguage={activeLanguage}
+              capabilities={capabilities}
+              capabilitiesResolved={capabilitiesResolved}
             />
           )}
 
