@@ -205,7 +205,7 @@ pre,
   input[type='password'],
   input[type='url'],
   input[type='search'],
-  textarea {
+  textarea:not(.inputarea) {
     font-size: 16px;
   }
 }
