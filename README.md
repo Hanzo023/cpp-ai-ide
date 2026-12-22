@@ -141,13 +141,14 @@ To build/sync locally:
 npm run apk:build
 ```
 
-## iOS (`.ipa` & Safari Home Screen)
+## iOS (Website App & `.ipa` Beta)
 
-- **Instant (no sideloading):** Open [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com) in Safari on iPhone/iPad → **Share → Add to Home Screen** for a full-screen standalone web app.
-- **Native Capacitor `.ipa`:** The repo includes a Capacitor 8 Swift Package Manager project under `ios/` and a manual/tag GitHub Actions workflow ([`.github/workflows/build-ipa.yml`](./.github/workflows/build-ipa.yml)) that builds an unsigned **`cpp-ai-studio-unsigned.ipa`** on `macos-latest`.
-  - Runs on manual dispatch (**Actions → Build Unsigned iOS IPA → Run workflow**) or when pushing a `v*-ios*` tag (not on every push, to avoid burning 10× private-repo macOS minutes). Published separately from the Android APK as a **Beta pre-release**.
-  - Because iOS requires code signing, install the unsigned `.ipa` using **AltStore**, **SideStore**, **Sideloadly**, or open `ios/App/App.xcodeproj` in **Xcode** on a Mac to sign and deploy directly.
-  - To sync locally: `npm run ios:build` (requires macOS + Xcode to archive/run).
+- **Easiest option — use the website (no extra steps):** Open [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com) in Safari on iPhone/iPad → **Share → Add to Home Screen**. It opens full-screen like an app, never expires, requires no signing or computer, and includes live GCC/GDB compilation via the hosted server.
+- **Want to run it locally/offline as an `.ipa`? (Extra steps required):** Unlike Android's `.apk`, Apple does **not** allow tapping an unsigned `.ipa` to install it directly. To run the native `.ipa` locally on an iPhone/iPad, you must:
+  1. Download **`cpp-ai-studio-unsigned.ipa`** from the latest iOS **Beta** release (built separately from the Android `.apk` by [`.github/workflows/build-ipa.yml`](./.github/workflows/build-ipa.yml)).
+  2. Sign and install it using **AltStore**, **SideStore**, or **Sideloadly** with your Apple ID (free Apple IDs expire every **7 days** unless auto-refreshed), **or** open `ios/App/App.xcodeproj` in **Xcode** on a Mac to sign and deploy directly (a paid **$99/yr** Apple Developer account is required for 1-year signing or **TestFlight**).
+  - *If you don't want to deal with signing/sideloading, just use the website link above.*
+  - **Maintainer note:** The iOS workflow runs on manual dispatch (**Actions → Build Unsigned iOS IPA → Run workflow**) or `v*-ios*` tags (not on every push, to avoid burning 10× private-repo macOS minutes). To sync locally: `npm run ios:build` (requires macOS + Xcode to archive/run).
 
 ---
 

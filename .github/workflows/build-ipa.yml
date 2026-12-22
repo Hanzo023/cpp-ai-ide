@@ -88,8 +88,10 @@ jobs:
             - **Local IndexedDB Workspace**: Persistent multi-file workspace and encrypted Web Crypto API key vault stored on-device.
             - **Remote C/C++/Native Toolchain Support**: Connect to your local PC or Docker runner in Settings → Backend Server URL Override to compile with GCC/G++ and step-debug with GDB/MI.
 
-            ### Installation (Sideloading Required)
-            Apple requires iOS apps to be signed before installing. Install `cpp-ai-studio-unsigned.ipa` using **AltStore**, **SideStore**, **Sideloadly**, or sign and install directly via **Xcode** on macOS.
+            ### Installation (Extra Steps Required for Local `.ipa`)
+            Unlike Android's `.apk`, Apple does **not** let you tap an unsigned `.ipa` to install it directly.
+            - **Don't want extra steps? Use the live website instead:** Open `https://cpp-ai-ide-docker.onrender.com` in **Safari → Share → Add to Home Screen** (no signing, never expires, includes live GCC/GDB via the server).
+            - **To install this `.ipa` locally on-device:** Sign and sideload `cpp-ai-studio-unsigned.ipa` using **AltStore**, **SideStore**, or **Sideloadly** with your Apple ID (free Apple IDs expire every **7 days** unless auto-refreshed), or sign and install directly via **Xcode** on macOS. (Distributing via 1-tap **TestFlight** requires a paid $99/yr Apple Developer account.)
           files: release-ipa/cpp-ai-studio-unsigned.ipa
           draft: false
           prerelease: true
