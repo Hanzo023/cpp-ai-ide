@@ -20,6 +20,8 @@
     "typecheck": "tsc --noEmit",
     "apk:sync": "npx cap sync android",
     "apk:build": "npm run client:build && npx cap sync android",
+    "ios:sync": "npx cap sync ios",
+    "ios:build": "npm run client:build && npx cap sync ios",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
@@ -67,6 +69,7 @@
   "devDependencies": {
     "@capacitor/android": "^8.6.0",
     "@capacitor/cli": "^8.6.0",
+    "@capacitor/ios": "^8.6.3",
     "@playwright/test": "^1.65.1",
     "concurrently": "^9.1.2",
     "vitest": "^4.1.12"

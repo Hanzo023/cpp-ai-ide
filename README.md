@@ -141,6 +141,14 @@ To build/sync locally:
 npm run apk:build
 ```
 
+## iOS (`.ipa` & Safari Home Screen)
+
+- **Instant (no sideloading):** Open [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com) in Safari on iPhone/iPad → **Share → Add to Home Screen** for a full-screen standalone web app.
+- **Native Capacitor `.ipa`:** The repo includes a Capacitor 8 Swift Package Manager project under `ios/` and a manual/tag GitHub Actions workflow ([`.github/workflows/build-ipa.yml`](./.github/workflows/build-ipa.yml)) that builds an unsigned **`cpp-ai-studio-unsigned.ipa`** on `macos-latest`.
+  - Runs on manual dispatch (**Actions → Build Unsigned iOS IPA → Run workflow**) or when pushing a `v*-ios*` tag (not on every push, to avoid burning 10× private-repo macOS minutes). Published separately from the Android APK as a **Beta pre-release**.
+  - Because iOS requires code signing, install the unsigned `.ipa` using **AltStore**, **SideStore**, **Sideloadly**, or open `ios/App/App.xcodeproj` in **Xcode** on a Mac to sign and deploy directly.
+  - To sync locally: `npm run ios:build` (requires macOS + Xcode to archive/run).
+
 ---
 
 ## Testing & Type Checking
