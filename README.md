@@ -3,6 +3,7 @@
 A browser-based **C++ and polyglot IDE** powered by real **GCC (`g++`/`gcc`)**, **GDB/MI step debugging**, **Intel x86-64 assembly inspection**, **sandboxed execution**, and a **streaming AI coding assistant** with hash-verified diff previews.
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-cpp--ai--ide--docker.onrender.com-0ea5e9?style=for-the-badge)](https://cpp-ai-ide-docker.onrender.com)
+[![Version](https://img.shields.io/badge/Version-v2.0.11-10b981?style=for-the-badge)](./package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-zinc.svg?style=for-the-badge)](./LICENSE)
 
 ---
