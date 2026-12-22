@@ -9,6 +9,7 @@ const SCRIPTS_DIR = path.join(REPO_ROOT, 'scripts');
 const PS_SCRIPT = path.join(SCRIPTS_DIR, 'dev-silent.ps1');
 const VBS_SCRIPT = path.join(SCRIPTS_DIR, 'dev-silent.vbs');
 const CMD_SCRIPT = path.join(SCRIPTS_DIR, 'dev-silent.cmd');
+const isWindows = process.platform === 'win32';
 
 const tempDirs: string[] = [];
 
@@ -94,7 +95,7 @@ describe('Windows silent dev launcher', () => {
     expect(cmd).toContain('dev-silent.ps1');
   });
 
-  it('parses dev-silent.ps1 with zero PowerShell syntax errors', () => {
+  it.runIf(isWindows)('parses dev-silent.ps1 with zero PowerShell syntax errors', () => {
     const parseCheck = `
       $errors = $null
       $tokens = $null
@@ -113,7 +114,7 @@ describe('Windows silent dev launcher', () => {
     expect(out.trim()).toBe('PARSE_OK');
   });
 
-  it('reports stopped status safely when not running', () => {
+  it.runIf(isWindows)('reports stopped status safely when not running', () => {
     const tempWs = createTempWorkspace();
     const { parsed } = runPsAction('status', tempWs);
 
@@ -124,7 +125,7 @@ describe('Windows silent dev launcher', () => {
     expect(parsed.logExists).toBe(false);
   });
 
-  it('handles stop safely when not running and cleans up stale PID metadata', () => {
+  it.runIf(isWindows)('handles stop safely when not running and cleans up stale PID metadata', () => {
     const tempWs = createTempWorkspace();
 
     const firstStop = runPsAction('stop', tempWs);
@@ -148,7 +149,7 @@ describe('Windows silent dev launcher', () => {
     expect(fs.existsSync(statePath)).toBe(false);
   });
 
-  it('cleans up stale PID metadata during status check', () => {
+  it.runIf(isWindows)('cleans up stale PID metadata during status check', () => {
     const tempWs = createTempWorkspace();
     const logsDir = path.join(tempWs, 'logs');
     fs.mkdirSync(logsDir, { recursive: true });
@@ -166,7 +167,7 @@ describe('Windows silent dev launcher', () => {
     expect(fs.existsSync(statePath)).toBe(false);
   });
 
-  it('rejects reused PIDs belonging to unrelated processes during status and stop', () => {
+  it.runIf(isWindows)('rejects reused PIDs belonging to unrelated processes during status and stop', () => {
     const tempWs = createTempWorkspace();
     const logsDir = path.join(tempWs, 'logs');
     fs.mkdirSync(logsDir, { recursive: true });
