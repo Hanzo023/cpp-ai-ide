@@ -382,7 +382,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       () => {
         editor.trigger('inline-suggest', 'editor.action.inlineSuggest.commit', undefined);
       },
-      'inlineSuggestionVisible && !editorTabMovesFocus && !suggestWidgetVisible'
+      'inlineSuggestionVisible && !editorTabMovesFocus && !suggestWidgetVisible && !inSnippetMode'
     );
 
     editor.addCommand(
@@ -818,7 +818,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                     strings: true,
                   },
                   suggestOnTriggerCharacters: true,
-                  acceptSuggestionOnEnter: 'smart',
+                  acceptSuggestionOnEnter: 'off',
+                  acceptSuggestionOnCommitCharacter: false,
                   tabCompletion: 'on',
                   suggest: {
                     snippetsPreventQuickSuggestions: false,
