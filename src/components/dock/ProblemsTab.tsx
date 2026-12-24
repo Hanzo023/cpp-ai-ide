@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, ArrowRightLeft, CheckCircle2, Info, Sparkles } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRightLeft, CheckCircle2, Info } from 'lucide-react';
 import { getLanguageDefinition } from '@shared/languages';
 import type {
   CompilerDiagnostic,
@@ -12,8 +12,6 @@ interface ProblemsTabProps {
   foreignDiagnostics: ForeignSyntaxDiagnostic[];
   onJumpToLocation: (line: number, column: number, fileName?: string) => void;
   onSwitchLanguage: (targetLang: SupportedLanguageId) => void;
-  onConvertWithAi: (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => void;
-  onFixWithAi: (diagnostic: CompilerDiagnostic) => void;
 }
 
 type FilterMode = 'all' | 'errors' | 'warnings' | 'foreign';
@@ -23,8 +21,6 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
   foreignDiagnostics,
   onJumpToLocation,
   onSwitchLanguage,
-  onConvertWithAi,
-  onFixWithAi,
 }) => {
   const [filter, setFilter] = useState<FilterMode>('all');
 
@@ -131,17 +127,6 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                       <ArrowRightLeft className="h-3 w-3" />
                       <span>Switch to {targetLang.name}</span>
                     </button>
-                    <button
-                      type="button"
-                      data-testid="problem-convert-ai-btn"
-                      onClick={() =>
-                        onConvertWithAi(diag.detectedLanguage, diag.selectedLanguage)
-                      }
-                      className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                    >
-                      <Sparkles className="h-3 w-3 text-[var(--accent)]" />
-                      <span>Convert with AI</span>
-                    </button>
                   </div>
                 </div>
               );
@@ -185,18 +170,6 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                       </div>
                     </div>
                   </button>
-
-                  {isError && (
-                    <button
-                      type="button"
-                      data-testid="fix-with-ai-btn"
-                      onClick={() => onFixWithAi(diag)}
-                      className="inline-flex min-h-[44px] md:min-h-0 md:h-6 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
-                    >
-                      <Sparkles className="h-3 w-3 text-[var(--accent)]" />
-                      <span>Fix with AI</span>
-                    </button>
-                  )}
                 </div>
               );
             })}

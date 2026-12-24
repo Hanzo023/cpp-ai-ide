@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, CornerDownLeft, Sparkles, Terminal } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownLeft, Terminal } from 'lucide-react';
 import type { CompilerStatus } from '@/types/workbench';
 
 interface ConsoleTabProps {
@@ -12,7 +12,6 @@ interface ConsoleTabProps {
   batchStdin: string;
   onChangeBatchStdin: (stdin: string) => void;
   onSendInteractiveStdin: (data: string) => void;
-  onAskAiExplain: (stderrText: string) => void;
   showBatchDrawer: boolean;
   onToggleBatchDrawer: () => void;
 }
@@ -27,7 +26,6 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   batchStdin,
   onChangeBatchStdin,
   onSendInteractiveStdin,
-  onAskAiExplain,
   showBatchDrawer,
   onToggleBatchDrawer,
 }) => {
@@ -165,7 +163,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         {exitCode !== null && (
           <div
             data-testid="console-exit-summary"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]"
+            className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]"
           >
             <div className="flex items-center gap-2 font-mono tabular-nums">
               <span
@@ -181,18 +179,6 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 <span className="text-[var(--text-muted)]">· {executionTimeMs}ms</span>
               )}
             </div>
-
-            {(exitCode !== 0 || stderr.trim().length > 0) && (
-              <button
-                type="button"
-                data-testid="ask-ai-explain-btn"
-                onClick={() => onAskAiExplain(stderr || `Program exited with code ${exitCode}`)}
-                className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 font-sans text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
-              >
-                <Sparkles className="h-3 w-3 text-[var(--accent)]" />
-                <span>Ask AI to Explain</span>
-              </button>
-            )}
           </div>
         )}
 

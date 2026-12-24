@@ -60,9 +60,6 @@ interface BottomDockProps {
   capabilitiesResolved?: boolean;
   onJumpToLocation: (line: number, column?: number, fileName?: string) => void;
   onSwitchLanguage: (lang: SupportedLanguageId) => void;
-  onConvertWithAi: (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => void;
-  onFixWithAi: (diag: CompilerDiagnostic) => void;
-  onAskAiExplain: (stderr: string) => void;
   highlightedSourceLine: number | null;
   onHoverSourceLine: (line: number | null) => void;
   isMobile?: boolean;
@@ -100,9 +97,6 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   capabilitiesResolved = true,
   onJumpToLocation,
   onSwitchLanguage,
-  onConvertWithAi,
-  onFixWithAi,
-  onAskAiExplain,
   highlightedSourceLine,
   onHoverSourceLine,
   isMobile = false,
@@ -346,7 +340,6 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               batchStdin={batchStdin}
               onChangeBatchStdin={onChangeBatchStdin}
               onSendInteractiveStdin={onSendInteractiveStdin}
-              onAskAiExplain={onAskAiExplain}
               showBatchDrawer={showBatchDrawer}
               onToggleBatchDrawer={() => setShowBatchDrawer((prev) => !prev)}
             />
@@ -358,8 +351,6 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               foreignDiagnostics={foreignDiagnostics}
               onJumpToLocation={onJumpToLocation}
               onSwitchLanguage={onSwitchLanguage}
-              onConvertWithAi={onConvertWithAi}
-              onFixWithAi={onFixWithAi}
             />
           )}
 

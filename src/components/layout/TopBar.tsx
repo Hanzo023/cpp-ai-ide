@@ -10,11 +10,9 @@ import {
   Moon,
   MoreHorizontal,
   PanelLeft,
-  PanelRight,
   Play,
   Server,
   Settings,
-  Sparkles,
   Square,
   StepForward,
   Sun,
@@ -62,8 +60,6 @@ interface TopBarProps {
   onClickProblems: () => void;
   leftRailOpen: boolean;
   onToggleLeftRail: () => void;
-  rightRailOpen: boolean;
-  onToggleRightRail: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   theme: ThemeMode;
@@ -97,8 +93,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onClickProblems,
   leftRailOpen,
   onToggleLeftRail,
-  rightRailOpen,
-  onToggleRightRail,
   focusMode,
   onToggleFocusMode,
   theme,
@@ -286,7 +280,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="language-picker-btn"
             aria-expanded={langMenuOpen}
             onClick={() => setLangMenuOpen((prev) => !prev)}
-            className="inline-flex min-h-[44px] md:min-h-0 md:h-7 max-w-[165px] md:max-w-[200px] items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[44px] md:min-h-0 md:h-7 max-w-[min(165px,100%)] md:max-w-[min(200px,100%)] items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
           >
             <span className="truncate">{langDef.name}</span>
             <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
@@ -409,7 +403,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right Cluster: Desktop Controls + Mobile Overflow Trigger */}
-      <div className="flex flex-1 items-center justify-end gap-1">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
         {/* Runtime Environment Indicator */}
         <div ref={runtimeRef} className="relative hidden lg:block">
           <button
@@ -542,24 +536,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Command className="h-3 w-3" />
           <span className="hidden xl:inline">K</span>
-        </button>
-
-        {/* Right AI Rail Toggle */}
-        <button
-          type="button"
-          data-testid="toggle-ai-btn"
-          title="Toggle AI Rail (Ctrl+Shift+A)"
-          aria-label="Toggle AI Rail"
-          aria-pressed={rightRailOpen && !focusMode}
-          onClick={onToggleRightRail}
-          className={`hidden md:inline-flex h-7 items-center gap-1 rounded border px-2 text-xs transition-colors ${
-            rightRailOpen && !focusMode
-              ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-              : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <PanelRight className="h-3.5 w-3.5" />
         </button>
 
         {/* Mobile Overflow Tools Trigger */}
@@ -769,7 +745,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className="flex min-h-[44px] w-full items-center gap-2.5 rounded px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <Settings className="h-4 w-4 text-[var(--text-secondary)]" />
-                <span>Workbench Settings &amp; Vault</span>
+                <span>Workbench Settings</span>
               </button>
             </div>
           </div>

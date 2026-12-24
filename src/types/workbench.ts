@@ -30,7 +30,7 @@ export type ThemeMode = 'dark' | 'light';
 export type MonacoThemeName = 'workbench-dark' | 'workbench-light';
 
 export type DockTabId = 'console' | 'problems' | 'step' | 'assembly' | 'sql' | 'preview';
-export type MobileNavTab = 'code' | 'console' | 'ai' | 'files';
+export type MobileNavTab = 'code' | 'console' | 'files';
 
 export type CompilerStatus =
   | 'idle'
@@ -64,8 +64,6 @@ export interface PanelLayoutState {
   bottomDockOpen: boolean;
   bottomDockHeight: number;
   activeDockTab: DockTabId;
-  rightRailOpen: boolean;
-  rightRailWidth: number;
   focusMode: boolean;
   mobileTab: MobileNavTab;
 }

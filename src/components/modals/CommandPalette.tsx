@@ -8,7 +8,6 @@ import {
   Moon,
   PanelBottom,
   PanelLeft,
-  PanelRight,
   Play,
   Search,
   Settings,
@@ -38,7 +37,6 @@ interface CommandPaletteProps {
   onFetchAssembly: () => void;
   onToggleLeftRail: () => void;
   onToggleBottomDock: () => void;
-  onToggleRightRail: () => void;
   onToggleFocusMode: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -60,7 +58,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onFetchAssembly,
   onToggleLeftRail,
   onToggleBottomDock,
-  onToggleRightRail,
   onToggleFocusMode,
   theme,
   onToggleTheme,
@@ -173,13 +170,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </span>
               <kbd className="font-mono text-[10px] text-[var(--text-muted)]">Ctrl+J</kbd>
             </Command.Item>
-            <Command.Item value="Toggle Right AI Rail" onSelect={() => runAction(onToggleRightRail)} className={itemClass}>
-              <span className="flex items-center gap-2">
-                <PanelRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                <span>Toggle AI Rail</span>
-              </span>
-              <kbd className="font-mono text-[10px] text-[var(--text-muted)]">Ctrl+Shift+A</kbd>
-            </Command.Item>
             <Command.Item value="Focus Zen Mode" onSelect={() => runAction(onToggleFocusMode)} className={itemClass}>
               <span className="flex items-center gap-2">
                 <Maximize2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
@@ -203,10 +193,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 <span>Export File / Workspace (PDF, Word .docx, ZIP)</span>
               </span>
             </Command.Item>
-            <Command.Item value="Open Settings Vault" onSelect={() => runAction(onOpenSettings)} className={itemClass}>
+            <Command.Item value="Open Settings" onSelect={() => runAction(onOpenSettings)} className={itemClass}>
               <span className="flex items-center gap-2">
                 <Settings className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                <span>Open Settings &amp; API Key Vault</span>
+                <span>Open Settings</span>
               </span>
               <kbd className="font-mono text-[10px] text-[var(--text-muted)]">Ctrl+,</kbd>
             </Command.Item>
