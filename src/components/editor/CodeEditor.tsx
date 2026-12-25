@@ -252,6 +252,31 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     }
   }, [activeFile?.id, activeFile?.path, openTabs.length]);
 
+  // Translate vertical mouse wheel scrolling into horizontal scrolling on the tab bar
+  useEffect(() => {
+    const el = tabBarRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (e.deltaY === 0 || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+
+      let deltaY = e.deltaY;
+      if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+        deltaY *= 16;
+      } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+        deltaY *= el.clientWidth;
+      }
+
+      el.scrollLeft += deltaY;
+      e.preventDefault();
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const monacoLang = activeFile ? getMonacoLanguageId(activeFile.language) : 'plaintext';
 
   useImperativeHandle(
