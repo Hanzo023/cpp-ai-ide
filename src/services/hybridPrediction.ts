@@ -121,6 +121,23 @@ export interface LocalPredictionResult {
   completion: string;
   multiLine: boolean;
   reason: string;
+  /** Number of characters immediately after the cursor to replace (e.g. auto-closed ')' or '>'). */
+  replaceSuffixLength?: number;
+}
+
+function isInsideStringLiteral(line: string): boolean {
+  let inDouble = false;
+  let inSingle = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '\\') {
+      i += 1;
+      continue;
+    }
+    if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === '\'' && !inDouble) inSingle = !inSingle;
+  }
+  return inDouble || inSingle;
 }
 
 interface CommentTemplateRule {
@@ -409,7 +426,7 @@ const COMMENT_TEMPLATES: CommentTemplateRule[] = [
 export function getLocalInlinePrediction(
   params: LocalPredictionParams
 ): LocalPredictionResult | null {
-  const { prefix, language } = params;
+  const { prefix, suffix, language } = params;
   if (language !== 'cpp' && language !== 'c') return null;
 
   const lines = prefix.split(/\r?\n/);
@@ -473,12 +490,18 @@ export function getLocalInlinePrediction(
         completion: `${match.header.slice(typed.length)}>`,
         multiLine: false,
         reason: 'structural:include-header',
+        ...(suffix.startsWith('>') ? { replaceSuffixLength: 1 } : {}),
       };
     }
   }
 
   // 4. `std::cout << expr` -> ` << '\n';`
-  if (/\b(?:std::)?cout\s*<<\s*[^;\n]+$/.test(currentLine) && !currentLine.trimEnd().endsWith('<<')) {
+  if (
+    /\b(?:std::)?cout\s*<<\s*[^;\n]+$/.test(currentLine) &&
+    !currentLine.trimEnd().endsWith('<<') &&
+    !isInsideStringLiteral(currentLine) &&
+    !/^[ \t]*(?:;|<<)/.test(suffix)
+  ) {
     return {
       completion: " << '\\n';",
       multiLine: false,
@@ -502,6 +525,7 @@ export function getLocalInlinePrediction(
       completion: `${idxVar} < n; ++${idxVar}) {\n${indent}    \n${indent}}`,
       multiLine: true,
       reason: 'structural:for-loop',
+      ...(suffix.startsWith(')') ? { replaceSuffixLength: 1 } : {}),
     };
   }
 
@@ -513,6 +537,7 @@ export function getLocalInlinePrediction(
       completion: `) {\n${indent}    return 0;\n${indent}}`,
       multiLine: true,
       reason: 'structural:main-signature',
+      ...(suffix.startsWith(')') ? { replaceSuffixLength: 1 } : {}),
     };
   }
 
@@ -631,13 +656,16 @@ export function registerHybridPredictionProvider(
       const canCallCloud = Boolean(apiKey && apiKey.trim()) || Boolean(ctx.serverHasGeminiKey);
       if (!canCallCloud) {
         if (!localPred) return undefined;
-        cache.set({
-          fileName,
-          prefixSnapshot: fullPrefix,
-          completion: localPred.completion,
-          multiLine: localPred.multiLine,
-          source: 'local',
-        });
+        // Skip caching entries that replace suffix chars so stale suffix state can never eat user code
+        if (!localPred.replaceSuffixLength) {
+          cache.set({
+            fileName,
+            prefixSnapshot: fullPrefix,
+            completion: localPred.completion,
+            multiLine: localPred.multiLine,
+            source: 'local',
+          });
+        }
         return {
           items: [
             {
@@ -646,7 +674,7 @@ export function registerHybridPredictionProvider(
                 position.lineNumber,
                 position.column,
                 position.lineNumber,
-                position.column
+                position.column + (localPred.replaceSuffixLength ?? 0)
               ),
             },
           ],
@@ -700,14 +728,19 @@ export function registerHybridPredictionProvider(
           ? response.multiLine
           : Boolean(localPred?.multiLine);
         const source = response.completion ? response.source : 'local';
+        const replaceSuffixLength = response.completion
+          ? 0
+          : (localPred?.replaceSuffixLength ?? 0);
 
-        cache.set({
-          fileName,
-          prefixSnapshot: fullPrefix,
-          completion,
-          multiLine,
-          source,
-        });
+        if (!replaceSuffixLength) {
+          cache.set({
+            fileName,
+            prefixSnapshot: fullPrefix,
+            completion,
+            multiLine,
+            source,
+          });
+        }
 
         return {
           items: [
@@ -717,7 +750,7 @@ export function registerHybridPredictionProvider(
                 position.lineNumber,
                 position.column,
                 position.lineNumber,
-                position.column
+                position.column + replaceSuffixLength
               ),
             },
           ],
@@ -729,13 +762,15 @@ export function registerHybridPredictionProvider(
         }
         // Graceful degradation to local prediction
         if (!localPred) return undefined;
-        cache.set({
-          fileName,
-          prefixSnapshot: fullPrefix,
-          completion: localPred.completion,
-          multiLine: localPred.multiLine,
-          source: 'local',
-        });
+        if (!localPred.replaceSuffixLength) {
+          cache.set({
+            fileName,
+            prefixSnapshot: fullPrefix,
+            completion: localPred.completion,
+            multiLine: localPred.multiLine,
+            source: 'local',
+          });
+        }
         return {
           items: [
             {
@@ -744,7 +779,7 @@ export function registerHybridPredictionProvider(
                 position.lineNumber,
                 position.column,
                 position.lineNumber,
-                position.column
+                position.column + (localPred.replaceSuffixLength ?? 0)
               ),
             },
           ],

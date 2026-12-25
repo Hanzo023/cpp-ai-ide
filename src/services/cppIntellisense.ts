@@ -93,6 +93,8 @@ export interface CppCompletionCandidate {
   filterText?: string;
   /** Optional character length before cursor to replace (used e.g. inside #include <...>) */
   replacePrefixLength?: number;
+  /** Optional character length after cursor to replace (used e.g. to consume auto-closed '>' or '"') */
+  replaceSuffixLength?: number;
 }
 
 // =============================================================================
@@ -1359,6 +1361,7 @@ export function resolveCppCompletions(
   const lines = code.split(/\r?\n/);
   const currentLine = lines[lineNumber - 1] ?? '';
   const linePrefix = currentLine.slice(0, Math.max(0, column - 1));
+  const lineSuffix = currentLine.slice(Math.max(0, column - 1));
 
   const ctx = parseWorkspaceCppContext(code, fileName, workspaceFiles, lineNumber);
   const diagHints = extractDiagnosticHints(diagnostics, lineNumber);
@@ -1379,6 +1382,7 @@ export function resolveCppCompletions(
         sortText: `${isDiagRecommended ? '0' : '1'}_${String(idx).padStart(3, '0')}_${h.header}`,
         filterText: h.header,
         replacePrefixLength: typed.length,
+        ...(lineSuffix.startsWith('>') ? { replaceSuffixLength: 1 } : {}),
       };
     });
   }
@@ -1397,6 +1401,7 @@ export function resolveCppCompletions(
         sortText: `0_${String(idx).padStart(3, '0')}_${f.name}`,
         filterText: f.name,
         replacePrefixLength: typed.length,
+        ...(lineSuffix.startsWith('"') ? { replaceSuffixLength: 1 } : {}),
       }));
     return localHeaders;
   }
@@ -1487,6 +1492,7 @@ export function resolveCppCompletions(
   };
 
   // 4a. Diagnostic-driven missing #include quick suggestions if near top or diagnostic
+  const hashIncludePrefix = linePrefix.match(/#[ \t]*[A-Za-z_]*$/);
   for (const hdr of diagHints.missingHeaders) {
     if (!ctx.includes.some((inc) => inc.header === hdr)) {
       pushUnique({
@@ -1496,6 +1502,7 @@ export function resolveCppCompletions(
         detail: `Diagnostic fix: include <${hdr}>`,
         documentation: `Adds missing standard header <${hdr}> flagged by compiler diagnostics.`,
         sortText: `00_diag_${hdr}`,
+        ...(hashIncludePrefix ? { replacePrefixLength: hashIncludePrefix[0].length } : {}),
       });
     }
   }
@@ -1583,8 +1590,10 @@ export function resolveCppCompletions(
   }
 
   // 4f. Smart snippets
+  const intMainPrefix = linePrefix.match(/\bint[ \t]+[A-Za-z_]*$/);
   for (const snip of SMART_SNIPPETS) {
     if (language === 'c' && snip.cppOnly) continue;
+    const isIntMainOverride = snip.label === 'main' && Boolean(intMainPrefix);
     pushUnique({
       label: snip.label,
       kind: 'snippet',
@@ -1593,6 +1602,12 @@ export function resolveCppCompletions(
       detail: snip.detail,
       documentation: snip.documentation,
       sortText: `4_${snip.label}`,
+      ...(isIntMainOverride && intMainPrefix
+        ? {
+            replacePrefixLength: intMainPrefix[0].length,
+            filterText: 'int main',
+          }
+        : {}),
     });
   }
 
@@ -1688,12 +1703,17 @@ export function registerCppIntellisenseProvider(
 
       const suggestions: monaco.languages.CompletionItem[] = candidates.map((c) => {
         const range: monaco.IRange =
-          c.replacePrefixLength !== undefined
+          c.replacePrefixLength !== undefined || c.replaceSuffixLength !== undefined
             ? {
                 startLineNumber: position.lineNumber,
                 endLineNumber: position.lineNumber,
-                startColumn: Math.max(1, position.column - c.replacePrefixLength),
-                endColumn: position.column,
+                startColumn:
+                  c.replacePrefixLength !== undefined
+                    ? Math.max(1, position.column - c.replacePrefixLength)
+                    : word.startColumn,
+                endColumn:
+                  (c.replacePrefixLength !== undefined ? position.column : word.endColumn) +
+                  (c.replaceSuffixLength ?? 0),
               }
             : defaultRange;
 

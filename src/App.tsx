@@ -176,7 +176,7 @@ export const App: React.FC = () => {
       else if (mod && key === '\\') { consume(); toggleFocusMode(); }
       else if (mod && key === 's') { consume(); if (workspace.activeFileId) void workspace.saveFile(workspace.activeFileId).then(() => toast.success('Saved')); }
       else if (mod && e.key === ',') { consume(); setSettingsOpen(true); }
-      else if (e.key === 'F8') {
+      else if (e.key === 'F8' && !e.altKey && !e.ctrlKey && !e.metaKey) {
         const allDiags = [...compiler.diagnostics, ...compiler.foreignDiagnostics.map((f) => ({ line: f.line, column: f.column }))];
         if (allDiags.length > 0) { consume(); diagStepIdxRef.current = (diagStepIdxRef.current + (e.shiftKey ? allDiags.length - 1 : 1)) % allDiags.length; handleJumpToLocation(allDiags[diagStepIdxRef.current].line, allDiags[diagStepIdxRef.current].column); }
       } else if (e.key === 'Escape' && paletteQuery === null && !settingsOpen && !exportOpen) {

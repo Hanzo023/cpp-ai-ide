@@ -302,6 +302,65 @@ int main() {
     });
     expect(localIncItems.map((i) => i.label)).toContain('utils.hpp');
   });
+
+  it('consumes auto-closed delimiter on #include and replaces full int/hash prefix on main & #include snippets', () => {
+    const localHeader: WorkspaceFile = {
+      id: 'hdr',
+      name: 'utils.hpp',
+      path: 'utils.hpp',
+      content: 'int add(int a, int b);',
+      language: 'cpp',
+      updatedAt: 1,
+    };
+
+    const sysIncWithClose = resolveCppCompletions({
+      code: '#include <vec>\n',
+      fileName: 'main.cpp',
+      lineNumber: 1,
+      column: 14,
+      language: 'cpp',
+    }).find((i) => i.label === 'vector');
+    expect(sysIncWithClose?.replacePrefixLength).toBe(3);
+    expect(sysIncWithClose?.replaceSuffixLength).toBe(1);
+
+    const localIncWithClose = resolveCppCompletions({
+      code: '#include "ut"\n',
+      fileName: 'main.cpp',
+      lineNumber: 1,
+      column: 13,
+      language: 'cpp',
+      workspaceFiles: [localHeader],
+    }).find((i) => i.label === 'utils.hpp');
+    expect(localIncWithClose?.replacePrefixLength).toBe(2);
+    expect(localIncWithClose?.replaceSuffixLength).toBe(1);
+
+    const intMainSnippet = resolveCppCompletions({
+      code: 'int ma',
+      fileName: 'main.cpp',
+      lineNumber: 1,
+      column: 7,
+      language: 'cpp',
+    }).find((i) => i.label === 'main' && i.kind === 'snippet');
+    expect(intMainSnippet?.replacePrefixLength).toBe(6);
+    expect(intMainSnippet?.filterText).toBe('int main');
+
+    const diagInclude = resolveCppCompletions({
+      code: '#inc',
+      fileName: 'main.cpp',
+      lineNumber: 1,
+      column: 5,
+      language: 'cpp',
+      diagnostics: [
+        {
+          severity: 'error',
+          message: "'vector' is not a member of 'std'; did you forget '#include <vector>'?",
+          line: 1,
+          column: 1,
+        },
+      ],
+    }).find((i) => i.label === '#include <vector>');
+    expect(diagInclude?.replacePrefixLength).toBe(4);
+  });
 });
 
 // =============================================================================
@@ -543,6 +602,168 @@ describe('hybridPrediction local templates & PredictionCache', () => {
     );
     expect(second?.items[0]?.insertText).toBe('rt(nums.begin(), nums.end());');
     expect(requestPrediction).toHaveBeenCalledTimes(1);
+
+    disp.dispose();
+  });
+
+  it('replaces auto-closed delimiters and guards cout prediction against strings/semicolons', () => {
+    const mainPredWithParen = getLocalInlinePrediction({
+      prefix: 'int main(',
+      suffix: ')',
+      fileName: 'main.cpp',
+      language: 'cpp',
+      cursorLine: 1,
+      cursorColumn: 10,
+    });
+    expect(mainPredWithParen?.reason).toBe('structural:main-signature');
+    expect(mainPredWithParen?.replaceSuffixLength).toBe(1);
+    expect(mainPredWithParen?.completion).toBe(') {\n    return 0;\n}');
+
+    const mainPredNoParen = getLocalInlinePrediction({
+      prefix: 'int main(',
+      suffix: '',
+      fileName: 'main.cpp',
+      language: 'cpp',
+      cursorLine: 1,
+      cursorColumn: 10,
+    });
+    expect(mainPredNoParen?.replaceSuffixLength).toBeUndefined();
+
+    const forPredWithParen = getLocalInlinePrediction({
+      prefix: '    for (int i = 0;',
+      suffix: ')',
+      fileName: 'main.cpp',
+      language: 'cpp',
+      cursorLine: 2,
+      cursorColumn: 20,
+    });
+    expect(forPredWithParen?.reason).toBe('structural:for-loop');
+    expect(forPredWithParen?.replaceSuffixLength).toBe(1);
+
+    const incPredWithAngle = getLocalInlinePrediction({
+      prefix: '#include <iost',
+      suffix: '>',
+      fileName: 'main.cpp',
+      language: 'cpp',
+      cursorLine: 1,
+      cursorColumn: 15,
+    });
+    expect(incPredWithAngle?.completion).toBe('ream>');
+    expect(incPredWithAngle?.replaceSuffixLength).toBe(1);
+
+    expect(
+      getLocalInlinePrediction({
+        prefix: 'std::cout << "',
+        suffix: '"',
+        fileName: 'main.cpp',
+        language: 'cpp',
+        cursorLine: 1,
+        cursorColumn: 15,
+      })
+    ).toBeNull();
+
+    expect(
+      getLocalInlinePrediction({
+        prefix: 'std::cout << x',
+        suffix: ';',
+        fileName: 'main.cpp',
+        language: 'cpp',
+        cursorLine: 1,
+        cursorColumn: 15,
+      })
+    ).toBeNull();
+  });
+
+  it('expands provider replacement range for auto-closed ) on int main( without stale cache reuse', async () => {
+    let capturedProvider: {
+      provideInlineCompletions: (
+        model: unknown,
+        position: { lineNumber: number; column: number },
+        context: { triggerKind: number },
+        token: { isCancellationRequested: boolean; onCancellationRequested: () => { dispose: () => void } }
+      ) => Promise<{
+        items: Array<{
+          insertText: string;
+          range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
+        }>;
+      } | undefined>;
+    } | null = null;
+
+    const fakeMonaco = {
+      Range: class {
+        constructor(
+          public startLineNumber: number,
+          public startColumn: number,
+          public endLineNumber: number,
+          public endColumn: number
+        ) {}
+      },
+      languages: {
+        InlineCompletionTriggerKind: { Automatic: 0, Explicit: 1 },
+        registerInlineCompletionsProvider: (_langs: unknown, provider: typeof capturedProvider) => {
+          capturedProvider = provider;
+          return { dispose: vi.fn() };
+        },
+      },
+    };
+
+    const disp = registerHybridPredictionProvider(
+      fakeMonaco as never,
+      () => ({
+        files: [],
+        activeFile: null,
+        diagnostics: [],
+        model: '',
+        serverHasGeminiKey: false,
+        getApiKey: async () => null,
+        requestPrediction: async () => ({ completion: '', multiLine: false, source: 'local' }),
+      }),
+      new PredictionCache()
+    );
+
+    const fakeToken = {
+      isCancellationRequested: false,
+      onCancellationRequested: () => ({ dispose: () => {} }),
+    };
+
+    // With auto-closed ')' in suffix -> endColumn advances by 1 to consume ')'
+    const withParen = await capturedProvider!.provideInlineCompletions(
+      {
+        getLanguageId: () => 'cpp',
+        uri: { path: '/main.cpp' },
+        getOffsetAt: () => 9,
+        getValue: () => 'int main()',
+      },
+      { lineNumber: 1, column: 10 },
+      { triggerKind: 0 },
+      fakeToken
+    );
+    expect(withParen?.items[0]?.insertText).toBe(') {\n    return 0;\n}');
+    expect(withParen?.items[0]?.range).toEqual({
+      startLineNumber: 1,
+      startColumn: 10,
+      endLineNumber: 1,
+      endColumn: 11,
+    });
+
+    // If user later removes ')' and re-triggers at same prefix -> range is zero-width (no stale cache)
+    const withoutParen = await capturedProvider!.provideInlineCompletions(
+      {
+        getLanguageId: () => 'cpp',
+        uri: { path: '/main.cpp' },
+        getOffsetAt: () => 9,
+        getValue: () => 'int main(',
+      },
+      { lineNumber: 1, column: 10 },
+      { triggerKind: 0 },
+      fakeToken
+    );
+    expect(withoutParen?.items[0]?.range).toEqual({
+      startLineNumber: 1,
+      startColumn: 10,
+      endLineNumber: 1,
+      endColumn: 10,
+    });
 
     disp.dispose();
   });

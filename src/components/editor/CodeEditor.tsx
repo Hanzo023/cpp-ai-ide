@@ -667,6 +667,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   padding: { top: 8, bottom: 12 },
                   smoothScrolling: true,
                   renderWhitespace: 'selection',
+                  fixedOverflowWidgets: true,
+                  hover: {
+                    above: false,
+                  },
                   inlineSuggest: {
                     enabled: true,
                     mode: 'subwordSmart',
