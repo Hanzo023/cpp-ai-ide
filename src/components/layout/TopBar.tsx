@@ -246,7 +246,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       data-testid="top-bar"
-      className="relative z-30 flex h-11 md:h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 md:px-2.5"
+      className="relative z-30 flex min-h-[56px] py-1.5 md:min-h-0 md:h-10 md:py-0 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 md:px-2.5"
     >
       {/* Left Cluster: Rail toggle + Breadcrumb + Searchable Language Pill */}
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -290,35 +290,41 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Standard / Dialect Contextual Pill (Desktop + Tablet) */}
         {activeLanguage === 'cpp' && (
-          <select
-            aria-label="C++ Standard"
-            data-testid="cpp-standard-select"
-            value={cppStandard}
-            onChange={(e) => onChangeCppStandard(e.target.value as CppStandard)}
-            className="hidden sm:inline-block h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            {CPP_STANDARDS.map((std) => (
-              <option key={std.id} value={std.id}>
-                {std.label}
-              </option>
-            ))}
-          </select>
+          <div className="relative hidden sm:inline-flex shrink-0 items-center">
+            <select
+              aria-label="C++ Standard"
+              data-testid="cpp-standard-select"
+              value={cppStandard}
+              onChange={(e) => onChangeCppStandard(e.target.value as CppStandard)}
+              className="h-7 shrink-0 appearance-none whitespace-nowrap rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] pl-2 pr-6 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              {CPP_STANDARDS.map((std) => (
+                <option key={std.id} value={std.id}>
+                  {std.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1.5 h-3 w-3 text-[var(--text-muted)]" />
+          </div>
         )}
 
         {activeLanguage === 'pseudocode' && (
-          <select
-            aria-label="Pseudocode Dialect"
-            data-testid="pseudocode-dialect-select"
-            value={pseudocodeDialect}
-            onChange={(e) => onChangePseudocodeDialect(e.target.value as PseudocodeDialectId)}
-            className="hidden sm:inline-block h-7 max-w-[150px] rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            {PSEUDOCODE_DIALECTS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative hidden sm:inline-flex shrink-0 items-center">
+            <select
+              aria-label="Pseudocode Dialect"
+              data-testid="pseudocode-dialect-select"
+              value={pseudocodeDialect}
+              onChange={(e) => onChangePseudocodeDialect(e.target.value as PseudocodeDialectId)}
+              className="h-7 max-w-[150px] shrink-0 appearance-none whitespace-nowrap rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] pl-2 pr-6 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              {PSEUDOCODE_DIALECTS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1.5 h-3 w-3 text-[var(--text-muted)]" />
+          </div>
         )}
       </div>
 

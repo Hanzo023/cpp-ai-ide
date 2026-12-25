@@ -190,6 +190,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const debugDecoIdsRef = useRef<string[]>([]);
   const breakpointDecoIdsRef = useRef<string[]>([]);
   const asmDecoIdsRef = useRef<string[]>([]);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const activeTabRef = useRef<HTMLDivElement | null>(null);
   const [showSymbolBar, setShowSymbolBar] = useState(true);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -234,6 +236,21 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const map = new Map(files.map((f) => [f.id, f]));
     return openTabIds.map((id) => map.get(id)).filter((f): f is WorkspaceFile => Boolean(f));
   }, [files, openTabIds]);
+
+  // Reveal the active tab inside the horizontal tab bar without scrolling outer containers
+  useEffect(() => {
+    const container = tabBarRef.current;
+    const tabEl = activeTabRef.current;
+    if (!container || !tabEl) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    if (tabRect.left < containerRect.left) {
+      container.scrollLeft -= containerRect.left - tabRect.left;
+    } else if (tabRect.right > containerRect.right) {
+      container.scrollLeft += tabRect.right - containerRect.right;
+    }
+  }, [activeFile?.id, activeFile?.path, openTabs.length]);
 
   const monacoLang = activeFile ? getMonacoLanguageId(activeFile.language) : 'plaintext';
 
@@ -532,6 +549,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {/* Tab Bar (44px mobile / 32px desktop) */}
       <div className="flex h-11 md:h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div
+          ref={tabBarRef}
           data-testid="editor-tabs"
           className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto"
         >
@@ -540,6 +558,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             return (
               <div
                 key={tab.id}
+                ref={active ? activeTabRef : undefined}
                 data-testid={`editor-tab-${tab.name}`}
                 className={`group relative flex h-11 md:h-8 max-w-[220px] md:max-w-[180px] shrink-0 items-center gap-1 border-r border-[var(--border-subtle)] pl-2.5 pr-1 md:pr-2 text-xs ${
                   active

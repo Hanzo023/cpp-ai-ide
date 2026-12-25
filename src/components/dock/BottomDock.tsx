@@ -105,6 +105,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const [copied, setCopied] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+  const tabStripRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = tabStripRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(`[data-testid="dock-tab-${activeTab}"]`);
+    if (!activeEl) return;
+    const cRect = container.getBoundingClientRect();
+    const tRect = activeEl.getBoundingClientRect();
+    if (tRect.left < cRect.left) {
+      container.scrollLeft -= cRect.left - tRect.left + 4;
+    } else if (tRect.right > cRect.right) {
+      container.scrollLeft += tRect.right - cRect.right + 4;
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     return () => {
@@ -200,12 +215,15 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           onHeaderDragEnd?.();
         }}
         style={!isMobile && onHeaderDragDelta ? { touchAction: 'none' } : undefined}
-        className={`flex min-h-[44px] md:min-h-0 md:h-[34px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 ${
+        className={`flex min-h-[44px] md:min-h-0 md:h-[34px] shrink-0 items-center justify-between gap-1 md:gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 md:px-2 ${
           !isMobile && onHeaderDragDelta ? 'cursor-ns-resize' : ''
         }`}
       >
         {/* Scrollable Tab Strip */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+        <div
+          ref={tabStripRef}
+          className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        >
           {tabs.map(({ id, label, icon: Icon, badge, badgeKind }) => {
             const active = activeTab === id && !isMinimized;
             return (
@@ -214,7 +232,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 data-testid={`dock-tab-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors ${
+                className={`relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1 md:gap-1.5 whitespace-nowrap rounded px-2 md:px-2.5 text-xs font-medium transition-colors ${
                   active
                     ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -244,7 +262,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         </div>
 
         {/* Right Dock Utilities */}
-        <div className="flex shrink-0 items-center gap-1">
+        <div
+          className={`flex shrink-0 items-center gap-0.5 md:gap-1 ${
+            activeTab === 'console' && !isMinimized
+              ? 'border-l border-[var(--border-subtle)] pl-1 md:border-l-0 md:pl-0'
+              : ''
+          }`}
+        >
           {exitCode !== null && (
             <span
               className={`hidden sm:inline-block rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
@@ -276,7 +300,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 title={copied ? 'Copied' : 'Copy console output'}
                 onClick={() => void handleCopyConsole()}
-                className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
@@ -285,7 +309,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 title="Clear console"
                 data-testid="clear-console-btn"
                 onClick={onClearOutput}
-                className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
