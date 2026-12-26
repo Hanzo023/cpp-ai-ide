@@ -13,6 +13,8 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ['sql.js'],
+    // Keep pdfjs-dist and tesseract.js lazy so workers/models aren't pulled into initial bundles
+    exclude: ['pdfjs-dist', 'tesseract.js'],
   },
   worker: {
     format: 'es',

@@ -5,17 +5,23 @@ import {
   ChevronDown,
   Command,
   Download,
+  LogIn,
+  LogOut,
   Maximize2,
   Minimize2,
   Moon,
   MoreHorizontal,
   PanelLeft,
+  PanelRight,
   Play,
+  ScanLine,
   Server,
   Settings,
+  Sparkles,
   Square,
   StepForward,
   Sun,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -60,13 +66,19 @@ interface TopBarProps {
   onClickProblems: () => void;
   leftRailOpen: boolean;
   onToggleLeftRail: () => void;
+  rightRailOpen: boolean;
+  onToggleRightRail: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onOpenImport?: () => void;
   onOpenExport: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
+  authUser?: { email: string | null; displayName: string | null; photoURL: string | null } | null;
+  onOpenAuth?: () => void;
+  onSignOut?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -93,20 +105,39 @@ export const TopBar: React.FC<TopBarProps> = ({
   onClickProblems,
   leftRailOpen,
   onToggleLeftRail,
+  rightRailOpen,
+  onToggleRightRail,
   focusMode,
   onToggleFocusMode,
   theme,
   onToggleTheme,
+  onOpenImport,
   onOpenExport,
   onOpenSettings,
   onOpenCommandPalette,
+  authUser,
+  onOpenAuth,
+  onSignOut,
 }) => {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [langSearch, setLangSearch] = useState('');
   const [runtimePopoverOpen, setRuntimePopoverOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [accountMenuOpen]);
 
   const langDef = getLanguageDefinition(activeLanguage);
   const isExecuting =
@@ -478,6 +509,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </button>
 
+        {/* Import File / Drive / Screenshot Trigger */}
+        {onOpenImport && (
+          <button
+            type="button"
+            data-testid="import-btn"
+            title="Import File / Drive / Screenshot"
+            aria-label="Import File, Drive link, or Screenshot"
+            onClick={onOpenImport}
+            className="hidden md:inline-flex h-7 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <ScanLine className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Import</span>
+          </button>
+        )}
+
         {/* Unified Export Trigger */}
         <button
           type="button"
@@ -542,6 +588,100 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Command className="h-3 w-3" />
           <span className="hidden xl:inline">K</span>
+        </button>
+
+        {/* Account / Auth Trigger */}
+        {(onOpenAuth || authUser) && (
+          <div ref={accountMenuRef} className="relative hidden md:block">
+            {authUser ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="auth-user-btn"
+                  aria-label="Account menu"
+                  aria-expanded={accountMenuOpen}
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                >
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt=""
+                      className="h-4 w-4 rounded-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  )}
+                  <span className="hidden max-w-[96px] truncate xl:inline">
+                    {authUser.displayName || authUser.email || 'Account'}
+                  </span>
+                </button>
+                {accountMenuOpen && (
+                  <div
+                    data-testid="auth-user-menu"
+                    className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 shadow-overlay"
+                  >
+                    <div className="mb-1.5 border-b border-[var(--border-subtle)] px-2 pb-1.5">
+                      <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                        {authUser.displayName || 'Signed In'}
+                      </div>
+                      {authUser.email && (
+                        <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                          {authUser.email}
+                        </div>
+                      )}
+                    </div>
+                    {onSignOut && (
+                      <button
+                        type="button"
+                        data-testid="auth-signout-btn"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onSignOut();
+                        }}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              onOpenAuth && (
+                <button
+                  type="button"
+                  data-testid="auth-signin-btn"
+                  title="Sign In"
+                  aria-label="Sign In"
+                  onClick={onOpenAuth}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Sign In</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+
+        {/* Right AI Rail Toggle */}
+        <button
+          type="button"
+          data-testid="toggle-ai-btn"
+          title="Toggle AI Assistant (Ctrl+Shift+A)"
+          aria-label="Toggle AI Assistant"
+          aria-pressed={rightRailOpen && !focusMode}
+          onClick={onToggleRightRail}
+          className={`hidden md:inline-flex h-7 items-center gap-1 rounded border px-2 text-xs transition-colors ${
+            rightRailOpen && !focusMode
+              ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+              : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <PanelRight className="h-3.5 w-3.5" />
         </button>
 
         {/* Mobile Overflow Tools Trigger */}
@@ -700,6 +840,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </span>
               </button>
 
+              {onOpenImport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenImport();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <ScanLine className="h-4 w-4 text-[var(--accent)]" />
+                  <span>Import File / Drive / Screenshot</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -751,8 +905,40 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className="flex min-h-[44px] w-full items-center gap-2.5 rounded px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <Settings className="h-4 w-4 text-[var(--text-secondary)]" />
-                <span>Workbench Settings</span>
+                <span>Workbench Settings &amp; Vault</span>
               </button>
+
+              {authUser && onSignOut && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onSignOut();
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded border-t border-[var(--border-subtle)] px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <LogOut className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+                    <span className="truncate">Sign Out</span>
+                  </span>
+                  <span className="max-w-[140px] truncate font-mono text-[10px] text-[var(--text-muted)]">
+                    {authUser.email || authUser.displayName}
+                  </span>
+                </button>
+              )}
+              {!authUser && onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenAuth();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded border-t border-[var(--border-subtle)] px-3 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <LogIn className="h-4 w-4 text-[var(--accent)]" />
+                  <span>Sign In</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

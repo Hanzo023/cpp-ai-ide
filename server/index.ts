@@ -53,7 +53,8 @@ import {
   verifyAdminPassword,
   verifyAdminUnlockToken,
 } from './config';
-import { clearCompileCache, cppEngine, warmCppToolchain } from './cpp/index';
+import { cppEngine, clearCompileCache, warmCppToolchain } from './cpp/index';
+import { DriveLinkError, fetchPublicDriveFile } from './import/driveLinkService';
 import { killAllActiveProcesses } from './runners/processHelpers';
 import {
   checkLanguageSyntax,
@@ -902,6 +903,30 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
   });
 
   // ---------------------------------------------------------------------------
+  // Public Google Drive Link Import Proxy (Zero Server AI Keys)
+  // ---------------------------------------------------------------------------
+
+  app.post('/api/import/drive-link', async (req, res, next) => {
+    try {
+      const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!url) {
+        res.status(400).json({ error: 'A Google Drive URL is required.', code: 'INVALID_DRIVE_URL' });
+        return;
+      }
+      const fetched = await fetchPublicDriveFile(url);
+      res.json({
+        ok: true,
+        filename: fetched.filename,
+        mimeType: fetched.mimeType,
+        contentBase64: fetched.contentBase64,
+        sizeBytes: fetched.sizeBytes,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Production Static Assets + SPA Fallback
   // ---------------------------------------------------------------------------
 
@@ -929,6 +954,11 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
   // ---------------------------------------------------------------------------
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof DriveLinkError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+
     if (err instanceof WorkspaceError) {
       res.status(err.statusCode).json({ error: err.message, code: err.code });
       return;

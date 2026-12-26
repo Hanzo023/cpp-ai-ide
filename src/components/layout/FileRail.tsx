@@ -23,6 +23,7 @@ interface FileRailProps {
   onRenameFile: (id: string, newName: string) => Promise<void>;
   onDeleteFile: (id: string) => Promise<void>;
   onImportFiles: (files: WorkspaceFileInput[]) => Promise<void>;
+  onOpenImport?: () => void;
   onOpenExport: () => void;
   onCloseMobile?: () => void;
 }
@@ -44,6 +45,7 @@ export const FileRail: React.FC<FileRailProps> = ({
   onRenameFile,
   onDeleteFile,
   onImportFiles,
+  onOpenImport,
   onOpenExport,
   onCloseMobile,
 }) => {
@@ -129,9 +131,9 @@ export const FileRail: React.FC<FileRailProps> = ({
           <button
             type="button"
             data-testid="upload-file-btn"
-            title="Upload / Open Local Files"
-            aria-label="Upload Files"
-            onClick={() => uploadInputRef.current?.click()}
+            title="Upload / Drag & Drop / Scan Code"
+            aria-label="Upload / Drag & Drop / Scan Code"
+            onClick={() => (onOpenImport ? onOpenImport() : uploadInputRef.current?.click())}
             className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Upload className="h-3.5 w-3.5" />

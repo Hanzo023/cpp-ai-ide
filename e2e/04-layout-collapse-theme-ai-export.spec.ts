@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { computeSha256 } from '@shared/searchReplace';
 import {
   attachErrorGates,
   createFileInRail,
+  getMonacoVisibleText,
   switchToSandboxStorage,
   waitForWorkbenchReady,
 } from './helpers';
 
-test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, Settings & Export', () => {
-  test('drags bottom dock up/down, collapses peripheral panels to 0px/bar, and toggles Focus Mode', async ({
+test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, Vault, AI SSE & Export', () => {
+  test('drags bottom dock up/down, collapses all 3 rails to 0px/bar, and toggles Focus Mode', async ({
     page,
   }) => {
     const gate = attachErrorGates(page);
@@ -18,10 +20,7 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
 
     const fileRail = page.getByTestId('file-rail');
     const bottomDock = page.getByTestId('bottom-dock');
-
-    // AI panel and toggle remain unmounted while focusing on the core IDE
-    await expect(page.getByTestId('ai-rail')).toHaveCount(0);
-    await expect(page.getByTestId('toggle-ai-btn')).toHaveCount(0);
+    const aiRail = page.getByTestId('ai-rail');
 
     const initialDockBox = await bottomDock.boundingBox();
     expect(initialDockBox?.height).toBeGreaterThanOrEqual(200);
@@ -66,18 +65,24 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     await page.keyboard.press('Control+j');
     await expect(bottomDock).toBeVisible();
 
-    // Focus Mode (Ctrl+\) collapses peripheral panels simultaneously
+    // Collapse AI Rail (Ctrl+Shift+A) -> 0px / unmounted
+    await page.keyboard.press('Control+Shift+A');
+    await expect(aiRail).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+A');
+    await expect(aiRail).toBeVisible();
+
+    // Focus Mode (Ctrl+\) collapses all 3 peripheral panels simultaneously
     await page.keyboard.press('Control+\\');
     await expect(fileRail).toHaveCount(0);
     await expect(bottomDock).toHaveCount(0);
-    await expect(page.getByTestId('ai-rail')).toHaveCount(0);
+    await expect(aiRail).toHaveCount(0);
     await expect(page.getByTestId('focus-mode-btn')).toContainText('Exit Focus');
 
     // Restore cleanly with Ctrl+\
     await page.keyboard.press('Control+\\');
     await expect(fileRail).toBeVisible();
     await expect(bottomDock).toBeVisible();
-    await expect(page.getByTestId('ai-rail')).toHaveCount(0);
+    await expect(aiRail).toBeVisible();
 
     gate.assertClean();
   });
@@ -144,7 +149,7 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     gate.assertClean();
   });
 
-  test('opens Settings without AI & Vault tab, exposes Backend Server URL Override in General, and exports PDF/DOCX/ZIP', async ({
+  test('saves key into Web Crypto Vault without localStorage leak, streams mocked AI SEARCH/REPLACE diff, previews, accepts, undoes with Ctrl+Z, and exports PDF/DOCX/ZIP', async ({
     page,
   }) => {
     const gate = attachErrorGates(page);
@@ -153,27 +158,99 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     await waitForWorkbenchReady(page);
     await switchToSandboxStorage(page);
 
-    const sampleCode = [
+    const initialCode = [
       '#include <iostream>',
       'int main() {',
-      '    std::cout << "Export Check" << "\\n";',
+      '    std::cout << "Before AI" << "\\n";',
       '    return 0;',
       '}',
     ].join('\n');
-    await createFileInRail(page, 'export_demo.cpp', sampleCode);
+    await createFileInRail(page, 'ai_patch.cpp', initialCode);
 
-    // 1) Settings modal omits AI & Vault tab and keeps Backend Server URL Override in General
+    // 1) General tab keeps Backend Server URL Override; AI & Vault tab encrypts key in Web Crypto Vault
     await page.getByTestId('settings-btn').click();
     const settingsModal = page.getByTestId('settings-modal');
     await expect(settingsModal).toBeVisible();
-    await expect(page.getByTestId('settings-tab-general')).toBeVisible();
-    await expect(page.getByTestId('settings-tab-compiler')).toBeVisible();
-    await expect(page.getByTestId('settings-tab-ai')).toHaveCount(0);
     await expect(settingsModal).toContainText('Backend Server URL Override');
+    await page.getByTestId('settings-tab-ai').click();
+
+    const secretKey = 'AIzaDummyVaultSecret9876543210';
+    await page.getByTestId('vault-key-input').fill(secretKey);
+    await page.getByTestId('vault-save-key-btn').click();
+    await expect(settingsModal).toContainText('AIza••••3210');
+
+    const localStorageDump = await page.evaluate(() => JSON.stringify(localStorage));
+    expect(localStorageDump).not.toContain(secretKey);
+    expect(localStorageDump).not.toContain('9876543210');
+
     await page.getByTestId('settings-close-btn').click();
     await expect(settingsModal).toHaveCount(0);
 
-    // 2) Unified Export (.pdf, .docx, .zip)
+    // 2) Mock /api/ai/stream SSE cleanly with Thought + SEARCH/REPLACE patch
+    const expectedHash = await computeSha256(initialCode);
+    await page.route('**/api/ai/stream', async (route) => {
+      const sseEvents = [
+        { type: 'thought', delta: 'Inspecting ai_patch.cpp output statement.' },
+        { type: 'text', delta: 'Updated the greeting string on [Line 3].' },
+        {
+          type: 'patch',
+          patch: {
+            id: 'patch-e2e-1',
+            fileName: 'ai_patch.cpp',
+            baseHash: expectedHash,
+            searchBlock: '    std::cout << "Before AI" << "\\n";',
+            replaceBlock: '    std::cout << "After AI" << "\\n";',
+            explanation: 'Update greeting text',
+            status: 'pending',
+          },
+        },
+        { type: 'done' },
+      ];
+      const body = sseEvents
+        .map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)
+        .join('');
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        },
+        body,
+      });
+    });
+
+    await page.getByTestId('ai-composer-input').fill('Change Before AI to After AI');
+    await page.getByTestId('ai-send-btn').click();
+
+    // Verify Thinking accordion & DiffProposalCard
+    const thinkingBtn = page.getByTestId('ai-thinking-toggle').first();
+    await expect(thinkingBtn).toBeVisible({ timeout: 10_000 });
+    await thinkingBtn.click();
+    await expect(page.getByTestId('ai-rail')).toContainText('Inspecting ai_patch.cpp output statement.');
+
+    const patchCard = page.getByTestId('diff-proposal-card-patch-e2e-1');
+    await expect(patchCard).toBeVisible();
+
+    // Preview in DiffEditor -> Accept -> verify code updated -> Ctrl+Z undoes cleanly
+    await page.getByTestId('diff-preview-btn').click();
+    await expect(page.getByTestId('diff-editor-banner')).toBeVisible();
+    await page.getByTestId('diff-banner-accept-btn').click();
+    await expect(page.getByTestId('diff-editor-banner')).toHaveCount(0);
+
+    await expect
+      .poll(() => getMonacoVisibleText(page), { timeout: 5_000 })
+      .toContain('After AI');
+
+    const editorInput = page
+      .locator('[data-testid="code-editor-pane"] .monaco-editor textarea.inputarea')
+      .first();
+    await editorInput.focus();
+    await page.keyboard.press('Control+z');
+    await expect
+      .poll(() => getMonacoVisibleText(page), { timeout: 5_000 })
+      .toContain('Before AI');
+
+    // 3) Unified Export (.pdf, .docx, .zip)
     await page.getByTestId('export-btn').click();
     const exportModal = page.getByTestId('export-modal');
     await expect(exportModal).toBeVisible();

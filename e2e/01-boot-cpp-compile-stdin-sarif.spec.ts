@@ -27,11 +27,11 @@ test.describe('Gate 1 & 2: Instant Boot, Zero Errors, Real C++23/26, Stdin & SAR
     expect(legacyArtifacts.hasPreflightText).toBe(false);
     expect(legacyArtifacts.hasCanvasTunnel).toBe(0);
 
-    // Core workbench landmarks must be present immediately; AI panel stays unmounted
+    // Core workbench landmarks must be present immediately
     await expect(page.getByTestId('file-rail')).toBeVisible();
     await expect(page.getByTestId('bottom-dock')).toBeVisible();
-    await expect(page.getByTestId('ai-rail')).toHaveCount(0);
-    await expect(page.getByTestId('toggle-ai-btn')).toHaveCount(0);
+    await expect(page.getByTestId('ai-rail')).toBeVisible();
+    await expect(page.getByTestId('toggle-ai-btn')).toBeVisible();
     await expect(page.getByTestId('runtime-badge')).toBeVisible();
 
     gate.assertClean();

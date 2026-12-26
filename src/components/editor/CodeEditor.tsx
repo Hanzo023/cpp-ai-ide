@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Editor, loader, type OnMount } from '@monaco-editor/react';
+import { DiffEditor, Editor, loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
@@ -16,8 +16,10 @@ import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import {
   ArrowRightLeft,
+  Check,
   FilePlus,
   Keyboard,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { getLanguageDefinition, getMonacoLanguageId } from '@shared/languages';
@@ -25,11 +27,14 @@ import type {
   CompilerDiagnostic,
   EditorSelectionRange,
   ForeignSyntaxDiagnostic,
+  ProposedPatch,
   SupportedLanguageId,
   WorkspaceFile,
 } from '@shared/types';
+import { ApiHttpError, requestInlinePrediction } from '@/services/apiClient';
 import { registerCppIntellisenseProvider } from '@/services/cppIntellisense';
 import { PredictionCache, registerHybridPredictionProvider } from '@/services/hybridPrediction';
+import { getActiveApiKey } from '@/storage/cryptoVault';
 import type { EditorJumpTarget, MonacoThemeName } from '@/types/workbench';
 
 // Configure self-hosted Monaco workers once so CSP blocks zero external CDN fetches
@@ -108,6 +113,13 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
   });
 }
 
+export interface DiffPreviewState {
+  messageId: string;
+  patch: ProposedPatch;
+  originalContent: string;
+  modifiedContent: string;
+}
+
 export interface CodeEditorHandle {
   applyPatchContent: (updatedContent: string, startLine?: number, endLine?: number) => boolean;
   insertAtCursor: (text: string) => void;
@@ -122,10 +134,15 @@ interface CodeEditorProps {
   fontSize: number;
   diagnostics: CompilerDiagnostic[];
   foreignDiagnostics: ForeignSyntaxDiagnostic[];
+  geminiModel?: string;
+  serverHasGeminiKey?: boolean;
+  useServerEnvKey?: boolean;
+  onAdminKeyLocked?: () => void;
   activeDebugLine: number | null;
   highlightedSourceLine: number | null;
   breakpoints: number[];
   jumpTarget: EditorJumpTarget | null;
+  diffPreview: DiffPreviewState | null;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onCreateNewTab: () => void;
@@ -133,6 +150,10 @@ interface CodeEditorProps {
   onCursorChange: (line: number, selection?: EditorSelectionRange) => void;
   onToggleBreakpoint: (line: number) => void;
   onSwitchLanguage: (lang: SupportedLanguageId) => void;
+  onConvertWithAi: (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => void;
+  onAcceptDiffPreview: (messageId: string, patchId: string) => void;
+  onRejectDiffPreview: (messageId: string, patchId: string) => void;
+  onCloseDiffPreview: () => void;
 }
 
 function normalizeRelPath(raw: string): string {
@@ -191,10 +212,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     fontSize,
     diagnostics,
     foreignDiagnostics,
+    geminiModel = 'gemini-3.5-flash-lite',
+    serverHasGeminiKey = false,
+    useServerEnvKey = false,
+    onAdminKeyLocked,
     activeDebugLine,
     highlightedSourceLine,
     breakpoints,
     jumpTarget,
+    diffPreview,
     onSelectTab,
     onCloseTab,
     onCreateNewTab,
@@ -202,6 +228,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     onCursorChange,
     onToggleBreakpoint,
     onSwitchLanguage,
+    onConvertWithAi,
+    onAcceptDiffPreview,
+    onRejectDiffPreview,
+    onCloseDiffPreview,
   },
   ref
 ) {
@@ -214,11 +244,19 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     files,
     activeFile,
     diagnostics,
+    geminiModel,
+    serverHasGeminiKey,
+    useServerEnvKey,
+    onAdminKeyLocked,
   });
   predictionCtxRef.current = {
     files,
     activeFile,
     diagnostics,
+    geminiModel,
+    serverHasGeminiKey,
+    useServerEnvKey,
+    onAdminKeyLocked,
   };
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -303,6 +341,21 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     };
   }, []);
 
+  // Dispose temporary DiffEditor models after the DiffEditor unmounts
+  useEffect(() => {
+    if (!diffPreview) return;
+    const origPath = `diff-orig://${diffPreview.patch.id}`;
+    const modPath = `diff-mod://${diffPreview.patch.id}`;
+    return () => {
+      const monacoApi = monacoRef.current;
+      if (!monacoApi) return;
+      queueMicrotask(() => {
+        monacoApi.editor.getModel(monacoApi.Uri.parse(origPath))?.dispose();
+        monacoApi.editor.getModel(monacoApi.Uri.parse(modPath))?.dispose();
+      });
+    };
+  }, [diffPreview?.patch.id]);
+
   // Dispose stale cached file models when files are deleted or renamed
   useEffect(() => {
     const monacoApi = monacoRef.current;
@@ -313,6 +366,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     );
     for (const model of monacoApi.editor.getModels()) {
       const uriStr = model.uri.toString();
+      if (model.uri.scheme === 'diff-orig' || model.uri.scheme === 'diff-mod') continue;
       if (uriStr !== activeUri && !validUris.has(uriStr)) {
         model.dispose();
       }
@@ -432,14 +486,20 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           files: predictionCtxRef.current.files,
           activeFile: predictionCtxRef.current.activeFile,
           diagnostics: predictionCtxRef.current.diagnostics,
-          model: '',
-          serverHasGeminiKey: false,
-          getApiKey: async () => null,
-          requestPrediction: async () => ({
-            completion: '',
-            multiLine: false,
-            source: 'local',
-          }),
+          model: predictionCtxRef.current.geminiModel,
+          serverHasGeminiKey: predictionCtxRef.current.serverHasGeminiKey,
+          getApiKey: async () =>
+            predictionCtxRef.current.useServerEnvKey ? null : getActiveApiKey('gemini'),
+          requestPrediction: async (payload, apiKey, signal) => {
+            try {
+              return await requestInlinePrediction(payload, apiKey, signal);
+            } catch (err) {
+              if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
+                predictionCtxRef.current.onAdminKeyLocked?.();
+              }
+              throw err;
+            }
+          },
         }),
         predictionCacheRef.current
       ),
@@ -739,7 +799,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       </div>
 
       {/* Non-Occluding Foreign Syntax Inline Strip */}
-      {primaryForeign && primaryForeignTarget && (
+      {primaryForeign && primaryForeignTarget && !diffPreview && (
         <div
           data-testid="foreign-syntax-banner"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
@@ -762,18 +822,98 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               <ArrowRightLeft className="h-3 w-3" />
               <span>Switch to {primaryForeignTarget.name}</span>
             </button>
+            <button
+              type="button"
+              data-testid="banner-convert-ai-btn"
+              onClick={() =>
+                onConvertWithAi(primaryForeign.detectedLanguage, primaryForeign.selectedLanguage)
+              }
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+              <span>Convert with AI</span>
+            </button>
           </div>
         </div>
       )}
 
-      {/* Main Monaco Editor */}
+      {/* Diff Preview Top Bar */}
+      {diffPreview && (
+        <div
+          data-testid="diff-editor-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+              Diff Preview
+            </span>
+            <span className="truncate font-mono text-[var(--text-primary)]">
+              {diffPreview.patch.fileName}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="diff-banner-accept-btn"
+              onClick={() => onAcceptDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+            >
+              <Check className="h-3 w-3" />
+              <span>Accept</span>
+            </button>
+            <button
+              type="button"
+              data-testid="diff-banner-reject-btn"
+              onClick={() => onRejectDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-3 w-3" />
+              <span>Reject</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCloseDiffPreview}
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Monaco Editor or DiffEditor (keep Editor mounted when DiffEditor opens so Ctrl+Z undo history stays intact) */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {!activeFile ? (
           <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--text-muted)]">
             Select or create a file from the File Rail to start coding.
           </div>
         ) : (
-          <div className="h-full w-full">
+          <>
+            {diffPreview && (
+              <div className="h-full w-full">
+                <DiffEditor
+                  original={diffPreview.originalContent}
+                  modified={diffPreview.modifiedContent}
+                  originalModelPath={`diff-orig://${diffPreview.patch.id}`}
+                  modifiedModelPath={`diff-mod://${diffPreview.patch.id}`}
+                  keepCurrentOriginalModel={true}
+                  keepCurrentModifiedModel={true}
+                  language={monacoLang}
+                  theme={monacoTheme}
+                  beforeMount={ensureMonacoThemes}
+                  options={{
+                    readOnly: true,
+                    renderSideBySide: !isMobileViewport,
+                    fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
+                    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                    minimap: { enabled: false },
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                  }}
+                />
+              </div>
+            )}
+            <div className={diffPreview ? 'hidden' : 'h-full w-full'}>
               <Editor
                 path={activeFile.path || activeFile.name}
                 value={activeFile.content}
@@ -833,11 +973,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 }}
               />
             </div>
+          </>
         )}
       </div>
 
       {/* Mobile Symbol Quick-Keys Bar */}
-      {isMobileViewport && showSymbolBar && activeFile && (
+      {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
         <div
           data-testid="mobile-symbol-bar"
           className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 md:hidden"

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Code2, FolderTree, Terminal } from 'lucide-react';
+import { Code2, FolderTree, Sparkles, Terminal } from 'lucide-react';
 import type { MobileNavTab } from '@/types/workbench';
 
 interface MobileNavProps {
@@ -8,11 +8,13 @@ interface MobileNavProps {
   problemCount: number;
   foreignCount: number;
   isRunning: boolean;
+  isAiStreaming: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: MobileNavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'code', label: 'Code', icon: Code2 },
   { id: 'console', label: 'Console', icon: Terminal },
+  { id: 'ai', label: 'AI', icon: Sparkles },
   { id: 'files', label: 'Files', icon: FolderTree },
 ];
 
@@ -22,6 +24,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   problemCount,
   foreignCount,
   isRunning,
+  isAiStreaming,
 }) => {
   return (
     <nav
@@ -29,11 +32,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       data-testid="mobile-nav"
       className="md:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid h-[52px] grid-cols-3">
+      <div className="grid h-[52px] grid-cols-4">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           const showProblemBadge = id === 'console' && (problemCount > 0 || foreignCount > 0);
           const showRunIndicator = id === 'console' && isRunning;
+          const showAiIndicator = id === 'ai' && isAiStreaming;
 
           return (
             <button
@@ -64,7 +68,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                     {problemCount > 0 ? problemCount : foreignCount}
                   </span>
                 )}
-                {showRunIndicator && (
+                {(showRunIndicator || showAiIndicator) && (
                   <span className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                 )}
               </span>
