@@ -108,7 +108,7 @@ export const ResizableSplitter: React.FC<ResizableSplitterProps> = ({
         isHorizontal ? 'w-[1px] cursor-col-resize' : 'h-[1px] cursor-row-resize'
       } ${dragging ? 'bg-[var(--accent)]' : 'bg-[var(--border-subtle)] hover:bg-[var(--accent)]'} ${className}`}
     >
-      {/* Invisible 8px centered hit zone for effortless pointer & touch grabbing */}
+      {/* Invisible 8px centered hit zone for pointer and touch grabbing */}
       <div
         className={`absolute ${
           isHorizontal ? '-inset-x-1 inset-y-0' : '-inset-y-1 inset-x-0'

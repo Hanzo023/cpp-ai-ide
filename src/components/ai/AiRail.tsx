@@ -13,7 +13,7 @@ import {
   Paperclip,
   Send,
   ShieldCheck,
-  Sparkles,
+  MessageSquareCode,
   Square,
   X,
 } from 'lucide-react';
@@ -636,9 +636,10 @@ export const AiRail: React.FC<AiRailProps> = ({
           <div
             role="note"
             data-testid="gemini-paid-tier-warning"
-            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
+            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] leading-snug text-[var(--status-warning)]"
+            style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, transparent)' }}
           >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" />
             <span>
               <strong>Pay-as-you-go API billing required:</strong> Gemini 4 Carbon and Neon are not
               included in Google AI Pro or Ultra subscriptions.
@@ -712,7 +713,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         {messages.length === 0 && (
           <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-secondary)]">
             <div className="mb-1 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <MessageSquareCode className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>AI Compiler Copilot</span>
             </div>
             <p className="leading-5">

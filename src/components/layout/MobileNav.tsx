@@ -1,5 +1,5 @@
 import React from 'react';
-import { Code2, FolderTree, Sparkles, Terminal } from 'lucide-react';
+import { Code2, FolderTree, MessageSquareCode, Terminal } from 'lucide-react';
 import type { MobileNavTab } from '@/types/workbench';
 
 interface MobileNavProps {
@@ -14,7 +14,7 @@ interface MobileNavProps {
 const NAV_ITEMS: Array<{ id: MobileNavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'code', label: 'Code', icon: Code2 },
   { id: 'console', label: 'Console', icon: Terminal },
-  { id: 'ai', label: 'AI', icon: Sparkles },
+  { id: 'ai', label: 'AI', icon: MessageSquareCode },
   { id: 'files', label: 'Files', icon: FolderTree },
 ];
 

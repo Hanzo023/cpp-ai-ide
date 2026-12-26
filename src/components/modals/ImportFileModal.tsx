@@ -12,7 +12,7 @@ import {
   FilePlus2,
   Link2,
   Loader2,
-  Sparkles,
+  ScanText,
   Trash2,
   X,
 } from 'lucide-react';
@@ -1143,7 +1143,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[34px]"
                   >
                     <span className="flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <ScanText className="h-3.5 w-3.5 text-[var(--accent)]" />
                       <span>Tough photo? Use your own free Gemini key</span>
                     </span>
                     {byokOpen ? (

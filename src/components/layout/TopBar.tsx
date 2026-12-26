@@ -17,7 +17,7 @@ import {
   ScanLine,
   Server,
   Settings,
-  Sparkles,
+  MessageSquareCode,
   Square,
   StepForward,
   Sun,
@@ -680,7 +680,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <MessageSquareCode className="h-3.5 w-3.5 text-[var(--accent)]" />
           <PanelRight className="h-3.5 w-3.5" />
         </button>
 

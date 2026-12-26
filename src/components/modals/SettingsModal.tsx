@@ -20,7 +20,7 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
-  Sparkles,
+  Tag,
   Trash2,
   Wrench,
   X,
@@ -111,7 +111,7 @@ const CHANGELOG_KIND_META: Record<
 > = {
   new: {
     label: 'New',
-    icon: Sparkles,
+    icon: Tag,
     className: 'border-[var(--accent)] text-[var(--accent)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
   },

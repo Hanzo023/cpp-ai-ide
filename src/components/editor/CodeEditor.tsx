@@ -19,7 +19,7 @@ import {
   Check,
   FilePlus,
   Keyboard,
-  Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
@@ -831,7 +831,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               }
               className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+              <Wrench className="h-3 w-3 text-[var(--accent)]" />
               <span>Convert with AI</span>
             </button>
           </div>

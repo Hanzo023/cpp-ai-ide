@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, CornerDownLeft, Sparkles, Terminal } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownLeft, Terminal, Wrench } from 'lucide-react';
 import type { CompilerStatus } from '@/types/workbench';
 
 interface ConsoleTabProps {
@@ -212,7 +212,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 onClick={() => onAskAiExplain(stderr || `Program exited with code ${exitCode}`)}
                 className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 font-sans text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
               >
-                <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+                <Wrench className="h-3 w-3 text-[var(--accent)]" />
                 <span>Ask AI to Explain</span>
               </button>
             )}
