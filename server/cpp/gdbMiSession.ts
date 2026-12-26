@@ -649,23 +649,33 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     if (stopWaiter || inferiorRunning) {
       throw new Error('Another debug execution step is already in progress.');
     }
+    let myWaiter!: PendingStopWaiter;
     const stopPromise = new Promise<ParsedMiLine>((resolve, reject) => {
-      stopWaiter = { resolve, reject };
+      myWaiter = { resolve, reject };
+      stopWaiter = myWaiter;
     });
 
     try {
       const res = await sendMiCommand(miExecCmd);
       if (res.recordClass === 'error') {
-        stopWaiter = null;
+        if (stopWaiter === myWaiter) {
+          stopWaiter = null;
+        }
         throw new Error(formatMiExecError(miExecCmd, asString(res.payload.msg)));
       }
     } catch (err) {
-      stopWaiter = null;
+      if (stopWaiter === myWaiter) {
+        stopWaiter = null;
+      }
       throw err;
     }
 
-    inferiorRunning = true;
-    armStdinWatcher();
+    // *stopped can arrive in the same stdout chunk as ^running and resolve myWaiter before
+    // this continuation resumes; only mark running and arm the stdin watcher if still waiting.
+    if (stopWaiter === myWaiter) {
+      inferiorRunning = true;
+      armStdinWatcher();
+    }
     return stopPromise;
   };
 

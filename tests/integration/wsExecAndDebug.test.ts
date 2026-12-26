@@ -34,7 +34,19 @@ function connectWs(
   });
 }
 
-function createMessageQueue<T>(ws: WebSocket) {
+function isWsErrorMessage(msg: unknown): msg is { type: 'error'; message?: string } {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === 'error'
+  );
+}
+
+function formatUnexpectedWsError(msg: { type: 'error'; message?: string }): Error {
+  return new Error(`Unexpected WS error message: ${msg.message ?? JSON.stringify(msg)}`);
+}
+
+function createMessageQueue<T extends { type: string }>(ws: WebSocket) {
   const queue: T[] = [];
   const waiters: Array<{
     predicate: (msg: T) => boolean;
@@ -57,9 +69,20 @@ function createMessageQueue<T>(ws: WebSocket) {
       const waiter = waiters.splice(idx, 1)[0];
       clearTimeout(waiter.timer);
       waiter.resolve(parsed);
-    } else {
-      queue.push(parsed);
+      return;
     }
+
+    if (isWsErrorMessage(parsed) && waiters.length > 0) {
+      const err = formatUnexpectedWsError(parsed);
+      while (waiters.length > 0) {
+        const waiter = waiters.shift()!;
+        clearTimeout(waiter.timer);
+        waiter.reject(err);
+      }
+      return;
+    }
+
+    queue.push(parsed);
   });
 
   ws.on('close', () => {
@@ -76,6 +99,14 @@ function createMessageQueue<T>(ws: WebSocket) {
     if (existingIdx !== -1) {
       return Promise.resolve(queue.splice(existingIdx, 1)[0]);
     }
+    const existingErrIdx = queue.findIndex((m) => isWsErrorMessage(m));
+    if (existingErrIdx !== -1) {
+      const errMsg = queue.splice(existingErrIdx, 1)[0] as unknown as {
+        type: 'error';
+        message?: string;
+      };
+      return Promise.reject(formatUnexpectedWsError(errMsg));
+    }
     if (closedErr) {
       return Promise.reject(closedErr);
     }
@@ -83,7 +114,12 @@ function createMessageQueue<T>(ws: WebSocket) {
       const timer = setTimeout(() => {
         const i = waiters.findIndex((w) => w.timer === timer);
         if (i !== -1) waiters.splice(i, 1);
-        reject(new Error(`Timed out waiting for WS message (${timeoutMs}ms)`));
+        const queuedTypes = queue.map((m) => m.type).join(', ');
+        reject(
+          new Error(
+            `Timed out waiting for WS message (${timeoutMs}ms); queued=[${queuedTypes}]`
+          )
+        );
       }, timeoutMs);
       waiters.push({ predicate, resolve, reject, timer });
     });
