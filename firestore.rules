@@ -1,0 +1,347 @@
+rules_version = '2';
+
+// =============================================================================
+// CPP AI Studio (cpp-ai-studio) — Cloud Firestore Security Rules (Prototype)
+// =============================================================================
+//
+// SECURITY NOTICE — NO API KEYS IN FIRESTORE:
+//   The AI Provider API Key Vault MUST remain strictly local in IndexedDB
+//   (`cpp-ai-studio-db` -> `vaultKeys` store, AES-GCM encrypted). Never write
+//   API keys, access tokens, master keys, or vault records to Firestore.
+//   Strict `hasOnlyAllowedFields(...)` whitelisting on every collection below
+//   blocks unexpected secret fields (e.g., `apiKey`, `secret`, `token`,
+//   `vaultKeys`) at the top level.
+//
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// All user data is strictly isolated under `/users/{uid}/**`. The parent
+// `/users/{uid}` document itself is intentionally NOT readable or writable so
+// no accidental PII or vault data can be stored there; subcollections do not
+// require the parent document to exist.
+//
+// Collection: /users/{uid}/devices/{deviceId}
+// Document ID: deviceId (1..128 chars; must match data.id)
+// Fields:
+//   - id: string (required, 1..128 chars, == deviceId, immutable on update)
+//   - label: string (required, 1..128 chars)
+//   - platform: string (required, 1..64 chars)
+//   - syncMode: string (required, 'merged' | 'separate')
+//   - mergePromptDismissed: bool (required)
+//   - lastSeenAt: number (required, epoch ms in [0, 99999999999999])
+//   - fileCount: int (required, [0, 100000])
+//   - lastSeenUpdateId: string (optional, 0..128 chars)
+//
+// Collection: /users/{uid}/sharedFiles/{fileKey}
+// Document ID: fileKey (1..512 chars; sanitized/hashed key derived from path/id)
+// Note: `data.id` is NOT forced equal to `fileKey` because WorkspaceFile IDs
+//   can contain `/` or `:` (e.g., `sandbox:src/main.cpp`), which are invalid or
+//   awkward in Firestore document IDs.
+// Fields:
+//   - id: string (required, 1..256 chars, immutable on update)
+//   - name: string (required, 1..255 chars)
+//   - path: string (required, 1..1024 chars, no `..` traversal segments)
+//   - content: string (required, 0..900000 chars — below 1 MiB doc limit*)
+//   - language: string (required, 1..64 chars)
+//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
+//   - updatedByDeviceId: string (required, 1..128 chars)
+//   - originDeviceId: string (optional, 1..128 chars)
+//   - originDeviceLabel: string (optional, 1..128 chars)
+//   - deleted: bool (optional)
+//   *Note: Firestore's 1 MiB limit is measured in UTF-8 bytes; clients should
+//    also enforce a ~900 KiB UTF-8 byte cap before uploading multi-byte text.
+//
+// Collection: /users/{uid}/deviceFiles/{deviceId}/files/{fileKey}
+// Document ID: deviceId (1..128 chars), fileKey (1..512 chars)
+// Fields: identical to /users/{uid}/sharedFiles/{fileKey}
+// Note: The intermediate /users/{uid}/deviceFiles/{deviceId} document itself
+//   remains denied by default.
+//
+// Collection: /users/{uid}/snapshots/{snapshotId}
+// Document ID: snapshotId (1..128 chars; must match data.id)
+// Purpose: Lossless pre-merge backups of workspace files
+// Fields:
+//   - id: string (required, 1..128 chars, == snapshotId, immutable on update)
+//   - createdAt: number (required, epoch ms in [0, 99999999999999], immutable)
+//   - label: string (required, 1..200 chars)
+//   - sourceDeviceId: string (required, 1..128 chars, immutable on update)
+//   - targetScope: string (required, 1..128 chars, immutable on update)
+//   - entries: list (required, max 1000 items)
+//
+// Collection: /users/{uid}/threads/{threadId}
+// Document ID: threadId (1..128 chars; must match data.id)
+// Purpose: Optional synced AI chat threads (mirrors shared/types.ts ChatThread)
+// Fields:
+//   - id: string (required, 1..128 chars, == threadId, immutable on update)
+//   - title: string (required, 1..256 chars)
+//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
+//   - createdAt: number (optional, epoch ms in [0, 99999999999999], immutable if set)
+//   - activeFileName: string (optional, 0..255 chars)
+//   - messages: list (optional, max 500 items)
+//   - deleted: bool (optional)
+//   - updatedByDeviceId: string (optional, 1..128 chars)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isImmutableIfPresent(field) {
+      return !(field in resource.data) ||
+        (field in request.resource.data && request.resource.data[field] == resource.data[field]);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Epoch millisecond timestamps (client Date.now()). Upper bound rejects
+    // NaN/Infinity/absurd values while permitting valid dates far past 2286.
+    function isValidEpochMs(val) {
+      return val is number && val >= 0 && val <= 99999999999999;
+    }
+
+    function isValidOptionalEpochMs(data, field) {
+      return !(field in data) || isValidEpochMs(data[field]);
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || isValidList(data[field], maxSize);
+    }
+
+    // Rejects `..` path traversal segments (including mixed separators) while
+    // allowing filenames like `a..b.cpp`.
+    function isSafeRelativePath(path) {
+      return isValidString(path, 1, 1024) &&
+        !path.matches("(.*[/\\\\])?\\.\\.([/\\\\].*)?");
+    }
+
+    // -------------------------------------------------------------------------
+    // Domain Validators (invoked on BOTH create AND update)
+    // -------------------------------------------------------------------------
+
+    function isValidDevice(data, deviceId) {
+      let allowed = [
+        'id',
+        'label',
+        'platform',
+        'syncMode',
+        'mergePromptDismissed',
+        'lastSeenAt',
+        'fileCount',
+        'lastSeenUpdateId'
+      ];
+      let required = [
+        'id',
+        'label',
+        'platform',
+        'syncMode',
+        'mergePromptDismissed',
+        'lastSeenAt',
+        'fileCount'
+      ];
+      return isValidString(deviceId, 1, 128) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == deviceId &&
+        isValidString(data.label, 1, 128) &&
+        isValidString(data.platform, 1, 64) &&
+        data.syncMode in ['merged', 'separate'] &&
+        data.mergePromptDismissed is bool &&
+        isValidEpochMs(data.lastSeenAt) &&
+        data.fileCount is int &&
+        data.fileCount >= 0 &&
+        data.fileCount <= 100000 &&
+        isValidOptionalString(data, 'lastSeenUpdateId', 0, 128);
+    }
+
+    function isValidSyncedFile(data, fileKey) {
+      let allowed = [
+        'id',
+        'name',
+        'path',
+        'content',
+        'language',
+        'updatedAt',
+        'updatedByDeviceId',
+        'originDeviceId',
+        'originDeviceLabel',
+        'deleted'
+      ];
+      let required = [
+        'id',
+        'name',
+        'path',
+        'content',
+        'language',
+        'updatedAt',
+        'updatedByDeviceId'
+      ];
+      return isValidString(fileKey, 1, 512) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 256) &&
+        isValidString(data.name, 1, 255) &&
+        isSafeRelativePath(data.path) &&
+        isValidString(data.content, 0, 900000) &&
+        isValidString(data.language, 1, 64) &&
+        isValidEpochMs(data.updatedAt) &&
+        isValidString(data.updatedByDeviceId, 1, 128) &&
+        isValidOptionalString(data, 'originDeviceId', 1, 128) &&
+        isValidOptionalString(data, 'originDeviceLabel', 1, 128) &&
+        isValidOptionalBool(data, 'deleted');
+    }
+
+    function isValidSnapshot(data, snapshotId) {
+      let allowed = [
+        'id',
+        'createdAt',
+        'label',
+        'sourceDeviceId',
+        'targetScope',
+        'entries'
+      ];
+      let required = [
+        'id',
+        'createdAt',
+        'label',
+        'sourceDeviceId',
+        'targetScope',
+        'entries'
+      ];
+      return isValidString(snapshotId, 1, 128) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == snapshotId &&
+        isValidEpochMs(data.createdAt) &&
+        isValidString(data.label, 1, 200) &&
+        isValidString(data.sourceDeviceId, 1, 128) &&
+        isValidString(data.targetScope, 1, 128) &&
+        isValidList(data.entries, 1000);
+    }
+
+    function isValidThread(data, threadId) {
+      let allowed = [
+        'id',
+        'title',
+        'updatedAt',
+        'createdAt',
+        'activeFileName',
+        'messages',
+        'deleted',
+        'updatedByDeviceId'
+      ];
+      let required = [
+        'id',
+        'title',
+        'updatedAt'
+      ];
+      return isValidString(threadId, 1, 128) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == threadId &&
+        isValidString(data.title, 1, 256) &&
+        isValidEpochMs(data.updatedAt) &&
+        isValidOptionalEpochMs(data, 'createdAt') &&
+        isValidOptionalString(data, 'activeFileName', 0, 255) &&
+        isValidOptionalList(data, 'messages', 500) &&
+        isValidOptionalBool(data, 'deleted') &&
+        isValidOptionalString(data, 'updatedByDeviceId', 1, 128);
+    }
+
+    // -------------------------------------------------------------------------
+    // Strictly Owner-Only User Collections (/users/{uid}/**)
+    // -------------------------------------------------------------------------
+
+    match /users/{uid}/devices/{deviceId} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidDevice(request.resource.data, deviceId);
+      allow update: if isOwner(uid) &&
+        isValidDevice(request.resource.data, deviceId) &&
+        areImmutableFieldsUnchanged(['id']);
+    }
+
+    match /users/{uid}/sharedFiles/{fileKey} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidSyncedFile(request.resource.data, fileKey);
+      allow update: if isOwner(uid) &&
+        isValidSyncedFile(request.resource.data, fileKey) &&
+        areImmutableFieldsUnchanged(['id']);
+    }
+
+    match /users/{uid}/deviceFiles/{deviceId}/files/{fileKey} {
+      allow read, delete: if isOwner(uid) && isValidString(deviceId, 1, 128);
+      allow create: if isOwner(uid) &&
+        isValidString(deviceId, 1, 128) &&
+        isValidSyncedFile(request.resource.data, fileKey);
+      allow update: if isOwner(uid) &&
+        isValidString(deviceId, 1, 128) &&
+        isValidSyncedFile(request.resource.data, fileKey) &&
+        areImmutableFieldsUnchanged(['id']);
+    }
+
+    match /users/{uid}/snapshots/{snapshotId} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidSnapshot(request.resource.data, snapshotId);
+      allow update: if isOwner(uid) &&
+        isValidSnapshot(request.resource.data, snapshotId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt', 'sourceDeviceId', 'targetScope']);
+    }
+
+    match /users/{uid}/threads/{threadId} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidThread(request.resource.data, threadId);
+      allow update: if isOwner(uid) &&
+        isValidThread(request.resource.data, threadId) &&
+        areImmutableFieldsUnchanged(['id']) &&
+        isImmutableIfPresent('createdAt');
+    }
+
+    // -------------------------------------------------------------------------
+    // Default Deny Everything Else
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

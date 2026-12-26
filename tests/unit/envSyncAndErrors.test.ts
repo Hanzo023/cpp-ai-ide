@@ -60,7 +60,7 @@ describe('Gemini 429 Error Parsing & Live .env Sync', () => {
     expect(classified.retryAfterSeconds).toBe(63237);
     expect(classified.message).toContain('Gemini daily quota exceeded for gemini-3.8-flash');
     expect(classified.message).toContain('Free Tier limit: 20/day');
-    expect(classified.message).toContain('Gemini 4 Helium or Gemini 4 Hydrogen');
+    expect(classified.message).toContain('Gemini 3.5 Flash-Lite or Gemini 3.8 Flash');
     expect(classified.message).not.toContain('RESOURCE_EXHAUSTED');
   });
 
@@ -96,8 +96,7 @@ describe('Gemini 429 Error Parsing & Live .env Sync', () => {
       new Error('HTTP 503 UNAVAILABLE: This model is currently experiencing high demand.')
     );
     expect(overloaded.code).toBe('OVERLOADED');
-    expect(overloaded.message).toContain('Gemini 4 Helium');
-    expect(overloaded.message).toContain('Gemini 4 Hydrogen');
+    expect(overloaded.message).toContain('Gemini 3.5 Flash-Lite or Gemini 3.8 Flash');
   });
 
   it('syncs and hot-reloads .env edits and key removals via syncDotEnvFromDisk', async () => {

@@ -13,6 +13,7 @@ import {
   isFirstTokenTimeoutError,
   isOverloadOrQuotaError,
   normalizeGeminiModel,
+  supportsMinimalThinking,
 } from '../../shared/geminiModels';
 import { computeSha256, extractSearchReplaceBlocks } from '../../shared/searchReplace';
 import { SseParser } from '../../shared/sseParser';
@@ -30,7 +31,9 @@ import type {
   WatchdogResponse,
 } from '../../shared/types';
 import {
+  advanceGeminiKeyPool,
   assertSafeEndpoint,
+  getGeminiKeyPool,
   getServerApiKeys,
   loadServerConfig,
   redactSecrets,
@@ -84,6 +87,33 @@ function resolveProviderApiKey(
   }
 }
 
+function resolveGeminiKeyCandidates(headers?: AiRequestAuthHeaders): {
+  keys: string[];
+  usingServerPool: boolean;
+} {
+  const headerKey = headers?.providerApiKey?.trim() || headers?.geminiApiKey?.trim();
+  if (headerKey) {
+    return { keys: [headerKey], usingServerPool: false };
+  }
+  if (headers?.allowServerKeys !== false) {
+    return { keys: getGeminiKeyPool(), usingServerPool: true };
+  }
+  return { keys: [], usingServerPool: false };
+}
+
+function isQuotaExhaustedError(err: unknown): boolean {
+  if (err && typeof err === 'object') {
+    const status =
+      (err as { status?: unknown; statusCode?: unknown }).status ??
+      (err as { statusCode?: unknown }).statusCode;
+    if (status === 429) {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /\b429\b|RESOURCE_EXHAUSTED|quota|rate limit/i.test(message);
+}
+
 export function hasByokKeyForProvider(
   provider: LLMProvider | undefined,
   headers?: AiRequestAuthHeaders
@@ -93,7 +123,10 @@ export function hasByokKeyForProvider(
   return Boolean(resolveProviderApiKey(target, { ...headers, allowServerKeys: false }));
 }
 
-function mapGeminiThinkingLevel(level?: ThinkingLevel): GenAIThinkingLevel {
+function mapGeminiThinkingLevel(
+  level: ThinkingLevel | undefined,
+  model: string
+): GenAIThinkingLevel {
   switch (level) {
     case 'high':
       return GenAIThinkingLevel.HIGH;
@@ -101,7 +134,9 @@ function mapGeminiThinkingLevel(level?: ThinkingLevel): GenAIThinkingLevel {
       return GenAIThinkingLevel.MEDIUM;
     case 'low':
     default:
-      return GenAIThinkingLevel.LOW;
+      return supportsMinimalThinking(model)
+        ? GenAIThinkingLevel.MINIMAL
+        : GenAIThinkingLevel.LOW;
   }
 }
 
@@ -220,11 +255,11 @@ export function classifyProviderError(
       quotaModel && /gemini-4-(?:carbon|neon)/i.test(quotaModel)
     );
     const cleanMsg = isPaidTierOnlyModel
-      ? `Pay-as-you-go API billing required for ${quotaModel}. Google AI Pro and Ultra subscriptions do not include API access to Carbon or Neon — link billing to your API key project or switch to Gemini 4 Helium.`
+      ? `Pay-as-you-go API billing required for ${quotaModel}. Google AI Pro and Ultra subscriptions do not include API access to Carbon or Neon — link billing to your API key project or switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash.`
       : isDailyOrFreeTier
         ? `Gemini daily quota exceeded${quotaModel ? ` for ${quotaModel}` : ''}${
             quotaValue ? ` (Free Tier limit: ${quotaValue}/day)` : ''
-          }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 4 Helium or Gemini 4 Hydrogen, or update GEMINI_API_KEY in .env.`
+          }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash, or update GEMINI_API_KEY in .env.`
         : `Rate limit exceeded${quotaModel ? ` for ${quotaModel}` : ''}.${
             retryText ? ` Retry in ${retryText}.` : ' Please wait a moment and retry.'
           }`;
@@ -243,7 +278,7 @@ export function classifyProviderError(
   ) {
     return {
       message: redactSecrets(
-        'Selected Gemini model is temporarily overloaded or experiencing high demand. Switch to Gemini 4 Helium or Gemini 4 Hydrogen and retry.',
+        'Selected Gemini model is temporarily overloaded or experiencing high demand. Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash and retry.',
         extraSecrets
       ),
       code: 'OVERLOADED',
@@ -336,7 +371,7 @@ function buildProposedPatch(
   };
 }
 
-const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 8_000;
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 5_000;
 
 function createFirstTokenTimeoutError(model: string): Error {
   const err = new Error(`First-token timeout waiting for ${model}.`);
@@ -346,9 +381,10 @@ function createFirstTokenTimeoutError(model: string): Error {
 
 async function streamGemini(
   request: AIStreamRequest,
-  apiKey: string,
+  apiKeys: string | string[],
   signal: AbortSignal,
-  emit: (event: AIStreamEvent) => void
+  emit: (event: AIStreamEvent) => void,
+  options?: { usingServerPool?: boolean }
 ): Promise<{
   fullText: string;
   usage?: { inputTokens?: number; outputTokens?: number };
@@ -356,6 +392,8 @@ async function streamGemini(
 }> {
   const config = loadServerConfig();
   const candidates = getGeminiFallbackChain(request.model?.trim() || config.defaultGeminiModel);
+  const keyPool = (Array.isArray(apiKeys) ? apiKeys : [apiKeys]).filter(Boolean);
+  const usingServerPool = Boolean(options?.usingServerPool);
   let customBaseUrl: string | undefined;
 
   if (request.customEndpoint?.trim()) {
@@ -363,126 +401,148 @@ async function streamGemini(
     customBaseUrl = request.customEndpoint.trim().replace(/\/+$/, '');
   }
 
-  const ai = createGeminiClient(apiKey, customBaseUrl);
   const { systemPrompt, turns } = buildConversationTurns(request);
   const contents = toGeminiContents(turns);
 
   let lastError: unknown;
 
-  for (let i = 0; i < candidates.length; i++) {
+  modelLoop: for (let i = 0; i < candidates.length; i++) {
     if (signal.aborted) break;
 
     const candidateModel = candidates[i];
     const hasFallback = i < candidates.length - 1;
     const isLegacyGemini25 = /gemini-2\.5/i.test(candidateModel);
 
-    const attemptController = new AbortController();
-    const onCallerAbort = () => attemptController.abort();
-    signal.addEventListener('abort', onCallerAbort, { once: true });
+    for (let keyIdx = 0; keyIdx < keyPool.length; keyIdx++) {
+      if (signal.aborted) break modelLoop;
 
-    let timedOutFirstToken = false;
-    let firstTokenTimer: ReturnType<typeof setTimeout> | null = null;
-    if (hasFallback) {
-      firstTokenTimer = setTimeout(() => {
-        timedOutFirstToken = true;
-        attemptController.abort();
-      }, GEMINI_FIRST_TOKEN_TIMEOUT_MS);
-    }
+      const ai = createGeminiClient(keyPool[keyIdx], customBaseUrl);
+      const hasNextKey = usingServerPool && keyIdx < keyPool.length - 1;
 
-    const clearFirstTokenTimer = () => {
-      if (firstTokenTimer) {
-        clearTimeout(firstTokenTimer);
-        firstTokenTimer = null;
+      const attemptController = new AbortController();
+      const onCallerAbort = () => attemptController.abort();
+      signal.addEventListener('abort', onCallerAbort, { once: true });
+
+      let timedOutFirstToken = false;
+      let firstTokenTimer: ReturnType<typeof setTimeout> | null = null;
+      if (hasFallback) {
+        firstTokenTimer = setTimeout(() => {
+          timedOutFirstToken = true;
+          attemptController.abort();
+        }, GEMINI_FIRST_TOKEN_TIMEOUT_MS);
       }
-    };
 
-    let fullText = '';
-    let sawTextDelta = false;
-    let inputTokens: number | undefined;
-    let outputTokens: number | undefined;
-
-    try {
-      const responseStream = await ai.models.generateContentStream({
-        model: candidateModel,
-        contents,
-        config: {
-          systemInstruction: systemPrompt,
-          ...(isLegacyGemini25
-            ? {}
-            : {
-                thinkingConfig: {
-                  includeThoughts: true,
-                  thinkingLevel: mapGeminiThinkingLevel(request.thinkingLevel),
-                },
-              }),
-          abortSignal: attemptController.signal,
-        },
-      });
-
-      for await (const chunk of responseStream) {
-        if (signal.aborted) break;
-
-        const parts = chunk.candidates?.[0]?.content?.parts ?? [];
-        for (const part of parts) {
-          if (!part.text) continue;
-          clearFirstTokenTimer();
-          if (part.thought) {
-            emit({ type: 'thought', delta: part.text });
-          } else {
-            sawTextDelta = true;
-            fullText += part.text;
-            emit({ type: 'text', delta: part.text });
-          }
+      const clearFirstTokenTimer = () => {
+        if (firstTokenTimer) {
+          clearTimeout(firstTokenTimer);
+          firstTokenTimer = null;
         }
-
-        if (chunk.usageMetadata) {
-          inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
-          const candTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
-          const thoughtTokens = chunk.usageMetadata.thoughtsTokenCount ?? 0;
-          if (candTokens > 0 || thoughtTokens > 0) {
-            outputTokens = candTokens + thoughtTokens;
-          }
-        }
-      }
-
-      if (timedOutFirstToken && !sawTextDelta && !signal.aborted) {
-        throw createFirstTokenTimeoutError(candidateModel);
-      }
-
-      return {
-        fullText,
-        usage:
-          inputTokens !== undefined || outputTokens !== undefined
-            ? { inputTokens, outputTokens }
-            : undefined,
-        modelUsed: candidateModel,
       };
-    } catch (err) {
-      if (signal.aborted) {
-        throw err;
-      }
-      const effectiveErr = timedOutFirstToken
-        ? createFirstTokenTimeoutError(candidateModel)
-        : err;
-      lastError = effectiveErr;
 
-      if (
-        !sawTextDelta &&
-        hasFallback &&
-        (isOverloadOrQuotaError(effectiveErr) || isFirstTokenTimeoutError(effectiveErr))
-      ) {
-        const nextModel = candidates[i + 1];
-        emit({
-          type: 'thought',
-          delta: `Model ${candidateModel} is busy/high-demand — switching to ${nextModel}…\n`,
+      let fullText = '';
+      let sawTextDelta = false;
+      let inputTokens: number | undefined;
+      let outputTokens: number | undefined;
+
+      try {
+        const responseStream = await ai.models.generateContentStream({
+          model: candidateModel,
+          contents,
+          config: {
+            systemInstruction: systemPrompt,
+            ...(isLegacyGemini25
+              ? {}
+              : {
+                  thinkingConfig: {
+                    includeThoughts: true,
+                    thinkingLevel: mapGeminiThinkingLevel(
+                      request.thinkingLevel,
+                      candidateModel
+                    ),
+                  },
+                }),
+            abortSignal: attemptController.signal,
+          },
         });
-        continue;
-      }
 
-      throw effectiveErr;
-    } finally {
-      clearFirstTokenTimer();
-      signal.removeEventListener('abort', onCallerAbort);
+        for await (const chunk of responseStream) {
+          if (signal.aborted) break;
+
+          const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            if (!part.text) continue;
+            clearFirstTokenTimer();
+            if (part.thought) {
+              emit({ type: 'thought', delta: part.text });
+            } else {
+              sawTextDelta = true;
+              fullText += part.text;
+              emit({ type: 'text', delta: part.text });
+            }
+          }
+
+          if (chunk.usageMetadata) {
+            inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
+            const candTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
+            const thoughtTokens = chunk.usageMetadata.thoughtsTokenCount ?? 0;
+            if (candTokens > 0 || thoughtTokens > 0) {
+              outputTokens = candTokens + thoughtTokens;
+            }
+          }
+        }
+
+        if (timedOutFirstToken && !sawTextDelta && !signal.aborted) {
+          throw createFirstTokenTimeoutError(candidateModel);
+        }
+
+        return {
+          fullText,
+          usage:
+            inputTokens !== undefined || outputTokens !== undefined
+              ? { inputTokens, outputTokens }
+              : undefined,
+          modelUsed: candidateModel,
+        };
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        const effectiveErr = timedOutFirstToken
+          ? createFirstTokenTimeoutError(candidateModel)
+          : err;
+        lastError = effectiveErr;
+
+        // Rotate across server pool keys on 429 quota exhaustion before switching models
+        if (!sawTextDelta && hasNextKey && isQuotaExhaustedError(effectiveErr)) {
+          advanceGeminiKeyPool();
+          emit({
+            type: 'thought',
+            delta: 'Server key quota reached — retrying with backup key…\n',
+          });
+          continue;
+        }
+
+        if (
+          !sawTextDelta &&
+          hasFallback &&
+          (isOverloadOrQuotaError(effectiveErr) || isFirstTokenTimeoutError(effectiveErr))
+        ) {
+          if (usingServerPool && keyPool.length > 1 && isQuotaExhaustedError(effectiveErr)) {
+            advanceGeminiKeyPool();
+          }
+          const nextModel = candidates[i + 1];
+          emit({
+            type: 'thought',
+            delta: `Model ${candidateModel} is busy/high-demand — switching to ${nextModel}…\n`,
+          });
+          continue modelLoop;
+        }
+
+        throw effectiveErr;
+      } finally {
+        clearFirstTokenTimer();
+        signal.removeEventListener('abort', onCallerAbort);
+      }
     }
   }
 
@@ -702,8 +762,8 @@ export async function streamAiResponse(
     };
 
     if (request.provider === 'gemini') {
-      const apiKey = resolveProviderApiKey('gemini', authHeaders);
-      if (!apiKey) {
+      const { keys, usingServerPool } = resolveGeminiKeyCandidates(authHeaders);
+      if (keys.length === 0) {
         emit({
           type: 'error',
           code: 'MISSING_API_KEY',
@@ -711,7 +771,7 @@ export async function streamAiResponse(
         });
         return;
       }
-      result = await streamGemini(request, apiKey, signal, emit);
+      result = await streamGemini(request, keys, signal, emit, { usingServerPool });
     } else if (request.provider === 'anthropic') {
       const apiKey = resolveProviderApiKey('anthropic', authHeaders);
       if (!apiKey) {
@@ -1262,7 +1322,9 @@ export async function predictInlineCompletion(
             ? { includeThoughts: false, thinkingBudget: 0 }
             : {
                 includeThoughts: false,
-                thinkingLevel: GenAIThinkingLevel.MINIMAL,
+                thinkingLevel: supportsMinimalThinking(targetModel)
+                  ? GenAIThinkingLevel.MINIMAL
+                  : GenAIThinkingLevel.LOW,
               },
           abortSignal: controller.signal,
         },

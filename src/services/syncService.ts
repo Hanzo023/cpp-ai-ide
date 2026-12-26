@@ -1,0 +1,1183 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+import type { SupportedLanguageId, WorkspaceFile } from '@shared/types';
+import { getFirebaseAuth } from '@/services/authService';
+
+// =============================================================================
+// Cross-Device Firestore Sync Service
+// =============================================================================
+// Security invariant: this service NEVER imports cryptoVault.ts and NEVER
+// reads, writes, or syncs any API keys or secrets to Firestore.
+
+export type DeviceSyncMode = 'merged' | 'separate';
+export type MergeResolution = 'use_source' | 'use_target' | 'keep_both';
+
+export interface DeviceRecord {
+  id: string;
+  label: string;
+  platform: string;
+  syncMode: DeviceSyncMode;
+  mergePromptDismissed: boolean;
+  lastSeenAt: number;
+  fileCount: number;
+  lastSeenUpdateId?: string;
+}
+
+export interface SyncFileRecord {
+  id: string;
+  name: string;
+  path: string;
+  content: string;
+  language: SupportedLanguageId;
+  updatedAt: number;
+  updatedByDeviceId: string;
+  originDeviceId?: string;
+  originDeviceLabel?: string;
+  deleted?: boolean;
+}
+
+export interface SnapshotEntry {
+  fileId: string;
+  name: string;
+  path: string;
+  language: SupportedLanguageId;
+  previousContent: string | null;
+  previousUpdatedAt: number | null;
+  previousOriginDeviceId?: string;
+  previousOriginDeviceLabel?: string;
+  action: 'created' | 'updated';
+  nextContent: string;
+}
+
+export interface MergeSnapshot {
+  id: string;
+  createdAt: number;
+  label: string;
+  sourceDeviceId: string;
+  targetScope: string; // 'shared' | `device:${deviceId}`
+  entries: SnapshotEntry[];
+}
+
+export interface PlannedMergeEntry {
+  fileId: string;
+  name: string;
+  path: string;
+  content: string;
+  language: SupportedLanguageId;
+  resolution: MergeResolution;
+  action: 'create' | 'update' | 'skip';
+  originalSourceFileId: string;
+  originDeviceId?: string;
+  originDeviceLabel?: string;
+  previousTarget: SyncFileRecord | null;
+}
+
+export interface MergePlan {
+  entries: PlannedMergeEntry[];
+  snapshotEntries: SnapshotEntry[];
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+}
+
+export interface MergeOperationResult {
+  snapshot: MergeSnapshot | null;
+  plan: MergePlan;
+  appliedFiles: SyncFileRecord[];
+}
+
+export interface PushWorkspaceResult {
+  pushed: number;
+  deleted: number;
+  skipped: boolean;
+}
+
+const LOCAL_DEVICE_ID_KEY = 'cpp-ide:sync:device-id';
+const LOCAL_SYNC_THREADS_PREFIX = 'cpp-ide:sync:threads:';
+const LOCAL_MERGE_DISMISSED_PREFIX = 'cpp-ide:sync:merge-dismissed:';
+const FIRESTORE_BATCH_LIMIT = 400; // Keep headroom below Firestore's 500-write ceiling.
+
+let cachedDb: Firestore | null = null;
+let memoryFallbackDeviceId: string | null = null;
+
+function safeLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+      const store = (globalThis as { localStorage?: Storage }).localStorage;
+      if (store && typeof store.getItem === 'function') {
+        return store;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function generateId(prefix = 'id'): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `${prefix}-${crypto.randomUUID()}`;
+    }
+  } catch {
+    // Fall back to timestamp + pseudo-random suffix
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function toFirestoreDocId(rawId: string): string {
+  const cleaned = rawId.trim().replace(/[/\\#?[\]]+/g, '_');
+  if (!cleaned) return generateId('doc');
+  // Avoid reserved dot segments in Firestore document IDs.
+  if (cleaned === '.' || cleaned === '..') return `doc_${cleaned.length}`;
+  return cleaned.length > 240 ? cleaned.slice(0, 240) : cleaned;
+}
+
+function slugifyDeviceLabel(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'device';
+}
+
+function splitFileName(name: string): { dir: string; base: string; ext: string } {
+  const normalized = name.replace(/\\/g, '/');
+  const slashIdx = normalized.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? normalized.slice(0, slashIdx + 1) : '';
+  const leaf = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
+  const dotIdx = leaf.lastIndexOf('.');
+  if (dotIdx > 0) {
+    return { dir, base: leaf.slice(0, dotIdx), ext: leaf.slice(dotIdx) };
+  }
+  return { dir, base: leaf, ext: '' };
+}
+
+function replacePathLeaf(filePath: string, newLeafName: string): string {
+  const normalized = filePath.replace(/\\/g, '/');
+  const slashIdx = normalized.lastIndexOf('/');
+  if (slashIdx >= 0) {
+    return `${normalized.slice(0, slashIdx + 1)}${newLeafName}`;
+  }
+  return newLeafName;
+}
+
+function mergeDismissedKey(uid: string, deviceId: string): string {
+  return `${LOCAL_MERGE_DISMISSED_PREFIX}${uid}:${deviceId}`;
+}
+
+// -----------------------------------------------------------------------------
+// Lazy Firestore Initialization (Shares Auth App, Never Throws)
+// -----------------------------------------------------------------------------
+
+export function getSyncFirestore(): Firestore | null {
+  if (cachedDb) return cachedDb;
+  try {
+    const auth = getFirebaseAuth();
+    if (!auth) return null;
+    cachedDb = getFirestore(auth.app);
+    return cachedDb;
+  } catch {
+    return null;
+  }
+}
+
+export function isSyncConfigured(): boolean {
+  return getSyncFirestore() !== null;
+}
+
+// -----------------------------------------------------------------------------
+// Local Device Identity & Preference Helpers
+// -----------------------------------------------------------------------------
+
+export function getOrCreateLocalDeviceId(): string {
+  const storage = safeLocalStorage();
+  if (storage) {
+    try {
+      const existing = storage.getItem(LOCAL_DEVICE_ID_KEY)?.trim();
+      if (existing) return existing;
+      const created = generateId('dev');
+      storage.setItem(LOCAL_DEVICE_ID_KEY, created);
+      return created;
+    } catch {
+      // Storage blocked — fall back to per-session memory ID
+    }
+  }
+  if (!memoryFallbackDeviceId) {
+    memoryFallbackDeviceId = generateId('dev');
+  }
+  return memoryFallbackDeviceId;
+}
+
+export function detectDevicePlatform(): string {
+  if (typeof navigator === 'undefined') return 'Unknown';
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (ua.includes('android')) return 'Android';
+  if (ua.includes('ipad')) return 'iPad';
+  if (ua.includes('iphone')) return 'iPhone';
+  if (ua.includes('win')) return 'Windows';
+  if (ua.includes('mac')) return 'macOS';
+  if (ua.includes('linux')) return 'Linux';
+  return 'Web';
+}
+
+export function getDefaultDeviceLabel(): string {
+  const platform = detectDevicePlatform();
+  switch (platform) {
+    case 'Android':
+      return 'Android Device';
+    case 'iPhone':
+      return 'iPhone (Web)';
+    case 'iPad':
+      return 'iPad (Web)';
+    case 'Windows':
+      return 'Windows PC';
+    case 'macOS':
+      return 'Mac';
+    case 'Linux':
+      return 'Linux PC';
+    default:
+      return 'Browser Device';
+  }
+}
+
+export function getLocalMergePromptDismissed(uid: string, deviceId: string): boolean {
+  if (!uid || !deviceId) return false;
+  const storage = safeLocalStorage();
+  if (!storage) return false;
+  try {
+    return storage.getItem(mergeDismissedKey(uid, deviceId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setLocalMergePromptDismissed(
+  uid: string,
+  deviceId: string,
+  dismissed: boolean
+): void {
+  if (!uid || !deviceId) return;
+  const storage = safeLocalStorage();
+  if (!storage) return;
+  try {
+    const key = mergeDismissedKey(uid, deviceId);
+    if (dismissed) {
+      storage.setItem(key, '1');
+    } else {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota/restriction errors
+  }
+}
+
+export function getLocalSyncThreadsEnabled(uid: string): boolean {
+  if (!uid) return false;
+  const storage = safeLocalStorage();
+  if (!storage) return false;
+  try {
+    return storage.getItem(`${LOCAL_SYNC_THREADS_PREFIX}${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setLocalSyncThreadsEnabled(uid: string, enabled: boolean): void {
+  if (!uid) return;
+  const storage = safeLocalStorage();
+  if (!storage) return;
+  try {
+    const key = `${LOCAL_SYNC_THREADS_PREFIX}${uid}`;
+    if (enabled) {
+      storage.setItem(key, '1');
+    } else {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Pure Merge, Conflict-Naming & Snapshot Rollback Helpers (No Firestore Needed)
+// -----------------------------------------------------------------------------
+
+/**
+ * Generates a collision-free filename tagged with the source device slug.
+ * Always produces a device-tagged copy name (e.g. `main (pixel-8).cpp`),
+ * incrementing a numeric suffix (`-2`, `-3`, ...) if that name is already taken.
+ */
+export function buildConflictSafeName(
+  name: string,
+  deviceLabel: string,
+  existingNames: Iterable<string>
+): string {
+  const occupied = new Set<string>();
+  for (const existing of existingNames) {
+    occupied.add(existing.trim().toLowerCase());
+  }
+
+  const slug = slugifyDeviceLabel(deviceLabel);
+  const { dir, base, ext } = splitFileName(name);
+
+  let attempt = 1;
+  while (true) {
+    const suffix = attempt === 1 ? slug : `${slug}-${attempt}`;
+    const candidate = `${dir}${base} (${suffix})${ext}`;
+    if (!occupied.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+    attempt += 1;
+  }
+}
+
+function fileMatchKey(file: Pick<SyncFileRecord, 'name' | 'path'>): string {
+  const raw = (file.path || file.name).trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  return raw.toLowerCase();
+}
+
+export function workspaceFileToSyncRecord(
+  file: WorkspaceFile,
+  deviceId: string,
+  deviceLabel?: string
+): SyncFileRecord {
+  return {
+    id: file.id,
+    name: file.name,
+    path: file.path || file.name,
+    content: file.content,
+    language: file.language,
+    updatedAt: file.updatedAt,
+    updatedByDeviceId: deviceId,
+    originDeviceId: deviceId,
+    originDeviceLabel: deviceLabel,
+    deleted: false,
+  };
+}
+
+export function syncRecordToWorkspaceFile(record: SyncFileRecord): WorkspaceFile {
+  return {
+    id: record.id,
+    name: record.name,
+    path: record.path || record.name,
+    content: record.content,
+    language: record.language,
+    updatedAt: record.updatedAt,
+    isDirty: false,
+  };
+}
+
+/**
+ * Pure planner that computes exact file creates, overwrites, skips, and a
+ * reversible pre-merge SnapshotEntry list before any mutation happens.
+ */
+export function planFileMerge(
+  sourceFiles: SyncFileRecord[],
+  targetFiles: SyncFileRecord[],
+  selections: Record<string, MergeResolution>,
+  sourceDeviceLabel: string
+): MergePlan {
+  const activeTargets = targetFiles.filter((file) => !file.deleted);
+  const targetByKey = new Map<string, SyncFileRecord>();
+  const occupiedNames = new Set<string>();
+  const occupiedIds = new Set<string>();
+
+  for (const target of activeTargets) {
+    targetByKey.set(fileMatchKey(target), target);
+    occupiedNames.add(target.name.toLowerCase());
+    occupiedIds.add(target.id);
+  }
+
+  const sourceSlug = slugifyDeviceLabel(sourceDeviceLabel);
+  const entries: PlannedMergeEntry[] = [];
+  const snapshotEntries: SnapshotEntry[] = [];
+  let createdCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  for (const source of sourceFiles) {
+    if (source.deleted) continue;
+    const resolution = selections[source.id];
+    if (!resolution) {
+      skippedCount += 1;
+      entries.push({
+        fileId: source.id,
+        name: source.name,
+        path: source.path || source.name,
+        content: source.content,
+        language: source.language,
+        resolution: 'use_target',
+        action: 'skip',
+        originalSourceFileId: source.id,
+        originDeviceId: source.originDeviceId ?? source.updatedByDeviceId,
+        originDeviceLabel: source.originDeviceLabel ?? sourceDeviceLabel,
+        previousTarget: null,
+      });
+      continue;
+    }
+
+    const match = targetByKey.get(fileMatchKey(source)) ?? null;
+
+    if (!match) {
+      if (resolution === 'use_target') {
+        skippedCount += 1;
+        entries.push({
+          fileId: source.id,
+          name: source.name,
+          path: source.path || source.name,
+          content: source.content,
+          language: source.language,
+          resolution,
+          action: 'skip',
+          originalSourceFileId: source.id,
+          originDeviceId: source.originDeviceId ?? source.updatedByDeviceId,
+          originDeviceLabel: source.originDeviceLabel ?? sourceDeviceLabel,
+          previousTarget: null,
+        });
+        continue;
+      }
+
+      let targetId = source.id;
+      let suffix = 2;
+      while (occupiedIds.has(targetId)) {
+        targetId = `${source.id}-${sourceSlug}-${suffix}`;
+        suffix += 1;
+      }
+      occupiedIds.add(targetId);
+      occupiedNames.add(source.name.toLowerCase());
+      targetByKey.set(fileMatchKey(source), {
+        ...source,
+        id: targetId,
+      });
+
+      createdCount += 1;
+      entries.push({
+        fileId: targetId,
+        name: source.name,
+        path: source.path || source.name,
+        content: source.content,
+        language: source.language,
+        resolution,
+        action: 'create',
+        originalSourceFileId: source.id,
+        originDeviceId: source.originDeviceId ?? source.updatedByDeviceId,
+        originDeviceLabel: source.originDeviceLabel ?? sourceDeviceLabel,
+        previousTarget: null,
+      });
+      snapshotEntries.push({
+        fileId: targetId,
+        name: source.name,
+        path: source.path || source.name,
+        language: source.language,
+        previousContent: null,
+        previousUpdatedAt: null,
+        action: 'created',
+        nextContent: source.content,
+      });
+      continue;
+    }
+
+    // Conflict exists against an active target file.
+    if (resolution === 'use_target') {
+      skippedCount += 1;
+      entries.push({
+        fileId: match.id,
+        name: match.name,
+        path: match.path || match.name,
+        content: match.content,
+        language: match.language,
+        resolution,
+        action: 'skip',
+        originalSourceFileId: source.id,
+        originDeviceId: match.originDeviceId,
+        originDeviceLabel: match.originDeviceLabel,
+        previousTarget: match,
+      });
+      continue;
+    }
+
+    if (resolution === 'use_source') {
+      if (match.content === source.content && match.language === source.language) {
+        skippedCount += 1;
+        entries.push({
+          fileId: match.id,
+          name: match.name,
+          path: match.path || match.name,
+          content: match.content,
+          language: match.language,
+          resolution,
+          action: 'skip',
+          originalSourceFileId: source.id,
+          originDeviceId: match.originDeviceId,
+          originDeviceLabel: match.originDeviceLabel,
+          previousTarget: match,
+        });
+        continue;
+      }
+
+      updatedCount += 1;
+      entries.push({
+        fileId: match.id,
+        name: match.name,
+        path: match.path || match.name,
+        content: source.content,
+        language: source.language,
+        resolution,
+        action: 'update',
+        originalSourceFileId: source.id,
+        originDeviceId: source.originDeviceId ?? source.updatedByDeviceId,
+        originDeviceLabel: source.originDeviceLabel ?? sourceDeviceLabel,
+        previousTarget: match,
+      });
+      snapshotEntries.push({
+        fileId: match.id,
+        name: match.name,
+        path: match.path || match.name,
+        language: match.language,
+        previousContent: match.content,
+        previousUpdatedAt: match.updatedAt,
+        previousOriginDeviceId: match.originDeviceId,
+        previousOriginDeviceLabel: match.originDeviceLabel,
+        action: 'updated',
+        nextContent: source.content,
+      });
+      continue;
+    }
+
+    // resolution === 'keep_both'
+    const safeName = buildConflictSafeName(source.name, sourceDeviceLabel, occupiedNames);
+    occupiedNames.add(safeName.toLowerCase());
+    const safePath = replacePathLeaf(source.path || source.name, safeName);
+
+    let copyId = `${source.id}__${sourceSlug}`;
+    let counter = 2;
+    while (occupiedIds.has(copyId)) {
+      copyId = `${source.id}__${sourceSlug}_${counter}`;
+      counter += 1;
+    }
+    occupiedIds.add(copyId);
+
+    createdCount += 1;
+    entries.push({
+      fileId: copyId,
+      name: safeName,
+      path: safePath,
+      content: source.content,
+      language: source.language,
+      resolution,
+      action: 'create',
+      originalSourceFileId: source.id,
+      originDeviceId: source.originDeviceId ?? source.updatedByDeviceId,
+      originDeviceLabel: source.originDeviceLabel ?? sourceDeviceLabel,
+      previousTarget: null,
+    });
+    snapshotEntries.push({
+      fileId: copyId,
+      name: safeName,
+      path: safePath,
+      language: source.language,
+      previousContent: null,
+      previousUpdatedAt: null,
+      action: 'created',
+      nextContent: source.content,
+    });
+  }
+
+  return {
+    entries,
+    snapshotEntries,
+    createdCount,
+    updatedCount,
+    skippedCount,
+  };
+}
+
+/**
+ * Purely applies a MergePlan's entries to a target file array without mutating inputs.
+ */
+export function applyMergePlanToFiles(
+  targetFiles: SyncFileRecord[],
+  plannedEntries: PlannedMergeEntry[],
+  actingDeviceId = 'local',
+  now = Date.now()
+): SyncFileRecord[] {
+  const byId = new Map<string, SyncFileRecord>();
+  for (const file of targetFiles) {
+    if (!file.deleted) {
+      byId.set(file.id, { ...file });
+    }
+  }
+
+  for (const entry of plannedEntries) {
+    if (entry.action === 'skip') continue;
+    byId.set(entry.fileId, {
+      id: entry.fileId,
+      name: entry.name,
+      path: entry.path,
+      content: entry.content,
+      language: entry.language,
+      updatedAt: now,
+      updatedByDeviceId: actingDeviceId,
+      originDeviceId: entry.originDeviceId,
+      originDeviceLabel: entry.originDeviceLabel,
+      deleted: false,
+    });
+  }
+
+  return Array.from(byId.values());
+}
+
+/**
+ * Losslessly restores files recorded in a pre-merge snapshot.
+ * - When `currentFiles` is supplied, removes files created by the merge,
+ *   reverts overwritten files to their exact previous state, and preserves
+ *   unrelated files added after the merge.
+ * - When `currentFiles` is omitted, reconstructs the reverted records solely
+ *   from the snapshot's `updated` entries.
+ */
+export function restoreFilesFromSnapshot(
+  snapshot: MergeSnapshot,
+  currentFiles?: SyncFileRecord[]
+): SyncFileRecord[] {
+  const createdIds = new Set<string>();
+  const updatedById = new Map<string, SnapshotEntry>();
+
+  for (const entry of snapshot.entries) {
+    if (entry.action === 'created' || entry.previousContent === null) {
+      createdIds.add(entry.fileId);
+    } else {
+      updatedById.set(entry.fileId, entry);
+    }
+  }
+
+  const toRestoredRecord = (entry: SnapshotEntry): SyncFileRecord => ({
+    id: entry.fileId,
+    name: entry.name,
+    path: entry.path,
+    content: entry.previousContent ?? '',
+    language: entry.language,
+    updatedAt: entry.previousUpdatedAt ?? snapshot.createdAt,
+    updatedByDeviceId: entry.previousOriginDeviceId ?? 'snapshot-restore',
+    originDeviceId: entry.previousOriginDeviceId,
+    originDeviceLabel: entry.previousOriginDeviceLabel,
+    deleted: false,
+  });
+
+  if (!currentFiles) {
+    return Array.from(updatedById.values()).map(toRestoredRecord);
+  }
+
+  const result: SyncFileRecord[] = [];
+  const handledIds = new Set<string>();
+
+  for (const file of currentFiles) {
+    if (createdIds.has(file.id)) {
+      continue;
+    }
+    const prev = updatedById.get(file.id);
+    if (prev) {
+      result.push(toRestoredRecord(prev));
+      handledIds.add(file.id);
+    } else if (!file.deleted) {
+      result.push({ ...file });
+    }
+  }
+
+  // Re-insert any overwritten file that was later removed so rollback stays lossless.
+  for (const [fileId, entry] of updatedById.entries()) {
+    if (!handledIds.has(fileId)) {
+      result.push(toRestoredRecord(entry));
+    }
+  }
+
+  return result;
+}
+
+// -----------------------------------------------------------------------------
+// Firestore Collection References
+// -----------------------------------------------------------------------------
+
+function deviceDocRef(db: Firestore, uid: string, deviceId: string) {
+  return doc(db, 'users', uid, 'devices', toFirestoreDocId(deviceId));
+}
+
+function devicesColRef(db: Firestore, uid: string) {
+  return collection(db, 'users', uid, 'devices');
+}
+
+function sharedFilesColRef(db: Firestore, uid: string) {
+  return collection(db, 'users', uid, 'sharedFiles');
+}
+
+function deviceFilesColRef(db: Firestore, uid: string, deviceId: string) {
+  return collection(db, 'users', uid, 'deviceFiles', toFirestoreDocId(deviceId), 'files');
+}
+
+function snapshotsColRef(db: Firestore, uid: string) {
+  return collection(db, 'users', uid, 'snapshots');
+}
+
+function fileDocRefForScope(db: Firestore, uid: string, targetScope: string, fileId: string) {
+  const safeId = toFirestoreDocId(fileId);
+  if (targetScope === 'shared') {
+    return doc(db, 'users', uid, 'sharedFiles', safeId);
+  }
+  const deviceId = targetScope.startsWith('device:') ? targetScope.slice('device:'.length) : targetScope;
+  return doc(db, 'users', uid, 'deviceFiles', toFirestoreDocId(deviceId), 'files', safeId);
+}
+
+function sanitizeSyncFilePayload(record: SyncFileRecord): SyncFileRecord {
+  const id = record.id.trim().slice(0, 256);
+  const name = (record.name.trim() || 'untitled.cpp').slice(0, 255);
+  const path = (record.path || record.name || 'untitled.cpp').trim().slice(0, 1024);
+  const payload: SyncFileRecord = {
+    id,
+    name,
+    path,
+    content: record.content,
+    language: record.language,
+    updatedAt: record.updatedAt,
+    updatedByDeviceId: record.updatedByDeviceId.trim().slice(0, 128),
+    deleted: Boolean(record.deleted),
+  };
+  const originId = record.originDeviceId?.trim().slice(0, 128);
+  const originLabel = record.originDeviceLabel?.trim().slice(0, 128);
+  if (originId) payload.originDeviceId = originId;
+  if (originLabel) payload.originDeviceLabel = originLabel;
+  return payload;
+}
+
+function clampFileCount(count: number): number {
+  return Math.max(0, Math.min(100000, Math.trunc(Number.isFinite(count) ? count : 0)));
+}
+
+async function commitChunkedWrites(
+  db: Firestore,
+  operations: Array<{
+    ref: ReturnType<typeof doc>;
+    data: Record<string, unknown>;
+    merge?: boolean;
+  }>
+): Promise<void> {
+  for (let i = 0; i < operations.length; i += FIRESTORE_BATCH_LIMIT) {
+    const chunk = operations.slice(i, i + FIRESTORE_BATCH_LIMIT);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      if (op.merge) {
+        batch.set(op.ref, op.data, { merge: true });
+      } else {
+        batch.set(op.ref, op.data);
+      }
+    }
+    await batch.commit();
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Firestore Operations (Graceful No-Op When Unconfigured)
+// -----------------------------------------------------------------------------
+
+export async function registerOrLoadDevice(
+  uid: string,
+  options?: {
+    deviceId?: string;
+    label?: string;
+    platform?: string;
+    fileCount?: number;
+  }
+): Promise<DeviceRecord | null> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return null;
+
+  const deviceId = options?.deviceId ?? getOrCreateLocalDeviceId();
+  const ref = deviceDocRef(db, uid, deviceId);
+  const now = Date.now();
+  const snapshot = await getDoc(ref);
+
+  if (snapshot.exists()) {
+    const existing = snapshot.data() as Partial<DeviceRecord>;
+    const merged: DeviceRecord = {
+      id: existing.id || deviceId,
+      label: existing.label || options?.label || getDefaultDeviceLabel(),
+      platform: existing.platform || options?.platform || detectDevicePlatform(),
+      syncMode: existing.syncMode === 'merged' ? 'merged' : 'separate',
+      mergePromptDismissed: Boolean(existing.mergePromptDismissed),
+      lastSeenAt: now,
+      fileCount: clampFileCount(options?.fileCount ?? existing.fileCount ?? 0),
+      ...(existing.lastSeenUpdateId ? { lastSeenUpdateId: existing.lastSeenUpdateId } : {}),
+    };
+    await setDoc(ref, { lastSeenAt: now, fileCount: merged.fileCount }, { merge: true });
+    return merged;
+  }
+
+  const created: DeviceRecord = {
+    id: deviceId,
+    label: (options?.label || getDefaultDeviceLabel()).trim().slice(0, 128),
+    platform: (options?.platform || detectDevicePlatform()).trim().slice(0, 64),
+    syncMode: 'separate',
+    mergePromptDismissed: getLocalMergePromptDismissed(uid, deviceId),
+    lastSeenAt: now,
+    fileCount: clampFileCount(options?.fileCount ?? 0),
+  };
+  await setDoc(ref, created);
+  return created;
+}
+
+export async function updateDeviceLabel(
+  uid: string,
+  deviceId: string,
+  label: string
+): Promise<void> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) return;
+  const trimmed = label.trim().slice(0, 64);
+  if (!trimmed) return;
+  await setDoc(deviceDocRef(db, uid, deviceId), { label: trimmed, lastSeenAt: Date.now() }, { merge: true });
+}
+
+export async function setDeviceSyncMode(
+  uid: string,
+  deviceId: string,
+  syncMode: DeviceSyncMode
+): Promise<void> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) return;
+  await setDoc(deviceDocRef(db, uid, deviceId), { syncMode, lastSeenAt: Date.now() }, { merge: true });
+}
+
+export async function dismissMergePrompt(
+  uid: string,
+  deviceId: string,
+  dismissed = true
+): Promise<void> {
+  setLocalMergePromptDismissed(uid, deviceId, dismissed);
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) return;
+  await setDoc(
+    deviceDocRef(db, uid, deviceId),
+    { mergePromptDismissed: dismissed, lastSeenAt: Date.now() },
+    { merge: true }
+  );
+}
+
+export async function listDevices(uid: string): Promise<DeviceRecord[]> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return [];
+  const snap = await getDocs(devicesColRef(db, uid));
+  const devices: DeviceRecord[] = [];
+  snap.forEach((docSnap) => {
+    const data = docSnap.data() as Partial<DeviceRecord>;
+    devices.push({
+      id: data.id || docSnap.id,
+      label: data.label || 'Device',
+      platform: data.platform || 'Web',
+      syncMode: data.syncMode === 'merged' ? 'merged' : 'separate',
+      mergePromptDismissed: Boolean(data.mergePromptDismissed),
+      lastSeenAt: typeof data.lastSeenAt === 'number' ? data.lastSeenAt : 0,
+      fileCount: typeof data.fileCount === 'number' ? data.fileCount : 0,
+      ...(data.lastSeenUpdateId ? { lastSeenUpdateId: data.lastSeenUpdateId } : {}),
+    });
+  });
+  return devices.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+}
+
+export async function listSharedFiles(
+  uid: string,
+  includeDeleted = false
+): Promise<SyncFileRecord[]> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return [];
+  const snap = await getDocs(sharedFilesColRef(db, uid));
+  const files: SyncFileRecord[] = [];
+  snap.forEach((docSnap) => {
+    const data = docSnap.data() as SyncFileRecord;
+    if (!includeDeleted && data.deleted) return;
+    files.push(data);
+  });
+  return files;
+}
+
+export async function listDeviceFiles(
+  uid: string,
+  deviceId: string,
+  includeDeleted = false
+): Promise<SyncFileRecord[]> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) return [];
+  const snap = await getDocs(deviceFilesColRef(db, uid, deviceId));
+  const files: SyncFileRecord[] = [];
+  snap.forEach((docSnap) => {
+    const data = docSnap.data() as SyncFileRecord;
+    if (!includeDeleted && data.deleted) return;
+    files.push(data);
+  });
+  return files;
+}
+
+export async function pushWorkspaceFiles(
+  uid: string,
+  deviceId: string,
+  syncMode: DeviceSyncMode,
+  files: WorkspaceFile[],
+  options?: { deviceLabel?: string }
+): Promise<PushWorkspaceResult> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) {
+    return { pushed: 0, deleted: 0, skipped: true };
+  }
+
+  const targetScope = syncMode === 'merged' ? 'shared' : `device:${deviceId}`;
+  const existing =
+    syncMode === 'merged'
+      ? await listSharedFiles(uid, false)
+      : await listDeviceFiles(uid, deviceId, false);
+
+  const activeIds = new Set(files.map((f) => f.id));
+  const now = Date.now();
+  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
+
+  for (const file of files) {
+    const payload = sanitizeSyncFilePayload(
+      workspaceFileToSyncRecord(file, deviceId, options?.deviceLabel)
+    );
+    operations.push({
+      ref: fileDocRefForScope(db, uid, targetScope, file.id),
+      data: payload as unknown as Record<string, unknown>,
+    });
+  }
+
+  let deleted = 0;
+  for (const remote of existing) {
+    if (!activeIds.has(remote.id)) {
+      deleted += 1;
+      operations.push({
+        ref: fileDocRefForScope(db, uid, targetScope, remote.id),
+        data: { deleted: true, updatedAt: now, updatedByDeviceId: deviceId },
+        merge: true,
+      });
+    }
+  }
+
+  await commitChunkedWrites(db, operations);
+  await setDoc(
+    deviceDocRef(db, uid, deviceId),
+    { fileCount: clampFileCount(files.length), lastSeenAt: now },
+    { merge: true }
+  );
+
+  return { pushed: files.length, deleted, skipped: false };
+}
+
+export async function listSnapshots(uid: string, maxCount = 25): Promise<MergeSnapshot[]> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return [];
+  const q = query(snapshotsColRef(db, uid), orderBy('createdAt', 'desc'), limit(maxCount));
+  const snap = await getDocs(q);
+  const snapshots: MergeSnapshot[] = [];
+  snap.forEach((docSnap) => {
+    snapshots.push(docSnap.data() as MergeSnapshot);
+  });
+  return snapshots;
+}
+
+export interface MergeSelectedFilesParams {
+  sourceDeviceId: string;
+  sourceDeviceLabel: string;
+  targetScope: 'shared' | `device:${string}`;
+  sourceFiles: SyncFileRecord[];
+  targetFiles: SyncFileRecord[];
+  selections: Record<string, MergeResolution>;
+  actingDeviceId: string;
+  label?: string;
+}
+
+/**
+ * Merges selected files into `targetScope`.
+ * Invariant: ALWAYS writes and awaits the pre-merge backup snapshot document
+ * BEFORE applying any mutations to target file documents.
+ */
+export async function mergeSelectedFiles(
+  uid: string,
+  params: MergeSelectedFilesParams
+): Promise<MergeOperationResult> {
+  const plan = planFileMerge(
+    params.sourceFiles,
+    params.targetFiles,
+    params.selections,
+    params.sourceDeviceLabel
+  );
+  const db = getSyncFirestore();
+  if (!db || !uid || plan.snapshotEntries.length === 0) {
+    return { snapshot: null, plan, appliedFiles: params.targetFiles };
+  }
+
+  const now = Date.now();
+  const snapshot: MergeSnapshot = {
+    id: generateId('snap'),
+    createdAt: now,
+    label: (params.label || `Merge from ${params.sourceDeviceLabel}`).trim().slice(0, 200),
+    sourceDeviceId: params.sourceDeviceId.trim().slice(0, 128),
+    targetScope: params.targetScope.trim().slice(0, 128),
+    entries: plan.snapshotEntries.slice(0, 1000),
+  };
+
+  // 1. Write pre-merge snapshot FIRST so rollback is always guaranteed.
+  await setDoc(doc(db, 'users', uid, 'snapshots', snapshot.id), snapshot);
+
+  // 2. Apply planned creates and updates to target scope.
+  const appliedFiles = applyMergePlanToFiles(
+    params.targetFiles,
+    plan.entries,
+    params.actingDeviceId,
+    now
+  );
+
+  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+  for (const entry of plan.entries) {
+    if (entry.action === 'skip') continue;
+    const record = sanitizeSyncFilePayload({
+      id: entry.fileId,
+      name: entry.name,
+      path: entry.path,
+      content: entry.content,
+      language: entry.language,
+      updatedAt: now,
+      updatedByDeviceId: params.actingDeviceId,
+      originDeviceId: entry.originDeviceId,
+      originDeviceLabel: entry.originDeviceLabel,
+      deleted: false,
+    });
+    operations.push({
+      ref: fileDocRefForScope(db, uid, params.targetScope, entry.fileId),
+      data: record as unknown as Record<string, unknown>,
+    });
+  }
+
+  await commitChunkedWrites(db, operations);
+  return { snapshot, plan, appliedFiles };
+}
+
+export async function unmergeFromSnapshot(
+  uid: string,
+  snapshotId: string
+): Promise<{ snapshot: MergeSnapshot | null; restoredFiles: SyncFileRecord[] }> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !snapshotId) {
+    return { snapshot: null, restoredFiles: [] };
+  }
+
+  const snapDoc = await getDoc(doc(db, 'users', uid, 'snapshots', snapshotId));
+  if (!snapDoc.exists()) {
+    return { snapshot: null, restoredFiles: [] };
+  }
+
+  const snapshot = snapDoc.data() as MergeSnapshot;
+  const currentFiles =
+    snapshot.targetScope === 'shared'
+      ? await listSharedFiles(uid, false)
+      : await listDeviceFiles(
+          uid,
+          snapshot.targetScope.startsWith('device:')
+            ? snapshot.targetScope.slice('device:'.length)
+            : snapshot.targetScope,
+          false
+        );
+
+  const now = Date.now();
+  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
+
+  for (const entry of snapshot.entries) {
+    const targetRef = fileDocRefForScope(db, uid, snapshot.targetScope, entry.fileId);
+    if (entry.action === 'created' || entry.previousContent === null) {
+      operations.push({
+        ref: targetRef,
+        data: { deleted: true, updatedAt: now, updatedByDeviceId: 'snapshot-restore' },
+        merge: true,
+      });
+    } else {
+      const restored = sanitizeSyncFilePayload({
+        id: entry.fileId,
+        name: entry.name,
+        path: entry.path,
+        content: entry.previousContent,
+        language: entry.language,
+        updatedAt: entry.previousUpdatedAt ?? snapshot.createdAt,
+        updatedByDeviceId: entry.previousOriginDeviceId ?? 'snapshot-restore',
+        originDeviceId: entry.previousOriginDeviceId,
+        originDeviceLabel: entry.previousOriginDeviceLabel,
+        deleted: false,
+      });
+      operations.push({
+        ref: targetRef,
+        data: restored as unknown as Record<string, unknown>,
+      });
+    }
+  }
+
+  await commitChunkedWrites(db, operations);
+  const restoredFiles = restoreFilesFromSnapshot(snapshot, currentFiles);
+  return { snapshot, restoredFiles };
+}
+
+export async function splitFileToDevice(
+  uid: string,
+  file: SyncFileRecord,
+  targetDeviceId: string
+): Promise<boolean> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !targetDeviceId) return false;
+
+  const now = Date.now();
+  const deviceCopy = sanitizeSyncFilePayload({
+    ...file,
+    updatedAt: now,
+    updatedByDeviceId: targetDeviceId,
+    deleted: false,
+  });
+
+  await commitChunkedWrites(db, [
+    {
+      ref: fileDocRefForScope(db, uid, `device:${targetDeviceId}`, file.id),
+      data: deviceCopy as unknown as Record<string, unknown>,
+    },
+    {
+      ref: fileDocRefForScope(db, uid, 'shared', file.id),
+      data: { deleted: true, updatedAt: now, updatedByDeviceId: targetDeviceId },
+      merge: true,
+    },
+  ]);
+
+  return true;
+}
+
+export async function mirrorLastSeenUpdateId(
+  uid: string,
+  deviceId: string,
+  updateId: string
+): Promise<boolean> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId || !updateId) return false;
+  const now = Date.now();
+  await setDoc(
+    deviceDocRef(db, uid, deviceId),
+    { lastSeenUpdateId: updateId.trim().slice(0, 128), lastSeenAt: now },
+    { merge: true }
+  );
+  return true;
+}

@@ -8,9 +8,14 @@ import type {
 import { parseSseResponse } from '../../shared/sseParser';
 import {
   ADMIN_UNLOCK_COOKIE_NAME,
+  ROTATION_EPOCH_MS,
+  advanceGeminiKeyPool,
   createAdminUnlockToken,
+  getAdminSessionGeneration,
+  getGeminiKeyPool,
   isAdminKeyLockRequired,
   redactSecrets,
+  rotateAdminSessionGeneration,
   verifyAdminPassword,
   verifyAdminUnlockToken,
 } from '../../server/config';
@@ -83,7 +88,7 @@ describe('Admin Key Lock & Unlock Unit + Endpoint Tests', () => {
     ]);
   });
 
-  it('verifies timing-safe password comparison and HMAC-SHA256 unlock tokens', () => {
+  it('verifies timing-safe password comparison and v2 epoch-rotating HKDF/HMAC-SHA256 unlock tokens', () => {
     expect(isAdminKeyLockRequired({ publicCloudMode: false, adminUnlockPassword: undefined })).toBe(false);
     expect(isAdminKeyLockRequired({ publicCloudMode: true, adminUnlockPassword: undefined })).toBe(true);
     expect(isAdminKeyLockRequired({ publicCloudMode: false, adminUnlockPassword: TEST_PASS })).toBe(true);
@@ -93,17 +98,98 @@ describe('Admin Key Lock & Unlock Unit + Endpoint Tests', () => {
     expect(verifyAdminPassword('', TEST_PASS)).toBe(false);
     expect(verifyAdminPassword(TEST_PASS, undefined)).toBe(false);
 
-    const now = 1_700_000_000_000;
-    const { token, expiresAt } = createAdminUnlockToken(TEST_SECRET, now);
-    expect(expiresAt).toBeGreaterThan(now);
-    expect(verifyAdminUnlockToken(token, TEST_SECRET, now + 1000).valid).toBe(true);
-    expect(verifyAdminUnlockToken(token, 'wrong-secret', now + 1000).valid).toBe(false);
-    expect(verifyAdminUnlockToken(token, TEST_SECRET, expiresAt + 1).valid).toBe(false);
-    expect(verifyAdminUnlockToken('tampered.token', TEST_SECRET, now).valid).toBe(false);
-
-    expect(redactSecrets(`error with x-anthropic-api-key: sk-ant-secret1234567890`)).not.toContain(
-      'sk-ant-secret1234567890'
+    // Align base timestamp to the start of an epoch for deterministic rollover boundaries
+    const epochStart = Math.floor(1_700_000_000_000 / ROTATION_EPOCH_MS) * ROTATION_EPOCH_MS;
+    const baseGen = getAdminSessionGeneration();
+    const { token, expiresAt, epoch, generation } = createAdminUnlockToken(
+      TEST_SECRET,
+      epochStart + 60_000,
+      baseGen
     );
+    expect(token.startsWith('v2.')).toBe(true);
+    expect(token.split('.')).toHaveLength(5);
+    expect(epoch).toBe(Math.floor(epochStart / ROTATION_EPOCH_MS));
+    expect(generation).toBe(baseGen);
+    expect(expiresAt).toBeGreaterThan(epochStart + 60_000);
+
+    // Current epoch valid
+    expect(verifyAdminUnlockToken(token, TEST_SECRET, epochStart + 120_000, baseGen).valid).toBe(true);
+    // Previous epoch valid (seamless rollover into next epoch)
+    expect(
+      verifyAdminUnlockToken(token, TEST_SECRET, epochStart + ROTATION_EPOCH_MS + 1000, baseGen).valid
+    ).toBe(true);
+    // Two epochs old invalid even before expiresAt
+    expect(
+      verifyAdminUnlockToken(token, TEST_SECRET, epochStart + 2 * ROTATION_EPOCH_MS + 1000, baseGen).valid
+    ).toBe(false);
+    // Future epoch invalid
+    expect(verifyAdminUnlockToken(token, TEST_SECRET, epochStart - 1000, baseGen).valid).toBe(false);
+    // Generation bump immediately invalidates old token
+    expect(verifyAdminUnlockToken(token, TEST_SECRET, epochStart + 120_000, baseGen + 1).valid).toBe(
+      false
+    );
+    // Wrong secret, expired, tampered, and legacy v1 format all rejected
+    expect(verifyAdminUnlockToken(token, 'wrong-secret', epochStart + 120_000, baseGen).valid).toBe(
+      false
+    );
+    expect(verifyAdminUnlockToken(token, TEST_SECRET, expiresAt + 1, baseGen).valid).toBe(false);
+    expect(verifyAdminUnlockToken('tampered.token', TEST_SECRET, epochStart + 120_000, baseGen).valid).toBe(
+      false
+    );
+    expect(
+      verifyAdminUnlockToken(`${expiresAt}.${'a'.repeat(64)}`, TEST_SECRET, epochStart + 120_000, baseGen)
+        .valid
+    ).toBe(false);
+
+    const nextGen = rotateAdminSessionGeneration();
+    expect(nextGen).toBe(baseGen + 1);
+    expect(verifyAdminUnlockToken(token, TEST_SECRET, epochStart + 120_000).valid).toBe(false);
+  });
+
+  it('redacts AQ. Gemini keys and dedupes, rotates, and redacts GEMINI_API_KEYS pool entries', () => {
+    const prevSingle = process.env.GEMINI_API_KEY;
+    const prevPool = process.env.GEMINI_API_KEYS;
+    try {
+      const keyPrimary = 'AQ.Ab8RN6PrimaryPoolSecretKey0001';
+      const keyBackup = 'AQ.Ab8RN6BackupPoolSecretKey0002';
+      const keyThird = 'AIzaSyFakePoolSecretKey000000003';
+      process.env.GEMINI_API_KEY = keyPrimary;
+      process.env.GEMINI_API_KEYS = ` ${keyBackup} , ${keyPrimary}, , ${keyThird} `;
+
+      const initialPool = getGeminiKeyPool();
+      expect(initialPool).toHaveLength(3);
+      expect(new Set(initialPool).size).toBe(3);
+      expect(initialPool).toContain(keyPrimary);
+      expect(initialPool).toContain(keyBackup);
+      expect(initialPool).toContain(keyThird);
+
+      const firstBefore = initialPool[0];
+      advanceGeminiKeyPool();
+      const rotatedPool = getGeminiKeyPool();
+      expect(rotatedPool).toHaveLength(3);
+      expect(rotatedPool[0]).not.toBe(firstBefore);
+      expect(rotatedPool[rotatedPool.length - 1]).toBe(firstBefore);
+
+      // Pattern-based AQ. redaction (even for keys not in env)
+      const arbitraryAqKey = 'AQ.Zz9UnknownRuntimeKey1234567890';
+      expect(redactSecrets(`upstream error: ${arbitraryAqKey}`)).toBe(
+        'upstream error: [REDACTED_GEMINI_KEY]'
+      );
+
+      // Exact env pool redaction scrubs every key in GEMINI_API_KEYS + GEMINI_API_KEY
+      const scrubbed = redactSecrets(`leak ${keyPrimary} | ${keyBackup} | ${keyThird}`);
+      expect(scrubbed).not.toContain(keyPrimary);
+      expect(scrubbed).not.toContain(keyBackup);
+      expect(scrubbed).not.toContain(keyThird);
+      expect(redactSecrets(`error with x-anthropic-api-key: sk-ant-secret1234567890`)).not.toContain(
+        'sk-ant-secret1234567890'
+      );
+    } finally {
+      if (prevSingle === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevSingle;
+      if (prevPool === undefined) delete process.env.GEMINI_API_KEYS;
+      else process.env.GEMINI_API_KEYS = prevPool;
+    }
   });
 
   it('gates server AI routes with 403 ADMIN_KEY_LOCKED, allows BYOK bypass, and supports cookie unlock/lock', async () => {
@@ -250,14 +336,71 @@ describe('Admin Key Lock & Unlock Unit + Endpoint Tests', () => {
     });
     expect(unlockedWatchdog.status).toBe(200);
 
-    // Lock clears cookie and restores 403 gate
-    const lockRes = await fetch(`${lockedUrl}/api/ai/lock`, {
+    // rotate-session without valid cookie must fail with 403
+    const unauthRotate = await fetch(`${lockedUrl}/api/ai/rotate-session`, {
+      method: 'POST',
+    });
+    expect(unauthRotate.status).toBe(403);
+
+    // rotate-session with valid cookie issues fresh cookie and kills old (stolen) cookie
+    const rotateRes = await fetch(`${lockedUrl}/api/ai/rotate-session`, {
       method: 'POST',
       headers: { Cookie: cookiePair },
+    });
+    expect(rotateRes.status).toBe(200);
+    const rotateData = (await rotateRes.json()) as AdminUnlockStatusResponse;
+    expect(rotateData).toMatchObject({ ok: true, unlocked: true, required: true });
+    expect(typeof rotateData.expiresAt).toBe('number');
+    const rotatedCookiePair = (rotateRes.headers.get('set-cookie') || '').split(';')[0];
+    expect(rotatedCookiePair).toContain(`${ADMIN_UNLOCK_COOKIE_NAME}=`);
+    expect(rotatedCookiePair).not.toBe(cookiePair);
+
+    const staleCapAfterRotate = await fetch(`${lockedUrl}/api/capabilities`, {
+      headers: { Cookie: cookiePair },
+    });
+    expect(((await staleCapAfterRotate.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
+      required: true,
+      unlocked: false,
+    });
+
+    const freshCapAfterRotate = await fetch(`${lockedUrl}/api/capabilities`, {
+      headers: { Cookie: rotatedCookiePair },
+    });
+    expect(((await freshCapAfterRotate.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
+      required: true,
+      unlocked: true,
+    });
+
+    // Lock clears cookie AND bumps generation so even a stolen copy of the cookie is immediately dead
+    const stolenCookieCopy = rotatedCookiePair;
+    const lockRes = await fetch(`${lockedUrl}/api/ai/lock`, {
+      method: 'POST',
+      headers: { Cookie: rotatedCookiePair },
     });
     expect(lockRes.status).toBe(200);
     expect(await lockRes.json()).toMatchObject({ ok: true, unlocked: false, required: true });
     expect(lockRes.headers.get('set-cookie') || '').toContain('Max-Age=0');
+
+    const stolenCapAfterLock = await fetch(`${lockedUrl}/api/capabilities`, {
+      headers: { Cookie: stolenCookieCopy },
+    });
+    expect(((await stolenCapAfterLock.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
+      required: true,
+      unlocked: false,
+    });
+    const stolenWatchdogAfterLock = await fetch(`${lockedUrl}/api/ai/watchdog`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: stolenCookieCopy },
+      body: JSON.stringify({
+        fileName: 'main.cpp',
+        code: 'int main() {\n  int x =\n}',
+        language: 'cpp',
+        cursorLine: 2,
+        diagnostics: [],
+      }),
+    });
+    expect(stolenWatchdogAfterLock.status).toBe(403);
+    expect(await stolenWatchdogAfterLock.json()).toMatchObject({ code: 'ADMIN_KEY_LOCKED' });
   });
 
   it('fails closed in publicCloudMode when ADMIN_UNLOCK_PASSWORD is unset and rate-limits brute force on /api/ai/unlock', async () => {

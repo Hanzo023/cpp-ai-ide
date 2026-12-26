@@ -2,6 +2,7 @@ import {
   DEFAULT_GEMINI_CHAT_MODEL,
   getGeminiFallbackChain,
   isOverloadOrQuotaError,
+  supportsMinimalThinking,
 } from '@shared/geminiModels';
 import {
   extractSearchReplaceBlocks,
@@ -138,7 +139,7 @@ function toProposedPatches(text: string, context: AIContextEnvelope): ProposedPa
   }));
 }
 
-const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 8_000;
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 5_000;
 
 /**
  * Direct browser-to-provider SSE streaming fallback used when no local/remote
@@ -204,9 +205,15 @@ export async function* streamDirectProviderAi(
         })),
       };
       if (!/^gemini-2\.5-/i.test(candidate)) {
+        const resolvedThinkingLevel =
+          !request.thinkingLevel || request.thinkingLevel === 'low'
+            ? supportsMinimalThinking(candidate)
+              ? 'MINIMAL'
+              : 'LOW'
+            : request.thinkingLevel.toUpperCase();
         body.generationConfig = {
           thinkingConfig: {
-            thinkingLevel: (request.thinkingLevel ?? 'low').toUpperCase(),
+            thinkingLevel: resolvedThinkingLevel,
           },
         };
       }

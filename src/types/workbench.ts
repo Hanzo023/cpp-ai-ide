@@ -100,6 +100,7 @@ export interface UseWorkspaceResult {
   saveFile: (id: string) => Promise<void>;
   saveAllDirty: () => Promise<void>;
   importFiles: (files: WorkspaceFileInput[]) => Promise<void>;
+  applySyncedFiles: (incomingFiles: WorkspaceFile[]) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
 }
 

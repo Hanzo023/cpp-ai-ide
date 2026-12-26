@@ -10,6 +10,9 @@ import {
 const MASTER_KEY_ID = '__master_aes_key__' as const;
 const AES_ALGO = 'AES-GCM';
 const KEY_LENGTH_BITS = 256;
+export const VAULT_KEY_ROTATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+let rotationInFlight: Promise<{ rotatedAt: number; reencryptedCount: number }> | null = null;
 
 export interface StoredApiKeyEntry {
   id: string;
@@ -115,6 +118,110 @@ async function getProviderRecords(provider?: LLMProvider): Promise<ProviderKeyRe
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export async function getVaultMasterKeyInfo(): Promise<{
+  createdAt: number | null;
+  nextRotationAt: number | null;
+  keyCount: number;
+}> {
+  const [master, records] = await Promise.all([
+    getVaultRecord(MASTER_KEY_ID),
+    getProviderRecords(),
+  ]);
+  if (master && master.kind === 'master_key') {
+    return {
+      createdAt: master.createdAt,
+      nextRotationAt: master.createdAt + VAULT_KEY_ROTATION_INTERVAL_MS,
+      keyCount: records.length,
+    };
+  }
+  return {
+    createdAt: null,
+    nextRotationAt: null,
+    keyCount: records.length,
+  };
+}
+
+/**
+ * Generates a brand-new non-extractable AES-GCM-256 master key and re-encrypts
+ * every stored provider key with fresh random 12-byte IVs while preserving metadata.
+ * Concurrent calls share the same in-flight promise.
+ */
+export async function rotateVaultMasterKey(): Promise<{
+  rotatedAt: number;
+  reencryptedCount: number;
+}> {
+  if (rotationInFlight) {
+    return rotationInFlight;
+  }
+
+  rotationInFlight = (async () => {
+    const oldMaster = await getVaultRecord(MASTER_KEY_ID);
+    const records = await getProviderRecords();
+
+    // Decrypt all records before mutating storage so partial failures leave vault intact
+    const decryptedEntries: Array<{ record: ProviderKeyRecord; plaintext: string }> = [];
+    if (oldMaster && oldMaster.kind === 'master_key' && oldMaster.key) {
+      for (const record of records) {
+        const plaintext = await decryptSecret(record.iv, record.ciphertext, oldMaster.key);
+        decryptedEntries.push({ record, plaintext });
+      }
+    }
+
+    const subtle = getSubtle();
+    const newMasterKey = await subtle.generateKey(
+      { name: AES_ALGO, length: KEY_LENGTH_BITS },
+      false, // non-extractable
+      ['encrypt', 'decrypt']
+    );
+
+    const rotatedAt = Date.now();
+    const reencryptedRecords: ProviderKeyRecord[] = [];
+    for (const { record, plaintext } of decryptedEntries) {
+      const { iv, ciphertext } = await encryptSecret(plaintext, newMasterKey);
+      reencryptedRecords.push({
+        ...record,
+        iv,
+        ciphertext,
+      });
+    }
+
+    for (const updated of reencryptedRecords) {
+      await putVaultRecord(updated);
+    }
+
+    await putVaultRecord({
+      id: MASTER_KEY_ID,
+      kind: 'master_key',
+      key: newMasterKey,
+      createdAt: rotatedAt,
+    });
+
+    return {
+      rotatedAt,
+      reencryptedCount: reencryptedRecords.length,
+    };
+  })().finally(() => {
+    rotationInFlight = null;
+  });
+
+  return rotationInFlight;
+}
+
+async function maybeAutoRotateVaultMasterKey(): Promise<void> {
+  if (rotationInFlight) {
+    await rotationInFlight;
+    return;
+  }
+  const master = await getVaultRecord(MASTER_KEY_ID);
+  if (
+    master &&
+    master.kind === 'master_key' &&
+    Date.now() - master.createdAt > VAULT_KEY_ROTATION_INTERVAL_MS
+  ) {
+    await rotateVaultMasterKey();
+  }
+}
+
 /**
  * Encrypts and stores an API key for a provider in IndexedDB.
  * Marks the newly saved key as active for that provider.
@@ -128,6 +235,8 @@ export async function saveProviderApiKey(
   if (!trimmed) {
     throw new Error('API key cannot be empty.');
   }
+
+  await maybeAutoRotateVaultMasterKey();
 
   const existing = await getProviderRecords(provider);
   for (const prev of existing) {
@@ -159,6 +268,7 @@ export async function listProviderKeys(provider?: LLMProvider): Promise<StoredAp
 }
 
 export async function getActiveApiKey(provider: LLMProvider): Promise<string | null> {
+  await maybeAutoRotateVaultMasterKey();
   const records = await getProviderRecords(provider);
   if (records.length === 0) return null;
   const active = records.find((r) => r.active) ?? records[0];

@@ -942,6 +942,84 @@ export function useWorkspace(
     [diskAvailable, storageMode]
   );
 
+  const applySyncedFiles = useCallback(async (incomingFiles: WorkspaceFile[]) => {
+    const ctrl = controllerRef.current!;
+    const prevFiles = ctrl.getFiles();
+    ctrl.cancelAllTimers();
+
+    const prevById = new Map(prevFiles.map((f) => [f.id, f]));
+    const normalized = incomingFiles
+      .map((f) => {
+        const cleanPath = (f.path || f.name).trim().replace(/^[/\\]+/, '');
+        const cleanName = f.name.trim() || cleanPath.split('/').pop() || 'untitled.cpp';
+        const resolvedPath = cleanPath || cleanName;
+        return {
+          ...f,
+          name: cleanName,
+          path: resolvedPath,
+          language: f.language || detectLanguageFromFilename(cleanName),
+          isDirty: false,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    await idbStore.clearSandboxFiles();
+    if (normalized.length > 0) {
+      await idbStore.saveSandboxFilesBulk(normalized);
+    }
+
+    for (const file of normalized) {
+      clearDirtyDraftSync('indexeddb', file.path);
+      clearDirtyDraftSync('disk', file.path);
+    }
+    for (const old of prevFiles) {
+      clearDirtyDraftSync('indexeddb', old.path);
+      clearDirtyDraftSync('disk', old.path);
+    }
+
+    const byId = new Map(normalized.map((f) => [f.id, f]));
+    const byNormPath = new Map(
+      normalized.map((f) => [normalizeOverridePath(f.path || f.name).toLowerCase(), f])
+    );
+
+    const resolveIncomingId = (oldId: string): string | null => {
+      if (byId.has(oldId)) return oldId;
+      const oldFile = prevById.get(oldId);
+      if (oldFile) {
+        const match = byNormPath.get(
+          normalizeOverridePath(oldFile.path || oldFile.name).toLowerCase()
+        );
+        if (match) return match.id;
+      }
+      return null;
+    };
+
+    ctrl.setFiles(normalized);
+    setFiles(normalized);
+
+    setOpenTabIds((prevTabs) => {
+      const remapped: string[] = [];
+      const seen = new Set<string>();
+      for (const tid of prevTabs) {
+        const nextId = resolveIncomingId(tid);
+        if (nextId && !seen.has(nextId)) {
+          seen.add(nextId);
+          remapped.push(nextId);
+        }
+      }
+      if (remapped.length > 0) return remapped;
+      return normalized[0] ? [normalized[0].id] : [];
+    });
+
+    setActiveFileId((prevActive) => {
+      if (prevActive) {
+        const nextId = resolveIncomingId(prevActive);
+        if (nextId) return nextId;
+      }
+      return normalized[0]?.id ?? null;
+    });
+  }, []);
+
   const activeFile = useMemo(
     () => files.find((f) => f.id === activeFileId) ?? null,
     [activeFileId, files]
@@ -968,6 +1046,7 @@ export function useWorkspace(
     saveFile,
     saveAllDirty,
     importFiles,
+    applySyncedFiles,
     refreshWorkspace,
   };
 }

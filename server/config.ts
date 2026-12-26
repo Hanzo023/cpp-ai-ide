@@ -18,7 +18,10 @@ if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
 
 export const ADMIN_UNLOCK_COOKIE_NAME = 'cpp_ai_admin_unlock';
 export const ADMIN_UNLOCK_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const ROTATION_EPOCH_MS = 12 * 60 * 60 * 1000; // 12 hours
 const DEFAULT_EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+let revocationGeneration = 1;
+let geminiKeyPoolCursor = 0;
 
 let lastEnvPath: string | null = null;
 let lastEnvMtimeMs: number | null = null;
@@ -276,49 +279,133 @@ export function verifyAdminPassword(candidate: string, expectedPassword: string 
   return crypto.timingSafeEqual(candidateDigest, expectedDigest);
 }
 
+export function getAdminSessionGeneration(): number {
+  return revocationGeneration;
+}
+
+export function rotateAdminSessionGeneration(): number {
+  revocationGeneration += 1;
+  return revocationGeneration;
+}
+
+function deriveEpochSigningKey(sessionSecret: string, epoch: number): Buffer {
+  const salt = Buffer.from('cpp-ai-studio-admin-unlock-v2', 'utf8');
+  const info = Buffer.from(`epoch:${epoch}`, 'utf8');
+  return Buffer.from(
+    crypto.hkdfSync('sha256', Buffer.from(sessionSecret, 'utf8'), salt, info, 32)
+  );
+}
+
 export function createAdminUnlockToken(
   sessionSecret: string,
-  nowMs = Date.now()
-): { token: string; expiresAt: number } {
+  nowMs = Date.now(),
+  generation = getAdminSessionGeneration()
+): { token: string; expiresAt: number; epoch: number; generation: number } {
   const expiresAt = nowMs + ADMIN_UNLOCK_TTL_MS;
-  const payload = String(expiresAt);
-  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('hex');
+  const epoch = Math.floor(nowMs / ROTATION_EPOCH_MS);
+  const payload = `v2.${epoch}.${generation}.${expiresAt}`;
+  const signingKey = deriveEpochSigningKey(sessionSecret, epoch);
+  const sig = crypto.createHmac('sha256', signingKey).update(payload).digest('hex');
   return {
     token: `${payload}.${sig}`,
     expiresAt,
+    epoch,
+    generation,
   };
 }
 
 export function verifyAdminUnlockToken(
   token: string | undefined,
   sessionSecret: string,
-  nowMs = Date.now()
-): { valid: boolean; expiresAt?: number } {
+  nowMs = Date.now(),
+  expectedGeneration = getAdminSessionGeneration()
+): { valid: boolean; expiresAt?: number; epoch?: number; generation?: number } {
   if (!token || typeof token !== 'string' || !sessionSecret) {
     return { valid: false };
   }
-  const dotIdx = token.indexOf('.');
-  if (dotIdx <= 0 || dotIdx === token.length - 1) {
+  const parts = token.split('.');
+  if (parts.length !== 5) {
     return { valid: false };
   }
-  const payload = token.slice(0, dotIdx);
-  const providedSig = token.slice(dotIdx + 1);
-  if (!/^\d+$/.test(payload) || !/^[0-9a-f]{64}$/i.test(providedSig)) {
+  const [version, epochStr, genStr, expiresStr, providedSig] = parts;
+  if (
+    version !== 'v2' ||
+    !/^\d+$/.test(epochStr) ||
+    !/^\d+$/.test(genStr) ||
+    !/^\d+$/.test(expiresStr) ||
+    !/^[0-9a-f]{64}$/i.test(providedSig)
+  ) {
     return { valid: false };
   }
 
-  const expiresAt = Number(payload);
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowMs || expiresAt > nowMs + ADMIN_UNLOCK_TTL_MS + 60_000) {
+  const epoch = Number(epochStr);
+  const generation = Number(genStr);
+  const expiresAt = Number(expiresStr);
+  if (
+    !Number.isSafeInteger(epoch) ||
+    !Number.isSafeInteger(generation) ||
+    !Number.isSafeInteger(expiresAt)
+  ) {
     return { valid: false };
   }
 
-  const expectedSig = crypto.createHmac('sha256', sessionSecret).update(payload).digest();
+  // Instant revocation check: generation must match active server generation
+  if (generation !== expectedGeneration) {
+    return { valid: false };
+  }
+
+  if (expiresAt <= nowMs || expiresAt > nowMs + ADMIN_UNLOCK_TTL_MS + 60_000) {
+    return { valid: false };
+  }
+
+  // Accept only the active epoch or immediately preceding epoch for seamless rollover
+  const currentEpoch = Math.floor(nowMs / ROTATION_EPOCH_MS);
+  if (epoch !== currentEpoch && epoch !== currentEpoch - 1) {
+    return { valid: false };
+  }
+
+  const payload = `v2.${epochStr}.${genStr}.${expiresStr}`;
+  const signingKey = deriveEpochSigningKey(sessionSecret, epoch);
+  const expectedSig = crypto.createHmac('sha256', signingKey).update(payload).digest();
   const providedBuf = Buffer.from(providedSig, 'hex');
   if (expectedSig.length !== providedBuf.length || !crypto.timingSafeEqual(expectedSig, providedBuf)) {
     return { valid: false };
   }
 
-  return { valid: true, expiresAt };
+  return { valid: true, expiresAt, epoch, generation };
+}
+
+function splitCommaKeys(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function collectRawGeminiKeys(): string[] {
+  const deduped = new Set<string>();
+  const single = process.env.GEMINI_API_KEY?.trim();
+  if (single) deduped.add(single);
+  for (const key of splitCommaKeys(process.env.GEMINI_API_KEYS)) {
+    deduped.add(key);
+  }
+  return Array.from(deduped);
+}
+
+export function getGeminiKeyPool(): string[] {
+  syncDotEnvFromDisk();
+  const keys = collectRawGeminiKeys();
+  if (keys.length <= 1) return keys;
+  const offset = ((geminiKeyPoolCursor % keys.length) + keys.length) % keys.length;
+  return [...keys.slice(offset), ...keys.slice(0, offset)];
+}
+
+export function advanceGeminiKeyPool(): void {
+  const len = collectRawGeminiKeys().length;
+  if (len > 1) {
+    geminiKeyPoolCursor = (geminiKeyPoolCursor + 1) % len;
+  }
 }
 
 export function getServerApiKeys(): ServerApiKeys {
@@ -328,7 +415,7 @@ export function getServerApiKeys(): ServerApiKeys {
     return trimmed ? trimmed : undefined;
   };
   return {
-    gemini: cleanKey(process.env.GEMINI_API_KEY),
+    gemini: getGeminiKeyPool()[0],
     anthropic: cleanKey(process.env.ANTHROPIC_API_KEY),
     openai: cleanKey(process.env.OPENAI_API_KEY),
     ollamaBaseUrl: (process.env.OLLAMA_BASE_URL?.trim() || 'http://127.0.0.1:11434/v1').replace(/\/+$/, ''),
@@ -707,6 +794,7 @@ export function redactSecrets(text: string, extraSecrets?: Array<string | undefi
 
   const envSecrets = [
     process.env.GEMINI_API_KEY,
+    ...splitCommaKeys(process.env.GEMINI_API_KEYS),
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.RENDER_API_KEY,
@@ -723,6 +811,7 @@ export function redactSecrets(text: string, extraSecrets?: Array<string | undefi
 
   redacted = redacted
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_GEMINI_KEY]')
+    .replace(/AQ\.[0-9A-Za-z_-]{20,}/g, '[REDACTED_GEMINI_KEY]')
     .replace(/sk-ant-[0-9A-Za-z_-]{12,}/g, '[REDACTED_ANTHROPIC_KEY]')
     .replace(/sk-(?:proj-|live-|svcacct-)?[0-9A-Za-z_-]{16,}/g, '[REDACTED_OPENAI_KEY]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')

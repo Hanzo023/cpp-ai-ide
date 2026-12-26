@@ -18,11 +18,11 @@ services:
         value: "false"
       - key: MAX_CONCURRENT_COMPILES
         value: "2"
-      # Gemini 4 lineup with automatic failover on high demand (4-neon / 4-carbon are paid tier)
+      # Low-latency Gemini defaults with automatic failover on high demand (4-neon / 4-carbon are pay-as-you-go)
       - key: GEMINI_MODEL
-        value: gemini-4-helium
+        value: gemini-3.5-flash-lite
       - key: GEMINI_WATCHDOG_MODEL
-        value: gemini-4-helium
+        value: gemini-3.5-flash-lite
       # Secret API keys & admin unlock — prompted safely by Render on deploy without storing secrets in git
       - key: ADMIN_UNLOCK_PASSWORD
         sync: false

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -6,7 +6,9 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  ExternalLink,
   History,
+  KeyRound,
   Lock,
   Paperclip,
   Send,
@@ -25,6 +27,7 @@ import type {
   ThinkingLevel,
   WorkspaceFile,
 } from '@shared/types';
+import * as cryptoVault from '@/storage/cryptoVault';
 import type { UseAiAssistantResult } from '@/types/workbench';
 import { DiffProposalCard } from './DiffProposalCard';
 import { ThreadDrawer } from './ThreadDrawer';
@@ -249,9 +252,29 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [adminPassword, setAdminPassword] = useState('');
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [hasVaultKey, setHasVaultKey] = useState(false);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const refreshVaultKeyStatus = useCallback(() => {
+    if (ai.settings.provider === 'ollama') {
+      setHasVaultKey(false);
+      return;
+    }
+    void cryptoVault
+      .listProviderKeys(ai.settings.provider)
+      .then((entries) => {
+        if (mountedRef.current) {
+          setHasVaultKey(entries.length > 0);
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current) {
+          setHasVaultKey(false);
+        }
+      });
+  }, [ai.settings.provider]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -261,6 +284,15 @@ export const AiRail: React.FC<AiRailProps> = ({
   }, []);
 
   const messages = ai.activeThread?.messages ?? [];
+
+  useEffect(() => {
+    refreshVaultKeyStatus();
+    const onWindowFocus = () => refreshVaultKeyStatus();
+    window.addEventListener('focus', onWindowFocus);
+    return () => {
+      window.removeEventListener('focus', onWindowFocus);
+    };
+  }, [refreshVaultKeyStatus, ai.settings.keySource, messages.length, ai.isStreaming]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
@@ -327,6 +359,65 @@ export const AiRail: React.FC<AiRailProps> = ({
   const adminKeyUnlocked =
     Boolean(ai.adminKeyLock?.required && ai.adminKeyLock.unlocked) &&
     ai.settings.keySource !== 'vault';
+  const hasUnlockedServerKey = usingEnvKey && !adminKeyLocked;
+  const hasUsableVaultKey = !adminKeyLocked && hasVaultKey;
+  const needsApiKey =
+    ai.settings.provider !== 'ollama' && !hasUnlockedServerKey && !hasUsableVaultKey;
+
+  const openKeyVaultSettings = () => {
+    ai.updateSettings({ keySource: 'vault' });
+    onOpenAiSettings?.();
+  };
+
+  const renderApiKeyGuideCard = () => (
+    <div
+      data-testid="api-key-guide-card"
+      className="space-y-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11px] leading-4 text-[var(--text-secondary)]"
+    >
+      <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+        <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+        <span>How to get a free Gemini API key (30s)</span>
+      </div>
+      <ol className="list-decimal space-y-1 pl-4">
+        <li>
+          Open{' '}
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-0.5 font-mono font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-90"
+          >
+            <span>aistudio.google.com/apikey</span>
+            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+          </a>
+          , sign in with Google, and click{' '}
+          <strong className="font-semibold text-[var(--text-primary)]">Create API key</strong>{' '}
+          (free for Flash 3.5 / 3.8 / Helium — no credit card required).
+        </li>
+        <li>
+          Click{' '}
+          <button
+            type="button"
+            data-testid="api-key-guide-open-vault-btn"
+            onClick={openKeyVaultSettings}
+            className="inline-flex items-center rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          >
+            Open Key Vault
+          </button>{' '}
+          → paste it into{' '}
+          <strong className="font-semibold text-[var(--text-primary)]">Browser Key Vault</strong>{' '}
+          → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
+        </li>
+      </ol>
+      <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+        <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
+        Treat your API key like a password — anyone with it can spend your quota. Your key is
+        encrypted locally on this device with rotating{' '}
+        <strong className="font-semibold text-[var(--text-primary)]">AES-256-GCM</strong> and is
+        never synced to the cloud.
+      </div>
+    </div>
+  );
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,6 +454,7 @@ export const AiRail: React.FC<AiRailProps> = ({
     <aside
       aria-label="AI Engineering Assistant"
       data-testid="ai-rail"
+      onPointerEnter={refreshVaultKeyStatus}
       className="relative flex h-full min-h-0 w-full flex-col rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)]"
     >
       {/* Non-Blocking Watchdog Status Strip (28px) */}
@@ -568,10 +660,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             <button
               type="button"
               data-testid="admin-use-own-key-btn"
-              onClick={() => {
-                ai.updateSettings({ keySource: 'vault' });
-                onOpenAiSettings?.();
-              }}
+              onClick={openKeyVaultSettings}
               className="min-h-[44px] md:min-h-0 shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
               Use My Own Key
@@ -604,6 +693,14 @@ export const AiRail: React.FC<AiRailProps> = ({
               {unlockError}
             </div>
           )}
+          {needsApiKey && renderApiKeyGuideCard()}
+        </div>
+      )}
+
+      {/* Beginner API Key Guide when no unlocked server key and no saved Vault key */}
+      {!adminKeyLocked && needsApiKey && (
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+          {renderApiKeyGuideCard()}
         </div>
       )}
 

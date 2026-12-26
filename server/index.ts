@@ -49,6 +49,7 @@ import {
   isRequestOriginAllowed,
   loadServerConfig,
   redactSecrets,
+  rotateAdminSessionGeneration,
   shouldTrustProxy,
   verifyAdminPassword,
   verifyAdminUnlockToken,
@@ -699,6 +700,7 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
   app.post('/api/ai/lock', (req, res) => {
     const required = isAdminKeyLockRequired(config);
+    rotateAdminSessionGeneration();
     res.setHeader(
       'Set-Cookie',
       buildAdminUnlockCookie('', 0, isSecureRequest(req))
@@ -707,6 +709,41 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
       ok: true,
       unlocked: false,
       required,
+    } satisfies AdminUnlockStatusResponse);
+  });
+
+  app.post('/api/ai/rotate-session', (req, res) => {
+    const required = isAdminKeyLockRequired(config);
+    if (!required) {
+      res.json({ ok: true, unlocked: true, required: false } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    if (!config.adminSessionSecret || !isAdminUnlockedForRequest(req, config)) {
+      res.status(403).json({
+        ok: false,
+        unlocked: false,
+        required: true,
+        error: 'Admin session is locked. Unlock before rotating session.',
+      } satisfies AdminUnlockStatusResponse);
+      return;
+    }
+
+    const generation = rotateAdminSessionGeneration();
+    const { token, expiresAt } = createAdminUnlockToken(
+      config.adminSessionSecret,
+      Date.now(),
+      generation
+    );
+    res.setHeader(
+      'Set-Cookie',
+      buildAdminUnlockCookie(token, Math.floor(ADMIN_UNLOCK_TTL_MS / 1000), isSecureRequest(req))
+    );
+    res.json({
+      ok: true,
+      unlocked: true,
+      required: true,
+      expiresAt,
     } satisfies AdminUnlockStatusResponse);
   });
 

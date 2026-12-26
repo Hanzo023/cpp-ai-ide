@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
+import { LATEST_UPDATE_ID } from '@shared/changelog';
 import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
@@ -22,9 +24,12 @@ import { AuthModal } from '@/components/modals/AuthModal';
 import { CommandPalette } from '@/components/modals/CommandPalette';
 import { ExportModal } from '@/components/modals/ExportModal';
 import { ImportFileModal, type SyntaxCheckPreviewResult } from '@/components/modals/ImportFileModal';
-import { SettingsModal } from '@/components/modals/SettingsModal';
+import { SettingsModal, type SettingsTab } from '@/components/modals/SettingsModal';
+import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
+import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import { useAuth } from '@/hooks/useAuth';
+import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
 import { useDebugger } from '@/hooks/useDebugger';
 import { useTheme } from '@/hooks/useTheme';
@@ -87,6 +92,7 @@ function findBestMatchingFile(
 
 const LAYOUT_KEY = 'cpp_studio_layout';
 const FONT_SIZE_KEY = 'cpp_studio_font_size';
+const LAST_SEEN_UPDATE_KEY = 'cpp_studio_last_seen_update_id';
 interface StoredLayout extends PanelLayoutState {
   bottomDockMinimized: boolean;
 }
@@ -186,6 +192,16 @@ export const App: React.FC = () => {
   const [debugEntryFileId, setDebugEntryFileId] = useState<string | null>(null);
   const [diffPreview, setDiffPreview] = useState<DiffPreviewState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
+  const [lastSeenUpdateId, setLastSeenUpdateId] = useState<string | null>(() => {
+    try {
+      return typeof localStorage !== 'undefined'
+        ? localStorage.getItem(LAST_SEEN_UPDATE_KEY)
+        : null;
+    } catch {
+      return null;
+    }
+  });
   const [exportOpen, setExportOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -262,6 +278,12 @@ export const App: React.FC = () => {
     Boolean(capabilities?.diskWorkspaceAvailable),
     capabilitiesResolved
   );
+  const cloudSync = useCloudSync({
+    uid: auth.user?.uid ?? null,
+    files: workspace.files,
+    onApplyRemoteFiles: workspace.applySyncedFiles,
+    enabled: auth.configured && Boolean(auth.user),
+  });
   const compiler = useCompiler({
     activeFile: workspace.activeFile,
     files: workspace.files,
@@ -276,6 +298,51 @@ export const App: React.FC = () => {
     capabilities,
     capabilitiesResolved,
   });
+
+  const openSettingsOnTab = useCallback((targetTab?: SettingsTab) => {
+    setSettingsInitialTab(targetTab);
+    setSettingsOpen(true);
+  }, []);
+
+  const markUpdatesSeen = useCallback(() => {
+    setLastSeenUpdateId(LATEST_UPDATE_ID);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LAST_SEEN_UPDATE_KEY, LATEST_UPDATE_ID);
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+    void cloudSync.mirrorSeenUpdateId(LATEST_UPDATE_ID);
+  }, [cloudSync]);
+
+  useEffect(() => {
+    if (
+      cloudSync.device?.lastSeenUpdateId === LATEST_UPDATE_ID &&
+      lastSeenUpdateId !== LATEST_UPDATE_ID
+    ) {
+      setLastSeenUpdateId(LATEST_UPDATE_ID);
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(LAST_SEEN_UPDATE_KEY, LATEST_UPDATE_ID);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+  }, [cloudSync.device?.lastSeenUpdateId, lastSeenUpdateId]);
+
+  const hasUnreadUpdates =
+    lastSeenUpdateId !== LATEST_UPDATE_ID &&
+    cloudSync.device?.lastSeenUpdateId !== LATEST_UPDATE_ID;
+  const isAutomatedWebdriver =
+    typeof navigator !== 'undefined' && navigator.webdriver === true;
+  const syncMergeModalOpen = !authGateActive && cloudSync.shouldPromptMerge;
+  const whatsNewModalOpen =
+    !authGateActive &&
+    !cloudSync.shouldPromptMerge &&
+    hasUnreadUpdates &&
+    !isAutomatedWebdriver;
 
   const applyEditorPatch = useCallback(
     (fileName: string, updatedContent: string, startLine?: number, endLine?: number) =>
@@ -306,19 +373,20 @@ export const App: React.FC = () => {
     applyEditorPatch,
   });
 
+  const activeContent = workspace.activeFile?.content;
   useEffect(() => {
     let active = true;
-    if (!workspace.activeFile) {
+    if (activeContent === undefined) {
       setActiveFileHash(null);
       return;
     }
-    void computeSha256(workspace.activeFile.content).then((h) => {
+    void computeSha256(activeContent).then((h) => {
       if (active) setActiveFileHash(h);
     });
     return () => {
       active = false;
     };
-  }, [workspace.activeFile?.id, workspace.activeFile?.content]);
+  }, [activeContent]);
 
   const openImportModal = useCallback(
     (opts?: { files?: File[]; imageBlob?: Blob | null; driveUrl?: string }) => {
@@ -614,7 +682,7 @@ export const App: React.FC = () => {
         }
       } else if (mod && e.key === ',') {
         consume();
-        setSettingsOpen(true);
+        openSettingsOnTab();
       } else if (e.key === 'F8' && !e.altKey && !e.ctrlKey && !e.metaKey) {
         const allDiags: Array<{ line: number; column: number; fileName?: string }> = [
           ...compiler.diagnostics.map((d) => ({
@@ -641,7 +709,9 @@ export const App: React.FC = () => {
         !settingsOpen &&
         !exportOpen &&
         !importOpen &&
-        !authModalOpen
+        !authModalOpen &&
+        !syncMergeModalOpen &&
+        !whatsNewModalOpen
       ) {
         if (ai.isStreaming) ai.stopStream();
         else if (layout.focusMode) setLayout((p) => ({ ...p, focusMode: false }));
@@ -661,12 +731,15 @@ export const App: React.FC = () => {
     handleStepDebug,
     importOpen,
     layout.focusMode,
+    openSettingsOnTab,
     paletteQuery,
     settingsOpen,
+    syncMergeModalOpen,
     toggleAiRail,
     toggleBottomDock,
     toggleFocusMode,
     toggleLeftRail,
+    whatsNewModalOpen,
     workspace,
   ]);
 
@@ -783,7 +856,7 @@ export const App: React.FC = () => {
       terminalOutput={terminalOutput}
       capabilities={capabilities}
       onRefreshCapabilities={() => void refreshCapabilities(true)}
-      onOpenAiSettings={() => setSettingsOpen(true)}
+      onOpenAiSettings={() => openSettingsOnTab('ai')}
       onJumpToLine={(line) => handleJumpToLocation(line, 1)}
       onPreviewPatch={handlePreviewPatch}
       onInsertSnippet={(code) => {
@@ -895,6 +968,7 @@ export const App: React.FC = () => {
 
   return (
     <div
+      role="application"
       data-testid="workbench-shell"
       onDragEnter={handleShellDragEnter}
       onDragOver={handleShellDragOver}
@@ -952,7 +1026,7 @@ export const App: React.FC = () => {
         onToggleTheme={toggleTheme}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettingsOnTab()}
         onOpenCommandPalette={() => setPaletteQuery('')}
         authUser={auth.user}
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
@@ -1038,8 +1112,11 @@ export const App: React.FC = () => {
           )}
           {isTablet && !layout.focusMode && (layout.leftRailOpen || layout.aiRailOpen) && (
             <div className="absolute inset-0 z-40 flex">
-              <div
-                className="absolute inset-0"
+              <button
+                type="button"
+                aria-label="Close drawer"
+                tabIndex={-1}
+                className="absolute inset-0 cursor-default border-0 p-0"
                 style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 65%, transparent)' }}
                 onClick={() => setLayout((p) => ({ ...p, leftRailOpen: false, aiRailOpen: false }))}
               />
@@ -1083,7 +1160,11 @@ export const App: React.FC = () => {
       />
       <SettingsModal
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsInitialTab(undefined);
+        }}
+        initialTab={settingsInitialTab}
         theme={theme}
         onSetTheme={setTheme}
         fontSize={fontSize}
@@ -1104,6 +1185,11 @@ export const App: React.FC = () => {
         adminKeyLock={ai.adminKeyLock}
         onUnlockAdminKey={ai.unlockAdminKey}
         onLockAdminKey={ai.lockAdminKey}
+        cloudSync={cloudSync}
+        authUserEmail={auth.user?.email ?? null}
+        localFiles={workspace.files}
+        hasUnreadUpdates={hasUnreadUpdates}
+        onMarkUpdatesSeen={markUpdatesSeen}
       />
       <ExportModal
         open={exportOpen}
@@ -1139,6 +1225,23 @@ export const App: React.FC = () => {
         onResetPassword={auth.resetPassword}
         onClearError={auth.clearError}
       />
+      <SyncMergePromptModal
+        open={syncMergeModalOpen}
+        currentDeviceLabel={cloudSync.device?.label ?? 'This Device'}
+        currentFileCount={workspace.files.length}
+        otherDevices={cloudSync.otherDevices}
+        busy={cloudSync.syncing}
+        onMerge={() => void cloudSync.answerMergePrompt('merge')}
+        onKeepSeparate={() => void cloudSync.answerMergePrompt('separate')}
+      />
+      <WhatsNewModal
+        open={whatsNewModalOpen}
+        onDismiss={markUpdatesSeen}
+        onViewAll={() => {
+          markUpdatesSeen();
+          openSettingsOnTab('news');
+        }}
+      />
       <CommandPalette
         open={paletteQuery !== null}
         initialQuery={paletteQuery ?? ''}
@@ -1162,7 +1265,7 @@ export const App: React.FC = () => {
         onToggleTheme={toggleTheme}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettingsOnTab()}
       />
     </div>
   );

@@ -1,0 +1,175 @@
+import type React from 'react';
+import { useEffect } from 'react';
+import { ShieldCheck, Sparkles, Wrench, X, ArrowUpRight } from 'lucide-react';
+import {
+  APP_CHANGELOG,
+  type ChangelogEntry,
+  type ChangelogItemKind,
+} from '@shared/changelog';
+
+export interface WhatsNewModalProps {
+  open: boolean;
+  entry?: ChangelogEntry;
+  onDismiss: () => void;
+  onViewAll: () => void;
+}
+
+const KIND_META: Record<
+  ChangelogItemKind,
+  {
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    className: string;
+    style?: React.CSSProperties;
+  }
+> = {
+  new: {
+    label: 'New',
+    icon: Sparkles,
+    className: 'border-[var(--accent)] text-[var(--accent)]',
+    style: { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
+  },
+  improved: {
+    label: 'Improved',
+    icon: ArrowUpRight,
+    className:
+      'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]',
+  },
+  fix: {
+    label: 'Fix',
+    icon: Wrench,
+    className: 'border-[var(--status-warning)] text-[var(--status-warning)]',
+    style: { backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)' },
+  },
+  security: {
+    label: 'Security',
+    icon: ShieldCheck,
+    className: 'border-[var(--status-success)] text-[var(--status-success)]',
+    style: { backgroundColor: 'color-mix(in srgb, var(--status-success) 12%, transparent)' },
+  },
+};
+
+export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
+  open,
+  entry = APP_CHANGELOG[0],
+  onDismiss,
+  onViewAll,
+}) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onDismiss]);
+
+  if (!open || !entry) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`What's new in version ${entry.version}`}
+      data-testid="whats-new-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
+    >
+      <button
+        type="button"
+        aria-label="Dismiss update notice"
+        tabIndex={-1}
+        className="absolute inset-0 cursor-default border-0 p-0"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 72%, transparent)' }}
+        onClick={onDismiss}
+      />
+
+      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-[min(520px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+        {/* Header */}
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                v{entry.version}
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                {entry.date}
+              </span>
+            </div>
+            <h2 className="mt-1.5 text-sm font-semibold leading-5 text-[var(--text-primary)]">
+              {entry.title}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Dismiss update notice"
+            data-testid="whats-new-close-btn"
+            onClick={onDismiss}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs">
+          <p className="leading-5 text-[var(--text-secondary)]">{entry.summary}</p>
+
+          <ul className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            {entry.items.map((item) => {
+              const meta = KIND_META[item.kind];
+              const Icon = meta.icon;
+              return (
+                <li
+                  key={`${entry.id}-${item.kind}-${item.text}`}
+                  className="flex items-start gap-2.5 px-3 py-2.5"
+                >
+                  <span
+                    style={meta.style}
+                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
+                  >
+                    <Icon className="h-2.5 w-2.5 shrink-0" />
+                    <span>{meta.label}</span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium leading-4 text-[var(--text-primary)]">
+                      {item.text}
+                    </div>
+                    {item.detail && (
+                      <p className="mt-1 text-[11px] leading-4 text-[var(--text-secondary)]">
+                        {item.detail}
+                      </p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {/* Footer */}
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <button
+            type="button"
+            data-testid="whats-new-view-all-btn"
+            onClick={onViewAll}
+            className="inline-flex min-h-[44px] items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:min-h-[34px]"
+          >
+            View all updates
+          </button>
+
+          <button
+            type="button"
+            data-testid="whats-new-dismiss-btn"
+            onClick={onDismiss}
+            className="inline-flex min-h-[44px] items-center justify-center rounded bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90 md:min-h-[34px]"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

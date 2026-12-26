@@ -4,28 +4,38 @@ export interface GeminiModelOption {
   tier: 'stable-fast' | 'stable-balanced' | 'latest' | 'frontier';
 }
 
-export const DEFAULT_GEMINI_CHAT_MODEL = 'gemini-4-helium';
-export const DEFAULT_GEMINI_FAST_MODEL = 'gemini-4-helium';
+export const DEFAULT_GEMINI_CHAT_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
 
 export const GEMINI_MODELS: GeminiModelOption[] = [
   {
+    value: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite (Fastest · Default)',
+    tier: 'stable-fast',
+  },
+  {
+    value: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash (Balanced)',
+    tier: 'stable-balanced',
+  },
+  {
     value: 'gemini-4-helium',
-    label: 'Gemini 4 Helium (Default)',
+    label: 'Gemini 4 Helium',
     tier: 'latest',
   },
   {
     value: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
-    tier: 'stable-balanced',
+    tier: 'latest',
   },
   {
     value: 'gemini-4-neon',
-    label: 'Gemini 4 Neon (Paid Tier)',
+    label: 'Gemini 4 Neon (Pay-As-You-Go)',
     tier: 'frontier',
   },
   {
     value: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon (Paid Tier)',
+    label: 'Gemini 4 Carbon (Pay-As-You-Go)',
     tier: 'frontier',
   },
 ];
@@ -33,16 +43,31 @@ export const GEMINI_MODELS: GeminiModelOption[] = [
 const DEPRECATED_MODEL_ALIASES: Record<string, string> = {
   'gemini-4-argon': 'gemini-4-carbon',
   'gemini-helium': 'gemini-4-helium',
-  'gemini-2.5-flash': 'gemini-4-helium',
-  'gemini-2.5-pro': 'gemini-4-carbon',
-  'gemini-3.8-flash': 'gemini-4-helium',
-  'gemini-3.7-flash': 'gemini-4-helium',
-  'gemini-3.5-flash': 'gemini-4-helium',
-  'gemini-3.5-flash-lite': 'gemini-4-helium',
-  'gemini-3.1-flash-lite': 'gemini-4-helium',
-  'gemini-2.0-flash': 'gemini-4-helium',
-  'gemini-2.0-flash-lite': 'gemini-4-helium',
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
+  'gemini-3.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
 };
+
+const MINIMAL_THINKING_MODELS = new Set<string>([
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-helium',
+  'gemini-helium',
+]);
+
+/**
+ * Returns `true` when the Gemini model supports `thinkingLevel: 'minimal'` (`MINIMAL`).
+ * Models such as `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-4-carbon`
+ * require `'low'` minimum and error if sent `'minimal'`.
+ */
+export function supportsMinimalThinking(model: string): boolean {
+  const normalized = (model ?? '').trim().toLowerCase();
+  return MINIMAL_THINKING_MODELS.has(normalized);
+}
 
 /**
  * Normalizes deprecated/aliased Gemini model identifiers to currently active models.
@@ -59,11 +84,16 @@ export function normalizeGeminiModel(model?: string | null): string {
 
 /**
  * Returns a deduplicated failover chain starting with the normalized requested model,
- * followed by the stable fast/balanced/latest tiers.
+ * followed by the fastest and balanced active tiers.
  */
 export function getGeminiFallbackChain(requestedModel?: string | null): string[] {
   const primary = normalizeGeminiModel(requestedModel);
-  const candidates = [primary, 'gemini-4-helium', 'gemini-4-hydrogen'];
+  const candidates = [
+    primary,
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-4-helium',
+  ];
   return Array.from(new Set(candidates));
 }
 
