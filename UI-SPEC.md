@@ -1,71 +1,71 @@
-# UI-SPEC.md — Ground-Up C++ Compiler & AI Workbench Design Specification
+# UI-SPEC.md — C++ Compiler Workbench Design Specification
 
-> **Status**: Architecture & Design Blueprint (Pre-Implementation)
-> **Platforms**: Desktop Web (`>=1024px`), Tablet (`768px–1023px`), Mobile Web View (`360px–767px`)
-> **Scope Note**: Legacy `android/` wrapper and `@capacitor/*` dependencies are deprecated and scheduled for removal during rebuild.
+> **Status**: Implemented Specification (synced to `b2827b8`)
+> **Platforms**: Desktop Web (`>=1024px`), Tablet (`768px–1023px`), Mobile Web (`360px–767px`), and **Android APK** (`android/` via Capacitor 8.6.3; no standalone iOS app — iPhone/iPad uses Safari web app)
+> **AI UI Status**: Commit `c4019ca` removed the Right AI Rail, `Ctrl+Shift+A`, and all active AI UI triggers. This spec describes the active **2-pane + bottom dock** workbench.
 
 ---
 
 ## 1. Domain Paradigm & Benchmark Grounding
 
-This product is a **high-density developer compiler workbench and introspective debugger** paired with a **non-intrusive AI engineering rail**. Every visual and interaction choice optimizes for code legibility, rapid compile-run-inspect feedback loops, and zero chrome bloat.
+This product is a **high-density developer compiler workbench and introspective debugger**. Every visual and interaction choice optimizes for code legibility, rapid compile-run-inspect feedback loops, and zero chrome bloat.
 
 | Benchmark Product | Pattern Adopted | Pattern Rejected |
 |---|---|---|
-| **Zed** | `0px` docked pane radii, `1px` crisp structural dividers, compact row heights, `Ctrl+Shift+M` diagnostics table, zero decorative blur/chrome. | Absence of beginner-friendly runtime memory visualization. |
-| **VS Code (Compact Density)** | Strict `4px/8px` spatial grid, collapsible activity/sidebars (`Ctrl+B`), bottom dock panel, unified command palette (`Ctrl+K`/`F1`). | Expanding padding bloat, multi-row ribbon clutter. |
-| **Compiler Explorer (Godbolt)** | Side-by-side / synchronized source-to-Intel-assembly line highlighting, progressive disclosure of compiler flags & intermediate views, browser-safe shortcuts. | Overlapping floating sub-windows (`GoldenLayout` drag chaos on mobile). |
+| **Zed** | `0px` docked pane radii, `1px` crisp structural dividers, compact row heights, structured diagnostics table, zero decorative blur/chrome. | Absence of beginner-friendly runtime memory visualization. |
+| **VS Code (Compact Density)** | Strict `4px/8px` spatial grid, collapsible file rail (`Ctrl+B`), bottom dock panel (`Ctrl+J`), unified command palette (`Ctrl+K`/`F1`). | Expanding padding bloat, multi-row ribbon clutter. |
+| **Compiler Explorer (Godbolt)** | Source-to-Intel-assembly line highlighting, progressive disclosure of compiler flags & intermediate views, browser-safe shortcuts. | Overlapping floating sub-windows (`GoldenLayout` drag chaos on mobile). |
 | **Python Tutor** | Temporal VCR timeline scrubber (`Reset / First / Prev / Play / Next / Last`), call-stack frames + heap reference box-graph, per-step **delta highlighting**. | Hiding raw types/addresses completely (we retain `tabular-nums` types & addresses for C++ learners). |
-| **Cursor** | Docked collapsible AI sidebar, `@file` / `Selection` / `Diagnostics` context pills, buffered streaming markdown, explicit **Propose → Diff Review → Accept/Reject** workflow. | Silent/auto-overwrite edits or floating modal chat popups that obscure code. |
 
 ---
 
 ## 2. Semantic Design Token System (Dark & Light Parity)
 
-**Hard Rule**: **Zero hardcoded hex colors (`bg-[#0...]`, `text-white`, `border-white`) in TSX components.** Every surface, border, text tier, and diff color MUST resolve from semantic CSS custom properties in `src/index.css` and synchronize immediately with Monaco (`workbench-dark` / `workbench-light`).
+**Hard Rule**: **Zero hardcoded hex colors (`bg-[#0...]`, `text-white`, `border-white`) in TSX components.** Every surface, border, text tier, and diagnostic color MUST resolve from semantic CSS custom properties in `src/index.css` and synchronize immediately with Monaco (`workbench-dark` / `workbench-light`).
 
-### 2.1 Color & Surface Tokens
+### 2.1 Color & Surface Tokens (`src/index.css`)
 
 | Token | Obsidian Dark (Default) | Daylight Light | Usage |
 |---|---|---|---|
 | `--bg-canvas` | `#09090b` | `#ffffff` | Primary editor background & root app shell |
-| `--bg-surface` | `#111113` | `#f8fafc` | Docked panels (File Rail, Bottom Dock, AI Rail, Header) |
-| `--bg-elevated` | `#18181b` | `#f1f5f9` | Inputs, nested cards, popovers, active segmented pill |
+| `--bg-surface` | `#111113` | `#f8fafc` | Docked panels (File Rail, Bottom Dock, Header, Modals) |
+| `--bg-elevated` | `#18181b` | `#f1f5f9` | Inputs, nested cards, popovers, active tab/pill |
 | `--bg-hover` | `#27272a` | `#e2e8f0` | List row hover, icon button hover |
-| `--bg-active-row` | `rgba(14, 165, 233, 0.12)` | `rgba(2, 132, 199, 0.10)` | Active file row, active diagnostic row |
+| `--bg-active-row` | `rgba(14, 165, 233, 0.12)` | `rgba(2, 132, 199, 0.10)` | Active file row, active diagnostic/debug line |
 | `--border-subtle` | `rgba(255, 255, 255, 0.08)` | `rgba(15, 23, 42, 0.09)` | `1px solid` pane dividers, card edges, table rules |
 | `--border-strong` | `rgba(255, 255, 255, 0.16)` | `rgba(15, 23, 42, 0.18)` | Focused inputs, active splitter handle, modal frames |
 | `--text-primary` | `#f4f4f5` | `#0f172a` | Body copy, headings, active tabs (min contrast >= 12:1) |
 | `--text-secondary` | `#a1a1aa` | `#475569` | Labels, metadata, inactive tabs (min contrast >= 4.5:1) |
 | `--text-muted` | `#71717a` | `#64748b` | Placeholders, disabled labels, line-number gutters |
 | `--accent` | `#0ea5e9` | `#0284c7` | Primary CTA (`Run`), active tab indicator, focus ring |
-| `--accent-fg` | `#ffffff` | `#ffffff` | Text/icon on solid `--accent` button |
-| `--status-success` | `#22c55e` | `#16a34a` | `exit: 0`, local disk synced, accepted diff |
-| `--status-warning` | `#eab308` | `#ca8a04` | Compiler warnings, unsaved dirty dot, un-synced state |
+| `--accent-fg` | `#ffffff` | `#ffffff` | Text/icon on solid `--accent` / error buttons |
+| `--status-success` | `#22c55e` | `#16a34a` | `exit: 0`, local disk synced, saved indicator |
+| `--status-warning` | `#eab308` | `#ca8a04` | Compiler warnings, unsaved dirty dot |
 | `--status-error` | `#ef4444` | `#dc2626` | Compiler errors, runtime crashes, memory leaks, `Stop` |
 | `--diag-foreign` | `#a855f7` | `#9333ea` | Cross-language mismatch wavy underlines, ruler ticks, `Foreign Syntax` pill ONLY |
 | `--diag-foreign-bg` | `rgba(168, 85, 247, 0.14)` | `rgba(147, 51, 234, 0.10)` | Subtle row/line tint for foreign-language mismatch diagnostics |
-| `--diff-add-bg` | `rgba(34, 197, 94, 0.14)` | `rgba(22, 163, 74, 0.12)` | Added lines in AI diff preview |
-| `--diff-del-bg` | `rgba(239, 68, 68, 0.14)` | `rgba(220, 38, 38, 0.12)` | Removed lines in AI diff preview |
+| `--diff-add-bg` | `rgba(34, 197, 94, 0.14)` | `rgba(22, 163, 74, 0.12)` | Reserved token for diff additions (AI diff UI inactive since `c4019ca`) |
+| `--diff-del-bg` | `rgba(239, 68, 68, 0.14)` | `rgba(220, 38, 38, 0.12)` | Reserved token for diff removals (AI diff UI inactive since `c4019ca`) |
+| `--shadow-overlay` | `0 8px 24px rgba(0, 0, 0, 0.28)` | `0 8px 24px rgba(15, 23, 42, 0.10)` | Floating modal/drawer/popover elevation (`shadow-overlay`) |
 
 > **Scope Guard for `--diag-foreign`**: Violet is reserved exclusively for semantic cross-language syntax markers (`foreign_syntax`), keeping it visually unmistakable from Red (`--status-error`) compiler errors and Yellow (`--status-warning`) warnings without introducing purple surface gradients or blobs.
 
 ### 2.2 Typography, Density & Geometry Scale
 
-- **UI Sans**: `'Inter', system-ui, -apple-system, sans-serif` (`-webkit-font-smoothing: antialiased`).
-- **Code & Telemetry Mono**: `'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace` with `font-variant-numeric: tabular-nums` enforced on line numbers, execution timings, memory addresses, step counters, and problem tables.
+- **UI Sans**: `'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (`-webkit-font-smoothing: antialiased`).
+- **Code & Telemetry Mono**: `'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace` with `font-variant-numeric: tabular-nums` enforced on line numbers, execution timings, memory addresses, step counters, and problem tables.
 - **Modular Type Scale**:
-  - `11px` (`leading-4`): Micro badges, keyboard shortcut chips (`kbd`), table headers.
+  - `10px–11px` (`leading-4`): Micro badges, keyboard shortcut chips (`kbd`), table headers.
   - `12px` (`leading-4`): Panel headers, file tree rows, status telemetry, toolbar controls.
-  - `13px` (`leading-5`): AI chat prose, settings labels, command palette items.
-  - `14px` (`leading-[1.55]`): Monaco editor desktop code (`15px` on mobile touch viewports; `16px` minimum on all `<input>` / `<textarea>` below `768px` to prevent Safari/Chrome auto-zoom).
+  - `13px` (`leading-5`): Settings labels, command palette items.
+  - `14px` default (user-configurable `12–20px` in Settings): Monaco editor code; `16px` minimum on `input[type='text|password|url|search']` and `textarea:not(.inputarea)` below `768px` (`src/index.css:202-211`) to prevent browser auto-zoom without breaking Monaco's `.inputarea` sizing.
 - **Spatial Grid (Strict `4px` / `8px` Increments)**:
-  - Header height: `40px` desktop (`44px` touch-friendly mobile header).
-  - Row height (file tree / diagnostics / threads): `28px` desktop (`44px` minimum hit area on `<768px`).
+  - Header height: `40px` desktop (`h-10`); `min-h-[56px] py-1.5` mobile with `44px` touch targets (`TopBar.tsx:249`).
+  - Row height (file tree / diagnostics): `28px` desktop (`44px` minimum hit area on `<768px`).
   - **Radius Discipline**:
-    - Docked panes (Left Rail, Editor, Bottom Dock, Right AI Rail): `0px` (`rounded-none`).
+    - Docked panes (Left Rail, Editor, Bottom Dock): `0px` (`rounded-none`).
     - Buttons, pills, inputs, code cards: `4px–6px` (`rounded` / `rounded-md`).
-    - Floating overlays (Command Palette, Settings, PDF Export modal): `8px` (`rounded-lg`) with crisp `1px solid var(--border-strong)` and subtle ambient shadow (`0 8px 24px rgba(0,0,0,0.28)` dark / `0 8px 24px rgba(15,23,42,0.10)` light). **Zero `rounded-2xl`, `rounded-3xl`, `backdrop-blur-2xl`, or `shadow-2xl`.**
+    - Floating overlays (Command Palette, Settings, Export modal): `8px` (`rounded-lg`) with crisp `1px solid var(--border-strong)` and `--shadow-overlay`. **Zero `rounded-2xl`, `rounded-3xl`, `backdrop-blur-2xl`, or `shadow-2xl`.**
 
 ---
 
@@ -75,179 +75,161 @@ This product is a **high-density developer compiler workbench and introspective 
 
 ```text
 +---------------------------------------------------------------------------------------------------+
-| [Files] workspace/3.cpp  | [C++23 v] [> Run] [Step] [Single|Multi] | [Local PC] [0E 0W] [Export] [Theme] [AI] |
-+----------------+---------------------------------------------------+------------------------------+
-| FILES (240px)  |  main.cpp *  |  3.cpp [x]  |  +                   | AI RAIL (340px)              |
-| [+] [Up] [Exp] +---------------------------------------------------+------------------------------+
-|                |  1  #include <iostream>                           | Watchdog: OK                 |
-| > 1.cpp        |  2  using namespace std;                          | [Threads] [Gemini 3.8]       |
-| * 3.cpp        |  3  int main() {                                  +------------------------------+
-|   7.cpp        |  4      cout << "Enter x: ";                      | Stream Chat                  |
-|                |  5      int x; cin >> x;                          | - Thinking v                 |
-| Storage:       |  6  }                                             | - Search/Repl Diff Review    |
-| [Disk | Sandbx]|                                                   |   [Preview] [Accept|Reject]  |
-|                +=================== DRAG / COLLAPSE ===============+------------------------------+
-|                | [Console] [Problems (0)] [Step & Memory] [ASM] [v]| @3.cpp +Sel                  |
-|                | Enter x: [42______] [Send]                        | [Composer...]                |
-+----------------+---------------------------------------------------+------------------------------+
+| [Files] 3.cpp  [C++ v] [C++23 v]  [> Run] [Step] [Single|Multi]  [Local PC] [0E 0W] [Exp] [Focus] [Theme] [Set] [⌘K] |
++----------------+----------------------------------------------------------------------------------+
+| FILES (240px)  |  main.cpp *  |  3.cpp [x]  |  +                                                  |
+| [+] [Up] [Exp] +----------------------------------------------------------------------------------+
+|                |  1  #include <iostream>                                                          |
+| > 1.cpp        |  2  using namespace std;                                                         |
+| * 3.cpp        |  3  int main() {                                                                 |
+|   7.cpp        |  4      cout << "Enter x: ";                                                     |
+|                |  5      int x; cin >> x;                                                         |
+| Storage:       |  6  }                                                                            |
+| [Disk | IDB]   +================================ DRAG / COLLAPSE =================================+
+|                | [Console] [Problems (0)] [Step & Memory] [Assembly]      [Batch stdin] [^] [v] [x]|
+|                | Enter x: [42______] [Send]                                                       |
++----------------+----------------------------------------------------------------------------------+
 ```
 
 ### 3.2 Pull-Up / Pull-Down & Complete-Collapse Workspace Contract
 
-Users can enter **100% distraction-free coding** by dragging or toggling any peripheral pane to **completely collapsed (`0px`)**:
+Users can enter **100% distraction-free coding** by dragging or toggling both peripheral panes to **collapsed**:
 
 | Pane | Default Size | Drag Range | Complete Collapse Behavior | Reopen Mechanism |
 |---|---|---|---|---|
-| **Left File Rail** | `240px` | `180px – 380px` | Collapses completely to `0px` (no 36px dead strip wasting width unless user pins rail). | Header `[Files]` toggle (`Ctrl+B`) or Command Palette. |
-| **Bottom Inspection Dock** | `240px` | `0px` or `120px – 75% viewport` | Dragging below `72px` snaps cleanly to **collapsed (`32px` thin tab bar)** OR **full hide (`0px`)** in Focus Mode (`Ctrl+J` / `Ctrl+\`). | Clicking any collapsed dock tab (`Console`, `Problems`, `Step & Memory`, `Assembly`, `SQL Results`, `Live Preview`), dragging the `32px` header grip up, or pressing `Ctrl+J`. |
-| **Right AI Rail** | `340px` | `280px – 520px` | Collapses completely to `0px`. | Header `[AI]` toggle (`Ctrl+Shift+A`) or `Ask AI` action from Problems/Console. |
-| **Zen / Focus Mode (`Ctrl+\`)** | Inactive | — | Collapses Left Rail, Bottom Dock, and Right AI Rail simultaneously, maximizing Monaco editor to full viewport below the `40px` (or auto-compact) header. | `Ctrl+\` or `Esc` (when no modal/drawer open) or header `[Exit Focus]` pill. |
+| **Left File Rail** | `240px` | `180px – 380px` | Dragging below `90px` (or toggling) collapses completely to `0px`. | Header `[Files]` toggle (`Ctrl+B`) or Command Palette. |
+| **Bottom Inspection Dock** | `240px` | `34px` bar or `120px – 75%` viewport (`65%` tablet) | Dragging below `72px` snaps cleanly to **collapsed (`34px` thin tab bar)**, or **full hide (`0px`)** via `[×]` / `Ctrl+J` / Focus Mode (`Ctrl+\`). | Clicking any dock tab, dragging the `34px` header grip up, clicking restore chevron, or pressing `Ctrl+J`. |
+| **Focus / Zen Mode (`Ctrl+\`)** | Inactive | — | Collapses Left Rail and Bottom Dock simultaneously, maximizing Monaco editor to full viewport below the `40px` header. | `Ctrl+\`, `Esc` (when no modal/palette is open), or header `[Exit Focus]` pill. |
 
-**Splitter Ergonomics**:
-- `1px` visible border (`--border-subtle`) with an invisible `8px` pointer hit zone (`touch-action: none`) centered on the seam.
-- Highlights in `--accent` on hover/active drag; **double-click / double-tap** resets to default size (`240px` / `240px` / `340px`).
-- Bottom Dock header bar stays draggable vertically so users can pull the dock **up** (`60–75%` height for deep Memory/Assembly inspection) or push it **down** to collapse smoothly.
+**Splitter Ergonomics** (`ResizableSplitter.tsx`):
+- `1px` visible border (`--border-subtle`) with an invisible pointer hit zone (`touch-action: none`) centered on the seam.
+- Highlights in `--accent` on hover/active drag; **double-click / double-tap** resets to default size (`240px` / `240px`).
+- Bottom Dock header bar stays draggable vertically so users can pull the dock **up** (`68%` expand button / up to `75%` drag height) or push it **down** to collapse smoothly.
 
-### 3.3 Tablet (`768px – 1023px`) & Mobile Web View (`360px – 767px`)
+### 3.3 Tablet (`768px – 1023px`) & Mobile Web (`360px – 767px`)
 
 - **Tablet (`768×1024`)**:
-  - Central Monaco Editor + Pull-Up/Down Bottom Dock occupy `100%` width.
-  - Left File Rail and Right AI Rail render as **slide-over drawers** (`max-w-[320px]`, `1px` border, opaque `--bg-surface`, backdrop scrim) triggered from header toggles.
-- **Mobile Web View (`360×800`, `390×844`, `430×932`)**:
-  - **Single-Viewport Refolding**: Below `768px`, multi-pane splits collapse into a **single active pane** anchored by a `52px + env(safe-area-inset-bottom)` fixed bottom navigation bar: `Code` | `Console` | `AI` | `Files`.
-  - **Compact Mobile Header (`44px`)**: Only `[Language/Std Pill]` · `[Primary Run]` · `[Overflow/Tools Sheet (...)]`. Secondary actions (Step Debug, Single/Multi, Runtime Environment badge, Storage Mode, Theme, Unified Export for PDF/`.docx`/ZIP, Command Palette) live cleanly inside a bottom sheet (`max-w-[calc(100vw-16px)]`) with `44px` rows.
-  - **Mobile Editor Ergonomics**: Optional toggleable **Quick Symbol Bar** (`Tab`, `{`, `}`, `(`, `)`, `;`, `<`, `>`, `*`, `&`, `//`) pinned directly above the bottom nav / software keyboard when the `Code` tab is active, keeping touch targets `>= 44×44px` height/width or `40px+` scrollable keys with `touch-action: manipulation`.
-  - **Zero Clipping Invariants**: `100dvh` root shell, `min-w-0` on all flex children, `truncate` on file paths/labels, zero horizontal page overflow (`scrollWidth <= innerWidth`), zero whole-app `zoom` or `transform: scale()`.
+  - Central Monaco Editor + Pull-Up/Down Bottom Dock (max `65%` height) occupy `100%` width.
+  - Left File Rail renders as a **slide-over drawer** (`w-[300px] max-w-[85vw]`, `1px` border, opaque `--bg-surface`, backdrop scrim) triggered from the header `[Files]` toggle.
+- **Mobile (`360×800`, `390×844`, `430×932`)**:
+  - **Single-Viewport Refolding**: Below `768px`, multi-pane splits collapse into a **single active pane** anchored by a `52px + env(safe-area-inset-bottom)` fixed 3-tab bottom navigation bar (`MobileNav.tsx`): `Code` | `Console` | `Files`.
+  - **Compact Mobile Header (`min-h-[56px] py-1.5`)**: Only `[Language Pill]` · `[Primary Run / Stop]` · `[Overflow Tools Sheet (...)]`. Secondary actions (C++ standard / Pseudocode dialect selector, Step Debug with availability status, Build Scope, Problems, Export PDF/`.docx`/ZIP, Theme, Command Palette, Settings) live cleanly inside a bottom sheet (`max-w-[calc(100vw-16px)]`) with `44px` rows.
+  - **Mobile Editor Ergonomics** (`CodeEditor.tsx:171-183`): Scrollable **Quick Symbol Bar** (`Tab`, `{`, `}`, `(`, `)`, `;`, `<`, `>`, `*`, `&`, `//`) keeps touch targets usable alongside the software keyboard.
+  - **Touch-Friendly Stdin** (`ConsoleTab.tsx`, `00fad1b`):
+    - Idle console displays an **`Input (stdin)`** button to open the collapsible Batch Stdin drawer immediately on touch devices.
+    - While running, the inline stdin input stacks **full-width (`min-h-[44px]`, `16px` font)** with a `44px`-tall **`Send`** button (`enterKeyHint="send"`, `autoCapitalize="none"`, `autoCorrect="off"`, `autoComplete="off"`, `spellCheck={false}`), and auto-scrolls into view on focus.
+    - Batch stdin textarea enforces `text-[16px]` below `768px` with `44px` mobile hit targets on drawer controls.
+  - **Zero Clipping Invariants**: `100dvh` root shell (`h-dvh-screen`), `min-w-0` on all flex children, `truncate` on file paths/labels, zero horizontal page overflow (`scrollWidth <= innerWidth`), zero whole-app `zoom` or `transform: scale()`.
 
 ---
 
 ## 4. Workbench Views, Progressive Disclosure & State Machines
 
-### 4.1 Unified Top Command Bar (`40px` Desktop / `44px` Mobile)
+### 4.1 Unified Top Command Bar (`src/components/layout/TopBar.tsx`)
 
-Keep top-level controls strictly minimal (~8 purposeful slots max):
-1. **Left**: Sidebar toggle (`Ctrl+B`) + Active Workspace/File breadcrumb (`workspace/main.cpp`) + searchable **Language/Runtime pill** (`Ctrl+Shift+L`) covering executable **C++, C, Python, JS/TS, SQL, HTML/CSS/JS, Universal Pseudocode**, capability-detected **Java / Go / Rust / C#**, and 30+ Monaco syntax-highlighted languages.
-2. **Center**:
-   - **Standard / Dialect Pill** (contextual: `-std=c++23` with `C++17 / C++20 / C++23 / C++26` when in C++; Dialect selector `Universal | Cambridge IGCSE | IB | French | Textbook` when in Pseudocode).
-   - **Primary `Run` CTA** (`Ctrl+Enter`) — switches cleanly to `Stop` (`red`) while running.
-   - **Secondary `Step` CTA** (`Ctrl+Shift+D`) — compiles with `-g -O0` (or Pseudocode stepper) and opens `Step & Memory` tab.
-   - **Scope Toggle** (only shown when workspace has `>= 2` `.cpp` files): `Single` vs `Multi`.
+Desktop (`40px`) keeps controls cleanly clustered into 3 regions:
+1. **Left**: Sidebar toggle (`Ctrl+B`) + Active filename (`hidden lg:inline-block truncate`) + searchable **Language/Runtime pill** covering **48** languages (`shared/languages.ts`: executable **C++, C, Python, JS/TS, SQL, HTML/CSS/JS, Pseudocode**, capability-detected **Java / Go / Rust / C#**, and highlight-only languages) + contextual **C++ Standard** (`C++17 / C++20 / C++23 / C++26`) or **Pseudocode Dialect** (`5` dialects) select with aligned chevron.
+2. **Center**: Primary **`Run`** CTA (`Ctrl+Enter`, switches to red **`Stop`** while executing) + secondary **`Step`** CTA (`Ctrl+Shift+D`, visually muted with reason tooltip when GDB/GCC or backend is unavailable) + **`Single | Multi`** scope toggle (shown only when workspace has `>= 2` `.cpp`/`.c` files).
 3. **Right**:
-   - **Runtime Environment Indicator** (single calm pill sourced from `GET /api/capabilities`: `Local PC`, `Cloud Docker`, or `Browser-Only` — zero pulsing ping dots or legacy failover jargon). Clicking opens a compact popover listing detected toolchains (`g++`, `gdb`, `python3`, `sqlite`) and active storage mode.
-   - **Diagnostics Badge** (`0E · 0W` + optional violet `Foreign` count — clicking toggles/jumps to `Problems` tab).
-   - **Unified Export Trigger** (opens single `Export` dialog for **PDF**, **Word `.docx`**, **ZIP**, or single-file download — zero duplicated export buttons across editor/tree/header).
-   - **Theme Toggle** (`Dark` / `Light`) + **Settings** (`Ctrl+,`) + **Command Palette** (`⌘K`) + **AI Rail Toggle** (`Ctrl+Shift+A`).
+   - **Runtime Environment Pill** (`Local PC`, `Cloud Docker`, or `Browser-Only` from `GET /api/capabilities`) opening a popover listing detected toolchains and active storage mode.
+   - **Diagnostics Badge** (`0E 0W` + optional violet `NF` foreign-syntax count — clicking opens `Problems`).
+   - **Unified Export Trigger** (opens single `ExportModal` for **PDF**, **Word `.docx`**, **ZIP**, or **Raw Source**).
+   - **Focus / Zen Mode** (`Ctrl+\`), **Theme Toggle** (`Dark` / `Light`), **Settings** (`Ctrl+,`), and **Command Palette** (`Ctrl+K` / `F1`).
 
-### 4.2 Left File Rail & Storage Switcher
+### 4.2 Left File Rail (`src/components/layout/FileRail.tsx`)
 
 - **Header**: `FILES` + Storage Mode Pill (`Disk: workspace/` | `Browser: IndexedDB`) + 3 compact icon actions: `New File`, `Upload / Open`, `Export...` (routes to the unified Export dialog).
-- **File List**: Flat or folder-grouped rows with language extension glyph, truncated filename, dirty indicator (`•`), and hover/focus actions (`Rename`, `Delete` with non-blocking confirmation).
-- **Browser Sandbox vs Local Disk**: Switching mode updates the badge explicitly so users always know whether edits write to `workspace/` on disk (available in `Local PC` mode) or browser `IndexedDB` (default in `Cloud Docker` / `Browser-Only` modes).
+- **File List**: Rows with extension badge, truncated filename, dirty indicator (`•`), and hover/focus actions (`Rename`, `Delete` with non-blocking confirmation).
+- **Browser Sandbox vs Local Disk**: Explicit storage badge indicates whether edits write to `workspace/` on disk (available in `Local PC` mode when `diskAvailable`) or browser `IndexedDB` (default in `Cloud Docker` / `Browser-Only`).
 
-### 4.3 Center Multi-Tab Editor
+### 4.3 Center Multi-Tab Editor (`src/components/editor/CodeEditor.tsx`)
 
-- **True Tab Bar (`32px`)**: Open file tabs with dirty dot, middle-click/close `×`, horizontal scroll (`no-scrollbar`) without overflowing viewport, and `+` new file button.
-- **No Floating Occlusion**: Ban the legacy bottom-right floating red error overlay (`CodeEditor.tsx:660`). Show inline Monaco squiggles (`Error`/`Warning`) from SARIF 2.1.0 + clickable gutter/status indicators (`Ask AI` action inside hover tooltip and Problems row).
-- **Cross-Language Mismatch Highlighting (`--diag-foreign`)**:
-  - When `detectForeignLanguageSyntax(code, selectedLanguage)` detects constructs belonging to a different language (e.g., Python `def`/`elif`/`print()` inside a C++ file, or `cout <<` inside Python), render a **distinct Violet wavy underline (`--diag-foreign`)** via Monaco `deltaDecorations` + overview ruler tick + subtle `--diag-foreign-bg` line highlight—visually unmistakable from Red (`--status-error`) compiler diagnostics.
-  - Hovering the decoration or viewing its non-blocking inline hint surfaces two 1-click actions: **`Switch to <Detected Lang>`** and **`Convert with AI`** (which triggers an AI `SEARCH/REPLACE` diff proposal in the AI Rail).
-- **Bidirectional Sync**:
-  - Stepping in `Step & Memory` highlights the active source line (`--accent` left border + tinted row) and shows changed variables inline in the editor margin/gutter or step bar.
-  - Hovering/clicking an instruction block in `Assembly` highlights its corresponding source line in Monaco (Godbolt-style).
+- **Scrollable Tab Bar**: Open file tabs with dirty dot, close `×`, **horizontal mouse-wheel scrolling** (`onWheel` translates vertical wheel delta to `scrollLeft`, `5e00470`), **auto-reveal of the active tab** inside the tab strip (`be98580`), and `+` new file button (`untitled_N.cpp`).
+- **Completion Ergonomics**: `acceptSuggestionOnEnter: 'off'` and `acceptSuggestionOnCommitCharacter: false` (`e9ef34d`) so `Tab` accepts suggestions while `Enter` inserts newlines; `!inSnippetMode` guard preserves snippet tabstop jumps.
+- **No Floating Occlusion**: Inline Monaco squiggles (`Error`/`Warning`) from SARIF 2.1.0 only — no bottom-right floating error banner occluding code.
+- **Cross-Language Mismatch Highlighting (`--diag-foreign`)**: Distinct **Violet wavy underline** via Monaco `deltaDecorations` + overview ruler tick + subtle `--diag-foreign-bg` line highlight, with 1-click **`Switch to <Detected Lang>`** action in `Problems`.
+- **Bidirectional Sync**: Active debug step highlights the executing line (`debug-active-line`); hovering/clicking an instruction in `Assembly` highlights its corresponding source line (`asm-highlight-line`).
 
-### 4.4 Bottom Inspection Dock (Pull-Up / Pull-Down, Contextual Tabs)
+### 4.4 Bottom Inspection Dock (`src/components/dock/BottomDock.tsx`)
 
-The Bottom Dock uses progressive disclosure: core tabs (`Console`, `Problems`, `Step & Memory`, `Assembly`) plus contextual language tabs (`SQL Results` when active language is `sql`; `Live Preview` when active language is `html`/web). All tabs share a compact `34px` dock header containing:
-- Scrollable tab strip (`overflow-x-auto no-scrollbar`) with semantic Lucide icons and tabular counts (errors + warnings + distinct violet `Foreign` badge if > 0).
-- Contextual right utilities: execution badge (`exit 0 · 18ms · C++23`), `Batch stdin` toggle (for pre-filled competitive programming inputs), `Copy`, `Clear`, `Expand/Restore` chevron, and `Collapse Dock` (`×` / `v`).
+Core tabs (`Console`, `Problems`, `Step & Memory`, `Assembly`) plus contextual language tabs (`SQL Results` for `sql`; `Live Preview` for `html`). The dock header (`34px` desktop / `min-h-[44px]` mobile) includes:
+- Horizontally scrollable tab strip (`no-scrollbar`) with **auto-scroll to active tab** (`be98580`), Lucide icons, and tabular badge counts (`error` red, `foreign` violet).
+- Right utilities: execution badge (`exit 0 · 18ms`), **`Batch stdin`** toggle (`stdin` on narrow mobile), `Copy`, `Clear`, and desktop-only `Expand`, `Minimize`, `Hide`.
 
-| Tab | Primary Purpose & UX Behavior | Empty / Idle State | Error / Active State |
+| Tab | Component | Primary Behavior | Empty / Active Notes |
 |---|---|---|---|
-| **Console** | Real-time WebSocket stdout/stderr stream. Renders un-newlined prompts (`cout << "Enter n: ";`) immediately, placing an **inline focusable stdin prompt** right after stdout so `1.cpp`–`12.cpp` interactive `cin` programs feel like a native terminal. Collapsible `Batch stdin` drawer sits cleanly at top when toggled. | `"Ready. Press Ctrl+Enter to compile & run."` | Live streaming text + inline `Enter ↵` input when process waits on stdin; formatted `stderr` block with `Ask AI to Explain` button on non-zero exit. |
-| **Problems** | Structured **SARIF 2.1.0** diagnostic table (`Severity`, `Rule ID`, `Location`, `Message`, `Action`) plus a dedicated **`Foreign Syntax`** category section/filter styled with `--diag-foreign` badges. All temp build paths stripped before display. Clicking any row jumps Monaco to `line:col`. | `"No compiler diagnostics or language mismatches."` | Filterable by `All / Errors / Warnings / Foreign Syntax`; compiler rows include `Fix with AI`; `Foreign Syntax` rows include 1-click **`Switch to <Lang>`** and **`Convert with AI`** buttons. |
-| **Step & Memory** | **GDB (`-i=mi`) / Pseudocode Stepper** with **Python-Tutor VCR Deck** (`Reset`, `First`, `Prev`, `Play/Pause`, `Next`, `Last`, timeline slider, `Step X / Y · Line Z`). Below deck: 2-column grid (1-col `<768px`): **Call Stack Frames** (variables, types, addresses, **delta highlight** on mutated values) & **Heap Allocations** (pointer target arrows, freed/unfreed state). | `"Run Step Debug (Ctrl+Shift+D) to trace stack frames, pointers, and line-by-line state."` | Highlighted mutated variable chips (`sum: 0 -> 15`), active frame badge, unfreed leak warning in `--status-error`. |
-| **Assembly** | **Godbolt-style Intel ASM (`-S -masm=intel`)** viewer with source-line mapping badges (`L04`), filter toggles (`Hide directives`, `Demangle`), and synchronized hover/click highlight with Monaco. | `"Compile C/C++ to inspect Intel x86-64 assembly."` | Clean monospace listing with alternating subtle source-group tinting so users see which C++ line emitted which instructions. |
-| **SQL Results** *(contextual: `sql`)* | High-density tabular query output grid (`tabular-nums`, sticky column headers, horizontal scroll inside dock, multi-statement result selector, row count + execution ms badge). | `"Execute SQL statements (Ctrl+Enter) to inspect result tables."` | Clean grid with `NULL` muted badges and CSV/JSON copy action; syntax/runtime errors shown inline above grid. |
-| **Live Preview** *(contextual: `html`)* | Strictly sandboxed `<iframe sandbox="allow-scripts">` rendering HTML/CSS/JS with viewport preset switcher (`Fit | 375px | 768px | 1280px`) using `ResizeObserver` proportional scaling (never whole-app zoom) + toggleable mini preview console (`log` / `error`). | `"Edit HTML/CSS/JS and run or auto-refresh preview."` | Live isolated preview frame + error banner if runtime script throws inside sandbox. |
+| **Console** | `ConsoleTab.tsx` | Real-time WebSocket stdout/stderr stream with un-newlined prompt handling, **touch-friendly inline stdin** (`44px` / `16px` mobile), collapsible `Batch stdin` drawer, and idle `Input (stdin)` button. | Idle: `"Ready. Press Ctrl+Enter..."` (desktop) / `"Tap Run..."` (mobile). Non-zero exit shows formatted `stderr` block. |
+| **Problems** | `ProblemsTab.tsx` | Filterable (`All / Errors / Warnings / Foreign Syntax`) diagnostic table with temp paths stripped. Click any row to jump to `line:col`. | Foreign Syntax rows include **`Switch to <Lang>`**. No `Ask AI` / `Fix with AI` buttons in active UI. |
+| **Step & Memory** | `StepMemoryTab.tsx` | **GDB (`-i=mi`) / Pseudocode Stepper** with VCR timeline controls (`Reset`, `First`, `Prev`, `Play/Pause`, `Next`, `Last`, slider), call-stack frames, heap allocations, and **delta highlighting**. | Uses `getStepDebugAvailability()` to report `No GDB` / `No GCC` / `Offline` calmly when unavailable. |
+| **Assembly** | `AssemblyTab.tsx` | **Godbolt-style Intel ASM (`-S -masm=intel`)** viewer (`-O0` / `-O2`) with source-line mapping and bidirectional hover/click highlight with Monaco. | Shows clear offline message when GCC backend is unreachable. |
+| **SQL Results** *(contextual: `sql`)* | `SqlResultsTab.tsx` | Tabular query result grid (`tabular-nums`, sticky column headers, multi-statement support, row count + ms). | Falls back to in-browser `sql.js` WASM worker offline. |
+| **Live Preview** *(contextual: `html`)* | `LivePreviewTab.tsx` | Strictly sandboxed `<iframe sandbox="allow-scripts">` with viewport presets (`Fit | 375px | 768px | 1280px`) and `ResizeObserver` proportional scaling. | Never zooms the outer workbench shell. |
 
-### 4.5 Right AI Rail (`320px–520px`, Collapsible)
+### 4.5 Right AI Rail *(Temporarily Disabled Since `c4019ca`)*
 
-1. **Watchdog Status Strip (Non-Blocking, `28px`)**:
-   - Powered by debounced `gemini-3.5-flash-lite` checks on pause/edit.
-   - Quiet when clean (`Watchdog: Clean`); when a subtle logic/runtime trap is spotted (e.g., `(a + b) / 2` integer division in `7.cpp`), displays a slim 1-line amber notice (`L08: Integer division truncates float result`) with `View` / `Dismiss` buttons—never interrupts typing or opens modals.
-2. **Header & Controls (`36px`)**:
-   - Thread switcher button (`Threads (N)` -> compact slide-over thread list backed by `IndexedDB` with search, rename, delete, `+ New Thread`), Provider/Model pill (`Gemini 3.8 Flash` + `Thinking: Low | Med | High` selector), and Collapse Rail (`×`).
-3. **Streaming Chat Stream**:
-   - User messages: clean right-aligned or compact full-width neutral card with attached `@` context chips.
-   - Assistant messages:
-     - **Collapsible `Thinking` Accordion**: Streams reasoning tokens cleanly inside a muted monospace sub-block (`Thinking...` -> collapses or stays toggleable once final answer arrives).
-     - **Buffered Markdown & Code Blocks**: Clean syntax-formatted code blocks with `Copy` and `Insert at Cursor` (only for snippets), plus clickable `[Line X]` anchors that scroll and highlight Monaco.
-     - **Strict Diff Review Card (`SEARCH/REPLACE` + SHA-256 Verified)**:
-       - Displays target filename + unified/inline diff (`--diff-add-bg` / `--diff-del-bg`) and a button to **`Preview in Editor`** (opens Monaco `DiffEditor` side-by-side or inline).
-       - Explicit **`Accept`** and **`Reject`** buttons (verified against active file's SHA-256 hash—if file changed since proposal, prompts `Rebase / Regenerate` instead of corrupting code).
-     - **Rate-Limit Resilience**: HTTP 429 renders an inline countdown badge (`Rate limited — retrying in 12s`) without throwing raw stack traces.
-4. **Pinned Composer**:
-   - Context pill row (`@activeFile.cpp` toggle, `+ Selection`, `+ SARIF Errors`, media attachment preview).
-   - Auto-growing `<textarea>` (`Enter` sends, `Shift+Enter` newlines) + Attachment upload (`image/pdf/code`) + **Model Thinking Override** (`Low | Med | High`) + **`Send`** (swaps to **`Stop`** button wired to `AbortController` during streaming).
+The Right AI Rail (`340px`), `Ctrl+Shift+A` toggle, Watchdog status strip, `Ask AI` / `Convert with AI` buttons, and `AI & Vault` Settings tab are **temporarily removed from the active UI (commit `c4019ca`)**.
+- Unmounted modules (`src/components/ai/{AiRail,DiffProposalCard,ThreadDrawer}.tsx`, `src/hooks/useAiAssistant.ts`, `src/services/directAiClient.ts`, `src/storage/cryptoVault.ts`) still exist in the repository but are tree-shaken from the production bundle.
+- Restore this section only if the AI panel UI is intentionally re-enabled.
 
-### 4.6 Settings, API Key Vault & Unified Export Dialog
+### 4.6 Settings & Unified Export Dialog
 
-- **Settings Modal (`max-w-[560px]`, `rounded-lg`)**: 3 crisp tabs:
-  1. `General`: Theme (`Dark / Light`), Editor font size, Storage mode default (`Disk / Browser`), Auto-run Watchdog toggle.
-  2. `AI & Vault`: Provider (`Gemini`, `Claude`, `OpenAI`, `Ollama`), Model dropdown, Web Crypto **Non-Extractable API Key Vault** (masked input, multi-key rotation, custom base URL, zero raw key logging).
-  3. `Compiler`: Default C++ standard (`C++17 / C++20 / C++23 / C++26`), extra warning flags (`-Wall -Wextra -Wpedantic`), Pseudocode default dialect.
-- **Unified Export Dialog (`max-w-[440px]`, `rounded-lg`)**: One single entry point (Header Export button, File Rail `Export...`, or `Ctrl+K` Command Palette — **zero duplicated PDF/DOCX buttons across toolbars**). Supports:
-  - **PDF (`.pdf` via `jspdf`)** — clean A4 print-safe layout
-  - **Word Document (`.docx` via `docx`)** — structured source/output document
-  - **Workspace ZIP (`.zip` via `jszip`)** & **Raw Source Download**
-  - Configurable checkboxes: `Include line numbers`, `Include compiler stdout/stderr`, `Force Light Print-Safe theme`.
+- **Settings Modal (`src/components/modals/SettingsModal.tsx`, `max-w-[min(560px,calc(100vw-16px))]`, `rounded-lg`)** — **2 tabs**:
+  1. **`General`**: Color Theme (`Dark` / `Light`), Editor Font Size (`12–20px`), Workspace Storage (`Local Disk (workspace/)` / `Browser IndexedDB`), and **Backend Server URL Override** (optional HTTPS remote runner URL saved to `localStorage` for native C/C++/GDB in standalone/APK mode).
+  2. **`Compiler`**: Default C++ Standard (`C++17 / C++20 / C++23 / C++26`, dynamically displays detected `g++` version), C/C++ Build Scope (`Single` / `Multi`), and Pseudocode Dialect (`5` dialects).
+- **Unified Export Modal (`src/components/modals/ExportModal.tsx`, `max-w-[min(440px,calc(100vw-16px))]`, `rounded-lg`)** — Single entry point (Header Export button, File Rail `Export...`, or `Ctrl+K` Command Palette):
+  - Custom output filename prompt with live extension badge + validation
+  - Batch file checklist (`Select All` / `Active Only`)
+  - 4 format cards: **PDF (`.pdf`)**, **Word (`.docx`)**, **Workspace ZIP (`.zip`)**, **Raw Source**
+  - Document options (for PDF/DOCX): `Include line numbers`, `Include compiler stdout/stderr`, `Force Light Print-Safe theme`.
 
 ---
 
 ## 5. Keyboard-First Ergonomics (Browser-Safe Shortcut Map)
 
-All editor/workbench shortcuts avoid overriding browser-native tab/address-bar bindings (`Ctrl+L`, `Ctrl+T`, `Ctrl+W`, `Ctrl+N` when outside editor unless handled safely via Palette):
+Active shortcuts registered in `src/App.tsx:215-256` (avoiding browser-native `Ctrl+L`, `Ctrl+T`, `Ctrl+W`):
 
 | Action | Shortcut | Notes |
 |---|---|---|
-| **Command Palette** | `Ctrl+K` / `F1` | Unified fuzzy finder for files, languages, standards, and actions |
-| **Compile & Run** | `Ctrl+Enter` | Runs active file/project; opens Console if dock collapsed |
-| **Step Debug & Memory** | `Ctrl+Shift+D` | Compiles `-g` and opens `Step & Memory` tab |
+| **Command Palette** | `Ctrl+K` / `F1` | Unified fuzzy finder for files, 48 languages, standards, and actions |
+| **Compile & Run** | `Ctrl+Enter` | Runs active file/project; opens Console/SQL/Preview dock tab |
+| **Step Debug & Memory** | `Ctrl+Shift+D` | Launches GDB/MI or Pseudocode stepper and opens `Step & Memory` tab |
 | **Toggle Left File Rail** | `Ctrl+B` | Collapses/expands File Explorer to `0px` |
-| **Toggle Bottom Dock** | `Ctrl+J` | Pulls up / collapses Terminal, Problems, Step, ASM dock |
-| **Toggle Right AI Rail** | `Ctrl+Shift+A` | Collapses/expands AI Copilot sidebar |
-| **Focus / Zen Mode** | `Ctrl+\` | Collapses all 3 peripheral panels simultaneously |
-| **Language / Dialect Picker** | `Ctrl+Shift+L` | Opens searchable multi-language + Pseudocode dialect switcher |
-| **Next / Prev Diagnostic** | `F8` / `Shift+F8` | Mirrors Monaco/Zed diagnostic stepping |
+| **Toggle Bottom Dock** | `Ctrl+J` | Shows/hides Inspection Dock |
+| **Focus / Zen Mode** | `Ctrl+\` | Collapses Left Rail and Bottom Dock simultaneously |
+| **Language / Dialect Picker** | `Ctrl+Shift+L` | Opens Command Palette pre-filled with `language ` |
+| **Next / Prev Diagnostic** | `F8` / `Shift+F8` | Cycles compiler + foreign-syntax diagnostics |
 | **Save Active File** | `Ctrl+S` | Saves to Disk (`workspace/`) or `IndexedDB` |
-| **Stop Run / Stop AI Stream** | `Esc` (contextual) | Aborts active dialog/stream when focused |
+| **Settings** | `Ctrl+,` | Opens `SettingsModal` |
+| **Exit Focus Mode** | `Esc` | Exits Focus Mode when no modal/palette is open |
+
+*(On macOS, `Cmd` maps to `Ctrl`.)*
 
 ---
 
-## 6. Anti-AI-Slop Ban List & Rule Consolidation
+## 6. Anti-AI-Slop Ban List & Platform Notes
 
 ### 6.1 Explicit Bans from Legacy Audit
 
-The rebuild **MUST NOT** reintroduce any of the following scrapped files, effects, or anti-patterns:
-- **Banned Files/Features**: `LiquidGlassPreflight.tsx`, `GlassReveal21st.tsx`, `PerspectiveTunnel.tsx`, `BackgroundCubesGrid.tsx`, `BackgroundBeams.tsx`, `Card3D.tsx`, `CommandNavbar.tsx`, `LiquidNavbar.tsx` (including `LiquidGlassWaterline` WebGL shader & `NimbusIcons`), `NetworkStatusBadge.tsx` (internal failover matrix exposed to users), `usePerformanceMonitor.ts`, `admin_protocol.ts` hooks, `"Grammar Roast"` novelty tab, and `"21dev / Aceternity"` marketing entries in `CommandPalette` / `TerminalConsole`.
-- **Banned CSS/Visual Patterns**: `backdrop-blur-2xl`/`md` glassmorphism, purple-to-cyan gradients, radial glow blobs, `rounded-2xl`/`rounded-3xl` on panels/cards, `shadow-2xl`/`shadow-glow`, `animate-ping`/`animate-bounce` on static badges, Web Audio bubble sound effects, hardcoded dark hex values in TSX, and duplicate `Save / Export` buttons across 3 separate bars.
-- **Banned UX Bugs**: Unwired fake CLI (`Warp CLI` writing commands into `stdin`), bypassed safety modals (`Remote Control` toggling without consent), fake voice banner (`speechSynthesis` masquerading as `"Gemini Live Voice"`), blind `String.replace()` AI code overwrites, and floating bottom-right error banners occluding Monaco.
+The workbench **MUST NOT** reintroduce any of the following scrapped files, effects, or anti-patterns:
+- **Banned Files/Features**: `LiquidGlassPreflight.tsx`, `GlassReveal21st.tsx`, `PerspectiveTunnel.tsx`, `BackgroundCubesGrid.tsx`, `BackgroundBeams.tsx`, `Card3D.tsx`, `CommandNavbar.tsx`, `LiquidNavbar.tsx` (including `LiquidGlassWaterline` WebGL shader & `NimbusIcons`), `NetworkStatusBadge.tsx`, `usePerformanceMonitor.ts`, `admin_protocol.ts` hooks, `"Grammar Roast"` novelty tab, and `"21dev / Aceternity"` marketing entries.
+- **Banned CSS/Visual Patterns**: `backdrop-blur-2xl`/`md` glassmorphism, purple-to-cyan gradients, radial glow blobs, `rounded-2xl`/`rounded-3xl` on panels/cards, `shadow-2xl`/`shadow-glow`, `animate-ping`/`animate-bounce` on static badges, Web Audio bubble SFX, hardcoded dark hex values in TSX, and duplicate `Save / Export` buttons across 3 separate bars.
+- **Banned UX Bugs**: Unwired fake CLI writing into `stdin`, bypassed safety modals, fake voice banners, blind `String.replace()` overwrites, and floating bottom-right error banners occluding Monaco.
 
-### 6.2 Rule & Spec Consolidation Plan (To Execute During Rebuild)
+### 6.2 Mobile Packaging & Rule Maintenance
 
-1. Consolidate `.agents/agents/ui-architect.md` and `.agents/rules/mobile-viewport-architecture.md` cleanly into `.agents/agents/ui-architect.md` (adding light-mode semantic token enforcement, streaming diff UX, and compiler progressive disclosure rules).
-2. Remove the duplicate root `ui-architect.md`, delete `android/` and `@capacitor/*` packages from `package.json`, and remove `21st`/`aceternity`/`framer-motion` bloat scripts unless an explicit lightweight motion primitive is needed.
+- **Supported mobile wrapper**: **Android APK** (`android/`, `@capacitor/core` + `@capacitor/android` + `@capacitor/cli` `8.6.3`, built by `.github/workflows/build-apk.yml`). Standalone **iOS** (`ios/`, `build-ipa.yml`, `@capacitor/ios`) has been removed; iPhone/iPad uses the hosted web app via Safari.
+- **Rule consolidation**: `.agents/agents/ui-architect.md` and `.agents/rules/mobile-viewport-architecture.md` remain separate rule files and contain some legacy AI Rail references (see repo audit before modifying `.agents/**`).
 
 ---
 
 ## 7. Automated Responsive & Visual QA Gates (Playwright)
 
-Every rebuild PR touching UI must pass automated Playwright verification across all 5 viewport profiles in **both Dark and Light themes**:
+Every UI PR should pass Playwright verification (`e2e/`) across all 5 viewport profiles in **both Dark and Light themes**:
 
 | Viewport Profile | Resolution | Required Layout Mode | Automated Gate Invariants |
 |---|---|---|---|
-| **Small Android** | `360 × 800` | Single-pane + bottom nav | `scrollWidth <= 360`; `0` clipped controls; `>=44px` touch hits |
-| **Standard iPhone** | `390 × 844` | Single-pane + bottom nav | `scrollWidth <= 390`; `100dvh` bottom nav visible; `>=55%` editor area |
-| **Large Phone** | `430 × 932` | Single-pane + bottom nav | `scrollWidth <= 430`; bottom sheet compiler options unobstructed |
-| **Tablet Portrait** | `768 × 1024` | Full-width editor + slide-over drawers + dock | `scrollWidth <= 768`; drawers dismissible; dock pull-up/down works |
-| **Desktop Standard** | `1440 × 900` | 3-pane + bottom dock | All 3 peripheral rails collapse to `0px`/collapsed; zero console/page errors |
+| **Small Android** | `360 × 800` | Single-pane + 3-tab bottom nav | `scrollWidth <= 360`; `0` clipped controls; `>=44px` touch hits |
+| **Standard iPhone** | `390 × 844` | Single-pane + 3-tab bottom nav | `scrollWidth <= 390`; `100dvh` bottom nav visible; `>=55%` editor area |
+| **Large Phone** | `430 × 932` | Single-pane + 3-tab bottom nav | `scrollWidth <= 430`; bottom sheet compiler options unobstructed |
+| **Tablet Portrait** | `768 × 1024` | Full-width editor + File Rail drawer + dock | `scrollWidth <= 768`; drawer dismissible; dock pull-up/down works |
+| **Desktop Standard** | `1440 × 900` | 2-pane + bottom dock | Left Rail & Bottom Dock collapse cleanly; zero console/page errors |

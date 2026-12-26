@@ -1,6 +1,6 @@
 # System & Compiler Architecture — Ground-Up Rebuild (`C++ AI Studio`)
 
-**Architectural thesis:** Replace the scrapped 3-tier failover/custom-AST-VM tangle with a **unified, capability-probed workbench** built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **unified PDF + DOCX export**, and a **single-SDK `@google/genai` streaming AI pipeline** with **hash-verified `SEARCH/REPLACE` diff previews**.
+**Architectural thesis:** A **unified, capability-probed workbench** built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**. Active AI UI triggers (AI Rail, Diff Preview, Settings Vault) are **temporarily disabled** (since `c4019ca`); optional backend AI routes and client modules remain in the repository.
 
 ---
 
@@ -15,7 +15,7 @@ Verified host environment on Windows (`d:\C++ compiler with ai agent`):
 | **Debugger** | `gdb` **18.1** (`-q -i=mi` verified) | Drives real step debugging, call stack frames, and local variable inspection (`-stack-list-locals --simple-values`), replacing the broken 4,000-line TypeScript AST VM. |
 | **Web / Scripting** | `node` **v24.18.0**, `npm` **12.1.0**, `python` **3.13.15** (with `sqlite3` **3.50.4**), `git` **2.55.0** | Powers Express/WS server, `tsx`/`tsc`, and Python/SQLite runners. |
 | **Browser QA** | Playwright **1.65.1** (`chromium-1255` cached in `%LOCALAPPDATA%\ms-playwright`) | Add `@playwright/test` to `devDependencies` and wire full-stack E2E tests alongside `vitest`. |
-| **Absent / Removed** | `clang++`, `clangd`, `cl` (MSVC), `docker`, `wsl`, `java`, `gradle`, `go`, `rustc`, `php`, `ruby`, Android SDK | Delete `android/` and `@capacitor/*`. Enable Java/Go/Rust/C# dynamically via `GET /api/capabilities` when present locally or built into the Docker image. |
+| **Absent / Removed** | `clang++`, `clangd`, `cl` (MSVC), `docker`, `wsl`, `java`, `gradle`, `go`, `rustc`, `php`, `ruby`, local Android SDK, standalone **iOS** (`ios/`, `@capacitor/ios`, `build-ipa.yml` removed) | **Android APK** builds run via Capacitor (`android/`, `@capacitor/{core,android,cli}`) in GitHub Actions (`build-apk.yml`). Enable Java/Go/Rust/C# dynamically via `GET /api/capabilities` when present locally or built into the Docker image. |
 
 ### Hosting Decision: Host Locally First (Portable Cloud-Ready Design)
 
@@ -41,7 +41,7 @@ Verified host environment on Windows (`d:\C++ compiler with ai agent`):
 - **Hard Constraints:** Compressed download is **30–50+ MB** (**100+ MB uncompressed**); C++23 `<iostream>`/`<format>`/`std::ranges` templates require ~8 MB Wasm stack and large resizable `WebAssembly.Memory` (risking OOM on constrained mobile tabs); `wasm32` uses 4-byte pointers; no `std::thread`, native sockets, or `gdb -i=mi` step debugging.
 - **Architectural Rule:** **Lazy-load `clang-wasm` on demand** (with explicit download progress UI and Worker `terminate()` timeout) ONLY when operating in `Browser-Only (Vercel/Offline)` mode without a native backend. **Never** bundle Wasm compilers into the initial app chunk, and **never** call dead public Piston (`emkc.org`, HTTP 401 since Feb 15, 2026).
 
-> **Legacy Removals (Mandatory):** Delete `local-cpp-bridge.mjs` (unauthenticated `127.0.0.1:3005` PNA surface), `server/admin/admin_protocol.ts` (`diybt`/`subiryn`/`Son 😭💔`), `monitor.py`, `server/compiler/{lexer,parser,analyzer,vm,multi_file_preprocessor}.ts` (for C++ compilation), `android/`, `@capacitor/*`, `@google/generative-ai`, and hardcoded `cpp-ai-ide.onrender.com` / `emkc.org` URLs.
+> **Legacy Removals (Completed):** Removed `local-cpp-bridge.mjs`, `server/admin/admin_protocol.ts`, `monitor.py`, the custom C++ AST VM, `@google/generative-ai`, standalone iOS packaging (`ios/`, `.github/workflows/build-ipa.yml`, `@capacitor/ios`), and active AI UI triggers (`c4019ca`). Capacitor **Android** (`android/`, `@capacitor/{core,android,cli}`) is actively maintained.
 
 ---
 
@@ -75,7 +75,8 @@ g++ -std=c++23 -fsyntax-only -fdiagnostics-format=sarif-stderr <files...>
 
 ### 2.5 Real Step-by-Step Debugger (`gdb -q -i=mi` on `WS /ws/debug`)
 Replaces the scrapped AST VM for C/C++ using real `gdb -q -i=mi` against `g++ -std=<std> -g -O0` (with WinLibs `mingw64\bin` in `PATH` or `-static` so DLLs resolve cleanly):
-- Drives `-gdb-set mi-async off`, `-break-insert`, `-exec-run`, `-exec-next`, `-exec-step`, `-exec-finish`, `-exec-continue`, `-gdb-exit`.
+- Drives `-gdb-set mi-async off`, `-break-insert` (validated multi-file breakpoints from `890d93b`), `-exec-run`, `-exec-next`, `-exec-step`, `-exec-finish`, `-exec-continue`, `-gdb-exit`.
+- **`stopWaiter` race guard (`9b6d197`):** `runExecAndAwaitStop` captures `myWaiter` before `await sendMiCommand(miExecCmd)` and only sets `inferiorRunning = true` / calls `armStdinWatcher()` if `stopWaiter === myWaiter` on resume — preventing same-chunk `^running` + `*stopped` records from marking a stopped inferior as running.
 - Captures `-stack-list-frames`, `-stack-list-locals --simple-values`, `-stack-list-arguments --simple-values`, and bounded pointer dereferences via `-data-evaluate-expression`.
 - Client computes frame-over-frame diffs (`changedVariables[]`) for Python-Tutor-style **delta highlighting**. Limit 1 active debug session per client, 60s idle TTL, full process-tree cleanup on WS close.
 
@@ -84,7 +85,7 @@ Replaces the scrapped AST VM for C/C++ using real `gdb -q -i=mi` against `g++ -s
 | Environment | Isolation Mechanism | Enforced Limits |
 |---|---|---|
 | **Windows (Local Host)** | **`sandbox_exec.exe`** (Win32 C++ wrapper compiled from `sandbox/win32_sandbox.cpp` via host `g++ 16.2.0`; zero MSVC/`node-gyp` dependency) using **Windows Job Objects** (`CreateJobObjectW`, `SetInformationJobObject`, `CREATE_SUSPENDED` + `AssignProcessToJobObject`, `CreateRestrictedToken` when supported). | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (entire tree killed on crash/timeout), `ActiveProcessLimit = 4`, `JobMemoryLimit = 256 MB`, `JOB_OBJECT_UILIMIT_NONE`, **10s** batch / **60s** interactive timeout, **1 MB** output cap, isolated `tmpDir`. |
-| **Linux / Docker Cloud** | Unprivileged `sandbox` UID/GID + `tmpDir` (`0700`) + `ulimit` (`-t`, `-v`, `-u`, `-f`) + optional `nsjail`/network isolation when permitted. | **10s** CPU/wall-clock, **256 MB** RAM (safe under 512 MB container), max 32 procs, **1 MB** output cap, `-pid` process-group `SIGKILL` cleanup. |
+| **Linux / Docker Cloud** | Unprivileged `sandbox` UID/GID + `tmpDir` (`0700`) + `sandbox/unix_sandbox.sh` (`timeout --foreground` from `890d93b`, preventing orphan process hangs and distinguishing signals/timeouts from real OOM) + `ulimit` (`-t`, `-v`, `-u`, `-f`). | **10s** CPU/wall-clock, **256 MB** RAM (safe under 512 MB container), max 32 procs, **1 MB** output cap, `-pid` process-group `SIGKILL` cleanup. |
 
 ---
 
@@ -100,7 +101,7 @@ On boot, the server probes installed runtimes and returns exact capabilities alo
 | **JS / TS** | Sandboxed `node` / `tsx` subprocess | **Isolated Web Worker** (`worker.terminate()`) | `Console`, `Problems` (replaces unsafe main-thread `new Function()`) |
 | **SQL (SQLite)** | Python stdlib `sqlite3` (`3.50.4`) reading file-backed `script.sql` (`:memory:`) | **`sql.js` WASM Worker** | Structured **`SQL Results` table** (`{ columns, rows }[]`) + `Console` |
 | **HTML / CSS / JS** | Client-rendered (no server exec needed) | **Sandboxed `<iframe sandbox="allow-scripts">`** (no `allow-same-origin`) | **`Live Preview` pane** |
-| **Universal Pseudocode** | Shared TS engine (`shared/pseudocode/`) | **Identical TS engine in Web Worker** (100% offline parity) | `Console`, `Problems`, `Step & Memory` + **1-click AI English-to-Runnable preview** |
+| **Universal Pseudocode** | Shared TS engine (`shared/pseudocode/`) | **Identical TS engine in Web Worker** (100% offline parity) | `Console`, `Problems`, `Step & Memory` |
 | **Java, Go, Rust, C#** | Auto-enabled **only** when `javac`/`go`/`rustc`/`dotnet` SDK is detected locally or installed in Docker (`INSTALL_POLYGLOT_TOOLCHAINS=true`) | Marked `"Requires Local/Docker Toolchain"` | `Console`, `Problems` (never routed to dead Piston) |
 | **30+ Extra Languages** | Monaco syntax highlighting built-in (`ruby`, `php`, `swift`, `kotlin`, `bash`, `r`, `json`, `yaml`, `markdown`, `rust`, `go`, etc.) | Monaco highlighting + explicit `"Highlight-Only (No Runtime)"` badge | Never fakes execution |
 
@@ -136,11 +137,13 @@ Shared deterministic static analyzer (0ms, runs in browser on edit/paste AND ser
    - **SQL** (`SELECT ... FROM`, `CREATE TABLE`, `INSERT INTO`, `ALTER TABLE`)
    - **HTML** (`<!DOCTYPE html>`, `<html>`/`<body>`/`<div>` outside C++ `#include <...>`)
    - **Java / Go / Rust** (`public static void main`, `System.out.println`, `package main` + `func main(`, `fn main(` + `println!(`)
-4. **Action Contracts:** Clicking **"Switch to `<Lang>`"** changes editor language + updates file extension prompt if untitled; clicking **"Convert with AI"** triggers the AI assistant using `SEARCH/REPLACE` diff preview (never silent overwrite).
+4. **Action Contracts:** In the current UI (`c4019ca`), clicking **"Switch to `<Lang>`"** changes editor language immediately. The `convert_with_ai` action remains in the shared diagnostic schema, though its UI button is unmounted.
 
 ---
 
-## 4. AI Coding Assistant Architecture
+## 4. AI Coding Assistant Architecture *(Temporarily Disabled in UI Since `c4019ca`)*
+
+> **Current UI Status:** Commit `c4019ca` temporarily removed the right **AI Rail**, `Ctrl+Shift+A`, **Diff Preview** banner, inline AI buttons, and the **Settings → AI & Vault** tab from `src/App.tsx`. The backend routes (`server/ai/*`), shared contracts (`shared/sseParser.ts`, `shared/searchReplace.ts`), and client modules (`src/components/ai/*`, `src/hooks/useAiAssistant.ts`, `src/storage/cryptoVault.ts`, `src/services/directAiClient.ts`) remain intact in the repository so the AI panel can be re-enabled later. `CodeEditor.tsx` runs `hybridPrediction.ts` in local-only mode (`serverHasGeminiKey: false`, `getApiKey: async () => null`).
 
 ### 4.1 Single-SDK `@google/genai` + Multi-Provider SSE
 Consolidate all LLM logic in `server/ai/aiService.ts` using **only `@google/genai`** for Google models (removing `@google/generative-ai`):
@@ -173,11 +176,16 @@ export type AIStreamEvent =
 
 ---
 
-## 5. Persistence, Unified Exports (`PDF` + `DOCX`) & Security
+## 5. Persistence, Mobile/APK, Exports (`PDF` + `DOCX`) & Security
 
-### 5.1 Dual Storage Architecture
-- **Browser `IndexedDB` (`src/storage/idbStore.ts`):** Stores **chat threads & messages** (eliminating 5 MB `localStorage` limits), **sandbox project files** (used in `Browser-Only` / `Vercel` / `Cloud Docker` modes so public users never collide on server disk), and the **non-extractable AES-GCM-256 `CryptoKey`** (`extractable: false`) encrypting API keys. `localStorage` holds only lightweight UI prefs (`theme`, panel sizes, C++ standard).
-- **Local Disk (`workspace/` via `/api/workspace/*`):** Active in Local PC mode (`PUBLIC_CLOUD_MODE !== 'true'`), guarded by `fs.realpathSync` + `workspaceRoot + path.sep` checks, preserving existing `workspace/1.cpp`–`12.cpp`. In `Cloud Docker`, `/api/workspace/*` serves read-only starter templates while user edits persist in `IndexedDB`.
+### 5.1 Dual Storage Architecture & Mobile/Tablet Stdin
+- **Browser `IndexedDB` (`src/storage/idbStore.ts`):** Stores **sandbox project files** (used in `Browser-Only` / `Cloud Docker` / Android APK modes so public users never collide on server disk) plus legacy chat thread stores. `src/storage/cryptoVault.ts` (non-extractable AES-GCM-256 `CryptoKey`) remains in the repo but is unmounted from the Settings UI. `localStorage` holds lightweight UI prefs (`theme`, panel sizes, C++ standard, disk-mode language overrides from `2cf45b3`, and the backend URL override configured in **Settings → General**).
+- **Local Disk (`workspace/` via `/api/workspace/*`):** Active in Local PC mode (`PUBLIC_CLOUD_MODE !== 'true'`), guarded by `fs.realpathSync` + `workspaceRoot + path.sep` checks, `listFiles()` size cap, and binary sniffing (`890d93b`). In `Cloud Docker`, `/api/workspace/*` serves read-only starter templates while user edits persist in `IndexedDB`.
+- **Touch-Friendly Mobile & Tablet Stdin (`00fad1b`):** `BottomDock` exposes `toggle-batch-stdin-btn` below `640px` (`44px` hit target); `ConsoleTab` provides an idle `Input (stdin)` trigger, caps `batch-stdin-drawer` at `40%`, uses `16px` input font below `lg`, and scrolls focused inputs into view; `App.tsx` caps non-minimized dock `maxHeight` (`65%` tablet / `75%` desktop) and selects the `console` tab when tapping **Console** in `MobileNav`; `useCompiler.ts` debounces interactive stdin auto-focus by `250ms` when `batchStdin` is empty.
+
+### 5.2 Android-Only Capacitor Packaging
+- **Pipeline:** `android/` + `capacitor.config.ts` + `.github/workflows/build-apk.yml` (runs on pushes to `main` and `workflow_dispatch`; installs `platforms;android-36` + `build-tools;36.0.0`, runs `test:unit`, `client:build`, `npx cap sync android`, and `./gradlew assembleDebug --stacktrace`). Standalone iOS packaging (`ios/`, `@capacitor/ios`, `build-ipa.yml`) has been removed; iPhone/iPad users use the hosted web app via Safari **Add to Home Screen**.
+- **Signing & HTTPS caveats:** CI signs with an **ephemeral debug key** (`versionCode 1`, no persisted release keystore), so upgrading across builds may require uninstalling the prior APK. `usesCleartextTraffic` is `false` (`AndroidManifest.xml`), so remote GCC/GDB backends configured in **Settings → General → Backend Server URL Override** must use HTTPS.
 
 ### 5.2 Unified Export Service (`src/services/exportService.ts`)
 Consolidated behind one Export dialog/menu (zero duplicated navbar/tree/editor buttons):
@@ -194,42 +202,55 @@ Consolidated behind one Export dialog/menu (zero duplicated navbar/tree/editor b
 ## 6. Clean Modular Repository Blueprint
 
 ```text
-d:\C++ compiler with ai agent\
+d:\C++_compiler_with_ai_agent\
+├── .github/workflows/           # ci.yml (Ubuntu 24.04 verify) & build-apk.yml (Android APK)
+├── android/                     # Capacitor 8 Android project (Android-only)
 ├── shared/                      # Shared pure TS contracts & analyzers (client + server + tests)
 │   ├── types.ts                 # ExecutionResult, CompilerDiagnostic, ForeignSyntaxDiagnostic, AIStreamEvent
+│   ├── languages.ts             # 48-language catalog & standards metadata
+│   ├── serverContracts.ts       # Shared backend DTOs
 │   ├── sseParser.ts             # Chunk/CRLF-safe SSE frame decoder
 │   ├── searchReplace.ts         # Deterministic SEARCH/REPLACE parser & SHA-256 applier
 │   ├── foreignSyntaxDetector.ts # Comment/string-aware cross-language mismatch detector
 │   └── pseudocode/              # Omni-dialect lexer, parser, validator, & step interpreter
 ├── sandbox/
 │   ├── win32_sandbox.cpp        # Compiled via host g++ -> win32_sandbox.exe (Job Object + limits)
-│   └── unix_sandbox.sh          # Docker/Linux ulimit + isolated temp runner
+│   └── unix_sandbox.sh          # Docker/Linux timeout --foreground + ulimit runner
+├── scripts/                     # Windows silent launcher scripts (dev-silent.{cmd,ps1,vbs})
 ├── server/
 │   ├── index.ts                 # Express + WS (/ws/exec, /ws/debug) + static SPA + SIGTERM
 │   ├── config.ts                # Env validation, origin allowlist, SSRF guard, secret redactor
-│   ├── cpp/                     # gccRunner.ts, sarifParser.ts, gdbMiSession.ts, sandboxRunner.ts
-│   ├── runners/                 # Capability-probed LanguageRunner registry (C/C++, Python, JS/TS, SQL, Pseudocode, optional Java/Go/Rust/C#)
-│   ├── ai/                      # aiService.ts (@google/genai + multi-provider) & prompts.ts
+│   ├── cpp/                     # gccRunner, sarifParser, gdbMiSession, sandboxRunner, index
+│   ├── runners/                 # registry.ts (capability-probed runners) & processHelpers.ts
+│   ├── ai/                      # Optional backend aiService.ts & prompts.ts (UI removed in c4019ca)
 │   └── workspace/               # Hardened workspaceService.ts (read-only template seed in public cloud)
 ├── src/
-│   ├── main.tsx & App.tsx       # Thin workbench shell (<=300 lines)
-│   ├── storage/                 # IndexedDB (threads, sandbox files, non-extractable crypto vault)
-│   ├── services/                # Typed API/WS/SSE clients, Worker runners, exportService (PDF/DOCX/ZIP)
-│   ├── hooks/                   # Editor, compiler, GDB debug, AI stream, & panel hooks
-│   └── components/              # UI modules implementing UI-SPEC.md
-├── tests/                       # Vitest unit + real API/sandbox integration suites
-├── e2e/                         # Playwright full-stack Chromium E2E specs
+│   ├── main.tsx & App.tsx       # Workbench shell (~396 lines; 2-pane desktop + bottom dock + 3-tab mobile nav)
+│   ├── storage/                 # idbStore.ts; unmounted cryptoVault.ts
+│   ├── services/                # apiClient, workerRunner, js/sql/pseudocode workers, cppIntellisense, hybridPrediction, exportService; unused directAiClient
+│   ├── hooks/                   # useCompiler, useDebugger, useWorkspace, useTheme; unmounted useAiAssistant
+│   ├── components/              # layout/, dock/, editor/, modals/; unmounted ai/
+│   └── types/workbench.ts       # Workbench layout & state types
+├── tests/                       # Vitest unit (10 files, 82 tests) & integration (4 files, 27 tests)
+├── e2e/                         # Playwright full-stack Chromium E2E specs (5 specs)
+├── biome.json                   # Biome 2.6.12 lint-only config
+├── tsconfig.json / tsconfig.build.json # Strict TS (noUnusedLocals/Parameters)
 ├── Dockerfile                   # Multi-stage Node 22 + g++ + gdb + python3 (+ optional polyglot ARG)
 ├── render.yaml                  # runtime: docker, PORT-aware healthcheck
-└── playwright.config.ts         # webServer launching Vite + Express
+├── capacitor.config.ts          # Android-only Capacitor configuration
+└── vite.config.ts / vitest.config.ts / playwright.config.ts
 ```
 
 ---
 
-## 7. Automated End-to-End QA Stack
+## 7. Automated QA Stack, Static Checks & CI
 
-| Tier | Tooling | Must-Pass Coverage |
+- **TypeScript (`tsconfig.json`):** `strict: true`, `noUnusedLocals: true`, `noUnusedParameters: true` (`2cf45b3`); build/type-only packages live in `devDependencies`.
+- **Linting (`biome.json`):** Biome `2.6.12` lint-only configuration (`npm run lint`); currently non-blocking (`continue-on-error: true`) in CI while legacy findings are resolved.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs on `ubuntu-24.04` (Node 22, `g++`, `gdb`, `python3`) for pushes to `main` and PRs: `npm ci` → `npm run typecheck` → `npm run lint -- --reporter=summary` → `npm run build` → `npm test`.
+
+| Tier | Tooling | Current Coverage |
 |---|---|---|
-| **1. Unit & Contract** | **Vitest** (`tests/unit/`) | `sarifParser` (SARIF 2.1.0 + temp-path redaction), `searchReplace` (SHA-256 mismatch & ambiguous match rejection), `sseParser`, `foreignSyntaxDetector` (Python/JS/Pseudocode/C++/SQL/HTML positive & string/comment negative cases), `shared/pseudocode` (all 5 dialects + step traces), SSRF/path guards, Web Crypto vault, PDF/DOCX export helpers. |
-| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/`) | Real `g++ 16.2` compile & execute across **`workspace/1.cpp`–`12.cpp`** (`-std=c++23`/`c++26`, `<string>`, `abs()`, interactive `stdin` over `WS /ws/exec`), SARIF error mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping + locals, Python/SQLite/JS-TS execution, **OS Sandbox containment** (infinite loop timeout, >256 MB OOM kill, fork-bomb block), and SSE disconnect `AbortController` cleanup. |
-| **3. Browser Full-Stack E2E** | **`@playwright/test`** (`e2e/` on cached Chromium `1.65.1`) | `webServer` boots Vite + Express -> **C++ Edit & Run** (live `stdin` prompt, SARIF problem jump); **Debug & Assembly** (`gdb -i=mi` step + delta highlight + ASM sync); **Foreign Syntax Detection** (paste Python into `.cpp` -> distinct `--diag-foreign` underline -> 1-click Switch Language); **SQL Table & HTML Preview**; **AI SSE Stream & Diff Preview Accept + `Ctrl+Z` undo**; **PDF/DOCX/ZIP export + Dark/Light themes**; **Mobile Viewports (`360x800`, `390x844`, `430x932`, `768x1024`)** verifying `scrollWidth <= clientWidth` and zero `console.error`/`pageerror`/5xx errors. |
+| **1. Unit & Contract** | **Vitest** (`tests/unit/` — **10 files, 82 tests**) | `sarifParser`, `shared` (`searchReplace`, `sseParser`, `foreignSyntaxDetector`, pseudocode dialects), `cppIntellisense`, `inlinePredict`, `exportService`, `workspacePersistence`, `envSyncAndErrors`, `toolchainProbe`, `adminKeyLock`, `silentLauncher` (Win32-gated). |
+| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/` — **4 files, 27 tests**) | Inlined lab fixtures (`890d93b`) covering `g++` compile/run (`c++23`/`c++26` with `<print>` probe), interactive `stdin` over `WS /ws/exec`, SARIF mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping (`wsExecAndDebug.test.ts` fails fast on unexpected WS `error` events after `9b6d197`), Python/JS/TS/SQLite execution, and **OS Sandbox containment** (timeout, OOM, Win32 fork-bomb). |
+| **3. Browser Full-Stack E2E** | **`@playwright/test`** (`e2e/` — **5 specs**) | `01-boot-cpp-compile-stdin-sarif`, `02-debugger-and-assembly`, `03-foreign-syntax-and-multi-runtime`, `04-layout-collapse-theme-ai-export` (asserts AI UI removal, Settings tabs, Dark/Light parity & PDF/DOCX/ZIP export), and `05-responsive-visual-audit` (desktop/tablet/mobile `scrollWidth <= clientWidth` & 44px touch targets). |
