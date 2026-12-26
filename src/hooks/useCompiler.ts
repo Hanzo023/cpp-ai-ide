@@ -120,10 +120,18 @@ export function useCompiler({
   const runAbortRef = useRef<AbortController | null>(null);
   const syntaxAbortRef = useRef<AbortController | null>(null);
   const assemblyAbortRef = useRef<AbortController | null>(null);
+  const stdinWaitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const runSeqRef = useRef(0);
   const filesRef = useRef(files);
   filesRef.current = files;
+
+  const clearStdinWaitTimer = useCallback(() => {
+    if (stdinWaitTimerRef.current !== null) {
+      clearTimeout(stdinWaitTimerRef.current);
+      stdinWaitTimerRef.current = null;
+    }
+  }, []);
 
   const setCppStandard = useCallback((std: CppStandard) => {
     setCppStandardState(std);
@@ -236,6 +244,7 @@ export function useCompiler({
 
   const stopExecution = useCallback(() => {
     runSeqRef.current += 1;
+    clearStdinWaitTimer();
     if (activeWsRef.current) {
       const ws = activeWsRef.current;
       activeWsRef.current = null;
@@ -264,7 +273,7 @@ export function useCompiler({
     setStatus((prev) =>
       prev === 'compiling' || prev === 'running' || prev === 'waiting_stdin' ? 'idle' : prev
     );
-  }, []);
+  }, [clearStdinWaitTimer]);
 
   const applyExecutionResult = useCallback((result: ExecutionResult) => {
     setStdout(result.stdout ?? '');
@@ -426,6 +435,7 @@ export function useCompiler({
           }
 
           if (msg.type === 'waiting_stdin') {
+            clearStdinWaitTimer();
             setWaitingForStdin(true);
             setStatus('waiting_stdin');
             return;
@@ -441,10 +451,19 @@ export function useCompiler({
             case 'started':
               hasStarted = true;
               setStatus('running');
+              // /ws/exec does not emit waiting_stdin yet; wait briefly so fast non-interactive
+              // runs exit without stealing focus while interactive programs still auto-focus stdin.
+              if (batchStdin.length === 0) {
+                clearStdinWaitTimer();
+                stdinWaitTimerRef.current = setTimeout(() => {
+                  stdinWaitTimerRef.current = null;
+                  if (!mountedRef.current || activeWsRef.current !== ws || settled) return;
+                  setWaitingForStdin(true);
+                }, 250);
+              }
               break;
             case 'stdout':
               setStdout((prev) => prev + msg.data);
-              setWaitingForStdin(false);
               setStatus((curr) => (curr === 'waiting_stdin' ? 'running' : curr));
               break;
             case 'stderr':
@@ -452,6 +471,7 @@ export function useCompiler({
               break;
             case 'exit':
               settled = true;
+              clearStdinWaitTimer();
               setExitCode(msg.exitCode);
               setExecutionTimeMs(msg.executionTimeMs);
               setWaitingForStdin(false);
@@ -461,6 +481,7 @@ export function useCompiler({
               break;
             case 'error':
               settled = true;
+              clearStdinWaitTimer();
               if (msg.diagnostics) {
                 setDiagnostics(msg.diagnostics);
               }
@@ -476,6 +497,7 @@ export function useCompiler({
 
         ws.onerror = () => {
           if (activeWsRef.current !== ws || settled) return;
+          clearStdinWaitTimer();
           activeWsRef.current = null;
           if (!hasStarted) {
             // Fallback to batch REST or JS worker
@@ -493,6 +515,7 @@ export function useCompiler({
 
         ws.onclose = () => {
           if (activeWsRef.current === ws && !settled) {
+            clearStdinWaitTimer();
             activeWsRef.current = null;
             setWaitingForStdin(false);
             setStatus((curr) =>
@@ -539,6 +562,7 @@ export function useCompiler({
     batchStdin,
     buildMode,
     capabilities,
+    clearStdinWaitTimer,
     cppStandard,
     pseudocodeDialect,
     runBatchFallback,
@@ -548,11 +572,12 @@ export function useCompiler({
   const sendInteractiveStdin = useCallback((data: string) => {
     const ws = activeWsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    clearStdinWaitTimer();
     ws.send(JSON.stringify({ type: 'stdin', data }));
     setStdout((prev) => prev + data);
     setWaitingForStdin(false);
     setStatus((curr) => (curr === 'waiting_stdin' ? 'running' : curr));
-  }, []);
+  }, [clearStdinWaitTimer]);
 
   const fetchAssembly = useCallback(
     async (optimization: 'O0' | 'O2' = 'O0') => {
@@ -610,6 +635,7 @@ export function useCompiler({
   );
 
   const clearOutput = useCallback(() => {
+    clearStdinWaitTimer();
     setStdout('');
     setStderr('');
     setExitCode(null);
@@ -617,7 +643,7 @@ export function useCompiler({
     setSqlResults([]);
     setWaitingForStdin(false);
     setStatus('idle');
-  }, []);
+  }, [clearStdinWaitTimer]);
 
   useEffect(() => {
     mountedRef.current = true;

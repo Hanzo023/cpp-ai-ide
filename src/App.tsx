@@ -340,7 +340,16 @@ export const App: React.FC = () => {
             {layout.bottomDockOpen && !layout.focusMode && (
               <>
                 {!layout.bottomDockMinimized && <ResizableSplitter direction="vertical" ariaLabel="Resize Inspection Dock" testId="bottom-dock-splitter" onResizeDelta={handleResizeDock} onResizeEnd={handleResizeDockEnd} onReset={() => setLayout((p) => ({ ...p, bottomDockMinimized: false, bottomDockHeight: 240 }))} />}
-                <div style={{ height: layout.bottomDockMinimized ? 34 : layout.bottomDockHeight }} className="shrink-0 overflow-hidden border-t border-[var(--border-subtle)]">{dockNode}</div>
+                <div
+                  style={
+                    layout.bottomDockMinimized
+                      ? { height: 34 }
+                      : { height: layout.bottomDockHeight, maxHeight: isTablet ? '65%' : '75%' }
+                  }
+                  className="shrink-0 overflow-hidden border-t border-[var(--border-subtle)]"
+                >
+                  {dockNode}
+                </div>
               </>
             )}
           </div>
@@ -352,7 +361,21 @@ export const App: React.FC = () => {
           )}
         </main>
       )}
-      <MobileNav activeTab={layout.mobileTab} onSelectTab={(tab: MobileNavTab) => setLayout((p) => ({ ...p, mobileTab: tab }))}
+      <MobileNav
+        activeTab={layout.mobileTab}
+        onSelectTab={(tab: MobileNavTab) =>
+          setLayout((p) =>
+            tab === 'console'
+              ? {
+                  ...p,
+                  mobileTab: tab,
+                  activeDockTab: 'console',
+                  bottomDockOpen: true,
+                  bottomDockMinimized: false,
+                }
+              : { ...p, mobileTab: tab }
+          )
+        }
         problemCount={errorCount + warningCount} foreignCount={compiler.foreignDiagnostics.length}
         isRunning={compiler.status === 'compiling' || compiler.status === 'running' || compiler.status === 'waiting_stdin'} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} theme={theme} onSetTheme={setTheme} fontSize={fontSize} onSetFontSize={setFontSize}

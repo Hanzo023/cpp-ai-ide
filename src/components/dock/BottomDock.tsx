@@ -295,14 +295,18 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               <button
                 type="button"
                 data-testid="toggle-batch-stdin-btn"
+                aria-label="Toggle batch stdin"
+                aria-pressed={showBatchDrawer}
+                title="Pre-filled stdin sent when program starts"
                 onClick={() => setShowBatchDrawer((prev) => !prev)}
-                className={`hidden sm:inline-flex h-6 items-center rounded border px-1.5 text-[11px] ${
+                className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 shrink-0 items-center whitespace-nowrap rounded border px-2 md:px-1.5 text-[11px] ${
                   showBatchDrawer
                     ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Batch stdin
+                <span className="hidden sm:inline">Batch&nbsp;</span>
+                <span>stdin</span>
               </button>
               <button
                 type="button"

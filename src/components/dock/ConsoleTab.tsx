@@ -66,7 +66,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       {showBatchDrawer && (
         <div
           data-testid="batch-stdin-drawer"
-          className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
+          className="max-h-[40%] shrink-0 overflow-y-auto border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
         >
           <div className="mb-1.5 flex items-center justify-between">
             <button
@@ -90,6 +90,9 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             rows={3}
             value={batchStdin}
             onChange={(e) => onChangeBatchStdin(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="Enter lines fed to stdin when program starts..."
             className="w-full resize-y rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
@@ -110,9 +113,22 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       {/* Main Console Output Stream */}
       <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs leading-5">
         {!hasOutput && status === 'idle' && (
-          <div className="flex items-center gap-2 text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
             <Terminal className="h-3.5 w-3.5 shrink-0" />
-            <span>Ready. Press Ctrl+Enter to compile &amp; run.</span>
+            <span>
+              <span className="md:hidden">Ready. Tap Run to compile &amp; run.</span>
+              <span className="hidden md:inline">Ready. Press Ctrl+Enter to compile &amp; run.</span>
+            </span>
+            {!showBatchDrawer && batchStdin.length === 0 && (
+              <button
+                type="button"
+                data-testid="idle-batch-stdin-btn"
+                onClick={onToggleBatchDrawer}
+                className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 font-sans text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                Input (stdin)
+              </button>
+            )}
           </div>
         )}
 
@@ -127,21 +143,28 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             {isRunning && (
               <form
                 onSubmit={handleSubmitStdin}
-                className="mt-1 inline-flex max-w-full flex-wrap items-center gap-1.5 align-baseline"
+                className="mt-1.5 flex w-full max-w-full items-center gap-1.5 md:mt-1 md:inline-flex md:w-auto md:align-baseline"
               >
                 <input
                   ref={inlineInputRef}
                   type="text"
                   data-testid="interactive-stdin-input"
+                  aria-label="Standard input"
                   value={inlineInput}
                   onChange={(e) => setInlineInput(e.target.value)}
+                  onFocus={() => scrollEndRef.current?.scrollIntoView({ block: 'end' })}
+                  enterKeyHint="send"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
                   placeholder={waitingForStdin ? 'Type input and press Enter...' : 'stdin...'}
-                  className="min-w-[160px] max-w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  className="min-h-[44px] min-w-0 max-w-full flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:min-h-0 md:min-w-[160px] md:flex-none md:px-2 md:py-0.5 lg:text-xs"
                 />
                 <button
                   type="submit"
                   data-testid="interactive-stdin-send-btn"
-                  className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--accent)] px-2.5 md:px-2 text-[11px] font-sans font-medium text-[var(--accent-fg)] hover:opacity-90"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded bg-[var(--accent)] px-3 font-sans text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90 md:h-6 md:min-h-0 md:px-2"
                 >
                   <span>Send</span>
                   <CornerDownLeft className="h-3 w-3" />
