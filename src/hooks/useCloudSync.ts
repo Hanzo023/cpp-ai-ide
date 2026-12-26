@@ -395,7 +395,7 @@ export function useCloudSync({
   const loadSourceFiles = useCallback(
     async (sourceDeviceId: string | 'shared'): Promise<SyncFileRecord[]> => {
       if (!uid || !configured) return [];
-      setSyncError(null);
+      setSyncError((prev) => (prev === null ? prev : null));
       try {
         if (sourceDeviceId === 'shared') {
           return await listSharedFiles(uid, false);
@@ -523,25 +523,48 @@ export function useCloudSync({
     [uid, configured, localDeviceId]
   );
 
-  return {
-    configured,
-    device,
-    otherDevices,
-    shouldPromptMerge,
-    syncing,
-    lastSyncedAt,
-    syncError,
-    snapshots,
-    syncThreads,
-    setSyncThreads,
-    answerMergePrompt,
-    renameDevice,
-    setSyncMode,
-    syncNow,
-    loadSourceFiles,
-    mergeFiles,
-    unmergeSnapshot,
-    splitFile,
-    mirrorSeenUpdateId,
-  };
+  return useMemo(
+    () => ({
+      configured,
+      device,
+      otherDevices,
+      shouldPromptMerge,
+      syncing,
+      lastSyncedAt,
+      syncError,
+      snapshots,
+      syncThreads,
+      setSyncThreads,
+      answerMergePrompt,
+      renameDevice,
+      setSyncMode,
+      syncNow,
+      loadSourceFiles,
+      mergeFiles,
+      unmergeSnapshot,
+      splitFile,
+      mirrorSeenUpdateId,
+    }),
+    [
+      configured,
+      device,
+      otherDevices,
+      shouldPromptMerge,
+      syncing,
+      lastSyncedAt,
+      syncError,
+      snapshots,
+      syncThreads,
+      setSyncThreads,
+      answerMergePrompt,
+      renameDevice,
+      setSyncMode,
+      syncNow,
+      loadSourceFiles,
+      mergeFiles,
+      unmergeSnapshot,
+      splitFile,
+      mirrorSeenUpdateId,
+    ]
+  );
 }

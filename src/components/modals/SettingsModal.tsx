@@ -328,24 +328,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [activeDeviceLabel]);
 
+  const syncConfigured = cloudSync?.configured;
+  const activeDeviceId = cloudSync?.device?.id;
+  const activeDeviceSyncMode = cloudSync?.device?.syncMode;
+  const loadRemoteSourceFiles = cloudSync?.loadSourceFiles;
+  const otherDevices = cloudSync?.otherDevices;
+
   // Pick a sensible default merge source & split target when otherDevices load
   useEffect(() => {
-    if (!cloudSync) return;
-    const others = cloudSync.otherDevices;
-    if (others.length > 0 && !splitTargetDeviceId) {
-      setSplitTargetDeviceId(others[0].id);
+    if (!otherDevices) return;
+    if (otherDevices.length > 0 && !splitTargetDeviceId) {
+      setSplitTargetDeviceId(otherDevices[0].id);
     }
     if (
       mergeSourceId !== 'shared' &&
-      !others.some((d) => d.id === mergeSourceId)
+      !otherDevices.some((d) => d.id === mergeSourceId)
     ) {
       setMergeSourceId(
-        cloudSync.device?.syncMode === 'merged' && others.length > 0
-          ? others[0].id
+        activeDeviceSyncMode === 'merged' && otherDevices.length > 0
+          ? otherDevices[0].id
           : 'shared'
       );
     }
-  }, [cloudSync, mergeSourceId, splitTargetDeviceId]);
+  }, [otherDevices, activeDeviceSyncMode, mergeSourceId, splitTargetDeviceId]);
 
   const localByPath = useMemo(() => {
     const map = new Map<string, WorkspaceFile>();
@@ -355,13 +360,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return map;
   }, [localFiles]);
 
+  const localByPathRef = useRef(localByPath);
+  localByPathRef.current = localByPath;
+
   const handleLoadSourceFiles = useCallback(
     async (targetSourceId: string) => {
-      if (!cloudSync?.configured || !cloudSync.device) return;
+      if (!syncConfigured || !activeDeviceId || !loadRemoteSourceFiles) return;
       setLoadingSourceFiles(true);
       setMergeStatusNote(null);
       try {
-        const files = await cloudSync.loadSourceFiles(
+        const files = await loadRemoteSourceFiles(
           targetSourceId === 'shared' ? 'shared' : targetSourceId
         );
         if (!mountedRef.current) return;
@@ -370,8 +378,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         const nextChecked: Record<string, boolean> = {};
         const nextActions: Record<string, MergeResolution> = {};
+        const currentLocalByPath = localByPathRef.current;
         for (const sf of active) {
-          const localMatch = localByPath.get(normalizeMatchPath(sf.path || sf.name));
+          const localMatch = currentLocalByPath.get(normalizeMatchPath(sf.path || sf.name));
           const identical = localMatch && localMatch.content === sf.content;
           nextChecked[sf.id] = !identical;
           nextActions[sf.id] = localMatch ? 'keep_both' : 'use_source';
@@ -385,11 +394,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }
       }
     },
-    [cloudSync, localByPath]
+    [syncConfigured, activeDeviceId, loadRemoteSourceFiles]
   );
 
-  const syncConfigured = cloudSync?.configured;
-  const activeDeviceId = cloudSync?.device?.id;
   useEffect(() => {
     if (!open || tab !== 'sync' || !syncConfigured || !activeDeviceId) return;
     void handleLoadSourceFiles(mergeSourceId);
