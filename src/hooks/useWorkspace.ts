@@ -695,32 +695,39 @@ export function useWorkspace(
       if (!cleanNewName || cleanNewName === existing.path) return;
 
       ctrl.cancelTimer(id);
-      clearDirtyDraftSync(storageMode, existing.path);
 
       const nextLanguage = detectLanguageFromFilename(cleanNewName);
       let updated: WorkspaceFile;
 
-      if (storageMode === 'disk' && diskAvailable) {
-        const remote = await apiClient.renameWorkspaceFile(existing.path, cleanNewName);
-        updated = {
-          ...remote,
-          content: existing.isDirty ? existing.content : remote.content,
-          language: nextLanguage,
-          isDirty: existing.isDirty,
-        };
-      } else {
-        updated = {
-          ...existing,
-          id: `sandbox:${cleanNewName}`,
-          name: cleanNewName.split('/').pop() || cleanNewName,
-          path: cleanNewName,
-          language: nextLanguage,
-          updatedAt: Date.now(),
-        };
-        await idbStore.deleteSandboxFile(existing.id);
-        await idbStore.saveSandboxFile(updated);
+      try {
+        if (storageMode === 'disk' && diskAvailable) {
+          const remote = await apiClient.renameWorkspaceFile(existing.path, cleanNewName);
+          updated = {
+            ...remote,
+            content: existing.isDirty ? existing.content : remote.content,
+            language: nextLanguage,
+            isDirty: existing.isDirty,
+          };
+        } else {
+          updated = {
+            ...existing,
+            id: `sandbox:${cleanNewName}`,
+            name: cleanNewName.split('/').pop() || cleanNewName,
+            path: cleanNewName,
+            language: nextLanguage,
+            updatedAt: Date.now(),
+          };
+          await idbStore.deleteSandboxFile(existing.id);
+          await idbStore.saveSandboxFile(updated);
+        }
+      } catch (err) {
+        if (existing.isDirty) {
+          ctrl.scheduleAutoSave(id);
+        }
+        throw err;
       }
 
+      clearDirtyDraftSync(storageMode, existing.path);
       if (updated.isDirty) {
         saveDirtyDraftSync(storageMode, updated.path, updated.content, updated.updatedAt);
       }
@@ -744,13 +751,21 @@ export function useWorkspace(
       if (!existing) return;
 
       ctrl.cancelTimer(id);
-      clearDirtyDraftSync(storageMode, existing.path);
 
-      if (storageMode === 'disk' && diskAvailable) {
-        await apiClient.deleteWorkspaceFile(existing.path);
-      } else {
-        await idbStore.deleteSandboxFile(existing.id);
+      try {
+        if (storageMode === 'disk' && diskAvailable) {
+          await apiClient.deleteWorkspaceFile(existing.path);
+        } else {
+          await idbStore.deleteSandboxFile(existing.id);
+        }
+      } catch (err) {
+        if (existing.isDirty) {
+          ctrl.scheduleAutoSave(id);
+        }
+        throw err;
       }
+
+      clearDirtyDraftSync(storageMode, existing.path);
 
       const nextFiles = ctrl.getFiles().filter((f) => f.id !== id);
       ctrl.setFiles(nextFiles);

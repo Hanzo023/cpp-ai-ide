@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import type { DebugWsServerMessage, ExecWsServerMessage, StepSnapshot } from '../../shared/types';
@@ -185,8 +183,19 @@ describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
     }
   });
 
-  it('streams workspace/3.cpp prompt and C unbuffered printf prompt BEFORE stdin over /ws/exec', async () => {
-    const cpp3 = await fs.readFile(path.join(process.cwd(), 'workspace', '3.cpp'), 'utf8');
+  it('streams inline 3.cpp prompt and C unbuffered printf prompt BEFORE stdin over /ws/exec', async () => {
+    const cpp3 = [
+      '#include <iostream>',
+      '#include <string>',
+      'int main() {',
+      '    std::string studentId;',
+      '    std::cout << "Enter your StudentID: ";',
+      '    std::cin >> studentId;',
+      '    std::cout << studentId << "@student.curtin.edu.my\\n";',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
     const ws = await connectWs('/ws/exec');
     const mq = createMessageQueue<ExecWsServerMessage>(ws);
 
@@ -396,14 +405,19 @@ describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
         expect(initialSnapMsg.snapshot.callStack[0]?.functionName).toBe('main');
       }
 
-      // Step over `int x = 10;` and `int* ptr = &x;`
-      ws.send(JSON.stringify({ type: 'step_over' }));
-      const s1 = await mq.waitFor((m) => m.type === 'snapshot');
-      if (s1.type === 'snapshot') snapshots.push(s1.snapshot);
-
-      ws.send(JSON.stringify({ type: 'step_over' }));
-      const s2 = await mq.waitFor((m) => m.type === 'snapshot');
-      if (s2.type === 'snapshot') snapshots.push(s2.snapshot);
+      // Step over until reaching `int res = bump(4, ptr);` (line 9); GCC 13.3 may initially stop at line 6.
+      let currentSnap: StepSnapshot | null =
+        initialSnapMsg.type === 'snapshot' ? initialSnapMsg.snapshot : null;
+      const bumpCallLine = 9;
+      for (let steps = 0; steps < 6 && currentSnap && currentSnap.line < bumpCallLine; steps++) {
+        ws.send(JSON.stringify({ type: 'step_over' }));
+        const stepMsg = await mq.waitFor((m) => m.type === 'snapshot');
+        if (stepMsg.type === 'snapshot') {
+          currentSnap = stepMsg.snapshot;
+          snapshots.push(currentSnap);
+        }
+      }
+      expect(currentSnap?.line).toBe(bumpCallLine);
 
       // Step into `bump(4, ptr)`
       ws.send(JSON.stringify({ type: 'step_into' }));

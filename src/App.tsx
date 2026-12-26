@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import type { CapabilitiesResponse, SupportedLanguageId } from '@shared/types';
+import type { CapabilitiesResponse, SupportedLanguageId, WorkspaceFile } from '@shared/types';
 import { BottomDock } from '@/components/dock/BottomDock';
 import { CodeEditor } from '@/components/editor/CodeEditor';
 import { FileRail } from '@/components/layout/FileRail';
@@ -16,6 +16,39 @@ import { useTheme } from '@/hooks/useTheme';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { fetchCapabilities } from '@/services/apiClient';
 import type { DockTabId, EditorJumpTarget, MobileNavTab, PanelLayoutState } from '@/types/workbench';
+
+function normalizeRelPath(raw: string): string {
+  return raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
+function findBestMatchingFile(
+  rawPath: string,
+  allFiles: WorkspaceFile[]
+): WorkspaceFile | null {
+  const normRaw = normalizeRelPath(rawPath);
+  if (!normRaw) return null;
+
+  const exactPath = allFiles.find((f) => normalizeRelPath(f.path || f.name) === normRaw);
+  if (exactPath) return exactPath;
+
+  const suffixMatches = allFiles
+    .filter((f) => {
+      const fp = normalizeRelPath(f.path || f.name);
+      return fp.length > 0 && normRaw.endsWith(`/${fp}`);
+    })
+    .sort(
+      (a, b) =>
+        normalizeRelPath(b.path || b.name).length - normalizeRelPath(a.path || a.name).length
+    );
+  if (suffixMatches.length > 0) return suffixMatches[0];
+
+  if (!normRaw.includes('/')) {
+    const baseMatches = allFiles.filter((f) => f.name === normRaw);
+    if (baseMatches.length === 1) return baseMatches[0];
+  }
+
+  return null;
+}
 
 const LAYOUT_KEY = 'cpp_studio_layout';
 const FONT_SIZE_KEY = 'cpp_studio_font_size';
@@ -60,13 +93,16 @@ export const App: React.FC = () => {
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440));
   const [jumpTarget, setJumpTarget] = useState<EditorJumpTarget | null>(null);
   const [highlightedSourceLine, setHighlightedSourceLine] = useState<number | null>(null);
+  const [debugEntryFileId, setDebugEntryFileId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
   const centerColumnRef = useRef<HTMLDivElement>(null);
   const diagStepIdxRef = useRef(0);
+  const jumpNonceRef = useRef(0);
   const prevWidthRef = useRef(viewportWidth);
   const lastCapSyncRef = useRef(0);
+  const capabilitiesResolvedRef = useRef(false);
 
   const refreshCapabilities = useCallback(async (force = true, signal?: AbortSignal) => {
     try {
@@ -76,13 +112,14 @@ export const App: React.FC = () => {
       setCapabilities(fresh);
     } catch {
       if (signal?.aborted) return;
-      if (!capabilitiesResolved) setCapabilities(null);
+      if (!capabilitiesResolvedRef.current) setCapabilities(null);
     } finally {
       if (!signal?.aborted) {
+        capabilitiesResolvedRef.current = true;
         setCapabilitiesResolved(true);
       }
     }
-  }, [capabilitiesResolved]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,7 +144,7 @@ export const App: React.FC = () => {
       window.removeEventListener('focus', syncOnReturn);
       document.removeEventListener('visibilitychange', syncOnReturn);
     };
-  }, []);
+  }, [refreshCapabilities]);
   useEffect(() => {
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); localStorage.setItem(FONT_SIZE_KEY, String(fontSize)); } catch { /* ignore */ }
   }, [layout, fontSize]);
@@ -141,14 +178,31 @@ export const App: React.FC = () => {
         void compiler.runActiveFile();
       });
   }, [compiler, openDockTab, workspace]);
-  const handleStepDebug = useCallback(() => { openDockTab('step'); void dbg.startDebug(compiler.batchStdin || undefined); }, [compiler.batchStdin, dbg, openDockTab]);
+  const handleStepDebug = useCallback(() => {
+    setDebugEntryFileId(workspace.activeFile?.id ?? null);
+    openDockTab('step');
+    void dbg.startDebug(compiler.batchStdin || undefined);
+  }, [compiler.batchStdin, dbg, openDockTab, workspace.activeFile?.id]);
+
+  const handleCreateNewTab = useCallback(() => {
+    const used = new Set(
+      workspace.files.flatMap((f) => [f.name.toLowerCase(), normalizeRelPath(f.path).toLowerCase()])
+    );
+    let idx = 1;
+    while (used.has(`untitled_${idx}.cpp`)) {
+      idx += 1;
+    }
+    void workspace.createFile(`untitled_${idx}.cpp`);
+  }, [workspace]);
 
   const handleJumpToLocation = useCallback((line: number, column = 1, fileName?: string) => {
     if (fileName) {
-      const target = workspace.files.find((f) => f.name === fileName || f.path === fileName);
+      const target = findBestMatchingFile(fileName, workspace.files);
       if (target && target.id !== workspace.activeFileId) workspace.selectFile(target.id);
     }
-    setJumpTarget({ fileName, line, column, nonce: Date.now() });
+    const nextNonce = Math.max(Date.now(), jumpNonceRef.current + 1);
+    jumpNonceRef.current = nextNonce;
+    setJumpTarget({ fileName, line, column, nonce: nextNonce });
     if (isMobile) setLayout((p) => ({ ...p, mobileTab: 'code' }));
   }, [isMobile, workspace]);
 
@@ -177,8 +231,24 @@ export const App: React.FC = () => {
       else if (mod && key === 's') { consume(); if (workspace.activeFileId) void workspace.saveFile(workspace.activeFileId).then(() => toast.success('Saved')); }
       else if (mod && e.key === ',') { consume(); setSettingsOpen(true); }
       else if (e.key === 'F8' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        const allDiags = [...compiler.diagnostics, ...compiler.foreignDiagnostics.map((f) => ({ line: f.line, column: f.column }))];
-        if (allDiags.length > 0) { consume(); diagStepIdxRef.current = (diagStepIdxRef.current + (e.shiftKey ? allDiags.length - 1 : 1)) % allDiags.length; handleJumpToLocation(allDiags[diagStepIdxRef.current].line, allDiags[diagStepIdxRef.current].column); }
+        const allDiags: Array<{ line: number; column: number; fileName?: string }> = [
+          ...compiler.diagnostics.map((d) => ({
+            line: d.line,
+            column: d.column,
+            fileName: d.fileName,
+          })),
+          ...compiler.foreignDiagnostics.map((f) => ({
+            line: f.line,
+            column: f.column,
+            fileName: workspace.activeFile?.path || workspace.activeFile?.name,
+          })),
+        ];
+        if (allDiags.length > 0) {
+          consume();
+          diagStepIdxRef.current = (diagStepIdxRef.current + (e.shiftKey ? allDiags.length - 1 : 1)) % allDiags.length;
+          const targetDiag = allDiags[diagStepIdxRef.current];
+          handleJumpToLocation(targetDiag.line, targetDiag.column, targetDiag.fileName);
+        }
       } else if (e.key === 'Escape' && paletteQuery === null && !settingsOpen && !exportOpen) {
         if (layout.focusMode) setLayout((p) => ({ ...p, focusMode: false }));
       }
@@ -187,7 +257,22 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [compiler.diagnostics, compiler.foreignDiagnostics, exportOpen, handleJumpToLocation, handleRun, handleStepDebug, layout.focusMode, paletteQuery, settingsOpen, toggleBottomDock, toggleFocusMode, toggleLeftRail, workspace]);
 
-  const activeDebugLine = dbg.status === 'paused' || dbg.status === 'running' || dbg.status === 'waiting_stdin' ? dbg.currentSnapshot?.line ?? null : null;
+  const isDebugActive = dbg.status === 'paused' || dbg.status === 'running' || dbg.status === 'waiting_stdin';
+  const activeDebugLine = useMemo(() => {
+    if (!isDebugActive || !dbg.currentSnapshot || !workspace.activeFile) return null;
+    const snapFile = dbg.currentSnapshot.fileName;
+    if (snapFile) {
+      const matched = findBestMatchingFile(snapFile, workspace.files);
+      if (matched) return matched.id === workspace.activeFile.id ? dbg.currentSnapshot.line : null;
+      return normalizeRelPath(snapFile) === normalizeRelPath(workspace.activeFile.path || workspace.activeFile.name)
+        ? dbg.currentSnapshot.line
+        : null;
+    }
+    if (debugEntryFileId) {
+      return workspace.activeFile.id === debugEntryFileId ? dbg.currentSnapshot.line : null;
+    }
+    return dbg.currentSnapshot.line;
+  }, [dbg.currentSnapshot, debugEntryFileId, isDebugActive, workspace.activeFile, workspace.files]);
   const errorCount = compiler.diagnostics.filter((d) => d.severity === 'error').length;
   const warningCount = compiler.diagnostics.filter((d) => d.severity !== 'error').length;
 
@@ -216,7 +301,7 @@ export const App: React.FC = () => {
       monacoTheme={monacoTheme} fontSize={fontSize} diagnostics={compiler.diagnostics} foreignDiagnostics={compiler.foreignDiagnostics}
       activeDebugLine={activeDebugLine} highlightedSourceLine={highlightedSourceLine} breakpoints={dbg.breakpoints}
       jumpTarget={jumpTarget} onSelectTab={workspace.selectFile} onCloseTab={workspace.closeTab}
-      onCreateNewTab={() => void workspace.createFile(`untitled_${workspace.files.length + 1}.cpp`)}
+      onCreateNewTab={handleCreateNewTab}
       onChangeContent={workspace.updateFileContent} onCursorChange={handleCursorChange}
       onToggleBreakpoint={dbg.toggleBreakpoint} onSwitchLanguage={switchActiveLanguage} />
   );

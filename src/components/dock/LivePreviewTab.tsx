@@ -49,7 +49,10 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
   const [reloadKey, setReloadKey] = useState(0);
   const [showConsole, setShowConsole] = useState(false);
   const [logs, setLogs] = useState<PreviewLogEntry[]>([]);
+  const [debouncedHtml, setDebouncedHtml] = useState(htmlCode);
   const containerRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const debounceTimerRef = useRef<number | null>(null);
   const [containerWidth, setContainerWidth] = useState(800);
 
   useEffect(() => {
@@ -66,6 +69,9 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
+      if (!iframeRef.current?.contentWindow || e.source !== iframeRef.current.contentWindow) {
+        return;
+      }
       if (e.data && e.data.source === 'cpp-ai-preview') {
         setLogs((prev) => [
           ...prev.slice(-99),
@@ -80,7 +86,26 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const srcDoc = useMemo(() => buildInstrumentedSrcDoc(htmlCode), [htmlCode]);
+  useEffect(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (htmlCode === debouncedHtml) return;
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      setDebouncedHtml(htmlCode);
+      setLogs([]);
+    }, 250);
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [htmlCode, debouncedHtml]);
+
+  const srcDoc = useMemo(() => buildInstrumentedSrcDoc(debouncedHtml), [debouncedHtml]);
 
   const targetWidth = preset === 'fit' ? containerWidth : Number(preset);
   const targetHeight = preset === 'fit' ? 420 : 640;
@@ -136,6 +161,11 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
             type="button"
             aria-label="Reload preview"
             onClick={() => {
+              if (debounceTimerRef.current !== null) {
+                window.clearTimeout(debounceTimerRef.current);
+                debounceTimerRef.current = null;
+              }
+              setDebouncedHtml(htmlCode);
               setLogs([]);
               setReloadKey((k) => k + 1);
             }}
@@ -157,6 +187,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
           }}
         >
           <iframe
+            ref={iframeRef}
             key={reloadKey}
             title="Sandboxed HTML Live Preview"
             data-testid="live-preview-iframe"

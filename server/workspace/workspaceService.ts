@@ -186,9 +186,50 @@ export class WorkspaceService implements WorkspaceServiceContract {
     };
   }
 
+  private static readonly MAX_LIST_FILE_BYTES = 1024 * 1024; // 1 MB per file in listFiles()
+  private static readonly MAX_LIST_TOTAL_BYTES = 8 * 1024 * 1024; // 8 MB total across listFiles()
+  private static readonly BINARY_SNIFF_BYTES = 8192;
+
+  private async readUtf8IfSafe(
+    filePath: string,
+    maxBytes: number
+  ): Promise<{ content: string; byteLength: number } | null> {
+    const handle = await fsp.open(filePath, 'r');
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > maxBytes) {
+        return null;
+      }
+      if (stat.size === 0) {
+        return { content: '', byteLength: 0 };
+      }
+      const sniffLen = Math.min(stat.size, WorkspaceService.BINARY_SNIFF_BYTES);
+      const sniffBuf = Buffer.allocUnsafe(sniffLen);
+      const { bytesRead: sniffRead } = await handle.read(sniffBuf, 0, sniffLen, 0);
+      const sniffSlice = sniffBuf.subarray(0, sniffRead);
+      if (sniffSlice.includes(0)) {
+        return null;
+      }
+      if (sniffRead === stat.size) {
+        return { content: sniffSlice.toString('utf8'), byteLength: sniffRead };
+      }
+      const restBuf = Buffer.allocUnsafe(stat.size - sniffRead);
+      const { bytesRead: restRead } = await handle.read(restBuf, 0, restBuf.length, sniffRead);
+      const restSlice = restBuf.subarray(0, restRead);
+      if (restSlice.includes(0)) {
+        return null;
+      }
+      const full = Buffer.concat([sniffSlice, restSlice]);
+      return { content: full.toString('utf8'), byteLength: full.length };
+    } finally {
+      await handle.close();
+    }
+  }
+
   async listFiles(): Promise<WorkspaceFile[]> {
     const realRoot = this.getRealRoot();
     const collected: WorkspaceFile[] = [];
+    let totalBytes = 0;
 
     const walk = async (dirPath: string): Promise<void> => {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
@@ -208,9 +249,25 @@ export class WorkspaceService implements WorkspaceServiceContract {
         if (stat.isDirectory()) {
           await walk(realEntry);
         } else if (stat.isFile()) {
+          if (stat.size > WorkspaceService.MAX_LIST_FILE_BYTES) {
+            continue;
+          }
+          if (totalBytes + stat.size > WorkspaceService.MAX_LIST_TOTAL_BYTES) {
+            continue;
+          }
+          const loaded = await this.readUtf8IfSafe(
+            realEntry,
+            Math.min(
+              WorkspaceService.MAX_LIST_FILE_BYTES,
+              WorkspaceService.MAX_LIST_TOTAL_BYTES - totalBytes
+            )
+          );
+          if (!loaded) {
+            continue;
+          }
+          totalBytes += loaded.byteLength;
           const relPosix = this.toRelativePosix(realEntry, realRoot);
-          const content = await fsp.readFile(realEntry, 'utf8');
-          collected.push(this.buildWorkspaceFile(relPosix, content, stat.mtimeMs));
+          collected.push(this.buildWorkspaceFile(relPosix, loaded.content, stat.mtimeMs));
         }
       }
     };

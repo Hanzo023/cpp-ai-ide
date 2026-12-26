@@ -180,7 +180,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           autoFocus
           value={langSearch}
           onChange={(e) => setLangSearch(e.target.value)}
-          placeholder="Search 46 languages or extensions..."
+          placeholder={`Search ${SUPPORTED_LANGUAGES.length} languages or extensions...`}
           data-testid="language-search-input"
           className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
         />

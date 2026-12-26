@@ -179,6 +179,8 @@ export function useDebugger({
   const wsRef = useRef<WebSocket | null>(null);
   const snapshotsRef = useRef<StepSnapshot[]>(snapshots);
   snapshotsRef.current = snapshots;
+  const breakpointsRef = useRef<number[]>(breakpoints);
+  breakpointsRef.current = breakpoints;
   const mountedRef = useRef(true);
   const debugSeqRef = useRef(0);
 
@@ -463,15 +465,15 @@ export function useDebugger({
   }, [currentStepIndex, isPlaying, status]);
 
   const toggleBreakpoint = useCallback((line: number) => {
-    setBreakpoints((prev) => {
-      const next = prev.includes(line)
-        ? prev.filter((l) => l !== line)
-        : [...prev, line].sort((a, b) => a - b);
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'set_breakpoints', lines: next }));
-      }
-      return next;
-    });
+    const prev = breakpointsRef.current;
+    const next = prev.includes(line)
+      ? prev.filter((l) => l !== line)
+      : [...prev, line].sort((a, b) => a - b);
+    breakpointsRef.current = next;
+    setBreakpoints(next);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'set_breakpoints', lines: next }));
+    }
   }, []);
 
   const sendDebugStdin = useCallback((data: string) => {

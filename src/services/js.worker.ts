@@ -593,12 +593,103 @@ export function stripTypeScriptTypes(source: string): string {
   return out;
 }
 
+// `new AsyncFunction(..., '"use strict";\n' + code)` emits 3 header lines
+// before user code in V8/SpiderMonkey: signature, `) {`, and `"use strict";`.
+const WRAPPER_LINE_OFFSET = 3;
+
+const BLOCKED_GLOBALS = [
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'importScripts',
+  'Worker',
+  'SharedWorker',
+  'BroadcastChannel',
+  'caches',
+  'indexedDB',
+] as const;
+
+const SHADOWED_WORKER_GLOBALS = [
+  ...BLOCKED_GLOBALS,
+  'postMessage',
+  'onmessage',
+  'close',
+] as const;
+
+function disablePropertyOnChain(root: unknown, prop: string, forceDefineOnRoot: boolean): void {
+  if (!root || (typeof root !== 'object' && typeof root !== 'function')) return;
+  let current: object | null = root as object;
+  let isRoot = true;
+
+  while (current && current !== Object.prototype) {
+    const hasOwn = Object.prototype.hasOwnProperty.call(current, prop);
+    if (hasOwn || (isRoot && forceDefineOnRoot)) {
+      try {
+        Object.defineProperty(current, prop, {
+          value: undefined,
+          writable: false,
+          configurable: false,
+        });
+      } catch {
+        // Fallback when a host property is non-configurable
+        try {
+          (current as Record<string, unknown>)[prop] = undefined;
+        } catch {
+          // Ignore read-only non-configurable host properties
+        }
+      }
+    }
+    isRoot = false;
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+}
+
+let workerGlobalsHardened = false;
+
+function hardenWorkerGlobals(): void {
+  if (workerGlobalsHardened) return;
+  workerGlobalsHardened = true;
+
+  const targets = new Set<object>();
+  if (typeof globalThis !== 'undefined') targets.add(globalThis);
+  if (typeof self !== 'undefined') targets.add(self);
+
+  for (const target of targets) {
+    for (const prop of BLOCKED_GLOBALS) {
+      disablePropertyOnChain(target, prop, true);
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator !== null) {
+    disablePropertyOnChain(navigator, 'sendBeacon', false);
+  }
+}
+
 function extractErrorLine(err: unknown): number {
   if (err instanceof Error && err.stack) {
-    const match = err.stack.match(/<anonymous>:(\d+):(\d+)/);
-    if (match) {
-      // Wrapper adds 1 line before user code
-      return Math.max(1, Number(match[1]) - 1);
+    // 1. V8 dynamic function frame: `<anonymous>:<line>:<col>`
+    const v8Anon = err.stack.match(/<anonymous>:(\d+):(\d+)/);
+    if (v8Anon) {
+      return Math.max(1, Number(v8Anon[1]) - WRAPPER_LINE_OFFSET);
+    }
+    // 2. Firefox dynamic function frame: `@... > (Async)Function:<line>:<col>`
+    const ffEval = err.stack.match(/@[^\n]*>\s*(?:Async)?Function:(\d+):(\d+)/);
+    if (ffEval) {
+      return Math.max(1, Number(ffEval[1]) - WRAPPER_LINE_OFFSET);
+    }
+    // 3. Generic Firefox/Safari (`@<url>:<line>:<col>`) or V8 (`at ... :<line>:<col>`)
+    const lines = err.stack.split('\n');
+    for (const frame of lines) {
+      if (frame.includes('js.worker')) continue;
+      const safariOrFf = frame.match(/@[^\n]*:(\d+):(\d+)\s*$/);
+      if (safariOrFf) {
+        return Math.max(1, Number(safariOrFf[1]) - WRAPPER_LINE_OFFSET);
+      }
+      const v8Frame = frame.match(/at\s+[^\n]*:(\d+):(\d+)\)?\s*$/);
+      if (v8Frame) {
+        return Math.max(1, Number(v8Frame[1]) - WRAPPER_LINE_OFFSET);
+      }
     }
   }
   return 1;
@@ -611,6 +702,7 @@ if (typeof self !== 'undefined') {
   const stdoutLines: string[] = [];
   const stderrLines: string[] = [];
   const diagnostics: CompilerDiagnostic[] = [];
+  const sendWorkerMessage = self.postMessage.bind(self);
 
   const sandboxConsole = {
     log: (...args: unknown[]) => stdoutLines.push(formatArgs(args)),
@@ -628,6 +720,7 @@ if (typeof self !== 'undefined') {
   let exitCode = 0;
 
   try {
+    hardenWorkerGlobals();
     const jsCode = language === 'typescript' ? stripTypeScriptTypes(code) : code;
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
       ...args: string[]
@@ -635,15 +728,11 @@ if (typeof self !== 'undefined') {
 
     const runner = new AsyncFunction(
       'console',
-      'fetch',
-      'XMLHttpRequest',
-      'WebSocket',
-      'EventSource',
-      'importScripts',
+      ...SHADOWED_WORKER_GLOBALS,
       `"use strict";\n${jsCode}`
     );
 
-    await runner(sandboxConsole, undefined, undefined, undefined, undefined, undefined);
+    await runner(sandboxConsole, ...SHADOWED_WORKER_GLOBALS.map(() => undefined));
   } catch (err) {
     success = false;
     exitCode = 1;
@@ -669,6 +758,6 @@ if (typeof self !== 'undefined') {
     diagnostics,
   };
 
-    self.postMessage(response);
+    sendWorkerMessage(response);
   };
 }

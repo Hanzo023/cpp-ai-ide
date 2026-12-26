@@ -148,7 +148,9 @@ describe('Security, OS Sandbox Hardening, Workspace Containment & SSRF Integrati
     expect(data.stdout).not.toContain('UNEXPECTED_OOM_BYPASS');
   });
 
-  it('blocks fork-bomb child process spawning via Win32 Job Object ActiveProcessLimit = 4', async () => {
+  it.skipIf(process.platform !== 'win32')(
+    'blocks fork-bomb child process spawning via Win32 Job Object ActiveProcessLimit = 4',
+    async () => {
     const forkCode = [
       '#include <windows.h>',
       '#include <iostream>',

@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type {
   AssemblyResult,
   CapabilitiesResponse,
@@ -172,15 +173,22 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const handleCopyConsole = async () => {
     const combined = [stdout, stderr].filter(Boolean).join('\n');
     if (!combined) return;
-    await navigator.clipboard.writeText(combined);
-    setCopied(true);
-    if (copiedTimerRef.current !== null) {
-      window.clearTimeout(copiedTimerRef.current);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(combined);
+      setCopied(true);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 1200);
+    } catch {
+      toast.error('Failed to copy console output to clipboard.');
     }
-    copiedTimerRef.current = window.setTimeout(() => {
-      copiedTimerRef.current = null;
-      setCopied(false);
-    }, 1200);
   };
 
   return (

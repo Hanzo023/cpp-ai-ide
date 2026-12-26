@@ -110,7 +110,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
       <Command
         label="Workbench Command Palette"
-        className="relative z-10 flex w-full max-w-[560px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay"
+        className="relative z-10 flex w-full max-w-[min(560px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay"
       >
         <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
           <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
@@ -119,7 +119,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onValueChange={setQuery}
             data-testid="command-palette-input"
-            placeholder="Search files, 46 languages, standards, panels, or actions..."
+            placeholder={`Search files, ${SUPPORTED_LANGUAGES.length} languages, standards, panels, or actions...`}
             className="w-full bg-transparent text-[16px] md:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <kbd className="hidden sm:inline-block rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
@@ -223,7 +223,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </Command.Group>
 
           <Command.Group
-            heading="Languages (46)"
+            heading={`Languages (${SUPPORTED_LANGUAGES.length})`}
             className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--text-muted)]"
           >
             {SUPPORTED_LANGUAGES.map((lang) => (

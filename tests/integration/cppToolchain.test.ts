@@ -1,6 +1,4 @@
-import fs from 'node:fs/promises';
-import http from 'node:http';
-import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
   AssemblyResult,
@@ -12,6 +10,21 @@ import type {
 } from '../../shared/types';
 import type { SyntaxCheckOutput } from '../../shared/serverContracts';
 import { createHttpServer } from '../../server/index';
+
+function hasCpp23PrintHeader(): boolean {
+  try {
+    execFileSync('g++', ['-std=c++23', '-x', 'c++', '-fsyntax-only', '-'], {
+      input: '#include <print>\nint main() { return 0; }\n',
+      stdio: ['pipe', 'ignore', 'ignore'],
+      timeout: 5_000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const HAS_STD_PRINT = hasCpp23PrintHeader();
 
 let serverHandle: ReturnType<typeof createHttpServer>;
 let baseUrl = '';
@@ -64,51 +77,207 @@ describe('C++ Toolchain, Workspace 1-12, SARIF 2.1.0 & Intel Assembly Integratio
     expect(cppCap?.supportsAssembly).toBe(true);
   });
 
-  it('compiles and executes every workspace/1.cpp–12.cpp with -std=c++23', async () => {
-    const cases: Array<{ file: string; stdin?: string; expectedSubstrings: string[] }> = [
-      { file: '1.cpp', expectedSubstrings: ['Hello Future Hackers!', 'Welcome to Lab Week2'] },
-      { file: '2.cpp', expectedSubstrings: ['Hello\nFuture\nHackers!', 'Welcome\nto\nLab\nWeek2'] },
+  it('compiles and executes all 12 sample lab programs (1.cpp–12.cpp) with -std=c++23', async () => {
+    const cases: Array<{ file: string; content: string; stdin?: string; expectedSubstrings: string[] }> = [
+      {
+        file: '1.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    std::cout << "Hello Future Hackers!\\n";',
+          '    std::cout << "Welcome to Lab Week2\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        expectedSubstrings: ['Hello Future Hackers!', 'Welcome to Lab Week2'],
+      },
+      {
+        file: '2.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    std::cout << "Hello\\nFuture\\nHackers!\\n";',
+          '    std::cout << "Welcome\\nto\\nLab\\nWeek2\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        expectedSubstrings: ['Hello\nFuture\nHackers!', 'Welcome\nto\nLab\nWeek2'],
+      },
       {
         file: '3.cpp',
+        content: [
+          '#include <iostream>',
+          '#include <string>',
+          'int main() {',
+          '    std::string studentId;',
+          '    std::cout << "Enter your StudentID: ";',
+          '    std::cin >> studentId;',
+          '    std::cout << studentId << "@student.curtin.edu.my\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '20260001\n',
         expectedSubstrings: ['Enter your StudentID:', '20260001@student.curtin.edu.my'],
       },
-      { file: '4.cpp', stdin: '42.5\n', expectedSubstrings: ['Enter a number:', 'The number entered was 42.5'] },
-      { file: '5.cpp', stdin: '7\n', expectedSubstrings: ['Enter a number:', 'The square of 7 is 49'] },
+      {
+        file: '4.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    double num = 0;',
+          '    std::cout << "Enter a number: ";',
+          '    std::cin >> num;',
+          '    std::cout << "The number entered was " << num << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        stdin: '42.5\n',
+        expectedSubstrings: ['Enter a number:', 'The number entered was 42.5'],
+      },
+      {
+        file: '5.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    int num = 0;',
+          '    std::cout << "Enter a number: ";',
+          '    std::cin >> num;',
+          '    std::cout << "The square of " << num << " is " << (num * num) << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        stdin: '7\n',
+        expectedSubstrings: ['Enter a number:', 'The square of 7 is 49'],
+      },
       {
         file: '6.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    double side = 0;',
+          '    std::cout << "Please enter the side length of the square: ";',
+          '    std::cin >> side;',
+          '    std::cout << "The Perimeter of a Square is: " << (4 * side) << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '5\n',
         expectedSubstrings: ['Please enter the side length of the square:', 'The Perimeter of a Square is: 20'],
       },
       {
         file: '7.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    double a = 0, b = 0, h = 0;',
+          '    std::cin >> a >> b >> h;',
+          '    std::cout << "The Area of the Trapezium is: " << (0.5 * (a + b) * h) << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '4\n6\n5\n',
         expectedSubstrings: ['The Area of the Trapezium is: 25'],
       },
       {
         file: '8.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    double t1 = 0, t2 = 0;',
+          '    std::cin >> t1 >> t2;',
+          '    std::cout << "The average marks for Test1 and Test2 marks: " << ((t1 + t2) / 2.0) << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '80\n90\n',
         expectedSubstrings: ['The average marks for Test1 and Test2 marks: 85'],
       },
-      { file: '9.cpp', stdin: '7\n', expectedSubstrings: ['7 is an odd number'] },
-      { file: '10.cpp', stdin: '20\n', expectedSubstrings: ['You are eligable to vote'] },
+      {
+        file: '9.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    int n = 0;',
+          '    std::cin >> n;',
+          '    std::cout << n << (n % 2 == 0 ? " is an even number" : " is an odd number") << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        stdin: '7\n',
+        expectedSubstrings: ['7 is an odd number'],
+      },
+      {
+        file: '10.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    int age = 0;',
+          '    std::cin >> age;',
+          '    if (age >= 18) {',
+          '        std::cout << "You are eligable to vote\\n";',
+          '    } else {',
+          '        std::cout << "You are not eligable to vote\\n";',
+          '    }',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
+        stdin: '20\n',
+        expectedSubstrings: ['You are eligable to vote'],
+      },
       {
         file: '11.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    int a = 0, b = 0;',
+          '    std::cin >> a >> b;',
+          '    int diff = a > b ? (a - b) : (b - a);',
+          '    std::cout << "the difference of the two numbers are: " << diff << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '3\n10\n',
         expectedSubstrings: ['the difference of the two numbers are: 7'],
       },
       {
         file: '12.cpp',
+        content: [
+          '#include <iostream>',
+          'int main() {',
+          '    double t1 = 0, t2 = 0;',
+          '    std::cin >> t1 >> t2;',
+          '    if (t2 > t1) {',
+          '        std::cout << "Test2 mark is higher!\\n";',
+          '    } else if (t1 > t2) {',
+          '        std::cout << "Test1 mark is higher!\\n";',
+          '    } else {',
+          '        std::cout << "Both marks are equal!\\n";',
+          '    }',
+          '    std::cout << "The average marks for Test1 and Test2 marks: " << ((t1 + t2) / 2.0) << "\\n";',
+          '    return 0;',
+          '}',
+          '',
+        ].join('\n'),
         stdin: '85\n95\n',
         expectedSubstrings: ['Test2 mark is higher!', 'The average marks for Test1 and Test2 marks: 90'],
       },
     ];
 
     for (const tc of cases) {
-      const content = await fs.readFile(path.join(process.cwd(), 'workspace', tc.file), 'utf8');
       const payload: RunRequest = {
         language: 'cpp',
-        files: [{ name: tc.file, content }],
+        files: [{ name: tc.file, content: tc.content }],
         entryFile: tc.file,
         stdin: tc.stdin,
         standard: 'c++23',
@@ -127,7 +296,9 @@ describe('C++ Toolchain, Workspace 1-12, SARIF 2.1.0 & Intel Assembly Integratio
     }
   }, 60_000);
 
-  it('compiles and executes -std=c++23 and -std=c++26 with <print> (std::println)', async () => {
+  it.skipIf(!HAS_STD_PRINT)(
+    'compiles and executes -std=c++23 and -std=c++26 with <print> (std::println)',
+    async () => {
     const code = [
       '#include <print>',
       'int main() {',

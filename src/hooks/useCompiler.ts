@@ -506,7 +506,7 @@ export function useCompiler({
       setStderr(
         `Offline / Standalone mode: ${language.toUpperCase()} requires a compiler backend.\n` +
           '• Pseudocode, JavaScript, TypeScript, SQL (WASM), and HTML run directly in-app.\n' +
-          '• To compile/run C, C++, Python, or native languages, set your Backend Server URL in Settings → AI & Connection.\n'
+          '• To compile/run C, C++, Python, or native languages, set your Backend Server URL in Settings → General.\n'
       );
       setExitCode(1);
       setWaitingForStdin(false);
@@ -553,7 +553,7 @@ export function useCompiler({
           standard: activeFile.language === 'c' ? 'c17' : cppStandard,
           optimization,
           error:
-            'Offline / Standalone mode: Assembly inspection requires a GCC backend. Set your Backend Server URL in Settings → AI & Connection.',
+            'Offline / Standalone mode: Assembly inspection requires a GCC backend. Set your Backend Server URL in Settings → General.',
         });
         return;
       }

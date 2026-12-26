@@ -271,6 +271,119 @@ function formatMiExecError(miExecCmd: string, rawMsg?: string): string {
   return base;
 }
 
+interface BreakpointEntry {
+  file: string;
+  line: number;
+}
+
+type BreakpointItem =
+  | number
+  | {
+      line: number;
+      file?: string;
+      fileName?: string;
+      path?: string;
+    };
+
+type BreakpointInput = BreakpointItem[] | Record<string, number[]>;
+
+function normalizeBreakpointFilePath(
+  rawFile: string | undefined,
+  fallbackEntryFile: string,
+  workDir: string
+): string | null {
+  const candidate = (rawFile && rawFile.trim() ? rawFile : fallbackEntryFile)
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\/+/, '');
+  if (!candidate) return null;
+  if (/[\u0000-\u001f\u007f"']/.test(candidate)) return null;
+  if (path.isAbsolute(candidate) || candidate.startsWith('/') || /^[a-zA-Z]:/.test(candidate)) {
+    return null;
+  }
+  const normalized = path.posix.normalize(candidate);
+  if (
+    !normalized ||
+    normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('../') ||
+    normalized.startsWith('/')
+  ) {
+    return null;
+  }
+  if (workDir) {
+    const rootResolved = path.resolve(workDir);
+    const targetResolved = path.resolve(rootResolved, normalized);
+    if (!targetResolved.startsWith(rootResolved + path.sep)) {
+      return null;
+    }
+  }
+  return normalized;
+}
+
+function normalizeBreakpoints(
+  input: BreakpointInput | undefined,
+  fallbackEntryFile: string,
+  workDir: string
+): BreakpointEntry[] {
+  if (!input) return [];
+  const entries: BreakpointEntry[] = [];
+  const seen = new Set<string>();
+
+  const push = (rawFile: string | undefined, rawLine: unknown) => {
+    if (typeof rawLine !== 'number' || !Number.isInteger(rawLine) || rawLine <= 0) return;
+    const file = normalizeBreakpointFilePath(rawFile, fallbackEntryFile, workDir);
+    if (!file) return;
+    const key = `${file}:${rawLine}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ file, line: rawLine });
+  };
+
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      if (typeof item === 'number') {
+        push(undefined, item);
+      } else if (item && typeof item === 'object') {
+        const obj = item as { line?: unknown; file?: unknown; fileName?: unknown; path?: unknown };
+        const file =
+          typeof obj.fileName === 'string'
+            ? obj.fileName
+            : typeof obj.file === 'string'
+              ? obj.file
+              : typeof obj.path === 'string'
+                ? obj.path
+                : undefined;
+        push(file, obj.line);
+      }
+    }
+  } else if (typeof input === 'object') {
+    for (const [fileKey, lines] of Object.entries(input)) {
+      if (!Array.isArray(lines)) continue;
+      for (const line of lines) {
+        push(fileKey, line);
+      }
+    }
+  }
+
+  return entries;
+}
+
+function cloneBreakpointInput(input: BreakpointInput | undefined): BreakpointInput {
+  if (!input) return [];
+  if (Array.isArray(input)) return [...input];
+  const copy: Record<string, number[]> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (Array.isArray(v)) copy[k] = [...v];
+  }
+  return copy;
+}
+
+function formatBreakInsertLocation(file: string, line: number): string {
+  const spec = `${file}:${line}`;
+  return /^[a-zA-Z0-9._/:-]+$/.test(spec) ? spec : `"${spec}"`;
+}
+
 /**
  * Starts a real `gdb -q -i=mi` step debugging session against `-g -O0` compiled C/C++ code.
  * Note: `start()` and step methods both emit `{ type: 'snapshot', snapshot }` to `onEvent`
@@ -298,7 +411,9 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let stdoutSoFar = '';
   let lastUnnewlinedStdout = '';
   let userBreakpointIds: string[] = [];
-  let pendingBreakpoints: number[] = [...(options.breakpoints ?? [])];
+  let pendingBreakpoints: BreakpointInput = cloneBreakpointInput(
+    options.breakpoints as BreakpointInput | undefined
+  );
   const queuedStdinLines: string[] = options.stdin
     ? options.stdin.split(/(?<=\n)/).filter((s) => s.length > 0)
     : [];
@@ -735,20 +850,17 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     return snapshot;
   };
 
-  const applyBreakpoints = async (lines: number[]): Promise<void> => {
+  const applyBreakpoints = async (input: BreakpointInput): Promise<void> => {
     if (userBreakpointIds.length > 0) {
       await sendMiCommand(`-break-delete ${userBreakpointIds.join(' ')}`).catch(() => {});
       userBreakpointIds = [];
     }
 
-    const cleanLines = Array.from(
-      new Set(lines.filter((n) => Number.isInteger(n) && n > 0))
-    );
-    const entryBase = path.posix.basename(options.entryFile.replace(/\\/g, '/'));
-
-    for (const line of cleanLines) {
+    const entries = normalizeBreakpoints(input, options.entryFile, workDir);
+    for (const { file, line } of entries) {
       try {
-        const res = await sendMiCommand(`-break-insert -f ${entryBase}:${line}`);
+        const location = formatBreakInsertLocation(file, line);
+        const res = await sendMiCommand(`-break-insert -f ${location}`);
         const bkpt = asObject(res.payload.bkpt);
         const id = asString(bkpt?.number);
         if (id) userBreakpointIds.push(id);
@@ -928,7 +1040,10 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       }
 
       if (closed) return null;
-      await sendMiCommand('-gdb-set mi-async on').catch(() => {});
+      // Keep mi-async off: on GDB 15.1 with a shared non-TTY stdin pipe, mi-async on
+      // intermittently fails to reap/report inferior exit after reading stdin.
+      // This session never issues MI commands while the inferior is running.
+      await sendMiCommand('-gdb-set mi-async off').catch(() => {});
       await sendMiCommand('-gdb-set pagination off').catch(() => {});
       await sendMiCommand('-gdb-set print pretty off').catch(() => {});
       const mainBreakRes = await sendMiCommand('-break-insert main');
@@ -940,7 +1055,10 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
         });
       }
 
-      if (pendingBreakpoints.length > 0) {
+      const hasPendingBreakpoints = Array.isArray(pendingBreakpoints)
+        ? pendingBreakpoints.length > 0
+        : Object.keys(pendingBreakpoints).length > 0;
+      if (hasPendingBreakpoints) {
         await applyBreakpoints(pendingBreakpoints);
       }
 
@@ -979,11 +1097,11 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     stepInto: () => stepCommand('-exec-step', true),
     stepOut: () => stepCommand('-exec-finish'),
     continueExec: () => stepCommand('-exec-continue'),
-    setBreakpoints: async (lines: number[]) => {
-      pendingBreakpoints = [...lines];
+    setBreakpoints: async (lines: BreakpointInput) => {
+      pendingBreakpoints = cloneBreakpointInput(lines);
       if (!closed && gdbProcess && !inferiorRunning) {
         resetIdleTtl();
-        await applyBreakpoints(lines);
+        await applyBreakpoints(pendingBreakpoints);
       }
     },
     sendStdin: (data: string) => {

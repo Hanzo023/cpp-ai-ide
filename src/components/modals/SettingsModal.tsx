@@ -52,12 +52,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSetBuildMode,
   pseudocodeDialect,
   onSetPseudocodeDialect,
+  capabilities,
   onRefreshCapabilities,
 }) => {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
   const [backendSaved, setBackendSaved] = useState(false);
   const backendSavedTimerRef = useRef<number | null>(null);
+  const cppCap = capabilities?.languages.find((l) => l.id === 'cpp');
+  const gppLabel = cppCap?.available && cppCap.version ? `g++ ${cppCap.version}` : 'g++';
 
   useEffect(() => {
     return () => {
@@ -90,7 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-[560px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-[min(560px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
           <h2 className="text-sm font-semibold">Workbench Settings</h2>
@@ -255,7 +258,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div>
                   <div className="font-medium">Default C++ Standard</div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    Passed as -std=flag to g++ 16.2
+                    Passed as -std=flag to {gppLabel}
                   </div>
                 </div>
                 <select

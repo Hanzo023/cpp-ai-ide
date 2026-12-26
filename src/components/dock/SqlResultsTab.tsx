@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Database } from 'lucide-react';
+import { toast } from 'sonner';
 import type { SqlCellValue, SqlResultSet } from '@shared/types';
 
 interface SqlResultsTabProps {
@@ -47,15 +48,22 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
             null,
             2
           );
-    await navigator.clipboard.writeText(payload);
-    setCopiedType(mode);
-    if (copiedTimerRef.current !== null) {
-      window.clearTimeout(copiedTimerRef.current);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(payload);
+      setCopiedType(mode);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedType(null);
+      }, 1500);
+    } catch {
+      toast.error(`Failed to copy ${mode.toUpperCase()} to clipboard.`);
     }
-    copiedTimerRef.current = window.setTimeout(() => {
-      copiedTimerRef.current = null;
-      setCopiedType(null);
-    }, 1500);
   };
 
   return (

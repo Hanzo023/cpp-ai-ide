@@ -138,12 +138,25 @@ async function probePythonEnvironment(forceRefresh = false): Promise<PythonProbe
   return cachedPythonProbe;
 }
 
+function normalizeTempRelativePath(rawName: string): string {
+  const normalized = rawName.trim().replace(/\\/g, '/').replace(/^\.\/+/, '');
+  if (!normalized || normalized.includes('\0') || path.isAbsolute(normalized) || /^[a-zA-Z]:/.test(normalized)) {
+    throw new Error(`Invalid workspace file path: ${rawName}`);
+  }
+  const parts = normalized.split('/').filter((seg) => seg.length > 0 && seg !== '.');
+  if (parts.length === 0 || parts.some((seg) => seg === '..')) {
+    throw new Error(`Unsafe workspace file path: ${rawName}`);
+  }
+  return parts.join('/');
+}
+
 function getEntryContent(request: RunRequest): string {
-  const match = request.files.find((f) => f.name === request.entryFile);
+  const norm = (s: string) => s.trim().replace(/\\/g, '/').replace(/^\.\/+/, '');
+  const entryNorm = norm(request.entryFile);
+  const match = request.files.find((f) => f.name === request.entryFile || norm(f.name) === entryNorm);
   if (match) return match.content;
-  const baseMatch = request.files.find(
-    (f) => path.posix.basename(f.name) === path.posix.basename(request.entryFile)
-  );
+  const entryBase = path.posix.basename(entryNorm);
+  const baseMatch = request.files.find((f) => path.posix.basename(norm(f.name)) === entryBase);
   return baseMatch?.content ?? request.files[0]?.content ?? '';
 }
 
@@ -904,6 +917,127 @@ function parseGenericLineDiagnostics(
   return diagnostics;
 }
 
+function stripJavaCommentsAndLiterals(source: string): string {
+  let out = '';
+  let i = 0;
+  const n = source.length;
+  while (i < n) {
+    const ch = source[i];
+    const nxt = i + 1 < n ? source[i + 1] : '';
+    if (ch === '/' && nxt === '/') {
+      i += 2;
+      while (i < n && source[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && nxt === '*') {
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (source.startsWith('"""', i)) {
+      i += 3;
+      while (i < n && !source.startsWith('"""', i)) {
+        if (source[i] === '\\' && i + 1 < n) {
+          i += 2;
+          continue;
+        }
+        if (source[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 3;
+      out += '""';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < n && source[i] !== quote) {
+        if (source[i] === '\\' && i + 1 < n) {
+          i += 2;
+          continue;
+        }
+        if (source[i] === '\n') out += '\n';
+        i++;
+      }
+      i++;
+      out += quote + quote;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function resolveJavaMainClass(source: string, entryFile: string): string {
+  const stripped = stripJavaCommentsAndLiterals(source);
+  const pkgMatch = /^\s*package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;/m.exec(stripped);
+  const packageName = pkgMatch?.[1] ?? '';
+
+  const mainMethodRe =
+    /\b(?:(?:public|final|synchronized|strictfp)\s+)*static\s+(?:(?:public|final|synchronized|strictfp)\s+)*void\s+main\s*\(\s*(?:final\s+)?(?:java\.lang\.)?String(?:\s*\[\s*\]\s+[A-Za-z_]\w*|\s*\.\.\.\s+[A-Za-z_]\w*|\s+[A-Za-z_]\w*\s*\[\s*\])\s*\)/;
+  const classHeaderRe =
+    /(?:^|[\s;\]])((?:(?:public|final|abstract|sealed|non-sealed|strictfp)\s+)*)(?:class|record|enum)\s+([A-Za-z_]\w*)\b/;
+
+  const candidates: Array<{ name: string; isPublic: boolean; hasMain: boolean }> = [];
+  let depth = 0;
+  let headerStart = 0;
+  let activeDecl: { name: string; isPublic: boolean; bodyStart: number } | null = null;
+
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (ch === ';' && depth === 0) {
+      headerStart = i + 1;
+    } else if (ch === '{') {
+      if (depth === 0) {
+        const header = stripped.slice(headerStart, i);
+        const match = classHeaderRe.exec(header);
+        if (match) {
+          const modifiers = match[1] ?? '';
+          activeDecl = {
+            name: match[2],
+            isPublic: /\bpublic\b/.test(modifiers),
+            bodyStart: i + 1,
+          };
+        } else {
+          activeDecl = null;
+        }
+      }
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0) {
+          if (activeDecl) {
+            const body = stripped.slice(activeDecl.bodyStart, i);
+            candidates.push({
+              name: activeDecl.name,
+              isPublic: activeDecl.isPublic,
+              hasMain: mainMethodRe.test(body),
+            });
+            activeDecl = null;
+          }
+          headerStart = i + 1;
+        }
+      }
+    }
+  }
+
+  const chosen =
+    candidates.find((c) => c.hasMain) ??
+    candidates.find((c) => c.isPublic) ??
+    candidates[0];
+  const baseName = path.posix.basename(entryFile.trim().replace(/\\/g, '/'), '.java');
+  const simpleName = chosen?.name ?? baseName;
+  const rawMainClass = packageName ? `${packageName}.${simpleName}` : simpleName;
+  return /^[A-Za-z_][A-Za-z0-9_$.]*$/.test(rawMainClass) ? rawMainClass : 'Main';
+}
+
 const javaRunner: LanguageRunner = {
   id: 'java',
   async detectCapability(): Promise<ToolchainCapability> {
@@ -947,11 +1081,18 @@ const javaRunner: LanguageRunner = {
     try {
       const javaFiles = request.files
         .filter((f) => f.name.toLowerCase().endsWith('.java'))
-        .map((f) => path.resolve(workDir, f.name));
+        .map((f) => {
+          const rel = normalizeTempRelativePath(f.name);
+          const abs = path.resolve(workDir, rel);
+          if (!abs.startsWith(workDir + path.sep)) {
+            throw new Error(`Path escapes temp directory: ${f.name}`);
+          }
+          return abs;
+        });
       const compileTargets = javaFiles.length > 0 ? javaFiles : [entryAbsPath];
       const compileRes = await runBoundedProcess({
         command: 'javac',
-        args: ['-encoding', 'UTF-8', ...compileTargets],
+        args: ['-encoding', 'UTF-8', '-d', workDir, ...compileTargets],
         cwd: workDir,
         timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
       });
@@ -978,9 +1119,7 @@ const javaRunner: LanguageRunner = {
       }
 
       const content = getEntryContent(request);
-      const classMatch = /public\s+class\s+([A-Za-z_]\w*)/.exec(content);
-      const rawMainClass = classMatch?.[1] ?? path.basename(request.entryFile, '.java');
-      const mainClass = /^[A-Za-z_][A-Za-z0-9_$.]*$/.test(rawMainClass) ? rawMainClass : 'Main';
+      const mainClass = resolveJavaMainClass(content, request.entryFile);
       const runRes = await runBoundedProcess({
         command: 'java',
         args: ['-Xmx256m', '-cp', workDir, mainClass],
@@ -1237,28 +1376,51 @@ const csharpRunner: LanguageRunner = {
     try {
       const major = Number.parseInt(cap.version.split('.')[0] ?? '8', 10) || 8;
       const tfm = `net${major}.0`;
-      const hasCsproj = request.files.some((f) => f.name.toLowerCase().endsWith('.csproj'));
-      if (!hasCsproj) {
+      const csprojEntry = request.files.find((f) => f.name.toLowerCase().endsWith('.csproj'));
+      let projectFile: string | undefined;
+      if (!csprojEntry) {
+        projectFile = 'SandboxApp.csproj';
         await fsp.writeFile(
-          path.join(workDir, 'SandboxApp.csproj'),
-          `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tfm}</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>`,
+          path.join(workDir, projectFile),
+          `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tfm}</TargetFramework><ImplicitUsings>enable</ImplicitUsings><RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources><RestoreSources></RestoreSources></PropertyGroup></Project>`,
           'utf8'
         );
+      } else {
+        projectFile = normalizeTempRelativePath(csprojEntry.name);
       }
+
+      const projectDir = projectFile ? path.dirname(path.join(workDir, projectFile)) : workDir;
+      const hasRestoredAssets = fs.existsSync(path.join(projectDir, 'obj', 'project.assets.json'));
+      const dotnetArgs = ['run'];
+      if (hasRestoredAssets) {
+        dotnetArgs.push('--no-restore');
+      }
+      if (projectFile) {
+        dotnetArgs.push('--project', projectFile);
+      }
+
+      const env = getMinimalRunnerEnv({
+        DOTNET_NOLOGO: '1',
+        DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+        DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1',
+      });
 
       const res = await runBoundedProcess({
         command: 'dotnet',
-        args: ['run', '--no-restore'],
+        args: dotnetArgs,
         cwd: workDir,
         stdin: request.stdin,
         timeoutMs: 15_000,
+        env,
       });
 
       const stderr = sanitizeStderrPaths(res.stderr, workDir);
+      const stdout = res.exitCode !== 0 ? sanitizeStderrPaths(res.stdout, workDir) : res.stdout;
+      const diagSource = res.exitCode !== 0 ? `${stdout}\n${stderr}` : '';
       return attachForeignDiagnostics(
         {
           success: res.exitCode === 0 && !res.timedOut,
-          stdout: res.stdout,
+          stdout,
           stderr,
           exitCode: res.exitCode,
           executionTimeMs: res.executionTimeMs,
@@ -1266,7 +1428,7 @@ const csharpRunner: LanguageRunner = {
           diagnostics:
             res.exitCode !== 0
               ? parseGenericLineDiagnostics(
-                  stderr,
+                  diagSource,
                   /([^(\n]+\.cs)\((\d+),(\d+)\):\s*error\s+[^:]+:\s*(.+)$/,
                   request.entryFile
                 )
@@ -1492,6 +1654,10 @@ export async function startInteractiveScriptExec(
 ): Promise<InteractiveExecStartResult> {
   const sessionId = crypto.randomUUID();
 
+  let command: string;
+  let buildArgs: (entryAbsPath: string) => string[];
+  let tempPrefix: string;
+
   if (request.language === 'python') {
     const py = await probePythonEnvironment();
     if (!py.available || !py.binary) {
@@ -1511,62 +1677,15 @@ export async function startInteractiveScriptExec(
         cleanup: async () => {},
       };
     }
-
-    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
-      'cpp-studio-pyexec-'
-    );
-    try {
-      // `-u` unbuffers stdout/stderr so prompts like `input("Name: ")` flush immediately
-      const handle = createInteractiveChildHandle(
-        sessionId,
-        py.binary,
-        ['-u', '-I', '-B', entryAbsPath],
-        workDir
-      );
-      return {
-        started: true,
-        compileTimeMs: 0,
-        cached: false,
-        diagnostics: [],
-        handle,
-        cleanup: () => removeTempDir(workDir),
-      };
-    } catch (err) {
-      await removeTempDir(workDir);
-      throw err;
-    }
-  }
-
-  if (request.language === 'javascript') {
-    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
-      'cpp-studio-jsexec-'
-    );
-    try {
-      const handle = createInteractiveChildHandle(
-        sessionId,
-        process.execPath,
-        ['--max-old-space-size=256', entryAbsPath],
-        workDir
-      );
-      return {
-        started: true,
-        compileTimeMs: 0,
-        cached: false,
-        diagnostics: [],
-        handle,
-        cleanup: () => removeTempDir(workDir),
-      };
-    } catch (err) {
-      await removeTempDir(workDir);
-      throw err;
-    }
-  }
-
-  if (request.language === 'typescript') {
+    command = py.binary;
+    // `-u` unbuffers stdout/stderr so prompts like `input("Name: ")` flush immediately
+    buildArgs = (entryAbsPath) => ['-u', '-I', '-B', entryAbsPath];
+    tempPrefix = 'cpp-studio-pyexec-';
+  } else if (request.language === 'javascript') {
+    command = process.execPath;
+    buildArgs = (entryAbsPath) => ['--max-old-space-size=256', entryAbsPath];
+    tempPrefix = 'cpp-studio-jsexec-';
+  } else if (request.language === 'typescript') {
     const tsxCli = resolveTsxCliPath();
     if (!tsxCli) {
       return {
@@ -1585,37 +1704,66 @@ export async function startInteractiveScriptExec(
         cleanup: async () => {},
       };
     }
-    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
-      'cpp-studio-tsexec-'
-    );
-    try {
-      const handle = createInteractiveChildHandle(
-        sessionId,
-        process.execPath,
-        ['--max-old-space-size=256', tsxCli, entryAbsPath],
-        workDir
-      );
-      return {
-        started: true,
-        compileTimeMs: 0,
-        cached: false,
-        diagnostics: [],
-        handle,
-        cleanup: () => removeTempDir(workDir),
-      };
-    } catch (err) {
-      await removeTempDir(workDir);
-      throw err;
-    }
+    command = process.execPath;
+    buildArgs = (entryAbsPath) => ['--max-old-space-size=256', tsxCli, entryAbsPath];
+    tempPrefix = 'cpp-studio-tsexec-';
+  } else {
+    return {
+      started: false,
+      compileTimeMs: 0,
+      cached: false,
+      diagnostics: [],
+      cleanup: async () => {},
+    };
   }
 
-  return {
-    started: false,
-    compileTimeMs: 0,
-    cached: false,
-    diagnostics: [],
-    cleanup: async () => {},
+  const release = await runnerSemaphore.acquire();
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    release();
   };
+
+  let workDir = '';
+  try {
+    const materialized = await materializeFilesToTempDir(
+      request.files,
+      request.entryFile,
+      tempPrefix
+    );
+    workDir = materialized.workDir;
+    const handle = createInteractiveChildHandle(
+      sessionId,
+      command,
+      buildArgs(materialized.entryAbsPath),
+      workDir
+    );
+    handle.onExit(() => {
+      releaseOnce();
+    });
+    return {
+      started: true,
+      compileTimeMs: 0,
+      cached: false,
+      diagnostics: [],
+      handle,
+      cleanup: async () => {
+        try {
+          await removeTempDir(workDir);
+        } finally {
+          releaseOnce();
+        }
+      },
+    };
+  } catch (err) {
+    try {
+      if (workDir) {
+        await removeTempDir(workDir);
+      }
+    } finally {
+      releaseOnce();
+    }
+    throw err;
+  }
 }

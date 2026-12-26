@@ -51,6 +51,7 @@ import {
   isRequestOriginAllowed,
   loadServerConfig,
   redactSecrets,
+  shouldTrustProxy,
   verifyAdminPassword,
   verifyAdminUnlockToken,
 } from './config';
@@ -337,11 +338,13 @@ function isLoopbackAddress(addr: string | undefined): boolean {
 function isWebSocketOriginAllowed(req: http.IncomingMessage, config: ServerConfig): boolean {
   const origin = req.headers.origin;
   if (origin !== undefined) {
+    const trustProxy = shouldTrustProxy(config);
     return isRequestOriginAllowed(
       origin,
       req.headers.host,
       config.allowedOrigins,
-      req.headers['x-forwarded-host']
+      trustProxy ? req.headers['x-forwarded-host'] : undefined,
+      { trustProxy }
     );
   }
 
@@ -367,7 +370,8 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
   const app = express();
   app.disable('x-powered-by');
-  if (config.publicCloudMode || config.nodeEnv === 'production' || process.env.RENDER === 'true') {
+  const trustProxy = shouldTrustProxy(config);
+  if (trustProxy) {
     app.set('trust proxy', 1);
   }
 
@@ -394,7 +398,8 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
           origin,
           req.headers.host,
           config.allowedOrigins,
-          req.headers['x-forwarded-host']
+          trustProxy ? req.headers['x-forwarded-host'] : undefined,
+          { trustProxy }
         )
       ) {
         callback(null, { ...baseOptions, origin: true });
@@ -1196,6 +1201,7 @@ export function attachWebSockets(
     const resetIdle = () => {
       clearIdle();
       idleTimer = setTimeout(() => {
+        startGeneration += 1;
         if (!closed) {
           sendWsJson(ws, {
             type: 'exited',
@@ -1243,7 +1249,14 @@ export function attachWebSockets(
 
       if (msg.type === 'set_breakpoints') {
         if (activeSession) {
-          await activeSession.setBreakpoints(Array.isArray(msg.lines) ? msg.lines : []);
+          const extended = msg as DebugWsClientMessage & { breakpoints?: unknown };
+          const payload =
+            extended.breakpoints !== undefined
+              ? extended.breakpoints
+              : Array.isArray(msg.lines)
+                ? msg.lines
+                : [];
+          await activeSession.setBreakpoints(payload as number[]);
         }
         return;
       }
@@ -1259,6 +1272,7 @@ export function attachWebSockets(
           return;
         }
 
+        let localSession: GdbSessionHandle | null = null;
         try {
           const session = await cppEngine.startDebugSession({
             files: msg.files,
@@ -1268,6 +1282,7 @@ export function attachWebSockets(
             stdin: msg.stdin,
             breakpoints: msg.breakpoints,
           });
+          localSession = session;
 
           if (closed || myGeneration !== startGeneration) {
             await session.stop().catch(() => {});
@@ -1276,7 +1291,7 @@ export function attachWebSockets(
 
           activeSession = session;
           unsubEvent = session.onEvent((event) => {
-            if (closed || myGeneration !== startGeneration) return;
+            if (closed || myGeneration !== startGeneration || activeSession !== session) return;
             if (event.type === 'snapshot') {
               if (event.snapshot.stepIndex === lastSentStepIndex) return;
               lastSentStepIndex = event.snapshot.stepIndex;
@@ -1285,18 +1300,25 @@ export function attachWebSockets(
           });
 
           const initialSnap = await session.start();
-          if (myGeneration === startGeneration) {
-            if (initialSnap) {
-              emitSnapshotIfNew(initialSnap);
-            } else {
-              await stopSession();
+          if (closed || myGeneration !== startGeneration || activeSession !== session) {
+            if (activeSession !== session) {
+              await session.stop().catch(() => {});
             }
+            return;
+          }
+          if (initialSnap) {
+            emitSnapshotIfNew(initialSnap);
+          } else {
+            await stopSession();
           }
         } catch (err) {
           const diagnostics: CompilerDiagnostic[] | undefined =
             err && typeof err === 'object' && 'diagnostics' in err
               ? ((err as { diagnostics?: CompilerDiagnostic[] }).diagnostics ?? undefined)
               : undefined;
+          if (localSession && activeSession !== localSession) {
+            await localSession.stop().catch(() => {});
+          }
           if (!closed && myGeneration === startGeneration) {
             sendWsJson(ws, {
               type: 'error',
@@ -1305,8 +1327,10 @@ export function attachWebSockets(
               ),
               diagnostics,
             });
+            if (!localSession || activeSession === localSession) {
+              await stopSession();
+            }
           }
-          await stopSession();
         }
         return;
       }

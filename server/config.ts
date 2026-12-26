@@ -361,11 +361,28 @@ export function isAllowedOrigin(
   }
 }
 
+export function shouldTrustProxy(
+  config: Pick<ServerConfig, 'publicCloudMode' | 'nodeEnv'>
+): boolean {
+  return config.publicCloudMode || config.nodeEnv === 'production' || process.env.RENDER === 'true';
+}
+
+function normalizeCandidateHost(raw: string | undefined): string | null {
+  const trimmed = raw?.trim().toLowerCase();
+  if (!trimmed) return null;
+  // Reject malformed host values (paths, whitespace, wildcards, slashes, control chars)
+  if (/[\s/@\\*?#]/.test(trimmed) || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function isRequestOriginAllowed(
   origin: string | undefined,
   hostHeader: string | undefined,
   allowedOrigins?: string[],
-  forwardedHost?: string | string[]
+  forwardedHost?: string | string[],
+  options?: { trustProxy?: boolean }
 ): boolean {
   if (!origin || typeof origin !== 'string') return false;
   if (isAllowedOrigin(origin, allowedOrigins)) {
@@ -377,10 +394,18 @@ export function isRequestOriginAllowed(
       return false;
     }
     const originHost = parsed.host.toLowerCase();
-    const rawForwarded = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
-    const candidates = [hostHeader, rawForwarded?.split(',')[0]]
-      .map((h) => h?.trim().toLowerCase())
-      .filter((h): h is string => Boolean(h));
+    const candidates: string[] = [];
+    const normalizedHost = normalizeCandidateHost(hostHeader);
+    if (normalizedHost) {
+      candidates.push(normalizedHost);
+    }
+    if (options?.trustProxy) {
+      const rawForwarded = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+      const firstForwarded = normalizeCandidateHost(rawForwarded?.split(',')[0]);
+      if (firstForwarded) {
+        candidates.push(firstForwarded);
+      }
+    }
 
     return candidates.includes(originHost);
   } catch {

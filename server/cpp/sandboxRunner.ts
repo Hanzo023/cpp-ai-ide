@@ -37,6 +37,48 @@ interface SandboxReport {
   peakMemoryKb?: number;
 }
 
+const OOM_STDERR_PATTERN =
+  /std::bad_alloc|cannot allocate memory|out of memory|memory allocation of .* failed|MemoryError/i;
+
+const UNIX_SIGNAL_NAMES: Record<number, string> = {
+  132: 'SIGILL',
+  134: 'SIGABRT',
+  136: 'SIGFPE',
+  137: 'SIGKILL',
+  139: 'SIGSEGV',
+  143: 'SIGTERM',
+  152: 'SIGXCPU',
+};
+
+function isLikelyOomStderr(stderr: string): boolean {
+  return OOM_STDERR_PATTERN.test(stderr);
+}
+
+function formatTerminationDiagnostic(params: {
+  isWin32: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  memoryLimitHit: boolean;
+  memoryLimitMb: number;
+  stderr: string;
+}): string | null {
+  const { isWin32, exitCode, timedOut, memoryLimitHit, memoryLimitMb, stderr } = params;
+  if (memoryLimitHit && !stderr.includes('memory')) {
+    return `[Sandbox] Process exceeded ${memoryLimitMb} MB memory limit.`;
+  }
+  if (isWin32 || timedOut || memoryLimitHit) {
+    return null;
+  }
+  if (exitCode === 152) {
+    return '[Sandbox] Process exceeded CPU time limit (SIGXCPU, exit code 152).';
+  }
+  const signalName = UNIX_SIGNAL_NAMES[exitCode];
+  if (signalName && !stderr.includes(signalName)) {
+    return `[Sandbox] Process terminated by signal ${signalName} (exit code ${exitCode}).`;
+  }
+  return null;
+}
+
 function runRawProcess(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { env, shell: false, stdio: 'pipe', windowsHide: true });
@@ -107,7 +149,6 @@ async function ensureSandboxLauncher(): Promise<{ command: string; isWin32: bool
   if (!fs.existsSync(shPath)) {
     throw new Error(`Missing Unix sandbox wrapper at ${shPath}`);
   }
-  await fs.promises.chmod(shPath, 0o755).catch(() => {});
   return { command: shPath, isWin32: false };
 }
 
@@ -240,16 +281,37 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
       const elapsed = Date.now() - startedAt;
       const report = await readSandboxReport(reportPath);
       const exitCode = code ?? report?.exitCode ?? 1;
+      const graceMs = timeoutMs < 1000 ? Math.floor(timeoutMs / 4) : 250;
       const timedOut = Boolean(
-        report?.timedOut || nodeTimedOut || (exitCode === 124 && elapsed >= Math.max(0, timeoutMs - 250))
-      );
-      const killedBySandbox = Boolean(
-        timedOut || report?.memoryLimitHit || outputTruncated
+        report?.timedOut ||
+          nodeTimedOut ||
+          (timeoutMs > 0 && exitCode === 124 && elapsed >= Math.max(0, timeoutMs - graceMs))
       );
 
       let stderr = Buffer.concat(stderrChunks).toString('utf8');
-      if (report?.memoryLimitHit && !stderr.includes('memory')) {
-        stderr = `${stderr}${stderr ? '\n' : ''}[Sandbox] Process exceeded ${memoryLimitMb} MB memory limit.`;
+      const memoryLimitHit = Boolean(
+        report?.memoryLimitHit ||
+          (!launcher.isWin32 &&
+            memoryLimitMb > 0 &&
+            !timedOut &&
+            (exitCode === 134 || exitCode === 137 || exitCode === 139) &&
+            isLikelyOomStderr(stderr))
+      );
+      const cpuLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 152);
+      const killedBySandbox = Boolean(
+        timedOut || memoryLimitHit || cpuLimitHit || outputTruncated
+      );
+
+      const diagnostic = formatTerminationDiagnostic({
+        isWin32: launcher.isWin32,
+        exitCode,
+        timedOut,
+        memoryLimitHit,
+        memoryLimitMb,
+        stderr,
+      });
+      if (diagnostic) {
+        stderr = `${stderr}${stderr ? '\n' : ''}${diagnostic}`;
       }
 
       resolve({
@@ -448,7 +510,7 @@ export async function startInteractiveExec(
     wallTimedOut = true;
     emitStderr('\n[Sandbox] Interactive session wall-clock timeout (60s) exceeded.\n');
     killProcessTree(child);
-  }, DEFAULT_INTERACTIVE_TIMEOUT_MS + 1000);
+  }, DEFAULT_INTERACTIVE_TIMEOUT_MS + 1500);
 
   const handleChunk = (chunk: Buffer, emit: (t: string) => void) => {
     if (outputTruncated) return;
@@ -502,7 +564,30 @@ export async function startInteractiveExec(
     const report = await readSandboxReport(reportPath);
     const exitCode = code ?? report?.exitCode ?? 1;
     const timedOut = Boolean(report?.timedOut || idleTimedOut || wallTimedOut);
-    const killedBySandbox = Boolean(timedOut || report?.memoryLimitHit || outputTruncated);
+    const memoryLimitHit = Boolean(
+      report?.memoryLimitHit ||
+        (!launcher.isWin32 &&
+          DEFAULT_MEMORY_MB > 0 &&
+          !timedOut &&
+          (exitCode === 134 || exitCode === 137 || exitCode === 139) &&
+          isLikelyOomStderr(allStderr))
+    );
+    const cpuLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 152);
+    const killedBySandbox = Boolean(
+      timedOut || memoryLimitHit || cpuLimitHit || outputTruncated
+    );
+
+    const diagnostic = formatTerminationDiagnostic({
+      isWin32: launcher.isWin32,
+      exitCode,
+      timedOut,
+      memoryLimitHit,
+      memoryLimitMb: DEFAULT_MEMORY_MB,
+      stderr: allStderr,
+    });
+    if (diagnostic) {
+      emitStderr(`${allStderr ? '\n' : ''}${diagnostic}`);
+    }
 
     finalResult = {
       stdout: allStdout,

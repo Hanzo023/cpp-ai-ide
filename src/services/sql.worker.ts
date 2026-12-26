@@ -18,6 +18,8 @@ export interface SqlWorkerResponse {
   diagnostics: CompilerDiagnostic[];
 }
 
+export const MAX_SQL_ROWS = 5000;
+
 let sqlStaticPromise: Promise<SqlJsStatic> | null = null;
 
 async function getSqlStatic(): Promise<SqlJsStatic> {
@@ -39,6 +41,7 @@ if (typeof self !== 'undefined') {
   const startedAt = performance.now();
   const sqlResults: SqlResultSet[] = [];
   const stdoutLines: string[] = [];
+  const stderrLines: string[] = [];
   const diagnostics: CompilerDiagnostic[] = [];
   let stderr = '';
   let success = true;
@@ -59,8 +62,18 @@ if (typeof self !== 'undefined') {
       const stmtStart = performance.now();
       const columns = stmt.getColumnNames();
       const rows: SqlCellValue[][] = [];
+      let truncated = false;
 
       while (stmt.step()) {
+        if (rows.length >= MAX_SQL_ROWS) {
+          truncated = true;
+          try {
+            stmt.reset();
+          } catch {
+            // Ignore reset errors on truncated statements
+          }
+          break;
+        }
         const rawRow = stmt.get();
         rows.push(
           rawRow.map((cell) => {
@@ -83,7 +96,21 @@ if (typeof self !== 'undefined') {
           rows,
           executionTimeMs: stmtMs,
         });
-        stdoutLines.push(`Statement #${statementIndex}: ${rows.length} row(s) returned (${stmtMs}ms)`);
+        const truncationNote = truncated ? ` [truncated at ${MAX_SQL_ROWS} rows]` : '';
+        stdoutLines.push(
+          `Statement #${statementIndex}: ${rows.length} row(s) returned${truncationNote} (${stmtMs}ms)`
+        );
+        if (truncated) {
+          const warning = `Statement #${statementIndex}: Result truncated at ${MAX_SQL_ROWS} rows to prevent excessive memory usage.`;
+          stderrLines.push(warning);
+          diagnostics.push({
+            severity: 'warning',
+            message: warning,
+            line: 1,
+            column: 1,
+            source: 'sql',
+          });
+        }
       } else {
         const modified = db.getRowsModified();
         stdoutLines.push(
@@ -91,11 +118,14 @@ if (typeof self !== 'undefined') {
         );
       }
     }
+    if (stderrLines.length > 0) {
+      stderr = `${stderrLines.join('\n')}\n`;
+    }
   } catch (err) {
     success = false;
     exitCode = 1;
     const message = err instanceof Error ? err.message : String(err);
-    stderr = `${message}\n`;
+    stderr = `${[...stderrLines, message].join('\n')}\n`;
     diagnostics.push({
       severity: 'error',
       message,

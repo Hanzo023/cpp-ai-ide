@@ -97,6 +97,90 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+type RgbColor = [number, number, number];
+
+interface ExportThemePalette {
+  isLight: boolean;
+  pdf: {
+    pageBg: RgbColor;
+    textPrimary: RgbColor;
+    textSecondary: RgbColor;
+    textMuted: RgbColor;
+    border: RgbColor;
+    stdout: RgbColor;
+    stderr: RgbColor;
+  };
+  docx: {
+    pageBg: string;
+    gutterBg: string;
+    codeBg: string;
+    outputBg: string;
+    textPrimary: string;
+    textSecondary: string;
+    textMuted: string;
+    borderStrong: string;
+    borderSubtle: string;
+    stdout: string;
+    stderr: string;
+  };
+}
+
+const LIGHT_EXPORT_THEME: ExportThemePalette = {
+  isLight: true,
+  pdf: {
+    pageBg: [255, 255, 255],
+    textPrimary: [15, 23, 42],
+    textSecondary: [71, 85, 105],
+    textMuted: [100, 116, 139],
+    border: [203, 213, 225],
+    stdout: [22, 163, 74],
+    stderr: [220, 38, 38],
+  },
+  docx: {
+    pageBg: 'FFFFFF',
+    gutterBg: 'F8FAFC',
+    codeBg: 'FFFFFF',
+    outputBg: 'F8FAFC',
+    textPrimary: '0F172A',
+    textSecondary: '475569',
+    textMuted: '64748B',
+    borderStrong: 'CBD5E1',
+    borderSubtle: 'E2E8F0',
+    stdout: '16A34A',
+    stderr: 'DC2626',
+  },
+};
+
+const DARK_EXPORT_THEME: ExportThemePalette = {
+  isLight: false,
+  pdf: {
+    pageBg: [9, 9, 11],
+    textPrimary: [244, 244, 245],
+    textSecondary: [161, 161, 170],
+    textMuted: [113, 113, 122],
+    border: [63, 63, 70],
+    stdout: [34, 197, 94],
+    stderr: [239, 68, 68],
+  },
+  docx: {
+    pageBg: '09090B',
+    gutterBg: '111113',
+    codeBg: '18181B',
+    outputBg: '111113',
+    textPrimary: 'F4F4F5',
+    textSecondary: 'A1A1AA',
+    textMuted: '71717A',
+    borderStrong: '3F3F46',
+    borderSubtle: '27272A',
+    stdout: '22C55E',
+    stderr: 'EF4444',
+  },
+};
+
+function resolveExportTheme(forceLightTheme: boolean): ExportThemePalette {
+  return forceLightTheme ? LIGHT_EXPORT_THEME : DARK_EXPORT_THEME;
+}
+
 /**
  * Combines 1 or more workspace files into a single A4 PDF document with
  * per-file headers, metadata, optional line numbers, and an optional compiler output appendix.
@@ -110,6 +194,7 @@ export async function buildBatchPdfArrayBuffer(
     throw new Error('At least one file is required for PDF export.');
   }
 
+  const theme = resolveExportTheme(options.forceLightTheme);
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -127,9 +212,19 @@ export async function buildBatchPdfArrayBuffer(
   const lineHeight = 12.5;
   const gutterWidth = options.includeLineNumbers ? 38 : 0;
 
+  const paintPageBackground = () => {
+    if (!theme.isLight) {
+      doc.setFillColor(...theme.pdf.pageBg);
+      doc.rect(0, 0, pageWidth, pageHeight, 'F');
+    }
+  };
+
+  paintPageBackground();
+
   const ensureSpace = (y: number, needed: number): number => {
     if (y + needed > pageHeight - marginBottom) {
       doc.addPage();
+      paintPageBackground();
       return marginTop;
     }
     return y;
@@ -141,6 +236,7 @@ export async function buildBatchPdfArrayBuffer(
     const file = files[fileIdx];
     if (fileIdx > 0) {
       doc.addPage();
+      paintPageBackground();
       y = marginTop;
     }
 
@@ -149,16 +245,16 @@ export async function buildBatchPdfArrayBuffer(
     const displayName = files.length > 1 ? file.path || file.name : file.name;
     const fileCounter = files.length > 1 ? `File ${fileIdx + 1} of ${files.length}   |   ` : '';
 
-    // Document Header (always crisp print-safe dark-on-white typography)
+    // Document Header (light print-safe when forceLightTheme is true, Obsidian Dark otherwise)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(...theme.pdf.textPrimary);
     doc.text(sanitizeWinAnsi(displayName), marginX, y);
     y += 16;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(...theme.pdf.textSecondary);
     doc.text(
       sanitizeWinAnsi(
         `${fileCounter}Language: ${langDef.name} (${langDef.runtime})   |   Lines: ${rawLines.length}   |   Exported: ${timestamp}`
@@ -168,7 +264,7 @@ export async function buildBatchPdfArrayBuffer(
     );
     y += 10;
 
-    doc.setDrawColor(203, 213, 225);
+    doc.setDrawColor(...theme.pdf.border);
     doc.setLineWidth(0.75);
     doc.line(marginX, y, pageWidth - marginX, y);
     y += 18;
@@ -185,10 +281,10 @@ export async function buildBatchPdfArrayBuffer(
       for (let wIdx = 0; wIdx < wrapped.length; wIdx += 1) {
         y = ensureSpace(y, lineHeight);
         if (options.includeLineNumbers && wIdx === 0) {
-          doc.setTextColor(100, 116, 139);
+          doc.setTextColor(...theme.pdf.textMuted);
           doc.text(String(lineNum).padStart(4, ' '), marginX, y);
         }
-        doc.setTextColor(15, 23, 42);
+        doc.setTextColor(...theme.pdf.textPrimary);
         doc.text(wrapped[wIdx], marginX + gutterWidth, y);
         y += lineHeight;
       }
@@ -198,13 +294,13 @@ export async function buildBatchPdfArrayBuffer(
   // Optional Compiler Output Appendix
   if (options.includeCompilerOutput && hasCompilerOutput(compilerOutput)) {
     y = ensureSpace(y + 12, 40);
-    doc.setDrawColor(203, 213, 225);
+    doc.setDrawColor(...theme.pdf.border);
     doc.line(marginX, y, pageWidth - marginX, y);
     y += 18;
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(...theme.pdf.textPrimary);
     const exitText =
       compilerOutput.exitCode !== null && compilerOutput.exitCode !== undefined
         ? ` (exit code ${compilerOutput.exitCode})`
@@ -212,18 +308,18 @@ export async function buildBatchPdfArrayBuffer(
     doc.text(`Compiler & Runtime Output${exitText}`, marginX, y);
     y += 16;
 
-    const writeOutputBlock = (label: string, body: string, color: [number, number, number]) => {
+    const writeOutputBlock = (label: string, body: string, color: RgbColor) => {
       if (!body.trim()) return;
       y = ensureSpace(y, 26);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
-      doc.setTextColor(color[0], color[1], color[2]);
+      doc.setTextColor(...color);
       doc.text(label, marginX, y);
       y += 13;
 
       doc.setFont('courier', 'normal');
       doc.setFontSize(8.5);
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(...theme.pdf.textPrimary);
       for (const outLine of body.split(/\r?\n/)) {
         const wrapped = doc.splitTextToSize(sanitizeWinAnsi(outLine) || ' ', contentWidth) as string[];
         for (const chunk of wrapped) {
@@ -235,8 +331,8 @@ export async function buildBatchPdfArrayBuffer(
       y += 6;
     };
 
-    writeOutputBlock('STDOUT', compilerOutput.stdout, [22, 163, 74]);
-    writeOutputBlock('STDERR', compilerOutput.stderr, [220, 38, 38]);
+    writeOutputBlock('STDOUT', compilerOutput.stdout, theme.pdf.stdout);
+    writeOutputBlock('STDERR', compilerOutput.stderr, theme.pdf.stderr);
   }
 
   // Page numbers
@@ -245,7 +341,7 @@ export async function buildBatchPdfArrayBuffer(
     doc.setPage(page);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(...theme.pdf.textMuted);
     doc.text(
       `Page ${page} of ${totalPages}  —  C++ AI Studio`,
       pageWidth - marginX,
@@ -278,6 +374,7 @@ export async function buildBatchDocxArrayBuffer(
     throw new Error('At least one file is required for DOCX export.');
   }
 
+  const theme = resolveExportTheme(options.forceLightTheme);
   const {
     AlignmentType,
     BorderStyle,
@@ -309,7 +406,7 @@ export async function buildBatchDocxArrayBuffer(
         cells.push(
           new TableCell({
             width: { size: 9, type: WidthType.PERCENTAGE },
-            shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
+            shading: { fill: theme.docx.gutterBg, type: ShadingType.CLEAR },
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
@@ -318,7 +415,7 @@ export async function buildBatchDocxArrayBuffer(
                     text: String(idx + 1),
                     font: 'Consolas',
                     size: 18,
-                    color: '64748B',
+                    color: theme.docx.textMuted,
                   }),
                 ],
               }),
@@ -333,6 +430,9 @@ export async function buildBatchDocxArrayBuffer(
             size: options.includeLineNumbers ? 91 : 100,
             type: WidthType.PERCENTAGE,
           },
+          shading: theme.isLight
+            ? undefined
+            : { fill: theme.docx.codeBg, type: ShadingType.CLEAR },
           children: [
             new Paragraph({
               children: [
@@ -340,7 +440,7 @@ export async function buildBatchDocxArrayBuffer(
                   text: lineText.replace(/\t/g, '    ') || ' ',
                   font: 'Consolas',
                   size: 19,
-                  color: '0F172A',
+                  color: theme.docx.textPrimary,
                 }),
               ],
             }),
@@ -361,7 +461,7 @@ export async function buildBatchDocxArrayBuffer(
             font: 'Segoe UI',
             bold: true,
             size: 32,
-            color: '0F172A',
+            color: theme.docx.textPrimary,
           }),
         ],
       }),
@@ -372,19 +472,19 @@ export async function buildBatchDocxArrayBuffer(
             text: `${fileCounter}Language: ${langDef.name} (${langDef.runtime})  •  Lines: ${lines.length}  •  Exported: ${timestamp}`,
             font: 'Segoe UI',
             size: 19,
-            color: '475569',
+            color: theme.docx.textSecondary,
           }),
         ],
       }),
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          insideHorizontal: { style: BorderStyle.SINGLE, size: 2, color: 'E2E8F0' },
-          insideVertical: { style: BorderStyle.SINGLE, size: 2, color: 'E2E8F0' },
+          top: { style: BorderStyle.SINGLE, size: 4, color: theme.docx.borderStrong },
+          bottom: { style: BorderStyle.SINGLE, size: 4, color: theme.docx.borderStrong },
+          left: { style: BorderStyle.SINGLE, size: 4, color: theme.docx.borderStrong },
+          right: { style: BorderStyle.SINGLE, size: 4, color: theme.docx.borderStrong },
+          insideHorizontal: { style: BorderStyle.SINGLE, size: 2, color: theme.docx.borderSubtle },
+          insideVertical: { style: BorderStyle.SINGLE, size: 2, color: theme.docx.borderSubtle },
         },
         rows: tableRows,
       })
@@ -405,7 +505,7 @@ export async function buildBatchDocxArrayBuffer(
             font: 'Segoe UI',
             bold: true,
             size: 24,
-            color: '0F172A',
+            color: theme.docx.textPrimary,
           }),
         ],
       })
@@ -430,13 +530,13 @@ export async function buildBatchDocxArrayBuffer(
       for (const line of content.split(/\r?\n/)) {
         children.push(
           new Paragraph({
-            shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
+            shading: { fill: theme.docx.outputBg, type: ShadingType.CLEAR },
             children: [
               new TextRun({
                 text: line || ' ',
                 font: 'Consolas',
                 size: 18,
-                color: '0F172A',
+                color: theme.docx.textPrimary,
               }),
             ],
           })
@@ -444,11 +544,12 @@ export async function buildBatchDocxArrayBuffer(
       }
     };
 
-    pushOutput('STDOUT', compilerOutput.stdout, '16A34A');
-    pushOutput('STDERR', compilerOutput.stderr, 'DC2626');
+    pushOutput('STDOUT', compilerOutput.stdout, theme.docx.stdout);
+    pushOutput('STDERR', compilerOutput.stderr, theme.docx.stderr);
   }
 
   const doc = new Document({
+    background: theme.isLight ? undefined : { color: theme.docx.pageBg },
     sections: [
       {
         properties: {},

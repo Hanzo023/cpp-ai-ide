@@ -1,5 +1,6 @@
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -134,6 +135,39 @@ interface CodeEditorProps {
   onSwitchLanguage: (lang: SupportedLanguageId) => void;
 }
 
+function normalizeRelPath(raw: string): string {
+  return raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
+function findBestMatchingFile(
+  rawPath: string,
+  allFiles: WorkspaceFile[]
+): WorkspaceFile | null {
+  const normRaw = normalizeRelPath(rawPath);
+  if (!normRaw) return null;
+
+  const exactPath = allFiles.find((f) => normalizeRelPath(f.path || f.name) === normRaw);
+  if (exactPath) return exactPath;
+
+  const suffixMatches = allFiles
+    .filter((f) => {
+      const fp = normalizeRelPath(f.path || f.name);
+      return fp.length > 0 && normRaw.endsWith(`/${fp}`);
+    })
+    .sort(
+      (a, b) =>
+        normalizeRelPath(b.path || b.name).length - normalizeRelPath(a.path || a.name).length
+    );
+  if (suffixMatches.length > 0) return suffixMatches[0];
+
+  if (!normRaw.includes('/')) {
+    const baseMatches = allFiles.filter((f) => f.name === normRaw);
+    if (baseMatches.length === 1) return baseMatches[0];
+  }
+
+  return null;
+}
+
 const MOBILE_SYMBOL_KEYS: Array<{ label: string; insert: string }> = [
   { label: 'Tab', insert: '    ' },
   { label: '{', insert: '{' },
@@ -186,6 +220,59 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     activeFile,
     diagnostics,
   };
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const activeFileRef = useRef(activeFile);
+  activeFileRef.current = activeFile;
+  const onCursorChangeRef = useRef(onCursorChange);
+  onCursorChangeRef.current = onCursorChange;
+  const onToggleBreakpointRef = useRef(onToggleBreakpoint);
+  onToggleBreakpointRef.current = onToggleBreakpoint;
+  const pendingJumpRef = useRef<EditorJumpTarget | null>(null);
+  const lastAppliedJumpNonceRef = useRef<number | null>(null);
+
+  const tryApplyPendingJump = useCallback(() => {
+    const pending = pendingJumpRef.current;
+    const editor = editorRef.current;
+    const monacoApi = monacoRef.current;
+    const active = activeFileRef.current;
+    if (!pending || !editor || !monacoApi || !active) return;
+
+    const model = editor.getModel();
+    if (!model) return;
+
+    if (pending.fileName) {
+      const target = findBestMatchingFile(pending.fileName, filesRef.current);
+      if (target && target.id !== active.id) {
+        return;
+      }
+      if (!target) {
+        const normTarget = normalizeRelPath(pending.fileName);
+        const normActive = normalizeRelPath(active.path || active.name);
+        if (normTarget !== normActive && !normTarget.endsWith(`/${normActive}`)) {
+          return;
+        }
+      }
+    }
+
+    const expectedUri = monacoApi.Uri.parse(active.path || active.name).toString();
+    if (model.uri.toString() !== expectedUri) {
+      return;
+    }
+
+    const line = Math.max(1, pending.line);
+    const col = Math.max(1, pending.column ?? 1);
+    pendingJumpRef.current = null;
+    lastAppliedJumpNonceRef.current = pending.nonce;
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: col });
+    editor.focus();
+  }, []);
+
+  const filePathsKey = useMemo(
+    () => files.map((f) => `${f.id}:${f.path || f.name}`).join('\n'),
+    [files]
+  );
   const foreignDecoIdsRef = useRef<string[]>([]);
   const debugDecoIdsRef = useRef<string[]>([]);
   const breakpointDecoIdsRef = useRef<string[]>([]);
@@ -383,7 +470,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         const sel = e.selection;
         const hasRange =
           sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn;
-        onCursorChange(
+        onCursorChangeRef.current(
           sel.positionLineNumber,
           hasRange
             ? {
@@ -402,10 +489,18 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           targetType === monacoInstance.editor.MouseTargetType.GUTTER_LINE_NUMBERS
         ) {
           const line = e.target.position?.lineNumber;
-          if (line) onToggleBreakpoint(line);
+          if (line) onToggleBreakpointRef.current(line);
         }
       }),
+      editor.onDidChangeModel(() => {
+        // Run after @monaco-editor/react completes restoreViewState() for the new model
+        queueMicrotask(() => {
+          tryApplyPendingJump();
+        });
+      }),
     ];
+
+    tryApplyPendingJump();
   };
 
   // Sync theme live
@@ -422,10 +517,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const model = editorRef.current?.getModel();
     if (!monacoApi || !model) return;
 
-    const activeName = activeFile?.name;
-    const relevant = diagnostics.filter(
-      (d) => !d.fileName || !activeName || d.fileName === activeName || d.fileName.endsWith(`/${activeName}`)
-    );
+    const activeId = activeFile?.id;
+    const activePath = activeFile?.path || activeFile?.name;
+    const relevant = diagnostics.filter((d) => {
+      if (!d.fileName || !activeId) return true;
+      const matched = findBestMatchingFile(d.fileName, filesRef.current);
+      if (matched) return matched.id === activeId;
+      return normalizeRelPath(d.fileName) === normalizeRelPath(activePath || '');
+    });
 
     const markers: monaco.editor.IMarkerData[] = relevant.map((d) => ({
       severity:
@@ -445,7 +544,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     }));
 
     monacoApi.editor.setModelMarkers(model, 'workbench-compiler', markers);
-  }, [diagnostics, activeFile?.id, activeFile?.name]);
+  }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, filePathsKey]);
 
   // Sync Violet Foreign Syntax decorations
   useEffect(() => {
@@ -550,16 +649,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     breakpointDecoIdsRef.current = editor.deltaDecorations(breakpointDecoIdsRef.current, decos);
   }, [breakpoints, activeFile?.id]);
 
-  // Handle Jump Targets (Problems row / ASM click)
+  // Handle Jump Targets (Problems row / ASM click / cross-file debug jumps)
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || !jumpTarget) return;
-    const line = Math.max(1, jumpTarget.line);
-    const col = Math.max(1, jumpTarget.column ?? 1);
-    editor.revealLineInCenter(line);
-    editor.setPosition({ lineNumber: line, column: col });
-    editor.focus();
-  }, [jumpTarget]);
+    if (!jumpTarget) return;
+    if (jumpTarget.nonce !== lastAppliedJumpNonceRef.current) {
+      pendingJumpRef.current = jumpTarget;
+    }
+    tryApplyPendingJump();
+  }, [jumpTarget, activeFile?.id, activeFile?.path, tryApplyPendingJump]);
 
   const primaryForeign = foreignDiagnostics[0] ?? null;
   const primaryForeignTarget = primaryForeign
@@ -723,7 +820,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   quickSuggestions: {
                     other: true,
                     comments: false,
-                    strings: true,
+                    strings: false,
                   },
                   suggestOnTriggerCharacters: true,
                   acceptSuggestionOnEnter: 'off',

@@ -21,6 +21,7 @@ import type {
   SyntaxCheckOptions,
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
+import { loadServerConfig } from '../config';
 import {
   getMinimalRunnerEnv,
   killProcessTree,
@@ -589,7 +590,7 @@ function getDiagnosticFormatArgs(): string[] {
 
 function getCompilerPipelineArgs(): string[] {
   // On low-RAM cloud containers (512 MB), omitting -pipe avoids keeping cc1plus + as in memory simultaneously.
-  return process.env.PUBLIC_CLOUD_MODE === 'true' ? [] : ['-pipe'];
+  return loadServerConfig().publicCloudMode ? [] : ['-pipe'];
 }
 
 function hasWorkspaceHeaderNamed(files: WorkspaceFileInput[], headerName: string): boolean {
