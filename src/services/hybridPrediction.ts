@@ -1,4 +1,5 @@
 import type * as monaco from 'monaco-editor';
+import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
 import type {
   CompilerDiagnostic,
   InlinePredictRequest,
@@ -713,7 +714,7 @@ export function registerHybridPredictionProvider(
           includes: parsedCtx.includes.map((inc) => inc.header),
           diagnostics: ctx.diagnostics.slice(0, 12),
           provider: 'gemini',
-          model: ctx.model || 'gemini-3.5-flash-lite',
+          model: ctx.model || DEFAULT_GEMINI_FAST_MODEL,
         };
 
         const response = await ctx.requestPrediction(payload, apiKey, controller.signal);

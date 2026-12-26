@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_GEMINI_CHAT_MODEL,
+  normalizeGeminiModel,
+} from '@shared/geminiModels';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
   AIContextEnvelope,
@@ -30,8 +34,8 @@ const AI_SETTINGS_KEY = 'cpp_studio_ai_settings';
 
 const DEFAULT_AI_SETTINGS: AISettings = {
   provider: 'gemini',
-  model: 'gemini-4-hydrogen',
-  thinkingLevel: 'medium',
+  model: DEFAULT_GEMINI_CHAT_MODEL,
+  thinkingLevel: 'low',
   keySource: 'env',
   modelCustomized: false,
   watchdogEnabled: true,
@@ -42,10 +46,14 @@ function readAiSettings(): AISettings {
     const raw = localStorage.getItem(AI_SETTINGS_KEY);
     if (!raw) return DEFAULT_AI_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AISettings>;
-    return {
+    const merged: AISettings = {
       ...DEFAULT_AI_SETTINGS,
       ...parsed,
     };
+    if (merged.provider === 'gemini') {
+      merged.model = normalizeGeminiModel(merged.model);
+    }
+    return merged;
   } catch {
     return DEFAULT_AI_SETTINGS;
   }
@@ -216,8 +224,9 @@ export function useAiAssistant({
 
   // Sync default Gemini model from server .env unless the user picked a custom model
   useEffect(() => {
-    const envModel = capabilities?.aiDefaults?.geminiModel?.trim();
-    if (!envModel) return;
+    const rawEnvModel = capabilities?.aiDefaults?.geminiModel?.trim();
+    if (!rawEnvModel) return;
+    const envModel = normalizeGeminiModel(rawEnvModel);
     if (settings.provider !== 'gemini' || settings.keySource === 'vault' || settings.modelCustomized) {
       return;
     }

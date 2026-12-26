@@ -22,6 +22,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
 import { getLanguageDefinition, getMonacoLanguageId } from '@shared/languages';
 import type {
   CompilerDiagnostic,
@@ -212,7 +213,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     fontSize,
     diagnostics,
     foreignDiagnostics,
-    geminiModel = 'gemini-3.5-flash-lite',
+    geminiModel = DEFAULT_GEMINI_FAST_MODEL,
     serverHasGeminiKey = false,
     useServerEnvKey = false,
     onAdminKeyLocked,

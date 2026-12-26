@@ -6,6 +6,14 @@ import {
   type Content,
   type Part,
 } from '@google/genai';
+import {
+  DEFAULT_GEMINI_CHAT_MODEL,
+  DEFAULT_GEMINI_FAST_MODEL,
+  getGeminiFallbackChain,
+  isFirstTokenTimeoutError,
+  isOverloadOrQuotaError,
+  normalizeGeminiModel,
+} from '../../shared/geminiModels';
 import { computeSha256, extractSearchReplaceBlocks } from '../../shared/searchReplace';
 import { SseParser } from '../../shared/sseParser';
 import type {
@@ -87,13 +95,13 @@ export function hasByokKeyForProvider(
 
 function mapGeminiThinkingLevel(level?: ThinkingLevel): GenAIThinkingLevel {
   switch (level) {
-    case 'low':
-      return GenAIThinkingLevel.LOW;
     case 'high':
       return GenAIThinkingLevel.HIGH;
     case 'medium':
-    default:
       return GenAIThinkingLevel.MEDIUM;
+    case 'low':
+    default:
+      return GenAIThinkingLevel.LOW;
   }
 }
 
@@ -211,7 +219,7 @@ export function classifyProviderError(
     const cleanMsg = isDailyOrFreeTier
       ? `Gemini daily quota exceeded${quotaModel ? ` for ${quotaModel}` : ''}${
           quotaValue ? ` (Free Tier limit: ${quotaValue}/day)` : ''
-        }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 4 Hydrogen or Gemini 3.5 Flash-Lite, or update GEMINI_API_KEY in .env.`
+        }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash, or update GEMINI_API_KEY in .env.`
       : `Rate limit exceeded${quotaModel ? ` for ${quotaModel}` : ''}.${
           retryText ? ` Retry in ${retryText}.` : ' Please wait a moment and retry.'
         }`;
@@ -219,6 +227,21 @@ export function classifyProviderError(
     return {
       message: redactSecrets(cleanMsg, extraSecrets),
       code: 'RATE_LIMIT',
+      retryAfterSeconds,
+    };
+  }
+
+  if (
+    status === '503' ||
+    status === '504' ||
+    /unavailable|high demand|overloaded|temporarily unavailable/i.test(rawMessage)
+  ) {
+    return {
+      message: redactSecrets(
+        'Selected Gemini model is temporarily overloaded or experiencing high demand. Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash and retry.',
+        extraSecrets
+      ),
+      code: 'OVERLOADED',
       retryAfterSeconds,
     };
   }
@@ -308,6 +331,14 @@ function buildProposedPatch(
   };
 }
 
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 8_000;
+
+function createFirstTokenTimeoutError(model: string): Error {
+  const err = new Error(`First-token timeout waiting for ${model}.`);
+  err.name = 'FirstTokenTimeoutError';
+  return err;
+}
+
 async function streamGemini(
   request: AIStreamRequest,
   apiKey: string,
@@ -316,9 +347,10 @@ async function streamGemini(
 ): Promise<{
   fullText: string;
   usage?: { inputTokens?: number; outputTokens?: number };
+  modelUsed: string;
 }> {
   const config = loadServerConfig();
-  const model = request.model?.trim() || config.defaultGeminiModel;
+  const candidates = getGeminiFallbackChain(request.model?.trim() || config.defaultGeminiModel);
   let customBaseUrl: string | undefined;
 
   if (request.customEndpoint?.trim()) {
@@ -328,60 +360,128 @@ async function streamGemini(
 
   const ai = createGeminiClient(apiKey, customBaseUrl);
   const { systemPrompt, turns } = buildConversationTurns(request);
-  const isLegacyGemini25 = /gemini-2\.5/i.test(model);
+  const contents = toGeminiContents(turns);
 
-  const responseStream = await ai.models.generateContentStream({
-    model,
-    contents: toGeminiContents(turns),
-    config: {
-      systemInstruction: systemPrompt,
-      ...(isLegacyGemini25
-        ? {}
-        : {
-            thinkingConfig: {
-              includeThoughts: true,
-              thinkingLevel: mapGeminiThinkingLevel(request.thinkingLevel),
-            },
-          }),
-      abortSignal: signal,
-    },
-  });
+  let lastError: unknown;
 
-  let fullText = '';
-  let inputTokens: number | undefined;
-  let outputTokens: number | undefined;
-
-  for await (const chunk of responseStream) {
+  for (let i = 0; i < candidates.length; i++) {
     if (signal.aborted) break;
 
-    const parts = chunk.candidates?.[0]?.content?.parts ?? [];
-    for (const part of parts) {
-      if (!part.text) continue;
-      if (part.thought) {
-        emit({ type: 'thought', delta: part.text });
-      } else {
-        fullText += part.text;
-        emit({ type: 'text', delta: part.text });
-      }
+    const candidateModel = candidates[i];
+    const hasFallback = i < candidates.length - 1;
+    const isLegacyGemini25 = /gemini-2\.5/i.test(candidateModel);
+
+    const attemptController = new AbortController();
+    const onCallerAbort = () => attemptController.abort();
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+
+    let timedOutFirstToken = false;
+    let firstTokenTimer: ReturnType<typeof setTimeout> | null = null;
+    if (hasFallback) {
+      firstTokenTimer = setTimeout(() => {
+        timedOutFirstToken = true;
+        attemptController.abort();
+      }, GEMINI_FIRST_TOKEN_TIMEOUT_MS);
     }
 
-    if (chunk.usageMetadata) {
-      inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
-      const candTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
-      const thoughtTokens = chunk.usageMetadata.thoughtsTokenCount ?? 0;
-      if (candTokens > 0 || thoughtTokens > 0) {
-        outputTokens = candTokens + thoughtTokens;
+    const clearFirstTokenTimer = () => {
+      if (firstTokenTimer) {
+        clearTimeout(firstTokenTimer);
+        firstTokenTimer = null;
       }
+    };
+
+    let fullText = '';
+    let sawTextDelta = false;
+    let inputTokens: number | undefined;
+    let outputTokens: number | undefined;
+
+    try {
+      const responseStream = await ai.models.generateContentStream({
+        model: candidateModel,
+        contents,
+        config: {
+          systemInstruction: systemPrompt,
+          ...(isLegacyGemini25
+            ? {}
+            : {
+                thinkingConfig: {
+                  includeThoughts: true,
+                  thinkingLevel: mapGeminiThinkingLevel(request.thinkingLevel),
+                },
+              }),
+          abortSignal: attemptController.signal,
+        },
+      });
+
+      for await (const chunk of responseStream) {
+        if (signal.aborted) break;
+
+        const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+          if (!part.text) continue;
+          clearFirstTokenTimer();
+          if (part.thought) {
+            emit({ type: 'thought', delta: part.text });
+          } else {
+            sawTextDelta = true;
+            fullText += part.text;
+            emit({ type: 'text', delta: part.text });
+          }
+        }
+
+        if (chunk.usageMetadata) {
+          inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
+          const candTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
+          const thoughtTokens = chunk.usageMetadata.thoughtsTokenCount ?? 0;
+          if (candTokens > 0 || thoughtTokens > 0) {
+            outputTokens = candTokens + thoughtTokens;
+          }
+        }
+      }
+
+      if (timedOutFirstToken && !sawTextDelta && !signal.aborted) {
+        throw createFirstTokenTimeoutError(candidateModel);
+      }
+
+      return {
+        fullText,
+        usage:
+          inputTokens !== undefined || outputTokens !== undefined
+            ? { inputTokens, outputTokens }
+            : undefined,
+        modelUsed: candidateModel,
+      };
+    } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
+      const effectiveErr = timedOutFirstToken
+        ? createFirstTokenTimeoutError(candidateModel)
+        : err;
+      lastError = effectiveErr;
+
+      if (
+        !sawTextDelta &&
+        hasFallback &&
+        (isOverloadOrQuotaError(effectiveErr) || isFirstTokenTimeoutError(effectiveErr))
+      ) {
+        const nextModel = candidates[i + 1];
+        emit({
+          type: 'thought',
+          delta: `Model ${candidateModel} is busy/high-demand — switching to ${nextModel}…\n`,
+        });
+        continue;
+      }
+
+      throw effectiveErr;
+    } finally {
+      clearFirstTokenTimer();
+      signal.removeEventListener('abort', onCallerAbort);
     }
   }
 
-  return {
-    fullText,
-    usage:
-      inputTokens !== undefined || outputTokens !== undefined
-        ? { inputTokens, outputTokens }
-        : undefined,
-  };
+  throw lastError ?? new Error('No Gemini model candidate succeeded.');
 }
 
 async function streamAnthropic(
@@ -593,6 +693,7 @@ export async function streamAiResponse(
     let result: {
       fullText: string;
       usage?: { inputTokens?: number; outputTokens?: number };
+      modelUsed?: string;
     };
 
     if (request.provider === 'gemini') {
@@ -672,7 +773,7 @@ export async function streamAiResponse(
 
     emit({
       type: 'done',
-      model,
+      model: result.modelUsed ?? model,
       usage: result.usage,
     });
   } catch (err) {
@@ -844,16 +945,34 @@ export async function checkWatchdog(
 
     if (provider === 'gemini') {
       const ai = createGeminiClient(apiKey!);
-      const response = await ai.models.generateContent({
-        model: request.model?.trim() || config.watchdogGeminiModel,
-        contents: [{ role: 'user', parts: [{ text: user }] }],
-        config: {
-          systemInstruction: system,
-          temperature: 1.0,
-          responseMimeType: 'application/json',
-          abortSignal: controller.signal,
-        },
-      });
+      const primaryModel = normalizeGeminiModel(
+        request.model?.trim() || config.watchdogGeminiModel
+      );
+      const fallbackModel =
+        primaryModel === DEFAULT_GEMINI_FAST_MODEL
+          ? DEFAULT_GEMINI_CHAT_MODEL
+          : DEFAULT_GEMINI_FAST_MODEL;
+      const callWatchdog = (targetModel: string) =>
+        ai.models.generateContent({
+          model: targetModel,
+          contents: [{ role: 'user', parts: [{ text: user }] }],
+          config: {
+            systemInstruction: system,
+            temperature: 1.0,
+            responseMimeType: 'application/json',
+            abortSignal: controller.signal,
+          },
+        });
+      let response: Awaited<ReturnType<typeof callWatchdog>>;
+      try {
+        response = await callWatchdog(primaryModel);
+      } catch (err) {
+        if (!controller.signal.aborted && isOverloadOrQuotaError(err)) {
+          response = await callWatchdog(fallbackModel);
+        } else {
+          throw err;
+        }
+      }
       rawJson = response.text ?? '{"status":"clean"}';
     } else if (provider === 'anthropic') {
       const client = new Anthropic({ apiKey: apiKey! });
@@ -1094,8 +1213,9 @@ export async function predictInlineCompletion(
   }
 
   const config = loadServerConfig();
-  const model =
-    request.model?.trim() || config.watchdogGeminiModel || config.defaultGeminiModel;
+  const model = normalizeGeminiModel(
+    request.model?.trim() || config.watchdogGeminiModel || config.defaultGeminiModel
+  );
   const cacheKey = buildInlinePredictCacheKey(request, model);
 
   const cached = inlinePredictCache.get(cacheKey);
@@ -1120,24 +1240,40 @@ export async function predictInlineCompletion(
   try {
     const { system, user } = buildInlinePredictPrompt(request);
     const ai = createGeminiClient(apiKey);
-    const isGemini25 = /gemini-2\.5/i.test(model);
+    const fallbackModel =
+      model === DEFAULT_GEMINI_FAST_MODEL
+        ? DEFAULT_GEMINI_CHAT_MODEL
+        : DEFAULT_GEMINI_FAST_MODEL;
+    const callPredict = (targetModel: string) => {
+      const isGemini25 = /gemini-2\.5/i.test(targetModel);
+      return ai.models.generateContent({
+        model: targetModel,
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        config: {
+          systemInstruction: system,
+          temperature: 0.2,
+          maxOutputTokens: 256,
+          thinkingConfig: isGemini25
+            ? { includeThoughts: false, thinkingBudget: 0 }
+            : {
+                includeThoughts: false,
+                thinkingLevel: GenAIThinkingLevel.MINIMAL,
+              },
+          abortSignal: controller.signal,
+        },
+      });
+    };
 
-    const response = await ai.models.generateContent({
-      model,
-      contents: [{ role: 'user', parts: [{ text: user }] }],
-      config: {
-        systemInstruction: system,
-        temperature: 0.2,
-        maxOutputTokens: 256,
-        thinkingConfig: isGemini25
-          ? { includeThoughts: false, thinkingBudget: 0 }
-          : {
-              includeThoughts: false,
-              thinkingLevel: GenAIThinkingLevel.MINIMAL,
-            },
-        abortSignal: controller.signal,
-      },
-    });
+    let response: Awaited<ReturnType<typeof callPredict>>;
+    try {
+      response = await callPredict(model);
+    } catch (err) {
+      if (!controller.signal.aborted && isOverloadOrQuotaError(err)) {
+        response = await callPredict(fallbackModel);
+      } else {
+        throw err;
+      }
+    }
 
     if (controller.signal.aborted) {
       return {

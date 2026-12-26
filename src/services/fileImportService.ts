@@ -1,4 +1,10 @@
 import JSZip from 'jszip';
+import {
+  DEFAULT_GEMINI_FAST_MODEL,
+  getGeminiFallbackChain,
+  isOverloadOrQuotaError,
+  normalizeGeminiModel,
+} from '@shared/geminiModels';
 import type { SupportedLanguageId } from '@shared/types';
 import { resolveApiUrl } from './apiClient';
 import {
@@ -729,71 +735,104 @@ export async function extractCppWithUserByok(
 
   throwIfAborted(options.signal);
 
-  const model = (options.model ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+  const requestedModel = normalizeGeminiModel(options.model?.trim() || DEFAULT_GEMINI_FAST_MODEL);
+  const candidates = getGeminiFallbackChain(requestedModel);
   const base64Data = await blobToBase64(fileOrBlob);
   throwIfAborted(options.signal);
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: [
-                'Transcribe the C/C++ (or programming) source code visible in this image or document accurately.',
-                'Fix obvious glare/blur ambiguities only when syntax makes them unmistakable.',
-                'Return ONLY the raw code with no explanation or surrounding prose.',
-              ].join(' '),
+  const requestBody = JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: [
+              'Transcribe the C/C++ (or programming) source code visible in this image or document accurately.',
+              'Fix obvious glare/blur ambiguities only when syntax makes them unmistakable.',
+              'Return ONLY the raw code with no explanation or surrounding prose.',
+            ].join(' '),
+          },
+          {
+            inlineData: {
+              mimeType: options.mimeType || fileOrBlob.type || 'image/png',
+              data: base64Data,
             },
-            {
-              inlineData: {
-                mimeType: options.mimeType || fileOrBlob.type || 'image/png',
-                data: base64Data,
-              },
-            },
-          ],
-        },
-      ],
-    }),
-    signal: options.signal,
+          },
+        ],
+      },
+    ],
   });
 
-  if (!response.ok) {
-    let errDetail = `Gemini API returned HTTP ${response.status}.`;
+  let lastError: Error | null = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    throwIfAborted(options.signal);
+    const model = candidates[i];
+    const hasFallback = i < candidates.length - 1;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    let response: Response;
     try {
-      const json = (await response.json()) as { error?: { message?: string } };
-      if (json?.error?.message) {
-        errDetail = json.error.message;
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: requestBody,
+        signal: options.signal,
+      });
+    } catch (err) {
+      if (options.signal?.aborted) {
+        throw err;
       }
-    } catch {
-      // Keep status message
+      const wrapped = err instanceof Error ? err : new Error(String(err));
+      lastError = wrapped;
+      if (hasFallback && isOverloadOrQuotaError(wrapped)) {
+        continue;
+      }
+      throw wrapped;
     }
-    throw new Error(errDetail);
+
+    if (!response.ok) {
+      let errDetail = `Gemini API returned HTTP ${response.status}.`;
+      try {
+        const json = (await response.json()) as { error?: { message?: string } };
+        if (json?.error?.message) {
+          errDetail = json.error.message;
+        }
+      } catch {
+        // Keep status message
+      }
+      const httpErr = new Error(errDetail);
+      lastError = httpErr;
+      const isRetryableStatus =
+        response.status === 429 || response.status === 503 || response.status === 504;
+      if (hasFallback && (isRetryableStatus || isOverloadOrQuotaError(httpErr))) {
+        continue;
+      }
+      throw httpErr;
+    }
+
+    const payload = (await response.json()) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{ text?: string }>;
+        };
+      }>;
+    };
+
+    const rawText = (payload.candidates?.[0]?.content?.parts ?? [])
+      .map((part) => part.text ?? '')
+      .join('')
+      .trim();
+
+    if (!rawText) {
+      throw new Error('Gemini returned an empty transcription. Try a clearer image or local OCR.');
+    }
+
+    return normalizeCppText(stripMarkdownCodeFence(rawText));
   }
 
-  const payload = (await response.json()) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{ text?: string }>;
-      };
-    }>;
-  };
-
-  const rawText = (payload.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => part.text ?? '')
-    .join('')
-    .trim();
-
-  if (!rawText) {
-    throw new Error('Gemini returned an empty transcription. Try a clearer image or local OCR.');
-  }
-
-  return normalizeCppText(stripMarkdownCodeFence(rawText));
+  throw lastError ?? new Error('Gemini extraction failed across all fallback models.');
 }

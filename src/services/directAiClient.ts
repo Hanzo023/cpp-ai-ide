@@ -1,4 +1,9 @@
 import {
+  DEFAULT_GEMINI_CHAT_MODEL,
+  getGeminiFallbackChain,
+  isOverloadOrQuotaError,
+} from '@shared/geminiModels';
+import {
   extractSearchReplaceBlocks,
 } from '@shared/searchReplace';
 import { SseParser } from '@shared/sseParser';
@@ -133,6 +138,8 @@ function toProposedPatches(text: string, context: AIContextEnvelope): ProposedPa
   }));
 }
 
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 8_000;
+
 /**
  * Direct browser-to-provider SSE streaming fallback used when no local/remote
  * backend server is reachable (e.g. standalone Android APK with a Vault key).
@@ -151,41 +158,112 @@ export async function* streamDirectProviderAi(
   );
 
   let fullText = '';
+  let modelUsed = request.model;
 
   if (request.provider === 'gemini') {
-    const model = request.model || 'gemini-4-hydrogen';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-    const body = {
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: turns.map((t) => ({
-        role: t.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: t.content }],
-      })),
-    };
+    const candidates = getGeminiFallbackChain(request.model || DEFAULT_GEMINI_CHAT_MODEL);
+    modelUsed = candidates[0] ?? DEFAULT_GEMINI_CHAT_MODEL;
+    let emittedText = false;
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey.trim(),
-      },
-      body: JSON.stringify(body),
-      signal,
-    });
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      const hasFallback = i < candidates.length - 1;
+      const attemptController = new AbortController();
+      let timedOutBeforeFirstChunk = false;
+      let receivedFirstChunk = false;
 
-    for await (const frame of iterateSseJsonFrames(res, signal)) {
-      const candidates = frame.candidates as Array<{
-        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-      }> | undefined;
-      const parts = candidates?.[0]?.content?.parts ?? [];
-      for (const part of parts) {
-        if (!part.text) continue;
-        if (part.thought) {
-          yield { type: 'thought', delta: part.text };
-        } else {
-          fullText += part.text;
-          yield { type: 'text', delta: part.text };
+      const onCallerAbort = () => {
+        attemptController.abort();
+      };
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+      const firstTokenTimer = hasFallback
+        ? setTimeout(() => {
+            if (!receivedFirstChunk) {
+              timedOutBeforeFirstChunk = true;
+              attemptController.abort();
+            }
+          }, GEMINI_FIRST_TOKEN_TIMEOUT_MS)
+        : null;
+
+      const clearFirstTokenTimer = () => {
+        if (firstTokenTimer !== null) {
+          clearTimeout(firstTokenTimer);
         }
+      };
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate)}:streamGenerateContent?alt=sse`;
+      const body: Record<string, unknown> = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: turns.map((t) => ({
+          role: t.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: t.content }],
+        })),
+      };
+      if (!/^gemini-2\.5-/i.test(candidate)) {
+        body.generationConfig = {
+          thinkingConfig: {
+            thinkingLevel: (request.thinkingLevel ?? 'low').toUpperCase(),
+          },
+        };
+      }
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim(),
+          },
+          body: JSON.stringify(body),
+          signal: attemptController.signal,
+        });
+
+        for await (const frame of iterateSseJsonFrames(res, attemptController.signal)) {
+          const candidatesList = frame.candidates as Array<{
+            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          }> | undefined;
+          const parts = candidatesList?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            if (!part.text) continue;
+            if (!receivedFirstChunk) {
+              receivedFirstChunk = true;
+              clearFirstTokenTimer();
+            }
+            if (part.thought) {
+              yield { type: 'thought', delta: part.text };
+            } else {
+              emittedText = true;
+              fullText += part.text;
+              yield { type: 'text', delta: part.text };
+            }
+          }
+        }
+        modelUsed = candidate;
+        clearFirstTokenTimer();
+        signal?.removeEventListener('abort', onCallerAbort);
+        break;
+      } catch (err) {
+        clearFirstTokenTimer();
+        signal?.removeEventListener('abort', onCallerAbort);
+        if (signal?.aborted) {
+          throw err;
+        }
+        if (
+          !emittedText &&
+          hasFallback &&
+          (timedOutBeforeFirstChunk || isOverloadOrQuotaError(err))
+        ) {
+          yield {
+            type: 'thought',
+            delta: `Model ${candidate} is busy/high-demand — switching to ${candidates[i + 1]}…\n`,
+          };
+          continue;
+        }
+        throw err;
       }
     }
   } else if (request.provider === 'anthropic') {
@@ -255,5 +333,5 @@ export async function* streamDirectProviderAi(
   for (const patch of toProposedPatches(fullText, request.context)) {
     yield { type: 'patch', patch };
   }
-  yield { type: 'done', model: request.model };
+  yield { type: 'done', model: modelUsed };
 }

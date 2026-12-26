@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, KeyRound, Lock, Plus, RefreshCw, Shield, Trash2, X } from 'lucide-react';
+import { DEFAULT_GEMINI_CHAT_MODEL, normalizeGeminiModel } from '@shared/geminiModels';
 import { CPP_STANDARDS, PSEUDOCODE_DIALECTS } from '@shared/languages';
 import type {
   AdminUnlockStatusResponse,
@@ -52,7 +53,7 @@ interface SettingsModalProps {
 type SettingsTab = 'general' | 'ai' | 'compiler';
 
 const PROVIDERS: Array<{ id: LLMProvider; label: string; defaultModel: string }> = [
-  { id: 'gemini', label: 'Google Gemini', defaultModel: 'gemini-4-hydrogen' },
+  { id: 'gemini', label: 'Google Gemini', defaultModel: DEFAULT_GEMINI_CHAT_MODEL },
   { id: 'anthropic', label: 'Anthropic Claude', defaultModel: 'claude-sonnet-4-20250514' },
   { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-4o' },
   { id: 'ollama', label: 'Ollama (Local)', defaultModel: 'qwen2.5-coder:7b' },
@@ -389,10 +390,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => {
                       const nextProvider = e.target.value as LLMProvider;
                       const defModel =
-                        nextProvider === 'gemini' && capabilities?.aiDefaults?.geminiModel
-                          ? capabilities.aiDefaults.geminiModel
+                        nextProvider === 'gemini'
+                          ? capabilities?.aiDefaults?.geminiModel
+                            ? normalizeGeminiModel(capabilities.aiDefaults.geminiModel)
+                            : DEFAULT_GEMINI_CHAT_MODEL
                           : PROVIDERS.find((p) => p.id === nextProvider)?.defaultModel ??
-                            'gemini-4-hydrogen';
+                            DEFAULT_GEMINI_CHAT_MODEL;
                       onUpdateAiSettings({
                         provider: nextProvider,
                         model: defModel,

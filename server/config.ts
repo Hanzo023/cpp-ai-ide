@@ -4,6 +4,11 @@ import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import {
+  DEFAULT_GEMINI_CHAT_MODEL,
+  DEFAULT_GEMINI_FAST_MODEL,
+  normalizeGeminiModel,
+} from '../shared/geminiModels';
 import type { HostingMode } from '../shared/types';
 import type { ServerConfig } from '../shared/serverContracts';
 
@@ -246,8 +251,12 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
     allowLocalEndpoints,
     maxConcurrentCompiles,
     workspaceRoot,
-    defaultGeminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen',
-    watchdogGeminiModel: process.env.GEMINI_WATCHDOG_MODEL?.trim() || 'gemini-3.5-flash-lite',
+    defaultGeminiModel: process.env.GEMINI_MODEL?.trim()
+      ? normalizeGeminiModel(process.env.GEMINI_MODEL)
+      : DEFAULT_GEMINI_CHAT_MODEL,
+    watchdogGeminiModel: process.env.GEMINI_WATCHDOG_MODEL?.trim()
+      ? normalizeGeminiModel(process.env.GEMINI_WATCHDOG_MODEL)
+      : DEFAULT_GEMINI_FAST_MODEL,
     adminUnlockPassword,
     adminSessionSecret,
     ...overrides,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
+import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
   CapabilitiesResponse,
@@ -860,7 +861,7 @@ export const App: React.FC = () => {
       fontSize={fontSize}
       diagnostics={compiler.diagnostics}
       foreignDiagnostics={compiler.foreignDiagnostics}
-      geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? 'gemini-3.5-flash-lite'}
+      geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? DEFAULT_GEMINI_FAST_MODEL}
       serverHasGeminiKey={serverGeminiUnlocked}
       useServerEnvKey={serverGeminiUnlocked && ai.settings.keySource !== 'vault'}
       onAdminKeyLocked={() => handleAdminKeyLockChange({ required: true, unlocked: false })}

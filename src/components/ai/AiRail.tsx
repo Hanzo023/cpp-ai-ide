@@ -15,6 +15,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { GEMINI_MODELS } from '@shared/geminiModels';
 import type {
   AIAttachment,
   CapabilitiesResponse,
@@ -46,14 +47,7 @@ interface AiRailProps {
 }
 
 const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string }>> = {
-  gemini: [
-    { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
-    { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
-    { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
-    { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-    { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
-    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-  ],
+  gemini: GEMINI_MODELS.map(({ value, label }) => ({ value, label })),
   anthropic: [
     { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
     { value: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },

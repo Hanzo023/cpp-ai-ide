@@ -178,25 +178,57 @@ describe('extractCppWithUserByok', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('calls Gemini REST API directly with the caller key and strips markdown fences', async () => {
+  it('defaults BYOK extraction to gemini-3.1-flash-lite when model is omitted', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: '```cpp\n#include <iostream>\nint main() { return 0; }\n```',
-                  },
-                ],
-              },
-            },
-          ],
+          candidates: [{ content: { parts: [{ text: 'int main() { return 0; }' }] } }],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const code = await extractCppWithUserByok(new Blob(['img'], { type: 'image/png' }), {
+      mimeType: 'image/png',
+      apiKey: 'user-byok-secret-123',
+    });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+    );
+    expect(code).toBe('int main() { return 0; }');
+  });
+
+  it('calls Gemini REST API directly with the caller key, normalizes aliases, fails over on 503, and strips markdown fences', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 503, message: 'The model is currently overloaded. UNAVAILABLE' },
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: '```cpp\n#include <iostream>\nint main() { return 0; }\n```',
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     const code = await extractCppWithUserByok(new Blob(['fake-image'], { type: 'image/png' }), {
@@ -205,12 +237,16 @@ describe('extractCppWithUserByok', () => {
       model: 'gemini-2.5-flash',
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toContain(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [firstUrl, firstInit] = fetchMock.mock.calls[0]!;
+    const [secondUrl] = fetchMock.mock.calls[1]!;
+    expect(String(firstUrl)).toContain(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
     );
-    expect(((init?.headers ?? {}) as Record<string, string>)['x-goog-api-key']).toBe(
+    expect(String(secondUrl)).toContain(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+    );
+    expect(((firstInit?.headers ?? {}) as Record<string, string>)['x-goog-api-key']).toBe(
       'user-byok-secret-123'
     );
     expect(code).toBe('#include <iostream>\nint main() { return 0; }');
