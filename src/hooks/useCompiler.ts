@@ -261,7 +261,9 @@ export function useCompiler({
     cancelActiveWorkers();
     if (!mountedRef.current) return;
     setWaitingForStdin(false);
-    setStatus((prev) => (prev === 'compiling' || prev === 'running' ? 'idle' : prev));
+    setStatus((prev) =>
+      prev === 'compiling' || prev === 'running' || prev === 'waiting_stdin' ? 'idle' : prev
+    );
   }, []);
 
   const applyExecutionResult = useCallback((result: ExecutionResult) => {
@@ -414,10 +416,18 @@ export function useCompiler({
 
         ws.onmessage = (event) => {
           if (activeWsRef.current !== ws) return;
-          let msg: ExecWsServerMessage;
+          let msg: ExecWsServerMessage | { type: 'waiting_stdin'; prompt?: string };
           try {
-            msg = JSON.parse(String(event.data)) as ExecWsServerMessage;
+            msg = JSON.parse(String(event.data)) as
+              | ExecWsServerMessage
+              | { type: 'waiting_stdin'; prompt?: string };
           } catch {
+            return;
+          }
+
+          if (msg.type === 'waiting_stdin') {
+            setWaitingForStdin(true);
+            setStatus('waiting_stdin');
             return;
           }
 
@@ -431,10 +441,11 @@ export function useCompiler({
             case 'started':
               hasStarted = true;
               setStatus('running');
-              setWaitingForStdin(batchStdin.length === 0);
               break;
             case 'stdout':
               setStdout((prev) => prev + msg.data);
+              setWaitingForStdin(false);
+              setStatus((curr) => (curr === 'waiting_stdin' ? 'running' : curr));
               break;
             case 'stderr':
               setStderr((prev) => prev + msg.data);
@@ -484,7 +495,11 @@ export function useCompiler({
           if (activeWsRef.current === ws && !settled) {
             activeWsRef.current = null;
             setWaitingForStdin(false);
-            setStatus((curr) => (curr === 'compiling' || curr === 'running' ? 'error' : curr));
+            setStatus((curr) =>
+              curr === 'compiling' || curr === 'running' || curr === 'waiting_stdin'
+                ? 'error'
+                : curr
+            );
           }
         };
         return;
@@ -535,6 +550,8 @@ export function useCompiler({
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ type: 'stdin', data }));
     setStdout((prev) => prev + data);
+    setWaitingForStdin(false);
+    setStatus((curr) => (curr === 'waiting_stdin' ? 'running' : curr));
   }, []);
 
   const fetchAssembly = useCallback(

@@ -122,7 +122,7 @@ export function useAiAssistant({
   diagnostics,
   foreignDiagnostics,
   cursorLine,
-  selection,
+  selection: _selection,
   terminalOutput,
   capabilities = null,
   onAdminKeyLockChange,

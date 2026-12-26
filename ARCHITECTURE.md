@@ -75,7 +75,7 @@ g++ -std=c++23 -fsyntax-only -fdiagnostics-format=sarif-stderr <files...>
 
 ### 2.5 Real Step-by-Step Debugger (`gdb -q -i=mi` on `WS /ws/debug`)
 Replaces the scrapped AST VM for C/C++ using real `gdb -q -i=mi` against `g++ -std=<std> -g -O0` (with WinLibs `mingw64\bin` in `PATH` or `-static` so DLLs resolve cleanly):
-- Drives `-gdb-set mi-async on`, `-break-insert`, `-exec-run`, `-exec-next`, `-exec-step`, `-exec-finish`, `-exec-continue`, `-gdb-exit`.
+- Drives `-gdb-set mi-async off`, `-break-insert`, `-exec-run`, `-exec-next`, `-exec-step`, `-exec-finish`, `-exec-continue`, `-gdb-exit`.
 - Captures `-stack-list-frames`, `-stack-list-locals --simple-values`, `-stack-list-arguments --simple-values`, and bounded pointer dereferences via `-data-evaluate-expression`.
 - Client computes frame-over-frame diffs (`changedVariables[]`) for Python-Tutor-style **delta highlighting**. Limit 1 active debug session per client, 60s idle TTL, full process-tree cleanup on WS close.
 

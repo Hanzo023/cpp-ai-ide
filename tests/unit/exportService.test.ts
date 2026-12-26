@@ -168,7 +168,7 @@ describe('exportService.exportBatch', () => {
     const createdUrls: string[] = [];
     const revokedUrls: string[] = [];
 
-    const createObjectURLSpy = vi.fn((blob: Blob) => {
+    const createObjectURLSpy = vi.fn((_blob: Blob) => {
       const url = `blob:mock-${createdUrls.length + 1}`;
       createdUrls.push(url);
       return url;

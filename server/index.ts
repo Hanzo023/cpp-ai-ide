@@ -6,13 +6,11 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
-import { detectForeignLanguageSyntax } from '../shared/foreignSyntaxDetector';
 import { encodeSseEvent } from '../shared/sseParser';
 import type {
   AdminUnlockStatusResponse,
   AIStreamRequest,
   AssemblyResult,
-  BuildMode,
   CompilerDiagnostic,
   CppStandard,
   CStandard,

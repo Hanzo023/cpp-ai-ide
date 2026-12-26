@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  SUPPORTED_LANGUAGES,
   detectLanguageFromFilename,
   getLanguageDefinition,
 } from '@shared/languages';
@@ -13,6 +14,9 @@ const STORAGE_MODE_PINNED_KEY = 'cpp_studio_storage_mode_pinned';
 const OPEN_TABS_KEY = 'cpp_studio_open_tabs';
 const ACTIVE_FILE_KEY = 'cpp_studio_active_file';
 export const DIRTY_DRAFTS_STORAGE_KEY = 'cpp_studio_dirty_drafts_v1';
+export const LANGUAGE_OVERRIDES_STORAGE_KEY = 'cpp_studio_language_overrides_v1';
+
+const VALID_LANGUAGE_IDS = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.id));
 
 const DISK_AUTOSAVE_DEBOUNCE_MS = 400;
 const IDB_AUTOSAVE_DEBOUNCE_MS = 300;
@@ -47,6 +51,61 @@ function readStoredString(key: string): string | null {
 
 function draftKey(mode: StorageMode, filePath: string): string {
   return `${mode}:${filePath}`;
+}
+
+function normalizeOverridePath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
+export function readLanguageOverrides(): Record<string, SupportedLanguageId> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(LANGUAGE_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, SupportedLanguageId> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && VALID_LANGUAGE_IDS.has(v)) {
+        const normKey = normalizeOverridePath(k);
+        if (normKey) result[normKey] = v as SupportedLanguageId;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeLanguageOverrides(map: Record<string, SupportedLanguageId>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(LANGUAGE_OVERRIDES_STORAGE_KEY);
+    } else {
+      localStorage.setItem(LANGUAGE_OVERRIDES_STORAGE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // Ignore storage quota or restricted-environment errors
+  }
+}
+
+export function saveLanguageOverrideSync(filePath: string, language: SupportedLanguageId): void {
+  const key = normalizeOverridePath(filePath);
+  if (!key) return;
+  const all = readLanguageOverrides();
+  all[key] = language;
+  writeLanguageOverrides(all);
+}
+
+export function clearLanguageOverrideSync(filePath: string): void {
+  const key = normalizeOverridePath(filePath);
+  if (!key) return;
+  const all = readLanguageOverrides();
+  if (key in all) {
+    delete all[key];
+    writeLanguageOverrides(all);
+  }
 }
 
 export function readAllDirtyDrafts(): Record<string, DirtyDraftEntry> {
@@ -500,11 +559,16 @@ export function useWorkspace(
         const serverFiles = await apiClient.listWorkspaceFiles();
         if (!mountedRef.current || seq !== refreshSeqRef.current) return;
 
-        const normalized: WorkspaceFile[] = serverFiles.map((f) => ({
-          ...f,
-          language: f.language || detectLanguageFromFilename(f.name),
-          isDirty: false,
-        }));
+        const overrides = readLanguageOverrides();
+        const normalized: WorkspaceFile[] = serverFiles.map((f) => {
+          const inferred = f.language || detectLanguageFromFilename(f.name);
+          const override = overrides[normalizeOverridePath(f.path || f.name)];
+          return {
+            ...f,
+            language: override ?? inferred,
+            isDirty: false,
+          };
+        });
         const { merged, idsToFlush } = ctrl.mergeLoadedFilesWithDrafts(normalized, 'disk');
         ctrl.setFiles(merged);
         setFiles(merged);
@@ -654,9 +718,15 @@ export function useWorkspace(
       let created: WorkspaceFile;
       if (storageMode === 'disk' && diskAvailable) {
         const remote = await apiClient.createWorkspaceFile(cleanName, initialContent);
+        const resolvedRemoteLang = language ?? remote.language ?? resolvedLang;
+        if (language && language !== detectLanguageFromFilename(cleanName)) {
+          saveLanguageOverrideSync(remote.path || cleanName, language);
+        } else {
+          clearLanguageOverrideSync(remote.path || cleanName);
+        }
         created = {
           ...remote,
-          language: language ?? remote.language ?? resolvedLang,
+          language: resolvedRemoteLang,
           isDirty: false,
         };
       } else {
@@ -728,6 +798,10 @@ export function useWorkspace(
       }
 
       clearDirtyDraftSync(storageMode, existing.path);
+      if (storageMode === 'disk' && diskAvailable) {
+        clearLanguageOverrideSync(existing.path);
+        clearLanguageOverrideSync(updated.path);
+      }
       if (updated.isDirty) {
         saveDirtyDraftSync(storageMode, updated.path, updated.content, updated.updatedAt);
       }
@@ -766,6 +840,9 @@ export function useWorkspace(
       }
 
       clearDirtyDraftSync(storageMode, existing.path);
+      if (storageMode === 'disk' && diskAvailable) {
+        clearLanguageOverrideSync(existing.path);
+      }
 
       const nextFiles = ctrl.getFiles().filter((f) => f.id !== id);
       ctrl.setFiles(nextFiles);
@@ -789,10 +866,18 @@ export function useWorkspace(
       ctrl.setFiles(nextFiles);
       setFiles(nextFiles);
 
+      const existing = nextFiles.find((f) => f.id === id);
+      if (!existing) return;
+
       if (storageMode === 'indexeddb') {
-        const existing = nextFiles.find((f) => f.id === id);
-        if (existing) {
-          void idbStore.saveSandboxFile(existing);
+        void idbStore.saveSandboxFile(existing);
+      } else {
+        const filePath = existing.path || existing.name;
+        const defaultLang = detectLanguageFromFilename(filePath);
+        if (language === defaultLang) {
+          clearLanguageOverrideSync(filePath);
+        } else {
+          saveLanguageOverrideSync(filePath, language);
         }
       }
     },
@@ -819,6 +904,7 @@ export function useWorkspace(
         if (storageMode === 'disk' && diskAvailable) {
           const remote = await apiClient.writeWorkspaceFile(cleanName, item.content);
           clearDirtyDraftSync('disk', cleanName);
+          clearLanguageOverrideSync(cleanName);
           imported.push({ ...remote, language: lang, isDirty: false });
         } else {
           const localFile: WorkspaceFile = {

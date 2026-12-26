@@ -3,7 +3,6 @@ import {
   attachErrorGates,
   createFileInRail,
   getActiveMonacoCursorLine,
-  setMonacoContent,
   switchToSandboxStorage,
   waitForWorkbenchReady,
 } from './helpers';
