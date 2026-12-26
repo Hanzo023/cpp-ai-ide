@@ -14,9 +14,6 @@ const config: CapacitorConfig = {
     captureInput: true,
     webContentsDebuggingEnabled: false,
   },
-  ios: {
-    contentInset: 'never',
-  },
 };
 
 export default config;

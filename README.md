@@ -141,14 +141,7 @@ To build/sync locally:
 npm run apk:build
 ```
 
-## iOS (Website App & `.ipa` Beta)
-
-- **Easiest option — use the website (no extra steps):** Open [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com) in Safari on iPhone/iPad → **Share → Add to Home Screen**. It opens full-screen like an app, never expires, requires no signing or computer, and includes live GCC/GDB compilation via the hosted server.
-- **Want to run it locally/offline as an `.ipa`? (Extra steps required):** Unlike Android's `.apk`, Apple does **not** allow tapping an unsigned `.ipa` to install it directly. To run the native `.ipa` locally on an iPhone/iPad, you must:
-  1. Download **`cpp-ai-studio-unsigned.ipa`** from the latest iOS **Beta** release (built separately from the Android `.apk` by [`.github/workflows/build-ipa.yml`](./.github/workflows/build-ipa.yml)).
-  2. Sign and install it using **AltStore**, **SideStore**, or **Sideloadly** with your Apple ID (free Apple IDs expire every **7 days** unless auto-refreshed), **or** open `ios/App/App.xcodeproj` in **Xcode** on a Mac to sign and deploy directly (a paid **$99/yr** Apple Developer account is required for 1-year signing or **TestFlight**).
-  - *If you don't want to deal with signing/sideloading, just use the website link above.*
-  - **Maintainer note:** The iOS workflow runs on manual dispatch (**Actions → Build Unsigned iOS IPA → Run workflow**) or `v*-ios*` tags (not on every push, to avoid burning 10× private-repo macOS minutes). To sync locally: `npm run ios:build` (requires macOS + Xcode to archive/run).
+> **iPhone / iPad:** No standalone iOS app is maintained. Open [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com) in Safari → **Share → Add to Home Screen** to use the hosted web app with live GCC/GDB.
 
 ---
 
