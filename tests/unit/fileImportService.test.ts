@@ -178,7 +178,7 @@ describe('extractCppWithUserByok', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('defaults BYOK extraction to gemini-3.1-flash-lite when model is omitted', async () => {
+  it('defaults BYOK extraction to gemini-4-helium when model is omitted', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -195,7 +195,7 @@ describe('extractCppWithUserByok', () => {
     });
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-helium:generateContent'
     );
     expect(code).toBe('int main() { return 0; }');
   });
@@ -241,10 +241,10 @@ describe('extractCppWithUserByok', () => {
     const [firstUrl, firstInit] = fetchMock.mock.calls[0]!;
     const [secondUrl] = fetchMock.mock.calls[1]!;
     expect(String(firstUrl)).toContain(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-helium:generateContent'
     );
     expect(String(secondUrl)).toContain(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent'
     );
     expect(((firstInit?.headers ?? {}) as Record<string, string>)['x-goog-api-key']).toBe(
       'user-byok-secret-123'

@@ -4,29 +4,19 @@ export interface GeminiModelOption {
   tier: 'stable-fast' | 'stable-balanced' | 'latest' | 'frontier';
 }
 
-export const DEFAULT_GEMINI_CHAT_MODEL = 'gemini-3.5-flash-lite';
-export const DEFAULT_GEMINI_FAST_MODEL = 'gemini-3.1-flash-lite';
+export const DEFAULT_GEMINI_CHAT_MODEL = 'gemini-4-helium';
+export const DEFAULT_GEMINI_FAST_MODEL = 'gemini-4-helium';
 
 export const GEMINI_MODELS: GeminiModelOption[] = [
   {
-    value: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash-Lite (Fastest · ~1s)',
-    tier: 'stable-fast',
-  },
-  {
-    value: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash-Lite (Default · Stable)',
-    tier: 'stable-fast',
-  },
-  {
-    value: 'gemini-3.8-flash',
-    label: 'Gemini 3.8 Flash (Balanced)',
-    tier: 'stable-balanced',
-  },
-  {
-    value: 'gemini-helium',
-    label: 'Gemini Helium (Latest)',
+    value: 'gemini-4-helium',
+    label: 'Gemini 4 Helium (Default)',
     tier: 'latest',
+  },
+  {
+    value: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    tier: 'stable-balanced',
   },
   {
     value: 'gemini-4-neon',
@@ -42,13 +32,16 @@ export const GEMINI_MODELS: GeminiModelOption[] = [
 
 const DEPRECATED_MODEL_ALIASES: Record<string, string> = {
   'gemini-4-argon': 'gemini-4-carbon',
-  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
-  'gemini-2.5-pro': 'gemini-3.8-flash',
-  'gemini-3.7-flash': 'gemini-helium',
-  'gemini-3.5-flash': 'gemini-helium',
-  'gemini-4-hydrogen': 'gemini-helium',
-  'gemini-2.0-flash': 'gemini-3.8-flash',
-  'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-helium': 'gemini-4-helium',
+  'gemini-2.5-flash': 'gemini-4-helium',
+  'gemini-2.5-pro': 'gemini-4-carbon',
+  'gemini-3.8-flash': 'gemini-4-helium',
+  'gemini-3.7-flash': 'gemini-4-helium',
+  'gemini-3.5-flash': 'gemini-4-helium',
+  'gemini-3.5-flash-lite': 'gemini-4-helium',
+  'gemini-3.1-flash-lite': 'gemini-4-helium',
+  'gemini-2.0-flash': 'gemini-4-helium',
+  'gemini-2.0-flash-lite': 'gemini-4-helium',
 };
 
 /**
@@ -70,13 +63,7 @@ export function normalizeGeminiModel(model?: string | null): string {
  */
 export function getGeminiFallbackChain(requestedModel?: string | null): string[] {
   const primary = normalizeGeminiModel(requestedModel);
-  const candidates = [
-    primary,
-    DEFAULT_GEMINI_FAST_MODEL,
-    DEFAULT_GEMINI_CHAT_MODEL,
-    'gemini-3.8-flash',
-    'gemini-helium',
-  ];
+  const candidates = [primary, 'gemini-4-helium', 'gemini-4-hydrogen'];
   return Array.from(new Set(candidates));
 }
 

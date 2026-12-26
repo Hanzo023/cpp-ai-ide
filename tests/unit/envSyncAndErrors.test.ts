@@ -60,8 +60,35 @@ describe('Gemini 429 Error Parsing & Live .env Sync', () => {
     expect(classified.retryAfterSeconds).toBe(63237);
     expect(classified.message).toContain('Gemini daily quota exceeded for gemini-3.8-flash');
     expect(classified.message).toContain('Free Tier limit: 20/day');
-    expect(classified.message).toContain('Gemini 3.5 Flash-Lite or Gemini 3.8 Flash');
+    expect(classified.message).toContain('Gemini 4 Helium or Gemini 4 Hydrogen');
     expect(classified.message).not.toContain('RESOURCE_EXHAUSTED');
+  });
+
+  it('explains pay-as-you-go billing requirement when Gemini 4 Carbon or Neon returns 429', () => {
+    const neonErr = new Error(
+      JSON.stringify({
+        error: {
+          code: 429,
+          message: 'Quota exceeded for model: gemini-4-neon.',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+              violations: [
+                {
+                  quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                  quotaValue: '0',
+                  quotaDimensions: { model: 'gemini-4-neon' },
+                },
+              ],
+            },
+          ],
+        },
+      })
+    );
+    const classified = classifyProviderError(neonErr);
+    expect(classified.code).toBe('RATE_LIMIT');
+    expect(classified.message).toContain('Pay-as-you-go API billing required');
+    expect(classified.message).toContain('Google AI Pro and Ultra subscriptions do not include API access');
   });
 
   it('classifies 503 UNAVAILABLE / high demand errors as OVERLOADED', () => {
@@ -69,8 +96,8 @@ describe('Gemini 429 Error Parsing & Live .env Sync', () => {
       new Error('HTTP 503 UNAVAILABLE: This model is currently experiencing high demand.')
     );
     expect(overloaded.code).toBe('OVERLOADED');
-    expect(overloaded.message).toContain('Gemini 3.5 Flash-Lite');
-    expect(overloaded.message).toContain('Gemini 3.8 Flash');
+    expect(overloaded.message).toContain('Gemini 4 Helium');
+    expect(overloaded.message).toContain('Gemini 4 Hydrogen');
   });
 
   it('syncs and hot-reloads .env edits and key removals via syncDotEnvFromDisk', async () => {

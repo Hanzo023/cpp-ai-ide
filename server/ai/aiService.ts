@@ -216,13 +216,18 @@ export function classifyProviderError(
       /free tier|per day/i.test(innerMessage) ||
       (retryAfterSeconds !== undefined && retryAfterSeconds >= 3600);
 
-    const cleanMsg = isDailyOrFreeTier
-      ? `Gemini daily quota exceeded${quotaModel ? ` for ${quotaModel}` : ''}${
-          quotaValue ? ` (Free Tier limit: ${quotaValue}/day)` : ''
-        }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash, or update GEMINI_API_KEY in .env.`
-      : `Rate limit exceeded${quotaModel ? ` for ${quotaModel}` : ''}.${
-          retryText ? ` Retry in ${retryText}.` : ' Please wait a moment and retry.'
-        }`;
+    const isPaidTierOnlyModel = Boolean(
+      quotaModel && /gemini-4-(?:carbon|neon)/i.test(quotaModel)
+    );
+    const cleanMsg = isPaidTierOnlyModel
+      ? `Pay-as-you-go API billing required for ${quotaModel}. Google AI Pro and Ultra subscriptions do not include API access to Carbon or Neon — link billing to your API key project or switch to Gemini 4 Helium.`
+      : isDailyOrFreeTier
+        ? `Gemini daily quota exceeded${quotaModel ? ` for ${quotaModel}` : ''}${
+            quotaValue ? ` (Free Tier limit: ${quotaValue}/day)` : ''
+          }.${retryText ? ` Retry in ${retryText},` : ''} Switch to Gemini 4 Helium or Gemini 4 Hydrogen, or update GEMINI_API_KEY in .env.`
+        : `Rate limit exceeded${quotaModel ? ` for ${quotaModel}` : ''}.${
+            retryText ? ` Retry in ${retryText}.` : ' Please wait a moment and retry.'
+          }`;
 
     return {
       message: redactSecrets(cleanMsg, extraSecrets),
@@ -238,7 +243,7 @@ export function classifyProviderError(
   ) {
     return {
       message: redactSecrets(
-        'Selected Gemini model is temporarily overloaded or experiencing high demand. Switch to Gemini 3.5 Flash-Lite or Gemini 3.8 Flash and retry.',
+        'Selected Gemini model is temporarily overloaded or experiencing high demand. Switch to Gemini 4 Helium or Gemini 4 Hydrogen and retry.',
         extraSecrets
       ),
       code: 'OVERLOADED',

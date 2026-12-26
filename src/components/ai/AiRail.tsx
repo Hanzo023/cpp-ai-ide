@@ -538,6 +538,22 @@ export const AiRail: React.FC<AiRailProps> = ({
         </div>
       </div>
 
+      {/* Paid-tier billing notice for Gemini 4 Carbon / Neon */}
+      {ai.settings.provider === 'gemini' &&
+        (ai.settings.model === 'gemini-4-carbon' || ai.settings.model === 'gemini-4-neon') && (
+          <div
+            role="note"
+            data-testid="gemini-paid-tier-warning"
+            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>Pay-as-you-go API billing required:</strong> Gemini 4 Carbon and Neon are not
+              included in Google AI Pro or Ultra subscriptions.
+            </span>
+          </div>
+        )}
+
       {/* Compact Admin Key Locked Bar */}
       {adminKeyLocked && (
         <div
