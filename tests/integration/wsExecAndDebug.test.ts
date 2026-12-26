@@ -496,12 +496,23 @@ describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
 
       ws.send(JSON.stringify({ type: 'stdin', data: '11\n' }));
 
-      const stdoutOut = await mq.waitFor(
-        (m) => m.type === 'stdout' && m.data.includes('OUT=20')
-      );
-      expect(stdoutOut.type).toBe('stdout');
+      // Accumulate stdout across chunks so split pipe/PTY writes (e.g. "OUT" + "=20\n") still match.
+      let combinedStdout = '';
+      let sawExited: DebugWsServerMessage | null = null;
+      while (!combinedStdout.includes('OUT=20')) {
+        const nextMsg = await mq.waitFor(
+          (m) => m.type === 'stdout' || m.type === 'exited'
+        );
+        if (nextMsg.type === 'stdout') {
+          combinedStdout += nextMsg.data;
+        } else if (nextMsg.type === 'exited') {
+          sawExited = nextMsg;
+          break;
+        }
+      }
+      expect(combinedStdout).toContain('OUT=20');
 
-      const exited = await mq.waitFor((m) => m.type === 'exited');
+      const exited = sawExited ?? (await mq.waitFor((m) => m.type === 'exited'));
       expect(exited.type).toBe('exited');
       if (exited.type === 'exited') {
         expect(exited.exitCode).toBe(0);
