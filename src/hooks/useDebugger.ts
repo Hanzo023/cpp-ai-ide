@@ -177,6 +177,7 @@ export function useDebugger({
   const [stderr, setStderr] = useState<string>('');
 
   const wsRef = useRef<WebSocket | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snapshotsRef = useRef<StepSnapshot[]>(snapshots);
   snapshotsRef.current = snapshots;
   const breakpointsRef = useRef<number[]>(breakpoints);
@@ -188,6 +189,10 @@ export function useDebugger({
 
   const closeSocket = useCallback(() => {
     debugSeqRef.current += 1;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     if (wsRef.current) {
       const ws = wsRef.current;
       wsRef.current = null;
@@ -289,107 +294,130 @@ export function useDebugger({
         allFiles.push({ name: entryName, content: activeFile.content });
       }
 
-      try {
-        const ws = apiClient.createDebugWebSocket();
-        wsRef.current = ws;
+      const connectSeq = debugSeqRef.current;
+      const isCloudBackend = capabilities?.hostingMode === 'docker';
+      const maxConnectAttempts = isCloudBackend ? 2 : 1;
 
-        ws.onopen = () => {
-          if (wsRef.current !== ws || !mountedRef.current) {
-            ws.close();
-            return;
-          }
-          ws.send(
-            JSON.stringify({
-              type: 'start',
-              files: allFiles,
-              entryFile: entryName,
-              standard: activeFile.language === 'c' ? 'c17' : cppStandard,
-              buildMode,
-              stdin,
-              breakpoints,
-            })
-          );
-        };
+      const connectAttempt = (attempt: number) => {
+        if (!mountedRef.current || debugSeqRef.current !== connectSeq) return;
+        try {
+          const ws = apiClient.createDebugWebSocket();
+          let opened = false;
+          wsRef.current = ws;
 
-        ws.onmessage = (event) => {
-          if (wsRef.current !== ws) return;
-          let msg: DebugWsServerMessage;
-          try {
-            msg = JSON.parse(String(event.data)) as DebugWsServerMessage;
-          } catch {
-            return;
-          }
-
-          switch (msg.type) {
-            case 'started':
-              setStatus((curr) => (curr === 'paused' || curr === 'waiting_stdin' ? curr : 'running'));
-              break;
-            case 'snapshot': {
-              setSnapshots((prev) => {
-                const enriched = enrichSnapshotDeltas(prev[prev.length - 1], msg.snapshot);
-                const next = [...prev, enriched];
-                setCurrentStepIndex(next.length - 1);
-                return next;
-              });
-              setStatus('paused');
-              break;
+          ws.onopen = () => {
+            if (wsRef.current !== ws || !mountedRef.current) {
+              ws.close();
+              return;
             }
-            case 'stdout':
-              if (msg.data) {
-                setStdout((prev) => appendCapped(prev, msg.data));
-              }
-              break;
-            case 'stderr':
-              if (msg.data) {
-                setStderr((prev) => appendCapped(prev, msg.data));
-              }
-              break;
-            case 'waiting_stdin':
-              setStatus('waiting_stdin');
-              break;
-            case 'exited':
-              setIsPlaying(false);
-              if (msg.message) {
-                setExitMessage(msg.message);
-              }
-              setStatus('ended');
-              wsRef.current = null;
-              ws.close();
-              break;
-            case 'error':
-              setIsPlaying(false);
-              setError(msg.message);
-              if (Array.isArray(msg.diagnostics) && msg.diagnostics.length > 0) {
-                setDiagnostics(msg.diagnostics);
-              }
-              setStatus('error');
-              wsRef.current = null;
-              ws.close();
-              break;
-          }
-        };
-
-        ws.onerror = () => {
-          if (wsRef.current !== ws) return;
-          wsRef.current = null;
-          setIsPlaying(false);
-          setError('Debug WebSocket connection failed. Ensure native backend with GDB is running.');
-          setStatus('error');
-        };
-
-        ws.onclose = () => {
-          if (wsRef.current === ws) {
-            wsRef.current = null;
-            setIsPlaying(false);
-            setStatus((curr) =>
-              curr === 'starting' || curr === 'running' || curr === 'paused' ? 'ended' : curr
+            opened = true;
+            ws.send(
+              JSON.stringify({
+                type: 'start',
+                files: allFiles,
+                entryFile: entryName,
+                standard: activeFile.language === 'c' ? 'c17' : cppStandard,
+                buildMode,
+                stdin,
+                breakpoints,
+              })
             );
-          }
-        };
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to start debug session.');
-        setStatus('error');
-      }
+          };
+
+          ws.onmessage = (event) => {
+            if (wsRef.current !== ws) return;
+            let msg: DebugWsServerMessage;
+            try {
+              msg = JSON.parse(String(event.data)) as DebugWsServerMessage;
+            } catch {
+              return;
+            }
+
+            switch (msg.type) {
+              case 'started':
+                setStatus((curr) => (curr === 'paused' || curr === 'waiting_stdin' ? curr : 'running'));
+                break;
+              case 'snapshot': {
+                setSnapshots((prev) => {
+                  const enriched = enrichSnapshotDeltas(prev[prev.length - 1], msg.snapshot);
+                  const next = [...prev, enriched];
+                  setCurrentStepIndex(next.length - 1);
+                  return next;
+                });
+                setStatus('paused');
+                break;
+              }
+              case 'stdout':
+                if (msg.data) {
+                  setStdout((prev) => appendCapped(prev, msg.data));
+                }
+                break;
+              case 'stderr':
+                if (msg.data) {
+                  setStderr((prev) => appendCapped(prev, msg.data));
+                }
+                break;
+              case 'waiting_stdin':
+                setStatus('waiting_stdin');
+                break;
+              case 'exited':
+                setIsPlaying(false);
+                if (msg.message) {
+                  setExitMessage(msg.message);
+                }
+                setStatus('ended');
+                wsRef.current = null;
+                ws.close();
+                break;
+              case 'error':
+                setIsPlaying(false);
+                setError(msg.message);
+                if (Array.isArray(msg.diagnostics) && msg.diagnostics.length > 0) {
+                  setDiagnostics(msg.diagnostics);
+                }
+                setStatus('error');
+                wsRef.current = null;
+                ws.close();
+                break;
+            }
+          };
+
+          ws.onerror = () => {
+            if (wsRef.current !== ws) return;
+            wsRef.current = null;
+            // Retry once if the initial handshake drops during a cloud restart/cold start.
+            if (!opened && attempt < maxConnectAttempts && mountedRef.current && debugSeqRef.current === connectSeq) {
+              retryTimerRef.current = setTimeout(() => {
+                retryTimerRef.current = null;
+                connectAttempt(attempt + 1);
+              }, 800);
+              return;
+            }
+            setIsPlaying(false);
+            setError(
+              isCloudBackend
+                ? 'Debug WebSocket connection failed while connecting to Cloud Docker. The server may be restarting or waking up — wait a few seconds and retry Step Debug.'
+                : 'Debug WebSocket connection failed. Ensure native backend with GDB is running.'
+            );
+            setStatus('error');
+          };
+
+          ws.onclose = () => {
+            if (wsRef.current === ws) {
+              wsRef.current = null;
+              setIsPlaying(false);
+              setStatus((curr) =>
+                curr === 'starting' || curr === 'running' || curr === 'paused' ? 'ended' : curr
+              );
+            }
+          };
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to start debug session.');
+          setStatus('error');
+        }
+      };
+
+      connectAttempt(1);
     },
     [
       activeFile,

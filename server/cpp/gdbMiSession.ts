@@ -437,6 +437,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let workDir = '';
   let closed = false;
   let started = false;
+  let reachedMain = false;
   let inferiorRunning = false;
   let stepIndex = 0;
   let nextToken = 1;
@@ -675,7 +676,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
         const toSend = nextChunk.endsWith('\n') ? nextChunk : `${nextChunk}\n`;
         gdbProcess.stdin.write(toSend);
         armStdinWatcher();
-      } else {
+      } else if (reachedMain) {
         emit({
           type: 'waiting_stdin',
           prompt: lastUnnewlinedStdout || undefined,
@@ -1146,6 +1147,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
       emit({ type: 'started', sessionId });
       const stopRecord = await runExecAndAwaitStop('-exec-run');
+      reachedMain = true;
       return buildSnapshot(stopRecord);
     } catch (err) {
       await stop();
