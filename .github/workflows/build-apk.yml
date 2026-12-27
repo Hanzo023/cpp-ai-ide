@@ -46,6 +46,8 @@ jobs:
 
       - name: Build Web Production Bundle
         run: npm run client:build
+        env:
+          VITE_API_BASE_URL: https://cpp-ai-ide-docker.onrender.com
 
       - name: Sync Capacitor Android
         run: npx cap sync android

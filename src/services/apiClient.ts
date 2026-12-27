@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { parseSseResponse } from '@shared/sseParser';
 import type { SyntaxCheckOutput } from '@shared/serverContracts';
 import type {
@@ -22,6 +23,8 @@ import type {
 } from '@shared/types';
 
 const BACKEND_URL_STORAGE_KEY = 'cpp_studio_backend_url';
+// Default hosted backend for the standalone Android APK, where relative /api URLs have no server.
+const NATIVE_DEFAULT_BACKEND_URL = 'https://cpp-ai-ide-docker.onrender.com';
 
 export class ApiHttpError extends Error {
   readonly status: number;
@@ -62,7 +65,16 @@ export function getConfiguredBackendUrl(): string {
     typeof import.meta !== 'undefined'
       ? import.meta.env?.VITE_API_BASE_URL || import.meta.env?.VITE_API_URL
       : undefined;
-  return normalizeBaseUrl(envBase);
+  const normalizedEnv = normalizeBaseUrl(envBase);
+  if (normalizedEnv) return normalizedEnv;
+  try {
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      return NATIVE_DEFAULT_BACKEND_URL;
+    }
+  } catch {
+    // Capacitor unavailable
+  }
+  return '';
 }
 
 function isHttpsBrowserPage(): boolean {
