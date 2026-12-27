@@ -7,12 +7,22 @@ import react from '@vitejs/plugin-react';
 function loadGitChangelogForBuild(): unknown[] {
   // Keep unit tests deterministic and verify the undefined-global fallback in Node/Vitest
   if (process.env.VITEST) return [];
+  const changelogFile = process.env.GIT_CHANGELOG_FILE?.trim();
   const scriptPath = path.resolve(__dirname, './scripts/generate-changelog.mjs');
-  // Docker builds exclude /scripts and .git via .dockerignore; fall back cleanly to []
-  if (!fs.existsSync(scriptPath)) return [];
+  // Docker builds pass GIT_CHANGELOG_FILE (pre-fetched via --fetch-github) and exclude .git.
+  if (!fs.existsSync(scriptPath)) {
+    if (!changelogFile || !fs.existsSync(changelogFile)) return [];
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(changelogFile, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
   try {
     const raw = execFileSync(process.execPath, [scriptPath, '--json'], {
       cwd: __dirname,
+      env: process.env,
       encoding: 'utf8',
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'ignore'],

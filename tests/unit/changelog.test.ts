@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   APP_CHANGELOG,
@@ -9,8 +12,10 @@ import {
   type ChangelogItemKind,
 } from '@shared/changelog';
 import {
+  fetchGitHubChangelogEntries,
   loadGitChangelogEntries,
   parseGitCommitsToChangelogEntries,
+  parseGitHubCommitsToChangelogEntries,
 } from '../../scripts/generate-changelog.mjs';
 
 const VALID_KINDS = new Set<ChangelogItemKind>(['new', 'improved', 'fix', 'security']);
@@ -257,5 +262,96 @@ describe('scripts/generate-changelog', () => {
     expect(fromMissingDir).toEqual([]);
 
     expect(parseGitCommitsToChangelogEntries('')).toEqual([]);
+  });
+
+  it('reads pre-generated JSON from GIT_CHANGELOG_FILE when provided', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'changelog-file-test-'));
+    const tempFile = path.join(tempDir, 'git-changelog.json');
+    const sampleEntries: ChangelogEntry[] = [
+      {
+        id: 'git-deadbee',
+        version: '2.1.0',
+        date: '2026-12-27',
+        title: 'Docker fallback entry',
+        summary: 'Auto-posted from 1 commit on 2026-12-27 (latest deadbee).',
+        items: [{ kind: 'fix', text: 'Include changelog in Render builds' }],
+      },
+    ];
+
+    try {
+      fs.writeFileSync(tempFile, JSON.stringify(sampleEntries), 'utf8');
+      const loaded = loadGitChangelogEntries({
+        cwd: 'Z:/definitely-missing-nonexistent-repo-path-12345',
+        changelogFile: tempFile,
+      });
+      expect(loaded).toEqual(sampleEntries);
+
+      // Corrupt JSON falls back cleanly to []
+      fs.writeFileSync(tempFile, '{invalid json', 'utf8');
+      expect(
+        loadGitChangelogEntries({
+          cwd: 'Z:/definitely-missing-nonexistent-repo-path-12345',
+          changelogFile: tempFile,
+        })
+      ).toEqual([]);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('parses GitHub commits while skipping merges and handles offline/rate-limit gracefully', async () => {
+    const entries = parseGitHubCommitsToChangelogEntries(
+      [
+        {
+          sha: 'abcdef1234567890abcdef1234567890abcdef12',
+          parents: [{ sha: '1' }, { sha: '2' }],
+          commit: {
+            message: 'feat: merge commit should be skipped',
+            author: { date: '2026-12-27T12:00:00Z' },
+          },
+        },
+        {
+          sha: '1234567890abcdef1234567890abcdef12345678',
+          parents: [{ sha: '0' }],
+          commit: {
+            message: 'feat(deploy): populate changelog on Render\n\nExtra body line',
+            author: { date: '2026-12-27T11:00:00Z' },
+          },
+        },
+        {
+          sha: 'fedcba9876543210fedcba9876543210fedcba98',
+          parents: [{ sha: '0' }],
+          commit: {
+            message: 'chore: skip noisy commit',
+            author: { date: '2026-12-27T10:00:00Z' },
+          },
+        },
+      ],
+      { version: '2.1.0' }
+    );
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe('git-1234567');
+    expect(entries[0].items).toEqual([
+      {
+        kind: 'new',
+        text: 'Populate changelog on Render',
+        detail: 'Scope: deploy · Commit 1234567',
+      },
+    ]);
+
+    const rateLimited = await fetchGitHubChangelogEntries({
+      repo: 'Hanzo023/cpp-ai-ide',
+      fetchImpl: async () => new Response('rate limit', { status: 403 }),
+    });
+    expect(rateLimited).toEqual([]);
+
+    const offline = await fetchGitHubChangelogEntries({
+      repo: 'Hanzo023/cpp-ai-ide',
+      fetchImpl: async () => {
+        throw new Error('network unreachable');
+      },
+    });
+    expect(offline).toEqual([]);
   });
 });

@@ -60,7 +60,8 @@ sandbox/win32_sandbox.cpp
 /workspace
 /e2e
 /tests
-/scripts
+/scripts/*
+!scripts/generate-changelog.mjs
 *.md
 capacitor.config.ts
 playwright.config.ts

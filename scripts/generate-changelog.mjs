@@ -2,8 +2,10 @@
 // Automatic Git-Commit Changelog Generator (Pure Helper + CLI)
 // =============================================================================
 // Parses recent non-merge Conventional Commits into ChangelogEntry blocks
-// grouped by ISO date (newest-first). Gracefully returns [] if .git is missing
-// (e.g. inside .dockerignore'd Docker builds).
+// grouped by ISO date (newest-first). Uses local `git log` when `.git` exists,
+// supports pre-generated JSON via `GIT_CHANGELOG_FILE`, and offers a
+// `--fetch-github` CLI mode for git-less Docker/Render builds. Gracefully
+// returns [] when offline, rate-limited, or metadata is missing.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,6 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_COMMIT_LIMIT = 40;
+const DEFAULT_GITHUB_REPO = 'Hanzo023/cpp-ai-ide';
+const GITHUB_FETCH_TIMEOUT_MS = 5000;
+const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const GIT_LOG_FORMAT = '%h%x1f%aI%x1f%s%x1e';
 const CONVENTIONAL_RE = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$/i;
 const RELEASE_TAG_RE = /\[release\]/i;
@@ -211,12 +216,121 @@ export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
   return entries;
 }
 
+function sanitizeRawField(value) {
+  return typeof value === 'string' ? value.replace(/[\x1f\x1e]+/g, ' ').trim() : '';
+}
+
+function readChangelogFile(filePath) {
+  if (typeof filePath !== 'string' || filePath.trim().length === 0) return null;
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Loads recent non-merge commits from git and parses them into ChangelogEntry[].
- * Always returns [] cleanly when git or `.git` metadata is unavailable.
+ * Pure parser converting GitHub REST API `/repos/:owner/:repo/commits` JSON
+ * items into `ChangelogEntry[]` using the exact same pipeline as `git log`.
+ */
+export function parseGitHubCommitsToChangelogEntries(commits, options = {}) {
+  if (!Array.isArray(commits) || commits.length === 0) return [];
+
+  const records = [];
+  for (const commit of commits) {
+    if (!commit || typeof commit !== 'object') continue;
+    // Skip merge commits to match `git log --no-merges`
+    if (Array.isArray(commit.parents) && commit.parents.length > 1) continue;
+
+    const fullSha = typeof commit.sha === 'string' ? commit.sha.trim() : '';
+    const shortSha = sanitizeRawField(fullSha.slice(0, 7));
+    const authorIso = sanitizeRawField(
+      commit.commit?.author?.date ?? commit.commit?.committer?.date ?? ''
+    );
+    const rawMessage = typeof commit.commit?.message === 'string' ? commit.commit.message : '';
+    const subject = sanitizeRawField(rawMessage.split(/\r?\n/, 1)[0] ?? '');
+
+    if (!shortSha || !authorIso || !subject) continue;
+    records.push(`${shortSha}\x1f${authorIso}\x1f${subject}\x1e`);
+  }
+
+  if (records.length === 0) return [];
+  return parseGitCommitsToChangelogEntries(records.join(''), options);
+}
+
+/**
+ * Fetches recent non-merge commits from the GitHub REST API and parses them
+ * into `ChangelogEntry[]`. Never throws; returns [] on offline/rate-limit/errors.
+ */
+export async function fetchGitHubChangelogEntries(options = {}) {
+  const cwd = options.cwd ?? process.cwd();
+  const repo = (options.repo ?? process.env.GIT_CHANGELOG_REPO ?? DEFAULT_GITHUB_REPO).trim();
+  if (!GITHUB_REPO_RE.test(repo)) return [];
+
+  const rawLimit =
+    typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.floor(options.limit)
+      : DEFAULT_COMMIT_LIMIT;
+  const limit = Math.min(100, Math.max(1, rawLimit));
+
+  const version =
+    typeof options.version === 'string' && options.version.trim().length > 0
+      ? options.version.trim()
+      : readPackageVersion(cwd);
+
+  const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
+  if (typeof fetchImpl !== 'function') return [];
+
+  const token = (options.token ?? process.env.GIT_CHANGELOG_TOKEN ?? '').trim();
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'cpp-ai-ide-changelog-generator',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  if (token) {
+    // Only sent in request headers when explicitly supplied; never logged or persisted.
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const url = `https://api.github.com/repos/${repo}/commits?per_page=${limit}`;
+  try {
+    const response = await fetchImpl(url, {
+      headers,
+      signal: AbortSignal.timeout(
+        typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+          ? options.timeoutMs
+          : GITHUB_FETCH_TIMEOUT_MS
+      ),
+    });
+    if (!response || !response.ok) return [];
+    const payload = await response.json();
+    if (!Array.isArray(payload)) return [];
+    return parseGitHubCommitsToChangelogEntries(payload, { version });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Loads recent non-merge commits from `GIT_CHANGELOG_FILE` (when set and valid)
+ * or local `git log` (primary source when `.git` exists).
+ * Always returns [] cleanly when git or pre-generated JSON is unavailable.
  */
 export function loadGitChangelogEntries(options = {}) {
   const cwd = options.cwd ?? process.cwd();
+  const explicitFile =
+    options.changelogFile !== undefined
+      ? options.changelogFile
+      : process.env.GIT_CHANGELOG_FILE;
+
+  if (typeof explicitFile === 'string' && explicitFile.trim().length > 0) {
+    const fromFile = readChangelogFile(explicitFile.trim());
+    if (fromFile !== null) return fromFile;
+    if (!fs.existsSync(path.join(cwd, '.git'))) return [];
+  }
+
   const limit =
     typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
       ? Math.floor(options.limit)
@@ -249,6 +363,16 @@ export function loadGitChangelogEntries(options = {}) {
   }
 }
 
+function getCliFlagValue(args, flagName) {
+  const eqPrefix = `${flagName}=`;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === flagName && i + 1 < args.length) return args[i + 1];
+    if (arg.startsWith(eqPrefix)) return arg.slice(eqPrefix.length);
+  }
+  return undefined;
+}
+
 const isMainModule = (() => {
   try {
     if (!process.argv[1]) return false;
@@ -259,14 +383,47 @@ const isMainModule = (() => {
 })();
 
 if (isMainModule) {
-  const entries = loadGitChangelogEntries();
-  if (process.argv.includes('--json')) {
-    process.stdout.write(JSON.stringify(entries));
-  } else if (entries.length === 0) {
-    process.stdout.write('No git changelog entries available.\n');
+  const args = process.argv.slice(2);
+  const fetchGithub = args.includes('--fetch-github');
+  const outPath = getCliFlagValue(args, '--out');
+  const repoArg = getCliFlagValue(args, '--repo');
+
+  if (fetchGithub) {
+    fetchGitHubChangelogEntries({ repo: repoArg })
+      .then((entries) => {
+        const json = JSON.stringify(entries);
+        if (outPath) {
+          fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+          fs.writeFileSync(outPath, json, 'utf8');
+        } else {
+          process.stdout.write(json);
+        }
+      })
+      .catch(() => {
+        if (outPath) {
+          try {
+            fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+            fs.writeFileSync(outPath, '[]', 'utf8');
+          } catch {
+            // Exit 0 gracefully so Docker/Render builds never fail on changelog fetch issues
+          }
+        } else {
+          process.stdout.write('[]');
+        }
+      });
   } else {
-    for (const entry of entries) {
-      process.stdout.write(`${entry.date} [${entry.id}] ${entry.title} (${entry.items.length})\n`);
+    const entries = loadGitChangelogEntries();
+    if (outPath) {
+      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+      fs.writeFileSync(outPath, JSON.stringify(entries), 'utf8');
+    } else if (args.includes('--json')) {
+      process.stdout.write(JSON.stringify(entries));
+    } else if (entries.length === 0) {
+      process.stdout.write('No git changelog entries available.\n');
+    } else {
+      for (const entry of entries) {
+        process.stdout.write(`${entry.date} [${entry.id}] ${entry.title} (${entry.items.length})\n`);
+      }
     }
   }
 }

@@ -12,17 +12,23 @@ COPY public ./public
 COPY shared ./shared
 COPY src ./src
 COPY server ./server
+COPY scripts/generate-changelog.mjs ./scripts/generate-changelog.mjs
 
 ARG VITE_FIREBASE_API_KEY=
 ARG VITE_FIREBASE_AUTH_DOMAIN=
 ARG VITE_FIREBASE_PROJECT_ID=
 ARG VITE_FIREBASE_APP_ID=
+ARG GIT_CHANGELOG_REPO=Hanzo023/cpp-ai-ide
+ARG GIT_CHANGELOG_TOKEN=
 ENV VITE_FIREBASE_API_KEY=$VITE_FIREBASE_API_KEY \
     VITE_FIREBASE_AUTH_DOMAIN=$VITE_FIREBASE_AUTH_DOMAIN \
     VITE_FIREBASE_PROJECT_ID=$VITE_FIREBASE_PROJECT_ID \
     VITE_FIREBASE_APP_ID=$VITE_FIREBASE_APP_ID
 
-RUN npm run build
+RUN GIT_CHANGELOG_TOKEN="$GIT_CHANGELOG_TOKEN" \
+    node scripts/generate-changelog.mjs --fetch-github --repo "${GIT_CHANGELOG_REPO:-Hanzo023/cpp-ai-ide}" --out /tmp/git-changelog.json \
+ && GIT_CHANGELOG_FILE=/tmp/git-changelog.json npm run client:build \
+ && rm -f /tmp/git-changelog.json
 
 # =============================================================================
 # Runtime Stage — Hardened Non-Root Node + g++ / gdb / python3 Container

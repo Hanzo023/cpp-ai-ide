@@ -43,3 +43,7 @@ services:
         sync: false
       - key: VITE_FIREBASE_APP_ID
         sync: false
+      # Public GitHub repo slug used at Docker build time to populate News & Updates from commits.
+      # (Optional build-time GIT_CHANGELOG_TOKEN can be set only for private repos or higher API limits.)
+      - key: GIT_CHANGELOG_REPO
+        value: Hanzo023/cpp-ai-ide
