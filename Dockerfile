@@ -1,7 +1,7 @@
 # =============================================================================
 # Build Stage — Compile TypeScript & Bundle Vite Frontend
 # =============================================================================
-FROM node:22-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
@@ -33,7 +33,7 @@ RUN GIT_CHANGELOG_TOKEN="$GIT_CHANGELOG_TOKEN" \
 # =============================================================================
 # Runtime Stage — Hardened Non-Root Node + g++ / gdb / python3 Container
 # =============================================================================
-FROM node:22-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 
 ARG INSTALL_POLYGLOT_TOOLCHAINS=false
