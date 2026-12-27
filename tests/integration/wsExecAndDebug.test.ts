@@ -579,4 +579,136 @@ describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
       ws2.close();
     }
   });
+
+  it('matches terminal /ws/exec stdout & stderr parity during /ws/debug stepping (un-newlined prompt, MI-like lines, trailing text)', async () => {
+    const code = [
+      '#include <iostream>',
+      '#include <string>',
+      'int main() {',
+      '    std::cout << "Line 1\\n";',
+      '    std::cout << "Line 2\\n";',
+      '    std::string name;',
+      '    std::cout << "=== Enter name: ";',
+      '    std::cin >> name;',
+      '    std::cout << "Hello, " << name << "!\\n";',
+      '    std::cout << "*done\\n";',
+      '    std::cout << "=result\\n";',
+      '    std::cerr << "ERR_LINE\\n";',
+      '    std::cout << "NO_NL_END";',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    // 1. Run via terminal endpoint /ws/exec
+    const execWs = await connectWs('/ws/exec');
+    const execMq = createMessageQueue<ExecWsServerMessage>(execWs);
+    let execStdout = '';
+    let execStderr = '';
+    try {
+      execWs.send(
+        JSON.stringify({
+          type: 'start',
+          request: {
+            language: 'cpp',
+            files: [{ name: 'parity.cpp', content: code }],
+            entryFile: 'parity.cpp',
+            standard: 'c++23',
+            unbufferedStdout: true,
+          },
+        })
+      );
+      await execMq.waitFor((m) => m.type === 'started');
+      while (!execStdout.includes('=== Enter name: ')) {
+        const msg = await execMq.waitFor((m) => m.type === 'stdout' || m.type === 'stderr' || m.type === 'exit');
+        if (msg.type === 'stdout') execStdout += msg.data;
+        else if (msg.type === 'stderr') execStderr += msg.data;
+        else throw new Error(`Exec exited before prompt: ${execStdout}`);
+      }
+      execWs.send(JSON.stringify({ type: 'stdin', data: 'Ada\n' }));
+      while (true) {
+        const msg = await execMq.waitFor((m) => m.type === 'stdout' || m.type === 'stderr' || m.type === 'exit');
+        if (msg.type === 'stdout') execStdout += msg.data;
+        else if (msg.type === 'stderr') execStderr += msg.data;
+        else if (msg.type === 'exit') {
+          expect(msg.exitCode).toBe(0);
+          break;
+        }
+      }
+    } finally {
+      execWs.close();
+    }
+
+    // 2. Run via step debugger /ws/debug, stepping past Line 1 so snapshot stdoutSoFar is non-empty
+    const dbgWs = await connectWs('/ws/debug');
+    const dbgMq = createMessageQueue<DebugWsServerMessage>(dbgWs);
+    let dbgStdout = '';
+    let dbgStderr = '';
+    let latestSnap: StepSnapshot | null = null;
+    try {
+      dbgWs.send(
+        JSON.stringify({
+          type: 'start',
+          files: [{ name: 'parity.cpp', content: code }],
+          entryFile: 'parity.cpp',
+          standard: 'c++23',
+        })
+      );
+      await dbgMq.waitFor((m) => m.type === 'started');
+      const s0 = await dbgMq.waitFor((m) => m.type === 'snapshot');
+      if (s0.type === 'snapshot') latestSnap = s0.snapshot;
+
+      // Step over until at least "Line 1" is in snapshot stdoutSoFar
+      for (let i = 0; i < 6 && !(latestSnap?.stdoutSoFar ?? '').includes('Line 1'); i++) {
+        dbgWs.send(JSON.stringify({ type: 'step_over' }));
+        while (true) {
+          const msg = await dbgMq.waitFor((m) => m.type === 'snapshot' || m.type === 'stdout' || m.type === 'stderr');
+          if (msg.type === 'stdout') dbgStdout += msg.data;
+          else if (msg.type === 'stderr') dbgStderr += msg.data;
+          else if (msg.type === 'snapshot') {
+            latestSnap = msg.snapshot;
+            break;
+          }
+        }
+      }
+      expect(latestSnap?.stdoutSoFar).toContain('Line 1');
+
+      // Continue to interactive cin prompt
+      dbgWs.send(JSON.stringify({ type: 'continue' }));
+      let promptSeen = '';
+      while (true) {
+        const msg = await dbgMq.waitFor(
+          (m) => m.type === 'stdout' || m.type === 'stderr' || m.type === 'waiting_stdin' || m.type === 'exited'
+        );
+        if (msg.type === 'stdout') dbgStdout += msg.data;
+        else if (msg.type === 'stderr') dbgStderr += msg.data;
+        else if (msg.type === 'waiting_stdin') {
+          promptSeen = msg.prompt ?? '';
+          break;
+        } else {
+          throw new Error(`Debug exited before waiting_stdin: ${dbgStdout}`);
+        }
+      }
+      expect(promptSeen).toContain('=== Enter name: ');
+      expect(dbgStdout).toContain('=== Enter name: ');
+
+      dbgWs.send(JSON.stringify({ type: 'stdin', data: 'Ada\n' }));
+      while (true) {
+        const msg = await dbgMq.waitFor((m) => m.type === 'stdout' || m.type === 'stderr' || m.type === 'exited');
+        if (msg.type === 'stdout') dbgStdout += msg.data;
+        else if (msg.type === 'stderr') dbgStderr += msg.data;
+        else if (msg.type === 'exited') {
+          expect(msg.exitCode).toBe(0);
+          break;
+        }
+      }
+    } finally {
+      dbgWs.close();
+    }
+
+    const norm = (s: string) => s.replace(/\r\n/g, '\n');
+    expect(norm(dbgStdout)).toBe(norm(execStdout));
+    expect(norm(dbgStderr)).toBe(norm(execStderr));
+    expect(dbgStderr).not.toMatch(/index cache directory/i);
+  });
 });

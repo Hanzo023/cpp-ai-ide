@@ -228,6 +228,38 @@ function parseMiLine(line: string): ParsedMiLine | null {
   return null;
 }
 
+const KNOWN_MI_EXEC_CLASSES = new Set(['running', 'stopped']);
+
+function isKnownMiNotifyClass(cls: string): boolean {
+  return (
+    cls.startsWith('thread-') ||
+    cls.startsWith('library-') ||
+    cls.startsWith('breakpoint-') ||
+    cls.startsWith('cmd-param-') ||
+    cls.startsWith('memory-') ||
+    cls.startsWith('record-') ||
+    cls.startsWith('tsv-') ||
+    cls.startsWith('shlib-') ||
+    cls === 'download'
+  );
+}
+
+function isPossibleIncompleteMiPrefix(buf: string): boolean {
+  if (/^[~@&](?:"|$)/.test(buf)) return true;
+  if ('(gdb)'.startsWith(buf)) return true;
+  if (/^\d+\^(?:[a-z-]*(?:,|$))?/.test(buf)) return true;
+  if (/^\^(?:[a-z-]*(?:,|$))?/.test(buf)) return true;
+  if (/^[*=](?:[a-z-]+(?:,|$)|[a-z-]*$)/.test(buf)) return true;
+  return false;
+}
+
+const GDB_NOISE_STDERR_RE =
+  /(?:^|[\\/])gdb(?:\.exe)?:\s*(?:[^\n]*?\bwarning:\s*)?Couldn't determine a path for the index cache directory\.\s*$/i;
+
+function isPossibleGdbWarningPrefix(text: string): boolean {
+  return /(?:^|[\\/])gdb(?:\.exe)?:/i.test(text);
+}
+
 function isMiPrompt(line: string): boolean {
   return /^\(gdb\)\s*$/.test(line.replace(/\r$/, ''));
 }
@@ -427,6 +459,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let stdinPromptTimer: NodeJS.Timeout | null = null;
   let idleTtlTimer: NodeJS.Timeout | null = null;
   let rawBuffer = '';
+  let pendingStderrLine = '';
   let stdoutTruncated = false;
 
   const clearTimers = () => {
@@ -552,7 +585,16 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
           stopWaiter = null;
           sw.resolve(parsed);
         }
+      } else if (inferiorRunning && !KNOWN_MI_EXEC_CLASSES.has(parsed.recordClass)) {
+        // Inferior stdout lines like `*done` or `*result` match the MI exec regex; forward them.
+        pushInferiorStdout(line + '\n');
       }
+      return;
+    }
+
+    if (parsed.kind === 'notify' && inferiorRunning && !isKnownMiNotifyClass(parsed.recordClass)) {
+      // Inferior stdout lines like `=result` match the MI notify regex; forward them.
+      pushInferiorStdout(line + '\n');
     }
   };
 
@@ -587,10 +629,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
         continue;
       }
 
-      if (
-        inferiorRunning &&
-        !/^(?:\d*\^|\*|=|[~@&]"|\(gdb\))/.test(rawBuffer)
-      ) {
+      if (inferiorRunning && !isPossibleIncompleteMiPrefix(rawBuffer)) {
         const embeddedMi = rawBuffer.search(
           /(\*(?:stopped|running)|=(?:thread-|library-|breakpoint-)|\d+\^(?:done|running|error|exit)|\(gdb\))/
         );
@@ -1001,9 +1040,28 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     });
 
     proc.stderr?.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      if (text.trim()) {
-        emit({ type: 'stderr', data: text });
+      const combined = pendingStderrLine + chunk.toString('utf8');
+      pendingStderrLine = '';
+      let start = 0;
+      let nlIdx = combined.indexOf('\n', start);
+      while (nlIdx !== -1) {
+        const line = combined.slice(start, nlIdx).replace(/\r$/, '');
+        if (!GDB_NOISE_STDERR_RE.test(line)) {
+          const withEnding = combined.slice(start, nlIdx + 1);
+          if (withEnding.trim()) {
+            emit({ type: 'stderr', data: withEnding });
+          }
+        }
+        start = nlIdx + 1;
+        nlIdx = combined.indexOf('\n', start);
+      }
+      const remainder = combined.slice(start);
+      if (remainder) {
+        if (isPossibleGdbWarningPrefix(remainder) && remainder.length < 512) {
+          pendingStderrLine = remainder;
+        } else if (remainder.trim()) {
+          emit({ type: 'stderr', data: remainder });
+        }
       }
     });
 
@@ -1025,6 +1083,20 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
     proc.on('close', (code) => {
       clearTimers();
+      if (rawBuffer) {
+        const leftover = rawBuffer;
+        rawBuffer = '';
+        if (!isMiPrompt(leftover) && !parseMiLine(leftover)) {
+          pushInferiorStdout(leftover);
+        }
+      }
+      if (pendingStderrLine) {
+        const tail = pendingStderrLine;
+        pendingStderrLine = '';
+        if (!GDB_NOISE_STDERR_RE.test(tail.replace(/\r$/, '')) && tail.trim()) {
+          emit({ type: 'stderr', data: tail });
+        }
+      }
       failPendingWaiters('GDB process exited.');
       if (!closed) {
         closed = true;

@@ -77,6 +77,14 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
   const totalSteps = snapshots.length;
   const canStepLiveNext =
     isLiveSession && status === 'paused' && currentStepIndex >= totalSteps - 1;
+  const isScrubbingHistory =
+    status === 'paused' && totalSteps > 0 && currentStepIndex < totalSteps - 1;
+  const displayedStdout = isScrubbingHistory
+    ? (currentSnapshot?.stdoutSoFar ?? stdout)
+    : stdout || currentSnapshot?.stdoutSoFar || '';
+  const trailingNewlineIdx = displayedStdout.lastIndexOf('\n');
+  const waitingPrompt =
+    trailingNewlineIdx >= 0 ? displayedStdout.slice(trailingNewlineIdx + 1) : displayedStdout;
   const changedSet = new Set(currentSnapshot?.changedVariables ?? []);
 
   const renderVariableChip = (v: DebugVariable) => {
@@ -330,7 +338,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs"
         >
           <span className="font-mono text-[11px] text-[var(--status-warning)]">
-            Program waiting for stdin:
+            {waitingPrompt ? waitingPrompt : 'Program waiting for stdin:'}
           </span>
           <input
             type="text"
@@ -489,13 +497,16 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               </div>
             )}
 
-            {(currentSnapshot?.stdoutSoFar || stdout) && (
+            {displayedStdout && (
               <div className="mb-3 last:mb-0">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  {currentSnapshot ? `Stdout at Step ${currentStepIndex + 1}` : 'Debug Stdout'}
+                  {isScrubbingHistory ? `Stdout at Step ${currentStepIndex + 1}` : 'Output (stdout)'}
                 </div>
-                <pre className="max-h-36 overflow-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
-                  {currentSnapshot?.stdoutSoFar || stdout}
+                <pre
+                  data-testid="step-debug-stdout"
+                  className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-xs leading-5 text-[var(--text-primary)]"
+                >
+                  {displayedStdout}
                 </pre>
               </div>
             )}
@@ -505,7 +516,10 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--status-error)]">
                   Debug Stderr
                 </div>
-                <pre className="max-h-36 overflow-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--status-error)]">
+                <pre
+                  data-testid="step-debug-stderr"
+                  className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 font-mono text-xs leading-5 text-[var(--status-error)]"
+                >
                   {stderr}
                 </pre>
               </div>

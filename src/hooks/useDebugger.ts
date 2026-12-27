@@ -257,6 +257,10 @@ export function useDebugger({
         for (let i = 0; i < rawSteps.length; i += 1) {
           enriched.push(enrichSnapshotDeltas(enriched[i - 1], rawSteps[i]));
         }
+        setStdout(result.stdout ?? '');
+        if (!result.success && result.stderr) {
+          setStderr(result.stderr);
+        }
         setSnapshots(enriched);
         setCurrentStepIndex(0);
         setStatus(enriched.length > 0 ? 'paused' : 'ended');
@@ -479,6 +483,7 @@ export function useDebugger({
   const sendDebugStdin = useCallback((data: string) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'stdin', data }));
+      setStdout((prev) => appendCapped(prev, data));
       setStatus('running');
     }
   }, []);
