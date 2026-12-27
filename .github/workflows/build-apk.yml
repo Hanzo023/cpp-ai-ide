@@ -77,10 +77,10 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}-apk
-          name: "C++ AI Studio v2.0 - Android APK (${{ github.run_number }})"
+          tag_name: v3.0.${{ github.run_number }}-apk
+          name: "C++ AI Studio v3.0.0 - Android APK (${{ github.run_number }})"
           body: |
-            ## C++ AI Studio v2.0 — Android APK
+            ## C++ AI Studio v3.0.0 — Android APK
 
             ### Included Capabilities
             - **In-App Offline Execution**: Runs **Pseudocode** (5 dialects with step-by-step memory inspector), **JavaScript**, **TypeScript**, **SQL (WebAssembly sql.js)**, and **HTML/CSS/JS live preview** directly on-device.
