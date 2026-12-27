@@ -70,7 +70,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!open) return null;
 
+  const busy = submitting || loading;
+
   const switchMode = (next: AuthModalMode) => {
+    if (busy) return;
     setMode(next);
     setLocalError(null);
     setResetSent(false);
@@ -115,7 +118,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    if (password.length < 8) {
+    if (mode === 'signin') {
+      if (!password) {
+        setLocalError('Enter your password.');
+        return;
+      }
+    } else if (password.length < 8) {
       setLocalError('Password must be at least 8 characters long.');
       return;
     }
@@ -140,7 +148,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const displayedError = localError ?? error;
-  const busy = submitting || loading;
 
   const heading =
     mode === 'signin'
@@ -204,8 +211,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   key={tab.id}
                   type="button"
                   data-testid={`auth-tab-${tab.id}`}
+                  disabled={busy}
                   onClick={() => switchMode(tab.id)}
-                  className={`relative min-h-[44px] px-3 text-xs font-medium transition-colors md:min-h-[38px] ${
+                  className={`relative min-h-[44px] px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[38px] ${
                     active
                       ? 'text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -308,8 +316,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <button
                       type="button"
                       data-testid="auth-forgot-link"
+                      disabled={busy}
                       onClick={() => switchMode('forgot')}
-                      className="min-h-[32px] text-[11px] font-medium text-[var(--accent)] hover:underline md:min-h-0"
+                      className="min-h-[32px] text-[11px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
                     >
                       Forgot password?
                     </button>
@@ -325,7 +334,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     disabled={!configured || busy}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 8 characters"
+                    placeholder={mode === 'signin' ? 'Enter your password' : 'At least 8 characters'}
                     className="min-h-[44px] w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] pl-8 pr-10 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50 md:min-h-[36px] md:text-xs"
                   />
                   <button
@@ -405,8 +414,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {mode === 'forgot' && (
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => switchMode('signin')}
-                className="min-h-[44px] w-full rounded border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[34px]"
+                className="min-h-[44px] w-full rounded border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
               >
                 Back to Sign In
               </button>

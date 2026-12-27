@@ -103,6 +103,9 @@ export interface PushWorkspaceResult {
   skipped: boolean;
 }
 
+export const MAX_SYNC_CONTENT_CHARS = 900_000;
+export const MAX_SYNC_CONTENT_BYTES = 900_000;
+
 const LOCAL_DEVICE_ID_KEY = 'cpp-ide:sync:device-id';
 const LOCAL_SYNC_THREADS_PREFIX = 'cpp-ide:sync:threads:';
 const LOCAL_MERGE_DISMISSED_PREFIX = 'cpp-ide:sync:merge-dismissed:';
@@ -767,6 +770,69 @@ function clampFileCount(count: number): number {
   return Math.max(0, Math.min(100000, Math.trunc(Number.isFinite(count) ? count : 0)));
 }
 
+/**
+ * Returns the UTF-8 byte length of a string (matches Firestore's 1 MiB limit).
+ */
+export function getUtf8ByteLength(value: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value).byteLength;
+  }
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Mirrors firestore.rules `isSafeRelativePath`: non-empty, <= 1024 chars, and
+ * rejects `..` path traversal segments while allowing names like `a..b.cpp`.
+ */
+export function isSafeSyncRelativePath(rawPath: string): boolean {
+  if (typeof rawPath !== 'string' || rawPath.length < 1 || rawPath.length > 1024) {
+    return false;
+  }
+  return !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(rawPath);
+}
+
+/**
+ * Validates a sanitized SyncFileRecord against Firestore rules before commit.
+ * Returns a human-readable error message when invalid, or null when valid.
+ */
+export function validateSyncFilePayload(record: SyncFileRecord): string | null {
+  const label = record.name || record.path || record.id || 'file';
+  if (!isSafeSyncRelativePath(record.path)) {
+    return `Cannot sync "${label}": unsafe relative path.`;
+  }
+  if (record.content.length > MAX_SYNC_CONTENT_CHARS) {
+    return `Cannot sync "${label}": content exceeds the 900,000-character limit.`;
+  }
+  if (getUtf8ByteLength(record.content) > MAX_SYNC_CONTENT_BYTES) {
+    return `Cannot sync "${label}": content exceeds the 900 KiB UTF-8 size limit.`;
+  }
+  return null;
+}
+
+function assertValidSyncFilePayload(record: SyncFileRecord): void {
+  const validationError = validateSyncFilePayload(record);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+}
+
 async function commitChunkedWrites(
   db: Firestore,
   operations: Array<{
@@ -866,14 +932,20 @@ export async function dismissMergePrompt(
   deviceId: string,
   dismissed = true
 ): Promise<void> {
-  setLocalMergePromptDismissed(uid, deviceId, dismissed);
   const db = getSyncFirestore();
-  if (!db || !uid || !deviceId) return;
+  if (!db || !uid || !deviceId) {
+    if (uid && deviceId) {
+      setLocalMergePromptDismissed(uid, deviceId, dismissed);
+    }
+    return;
+  }
   await setDoc(
     deviceDocRef(db, uid, deviceId),
     { mergePromptDismissed: dismissed, lastSeenAt: Date.now() },
     { merge: true }
   );
+  // Only persist local dismissal after Firestore confirms the write.
+  setLocalMergePromptDismissed(uid, deviceId, dismissed);
 }
 
 export async function listDevices(uid: string): Promise<DeviceRecord[]> {
@@ -935,27 +1007,23 @@ export async function pushWorkspaceFiles(
   deviceId: string,
   syncMode: DeviceSyncMode,
   files: WorkspaceFile[],
-  options?: { deviceLabel?: string }
+  options?: { deviceLabel?: string; allowDeletes?: boolean }
 ): Promise<PushWorkspaceResult> {
   const db = getSyncFirestore();
   if (!db || !uid || !deviceId) {
     return { pushed: 0, deleted: 0, skipped: true };
   }
 
+  const allowDeletes = options?.allowDeletes !== false;
   const targetScope = syncMode === 'merged' ? 'shared' : `device:${deviceId}`;
-  const existing =
-    syncMode === 'merged'
-      ? await listSharedFiles(uid, false)
-      : await listDeviceFiles(uid, deviceId, false);
-
-  const activeIds = new Set(files.map((f) => f.id));
-  const now = Date.now();
   const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
 
+  // Validate all payloads upfront so a single bad/oversized file cannot abort a 400-write batch.
   for (const file of files) {
     const payload = sanitizeSyncFilePayload(
       workspaceFileToSyncRecord(file, deviceId, options?.deviceLabel)
     );
+    assertValidSyncFilePayload(payload);
     operations.push({
       ref: fileDocRefForScope(db, uid, targetScope, file.id),
       data: payload as unknown as Record<string, unknown>,
@@ -963,17 +1031,26 @@ export async function pushWorkspaceFiles(
   }
 
   let deleted = 0;
-  for (const remote of existing) {
-    if (!activeIds.has(remote.id)) {
-      deleted += 1;
-      operations.push({
-        ref: fileDocRefForScope(db, uid, targetScope, remote.id),
-        data: { deleted: true, updatedAt: now, updatedByDeviceId: deviceId },
-        merge: true,
-      });
+  if (allowDeletes) {
+    const existing =
+      syncMode === 'merged'
+        ? await listSharedFiles(uid, false)
+        : await listDeviceFiles(uid, deviceId, false);
+    const activeIds = new Set(files.map((f) => f.id));
+    const now = Date.now();
+    for (const remote of existing) {
+      if (!activeIds.has(remote.id)) {
+        deleted += 1;
+        operations.push({
+          ref: fileDocRefForScope(db, uid, targetScope, remote.id),
+          data: { deleted: true, updatedAt: now, updatedByDeviceId: deviceId },
+          merge: true,
+        });
+      }
     }
   }
 
+  const now = Date.now();
   await commitChunkedWrites(db, operations);
   await setDoc(
     deviceDocRef(db, uid, deviceId),
@@ -1028,6 +1105,28 @@ export async function mergeSelectedFiles(
   }
 
   const now = Date.now();
+  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+  for (const entry of plan.entries) {
+    if (entry.action === 'skip') continue;
+    const record = sanitizeSyncFilePayload({
+      id: entry.fileId,
+      name: entry.name,
+      path: entry.path,
+      content: entry.content,
+      language: entry.language,
+      updatedAt: now,
+      updatedByDeviceId: params.actingDeviceId,
+      originDeviceId: entry.originDeviceId,
+      originDeviceLabel: entry.originDeviceLabel,
+      deleted: false,
+    });
+    assertValidSyncFilePayload(record);
+    operations.push({
+      ref: fileDocRefForScope(db, uid, params.targetScope, entry.fileId),
+      data: record as unknown as Record<string, unknown>,
+    });
+  }
+
   const snapshot: MergeSnapshot = {
     id: generateId('snap'),
     createdAt: now,
@@ -1048,27 +1147,6 @@ export async function mergeSelectedFiles(
     now
   );
 
-  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
-  for (const entry of plan.entries) {
-    if (entry.action === 'skip') continue;
-    const record = sanitizeSyncFilePayload({
-      id: entry.fileId,
-      name: entry.name,
-      path: entry.path,
-      content: entry.content,
-      language: entry.language,
-      updatedAt: now,
-      updatedByDeviceId: params.actingDeviceId,
-      originDeviceId: entry.originDeviceId,
-      originDeviceLabel: entry.originDeviceLabel,
-      deleted: false,
-    });
-    operations.push({
-      ref: fileDocRefForScope(db, uid, params.targetScope, entry.fileId),
-      data: record as unknown as Record<string, unknown>,
-    });
-  }
-
   await commitChunkedWrites(db, operations);
   return { snapshot, plan, appliedFiles };
 }
@@ -1088,16 +1166,18 @@ export async function unmergeFromSnapshot(
   }
 
   const snapshot = snapDoc.data() as MergeSnapshot;
-  const currentFiles =
+  const allCurrentFiles =
     snapshot.targetScope === 'shared'
-      ? await listSharedFiles(uid, false)
+      ? await listSharedFiles(uid, true)
       : await listDeviceFiles(
           uid,
           snapshot.targetScope.startsWith('device:')
             ? snapshot.targetScope.slice('device:'.length)
             : snapshot.targetScope,
-          false
+          true
         );
+  const existingById = new Map(allCurrentFiles.map((f) => [f.id, f]));
+  const currentFiles = allCurrentFiles.filter((f) => !f.deleted);
 
   const now = Date.now();
   const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
@@ -1105,6 +1185,9 @@ export async function unmergeFromSnapshot(
   for (const entry of snapshot.entries) {
     const targetRef = fileDocRefForScope(db, uid, snapshot.targetScope, entry.fileId);
     if (entry.action === 'created' || entry.previousContent === null) {
+      // Skip writing orphan tombstones for docs that don't exist remotely (create rules require full fields).
+      const existing = existingById.get(entry.fileId);
+      if (!existing || existing.deleted) continue;
       operations.push({
         ref: targetRef,
         data: { deleted: true, updatedAt: now, updatedByDeviceId: 'snapshot-restore' },
@@ -1123,6 +1206,7 @@ export async function unmergeFromSnapshot(
         originDeviceLabel: entry.previousOriginDeviceLabel,
         deleted: false,
       });
+      assertValidSyncFilePayload(restored);
       operations.push({
         ref: targetRef,
         data: restored as unknown as Record<string, unknown>,
@@ -1150,18 +1234,26 @@ export async function splitFileToDevice(
     updatedByDeviceId: targetDeviceId,
     deleted: false,
   });
+  assertValidSyncFilePayload(deviceCopy);
 
-  await commitChunkedWrites(db, [
+  const sharedRef = fileDocRefForScope(db, uid, 'shared', file.id);
+  const sharedSnap = await getDoc(sharedRef);
+  const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [
     {
       ref: fileDocRefForScope(db, uid, `device:${targetDeviceId}`, file.id),
       data: deviceCopy as unknown as Record<string, unknown>,
     },
-    {
-      ref: fileDocRefForScope(db, uid, 'shared', file.id),
+  ];
+  // Only tombstone the shared doc if it exists remotely (avoid failing Firestore create rules).
+  if (sharedSnap.exists() && !sharedSnap.data()?.deleted) {
+    operations.push({
+      ref: sharedRef,
       data: { deleted: true, updatedAt: now, updatedByDeviceId: targetDeviceId },
       merge: true,
-    },
-  ]);
+    });
+  }
+
+  await commitChunkedWrites(db, operations);
 
   return true;
 }

@@ -6,7 +6,38 @@ import {
   importLocalFile,
 } from '@/services/fileImportService';
 
+function patchZipUncompressedSizes(bytes: Uint8Array, newSize: number): Uint8Array<ArrayBuffer> {
+  const buf = Buffer.from(bytes);
+  // Central directory header (0x02014b50): uncompressed size at +24
+  let offset = 0;
+  while (offset + 28 <= buf.length) {
+    const sig = buf.readUInt32LE(offset);
+    if (sig === 0x04034b50) {
+      buf.writeUInt32LE(newSize, offset + 22);
+      const nameLen = buf.readUInt16LE(offset + 26);
+      const extraLen = buf.readUInt16LE(offset + 28);
+      const compSize = buf.readUInt32LE(offset + 18);
+      offset += 30 + nameLen + extraLen + compSize;
+      continue;
+    }
+    if (sig === 0x02014b50) {
+      buf.writeUInt32LE(newSize, offset + 24);
+      const nameLen = buf.readUInt16LE(offset + 28);
+      const extraLen = buf.readUInt16LE(offset + 30);
+      const commentLen = buf.readUInt16LE(offset + 32);
+      offset += 46 + nameLen + extraLen + commentLen;
+      continue;
+    }
+    offset += 1;
+  }
+  return new Uint8Array(buf);
+}
+
 describe('importLocalFile', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('reads direct source files with exact confidence and detected language', async () => {
     const file = new File(['print(42)\n'], 'solver.py', { type: 'text/x-python' });
     const items = await importLocalFile(file);
@@ -114,6 +145,90 @@ describe('importLocalFile', () => {
     expect(items[0].content).toContain('#include <iostream>');
     expect(items[0].content).toContain('\tstd::cout << "ok";');
     expect(items[0].content).toContain('return 0;');
+  });
+
+  it('rejects oversized declared ZIP entries before invoking decompression', async () => {
+    const zip = new JSZip();
+    zip.file('tiny.cpp', 'int main(){}\n');
+    const rawBytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    const patched = patchZipUncompressedSizes(rawBytes, 21 * 1024 * 1024);
+
+    const origLoadAsync = JSZip.loadAsync.bind(JSZip);
+    const streamSpy = vi.fn();
+    const asyncSpy = vi.fn();
+    vi.spyOn(JSZip, 'loadAsync').mockImplementationOnce(async (...args) => {
+      const loaded = await origLoadAsync(...args);
+      const entry = loaded.file('tiny.cpp') as JSZip.JSZipObject & {
+        internalStream?: unknown;
+      };
+      if (entry) {
+        entry.internalStream = streamSpy;
+        entry.async = asyncSpy as JSZip.JSZipObject['async'];
+      }
+      return loaded;
+    });
+
+    await expect(
+      importLocalFile(new File([patched], 'declared-bomb.zip', { type: 'application/zip' }))
+    ).rejects.toThrow(/20 MB uncompressed size limit/i);
+
+    expect(streamSpy).not.toHaveBeenCalled();
+    expect(asyncSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects cumulative declared ZIP sizes exceeding 20 MB before reading the overflowing entry', async () => {
+    const zip = new JSZip();
+    zip.file('a.cpp', 'int a = 1;\n');
+    zip.file('b.cpp', 'int b = 2;\n');
+    const rawBytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    const patched = patchZipUncompressedSizes(rawBytes, 11 * 1024 * 1024);
+
+    await expect(
+      importLocalFile(new File([patched], 'cumulative-bomb.zip', { type: 'application/zip' }))
+    ).rejects.toThrow(/20 MB uncompressed size limit/i);
+  });
+
+  it('rejects spoofed ZIP headers whose streamed bytes exceed 20 MB', async () => {
+    const zip = new JSZip();
+    zip.file('bomb.cpp', Buffer.alloc(21 * 1024 * 1024, 0x41));
+    const rawBytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    const spoofed = patchZipUncompressedSizes(rawBytes, 12);
+
+    await expect(
+      importLocalFile(new File([spoofed], 'spoofed-bomb.zip', { type: 'application/zip' }))
+    ).rejects.toThrow(/20 MB uncompressed size limit/i);
+  });
+
+  it('forwards progress and abort options into nested DOCX imports inside ZIP archives', async () => {
+    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>#include &lt;iostream&gt;</w:t></w:r></w:p>
+    <w:p><w:r><w:t>int main() { return 0; }</w:t></w:r></w:p>
+  </w:body>
+</w:document>`;
+    const docxZip = new JSZip();
+    docxZip.file('word/document.xml', documentXml);
+    const docxBytes = await docxZip.generateAsync({ type: 'uint8array' });
+
+    const outerZip = new JSZip();
+    outerZip.file('nested/lab.docx', docxBytes);
+    const outerBytes = await outerZip.generateAsync({ type: 'arraybuffer' });
+
+    const stages: string[] = [];
+    const controller = new AbortController();
+    const items = await importLocalFile(
+      new File([outerBytes], 'bundle.zip', { type: 'application/zip' }),
+      {
+        signal: controller.signal,
+        onProgress: (p) => stages.push(p.stage),
+      }
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0].sourceKind).toBe('zip');
+    expect(items[0].content).toContain('#include <iostream>');
+    expect(stages.some((stage) => stage.includes('lab.docx: Reading DOCX document'))).toBe(true);
   });
 });
 

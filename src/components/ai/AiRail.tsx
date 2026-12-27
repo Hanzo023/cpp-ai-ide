@@ -400,7 +400,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             type="button"
             data-testid="api-key-guide-open-vault-btn"
             onClick={openKeyVaultSettings}
-            className="inline-flex items-center rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-0 md:min-w-0 md:px-1.5"
           >
             Open Key Vault
           </button>{' '}
@@ -540,7 +540,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       ? 'Using Browser Vault key (click to configure)'
                       : 'Configure API key in .env or Settings'
               }
-              className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)] md:min-h-0 md:min-w-0 md:px-1.5"
             >
               {adminKeyLocked ? (
                 <span className="text-[var(--status-warning)]">Locked</span>

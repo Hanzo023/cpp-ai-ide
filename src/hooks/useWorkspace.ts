@@ -15,6 +15,7 @@ const OPEN_TABS_KEY = 'cpp_studio_open_tabs';
 const ACTIVE_FILE_KEY = 'cpp_studio_active_file';
 export const DIRTY_DRAFTS_STORAGE_KEY = 'cpp_studio_dirty_drafts_v1';
 export const LANGUAGE_OVERRIDES_STORAGE_KEY = 'cpp_studio_language_overrides_v1';
+export const STORAGE_MODE_CHANGED_EVENT = 'cpp-ide:storage-mode-changed';
 
 const VALID_LANGUAGE_IDS = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.id));
 
@@ -449,6 +450,107 @@ function buildDefaultSandboxFiles(): WorkspaceFile[] {
   ];
 }
 
+const appliedSyncedFilesByInput = new WeakMap<WorkspaceFile[], WorkspaceFile[]>();
+
+export function getAppliedSyncedFilesFor(input: WorkspaceFile[]): WorkspaceFile[] | undefined {
+  return appliedSyncedFilesByInput.get(input);
+}
+
+export function normalizeSyncedWorkspaceFiles(
+  incomingFiles: WorkspaceFile[]
+): WorkspaceFile[] {
+  return incomingFiles
+    .map((f) => {
+      const cleanPath = (f.path || f.name).trim().replace(/^[/\\]+/, '');
+      const cleanName = f.name.trim() || cleanPath.split('/').pop() || 'untitled.cpp';
+      const resolvedPath = cleanPath || cleanName;
+      return {
+        ...f,
+        name: cleanName,
+        path: resolvedPath,
+        language: f.language || detectLanguageFromFilename(cleanName),
+        isDirty: false,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export interface ApplySyncedFilesAdapters {
+  writeDiskFile: (path: string, content: string) => Promise<WorkspaceFile>;
+  clearSandboxFiles: () => Promise<void>;
+  saveSandboxFilesBulk: (files: WorkspaceFile[]) => Promise<void>;
+  clearDirtyDraft: (mode: StorageMode, path: string) => void;
+  saveLanguageOverride: (path: string, language: SupportedLanguageId) => void;
+  clearLanguageOverride: (path: string) => void;
+}
+
+/**
+ * Applies synced remote files strictly within the active storage mode:
+ * - In `disk` mode (with disk available): persists incoming files to disk,
+ *   never touches IndexedDB or IndexedDB drafts, and preserves untouched local
+ *   disk files instead of deleting them automatically.
+ * - In `indexeddb` mode: replaces IndexedDB sandbox files and clears only
+ *   IndexedDB drafts without touching disk drafts.
+ * Returns the exact post-normalized / post-persisted file list so callers
+ * can compute an echo-free sync signature.
+ */
+export async function applySyncedFilesForMode(
+  incomingFiles: WorkspaceFile[],
+  prevFiles: WorkspaceFile[],
+  storageMode: StorageMode,
+  diskAvailable: boolean,
+  adapters: ApplySyncedFilesAdapters
+): Promise<WorkspaceFile[]> {
+  const normalized = normalizeSyncedWorkspaceFiles(incomingFiles);
+  const useDisk = storageMode === 'disk' && diskAvailable;
+
+  if (useDisk) {
+    const persisted: WorkspaceFile[] = [];
+    for (const file of normalized) {
+      const remote = await adapters.writeDiskFile(file.path, file.content);
+      const remotePath = (remote.path || file.path).trim().replace(/^[/\\]+/, '') || file.path;
+      const defaultLang = detectLanguageFromFilename(remotePath);
+      if (file.language !== defaultLang) {
+        adapters.saveLanguageOverride(remotePath, file.language);
+      } else {
+        adapters.clearLanguageOverride(remotePath);
+      }
+      adapters.clearDirtyDraft('disk', file.path);
+      adapters.clearDirtyDraft('disk', remotePath);
+      persisted.push({
+        ...remote,
+        path: remotePath,
+        name: remote.name || file.name,
+        language: file.language,
+        isDirty: false,
+      });
+    }
+
+    // Merge into existing disk files so untouched local disk files stay visible
+    // and are never silently deleted or hidden from the workspace.
+    const mergedByPath = new Map<string, WorkspaceFile>();
+    for (const existing of prevFiles) {
+      mergedByPath.set(normalizeOverridePath(existing.path || existing.name).toLowerCase(), existing);
+    }
+    for (const written of persisted) {
+      mergedByPath.set(normalizeOverridePath(written.path || written.name).toLowerCase(), written);
+    }
+    return Array.from(mergedByPath.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  await adapters.clearSandboxFiles();
+  if (normalized.length > 0) {
+    await adapters.saveSandboxFilesBulk(normalized);
+  }
+  for (const file of normalized) {
+    adapters.clearDirtyDraft('indexeddb', file.path);
+  }
+  for (const old of prevFiles) {
+    adapters.clearDirtyDraft('indexeddb', old.path);
+  }
+  return normalized;
+}
+
 export function useWorkspace(
   diskAvailable: boolean,
   capabilitiesResolved = true
@@ -672,6 +774,21 @@ export function useWorkspace(
     };
   }, []);
 
+  const prevStorageModeRef = useRef<StorageMode>(storageMode);
+  useEffect(() => {
+    if (prevStorageModeRef.current === storageMode) return;
+    prevStorageModeRef.current = storageMode;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(STORAGE_MODE_CHANGED_EVENT, { detail: { mode: storageMode } })
+        );
+      } catch {
+        // Ignore in restricted environments
+      }
+    }
+  }, [storageMode]);
+
   const setStorageMode = useCallback(
     (mode: StorageMode) => {
       if (mode === 'disk' && !diskAvailable) return;
@@ -680,6 +797,18 @@ export function useWorkspace(
         localStorage.setItem(STORAGE_MODE_PINNED_KEY, 'true');
       } catch {
         // Ignore
+      }
+      if (mode !== prevStorageModeRef.current) {
+        prevStorageModeRef.current = mode;
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          try {
+            window.dispatchEvent(
+              new CustomEvent(STORAGE_MODE_CHANGED_EVENT, { detail: { mode } })
+            );
+          } catch {
+            // Ignore in restricted environments
+          }
+        }
       }
       setStorageModeState(mode);
     },
@@ -942,83 +1071,79 @@ export function useWorkspace(
     [diskAvailable, storageMode]
   );
 
-  const applySyncedFiles = useCallback(async (incomingFiles: WorkspaceFile[]) => {
-    const ctrl = controllerRef.current!;
-    const prevFiles = ctrl.getFiles();
-    ctrl.cancelAllTimers();
+  const applySyncedFiles = useCallback(
+    async (incomingFiles: WorkspaceFile[]): Promise<void> => {
+      // Cancel any in-flight refreshWorkspace so stale reads cannot overwrite synced files.
+      refreshSeqRef.current += 1;
+      const ctrl = controllerRef.current!;
+      const prevFiles = ctrl.getFiles();
+      ctrl.cancelAllTimers();
 
-    const prevById = new Map(prevFiles.map((f) => [f.id, f]));
-    const normalized = incomingFiles
-      .map((f) => {
-        const cleanPath = (f.path || f.name).trim().replace(/^[/\\]+/, '');
-        const cleanName = f.name.trim() || cleanPath.split('/').pop() || 'untitled.cpp';
-        const resolvedPath = cleanPath || cleanName;
-        return {
-          ...f,
-          name: cleanName,
-          path: resolvedPath,
-          language: f.language || detectLanguageFromFilename(cleanName),
-          isDirty: false,
-        };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    await idbStore.clearSandboxFiles();
-    if (normalized.length > 0) {
-      await idbStore.saveSandboxFilesBulk(normalized);
-    }
-
-    for (const file of normalized) {
-      clearDirtyDraftSync('indexeddb', file.path);
-      clearDirtyDraftSync('disk', file.path);
-    }
-    for (const old of prevFiles) {
-      clearDirtyDraftSync('indexeddb', old.path);
-      clearDirtyDraftSync('disk', old.path);
-    }
-
-    const byId = new Map(normalized.map((f) => [f.id, f]));
-    const byNormPath = new Map(
-      normalized.map((f) => [normalizeOverridePath(f.path || f.name).toLowerCase(), f])
-    );
-
-    const resolveIncomingId = (oldId: string): string | null => {
-      if (byId.has(oldId)) return oldId;
-      const oldFile = prevById.get(oldId);
-      if (oldFile) {
-        const match = byNormPath.get(
-          normalizeOverridePath(oldFile.path || oldFile.name).toLowerCase()
-        );
-        if (match) return match.id;
-      }
-      return null;
-    };
-
-    ctrl.setFiles(normalized);
-    setFiles(normalized);
-
-    setOpenTabIds((prevTabs) => {
-      const remapped: string[] = [];
-      const seen = new Set<string>();
-      for (const tid of prevTabs) {
-        const nextId = resolveIncomingId(tid);
-        if (nextId && !seen.has(nextId)) {
-          seen.add(nextId);
-          remapped.push(nextId);
+      const prevById = new Map(prevFiles.map((f) => [f.id, f]));
+      const nextFiles = await applySyncedFilesForMode(
+        incomingFiles,
+        prevFiles,
+        storageMode,
+        diskAvailable,
+        {
+          writeDiskFile: (path, content) => apiClient.writeWorkspaceFile(path, content),
+          clearSandboxFiles: () => idbStore.clearSandboxFiles(),
+          saveSandboxFilesBulk: (filesToSave) => idbStore.saveSandboxFilesBulk(filesToSave),
+          clearDirtyDraft: (mode, path) => clearDirtyDraftSync(mode, path),
+          saveLanguageOverride: (path, language) => saveLanguageOverrideSync(path, language),
+          clearLanguageOverride: (path) => clearLanguageOverrideSync(path),
         }
-      }
-      if (remapped.length > 0) return remapped;
-      return normalized[0] ? [normalized[0].id] : [];
-    });
+      );
 
-    setActiveFileId((prevActive) => {
-      if (prevActive) {
-        const nextId = resolveIncomingId(prevActive);
-        if (nextId) return nextId;
-      }
-      return normalized[0]?.id ?? null;
-    });
-  }, []);
+      // Record exact post-normalized / post-persisted result keyed by input reference
+      // so useCloudSync can compute an echo-free signature without changing UseWorkspaceResult.
+      appliedSyncedFilesByInput.set(incomingFiles, nextFiles);
+
+      const byId = new Map(nextFiles.map((f) => [f.id, f]));
+      const byNormPath = new Map(
+        nextFiles.map((f) => [normalizeOverridePath(f.path || f.name).toLowerCase(), f])
+      );
+
+      const resolveIncomingId = (oldId: string): string | null => {
+        if (byId.has(oldId)) return oldId;
+        const oldFile = prevById.get(oldId);
+        if (oldFile) {
+          const match = byNormPath.get(
+            normalizeOverridePath(oldFile.path || oldFile.name).toLowerCase()
+          );
+          if (match) return match.id;
+        }
+        return null;
+      };
+
+      ctrl.setFiles(nextFiles);
+      setFiles(nextFiles);
+      setIsLoading(false);
+
+      setOpenTabIds((prevTabs) => {
+        const remapped: string[] = [];
+        const seen = new Set<string>();
+        for (const tid of prevTabs) {
+          const nextId = resolveIncomingId(tid);
+          if (nextId && !seen.has(nextId)) {
+            seen.add(nextId);
+            remapped.push(nextId);
+          }
+        }
+        if (remapped.length > 0) return remapped;
+        return nextFiles[0] ? [nextFiles[0].id] : [];
+      });
+
+      setActiveFileId((prevActive) => {
+        if (prevActive) {
+          const nextId = resolveIncomingId(prevActive);
+          if (nextId) return nextId;
+        }
+        return nextFiles[0]?.id ?? null;
+      });
+    },
+    [diskAvailable, storageMode]
+  );
 
   const activeFile = useMemo(
     () => files.find((f) => f.id === activeFileId) ?? null,

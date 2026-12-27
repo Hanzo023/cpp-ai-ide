@@ -502,6 +502,135 @@ async function importImageBlob(
   ];
 }
 
+interface ZipEntryInternal extends JSZip.JSZipObject {
+  _data?: {
+    uncompressedSize?: unknown;
+  };
+  internalStream?: (type: 'uint8array') => JSZip.JSZipStreamHelper<Uint8Array>;
+}
+
+function zipSizeLimitError(): Error {
+  return new Error(
+    `ZIP archive exceeds the ${Math.round(MAX_ZIP_UNCOMPRESSED_BYTES / (1024 * 1024))} MB uncompressed size limit.`
+  );
+}
+
+function getDeclaredZipUncompressedSize(entry: JSZip.JSZipObject): number | null {
+  const raw = (entry as ZipEntryInternal)._data?.uncompressedSize;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : null;
+}
+
+function concatUint8Arrays(chunks: Uint8Array[], totalBytes: number): Uint8Array {
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function readZipEntryBytes(
+  entry: JSZip.JSZipObject,
+  maxBytes: number,
+  signal?: AbortSignal
+): Promise<Uint8Array> {
+  throwIfAborted(signal);
+
+  const declaredSize = getDeclaredZipUncompressedSize(entry);
+  if (declaredSize !== null && declaredSize > maxBytes) {
+    throw zipSizeLimitError();
+  }
+
+  const streamFn = (entry as ZipEntryInternal).internalStream;
+  if (typeof streamFn === 'function') {
+    return new Promise<Uint8Array>((resolve, reject) => {
+      const stream = streamFn.call(entry, 'uint8array');
+      let chunks: Uint8Array[] = [];
+      let receivedBytes = 0;
+      let settled = false;
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        chunks = [];
+        try {
+          stream.pause();
+        } catch {
+          // Ignore pause failures during teardown
+        }
+        reject(err);
+      };
+
+      stream
+        .on('data', (chunk) => {
+          if (settled) return;
+          if (signal?.aborted) {
+            const err = new Error('Import cancelled.');
+            err.name = 'AbortError';
+            fail(err);
+            return;
+          }
+          receivedBytes += chunk.byteLength;
+          if (receivedBytes > maxBytes) {
+            fail(zipSizeLimitError());
+            return;
+          }
+          chunks.push(chunk);
+        })
+        .on('error', (err) => {
+          fail(err instanceof Error ? err : new Error(String(err)));
+        })
+        .on('end', () => {
+          if (settled) return;
+          settled = true;
+          const merged = concatUint8Arrays(chunks, receivedBytes);
+          chunks = [];
+          resolve(merged);
+        });
+
+      try {
+        stream.resume();
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  const data = await entry.async('uint8array');
+  if (data.byteLength > maxBytes) {
+    throw zipSizeLimitError();
+  }
+  return data;
+}
+
+function createNestedImportOptions(
+  options: ImportOptions | undefined,
+  entryName: string,
+  entryIndex: number,
+  totalEntries: number
+): ImportOptions | undefined {
+  if (!options?.signal && !options?.onProgress) return undefined;
+  const label = getBasename(entryName);
+  const startPct = 15 + Math.round((entryIndex / Math.max(1, totalEntries)) * 80);
+  const endPct = 15 + Math.round(((entryIndex + 1) / Math.max(1, totalEntries)) * 80);
+  return {
+    signal: options.signal,
+    onProgress: options.onProgress
+      ? (p) => {
+          const innerRatio =
+            typeof p.percent === 'number' && Number.isFinite(p.percent)
+              ? Math.max(0, Math.min(1, p.percent / 100))
+              : 0;
+          options.onProgress?.({
+            stage: `${label}: ${p.stage}`,
+            percent: Math.min(95, startPct + Math.round((endPct - startPct) * innerRatio)),
+          });
+        }
+      : undefined,
+  };
+}
+
 async function importZipFile(
   bytes: ArrayBuffer,
   options?: ImportOptions
@@ -525,6 +654,17 @@ async function importZipFile(
     throw new Error(`ZIP archive contains ${entries.length} files (limit is ${MAX_ZIP_FILES}).`);
   }
 
+  let totalDeclaredUncompressedBytes = 0;
+  for (const entry of entries) {
+    const declaredSize = getDeclaredZipUncompressedSize(entry);
+    if (declaredSize !== null) {
+      totalDeclaredUncompressedBytes += declaredSize;
+      if (totalDeclaredUncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw zipSizeLimitError();
+      }
+    }
+  }
+
   let totalUncompressedBytes = 0;
   const results: ImportedCodeItem[] = [];
 
@@ -532,19 +672,25 @@ async function importZipFile(
     throwIfAborted(options?.signal);
     const entry = entries[i];
     const ext = getExtension(entry.name);
+    const remainingBytes = MAX_ZIP_UNCOMPRESSED_BYTES - totalUncompressedBytes;
+
+    const declaredSize = getDeclaredZipUncompressedSize(entry);
+    if (declaredSize !== null && declaredSize > remainingBytes) {
+      throw zipSizeLimitError();
+    }
 
     options?.onProgress?.({
       stage: `Extracting ${getBasename(entry.name)} (${i + 1}/${entries.length})...`,
       percent: 15 + Math.round(((i + 1) / Math.max(1, entries.length)) * 80),
     });
 
-    const data = await entry.async('uint8array');
+    const data = await readZipEntryBytes(entry, remainingBytes, options?.signal);
     totalUncompressedBytes += data.byteLength;
     if (totalUncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
-      throw new Error(
-        `ZIP archive exceeds the ${Math.round(MAX_ZIP_UNCOMPRESSED_BYTES / (1024 * 1024))} MB uncompressed size limit.`
-      );
+      throw zipSizeLimitError();
     }
+
+    const nestedOptions = createNestedImportOptions(options, entry.name, i, entries.length);
 
     if (DIRECT_SOURCE_EXTENSIONS.has(ext)) {
       const content = new TextDecoder('utf-8').decode(data);
@@ -561,16 +707,16 @@ async function importZipFile(
       const blocks = extractCppBlocks(content);
       results.push(...blocksToItems(blocks, entry.name, 'zip'));
     } else if (ext === '.docx') {
-      const docxItems = await importDocxBytes(data, entry.name, 'zip');
+      const docxItems = await importDocxBytes(data, entry.name, 'zip', nestedOptions);
       results.push(...docxItems);
     } else if (ext === '.pdf') {
-      const pdfItems = await importPdfBytes(data, entry.name, 'zip');
+      const pdfItems = await importPdfBytes(data, entry.name, 'zip', nestedOptions);
       results.push(...pdfItems);
     } else if (IMAGE_EXTENSIONS.has(ext)) {
       const mime =
         ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
       const blob = new Blob([toArrayBuffer(data)], { type: mime });
-      const imgItems = await importImageBlob(blob, entry.name, 'zip');
+      const imgItems = await importImageBlob(blob, entry.name, 'zip', nestedOptions);
       results.push(...imgItems);
     }
   }
