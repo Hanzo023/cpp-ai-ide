@@ -193,6 +193,7 @@ export const App: React.FC = () => {
   const [diffPreview, setDiffPreview] = useState<DiffPreviewState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
+  const [whatsNewForcedOpen, setWhatsNewForcedOpen] = useState(false);
   const [lastSeenUpdateId, setLastSeenUpdateId] = useState<string | null>(() => {
     try {
       return typeof localStorage !== 'undefined'
@@ -337,12 +338,20 @@ export const App: React.FC = () => {
     cloudSync.device?.lastSeenUpdateId !== LATEST_UPDATE_ID;
   const isAutomatedWebdriver =
     typeof navigator !== 'undefined' && navigator.webdriver === true;
+  const openWhatsNew = useCallback(() => {
+    setSettingsOpen(false);
+    setSettingsInitialTab(undefined);
+    setWhatsNewForcedOpen(true);
+  }, []);
+
   const syncMergeModalOpen = !authGateActive && cloudSync.shouldPromptMerge;
   const whatsNewModalOpen =
-    !authGateActive &&
-    !cloudSync.shouldPromptMerge &&
-    hasUnreadUpdates &&
-    !isAutomatedWebdriver;
+    whatsNewForcedOpen ||
+    (!authGateActive &&
+      !settingsOpen &&
+      !cloudSync.shouldPromptMerge &&
+      hasUnreadUpdates &&
+      !isAutomatedWebdriver);
 
   const applyEditorPatch = useCallback(
     (fileName: string, updatedContent: string, startLine?: number, endLine?: number) =>
@@ -1190,6 +1199,7 @@ export const App: React.FC = () => {
         localFiles={workspace.files}
         hasUnreadUpdates={hasUnreadUpdates}
         onMarkUpdatesSeen={markUpdatesSeen}
+        onOpenWhatsNew={openWhatsNew}
       />
       <ExportModal
         open={exportOpen}
@@ -1236,8 +1246,12 @@ export const App: React.FC = () => {
       />
       <WhatsNewModal
         open={whatsNewModalOpen}
-        onDismiss={markUpdatesSeen}
+        onDismiss={() => {
+          setWhatsNewForcedOpen(false);
+          markUpdatesSeen();
+        }}
         onViewAll={() => {
+          setWhatsNewForcedOpen(false);
           markUpdatesSeen();
           openSettingsOnTab('news');
         }}

@@ -19,11 +19,19 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
+export const CHANGELOG_KIND_LABELS: Record<ChangelogItemKind, string> = {
+  new: 'Big Update',
+  improved: 'Improvement',
+  fix: 'Bug Fix',
+  security: 'Security',
+};
+
+declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
+
 /**
- * Ordered strictly newest-first. Always keep `LATEST_UPDATE_ID` derived from
- * `APP_CHANGELOG[0].id` so the show-once update notice tracks the latest release.
+ * Hand-curated milestone releases, ordered strictly newest-first.
  */
-export const APP_CHANGELOG: ChangelogEntry[] = [
+export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
     id: '2026-12-26-sync-security-release',
     version: '2.1.0',
@@ -111,5 +119,75 @@ export const APP_CHANGELOG: ChangelogEntry[] = [
     ],
   },
 ];
+
+function isValidEntry(entry: unknown): entry is ChangelogEntry {
+  if (!entry || typeof entry !== 'object') return false;
+  const candidate = entry as Partial<ChangelogEntry>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    typeof candidate.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(candidate.date) &&
+    typeof candidate.title === 'string' &&
+    candidate.title.trim().length > 0 &&
+    typeof candidate.summary === 'string' &&
+    candidate.summary.trim().length > 0 &&
+    Array.isArray(candidate.items) &&
+    candidate.items.length > 0
+  );
+}
+
+/**
+ * Merges auto-generated git commit blocks with hand-curated releases:
+ * deduplicated by `id`, sorted strictly newest-first by ISO date.
+ * Git entries precede curated entries on identical dates so every new
+ * relevant push automatically advances `LATEST_UPDATE_ID`.
+ */
+export function buildMergedChangelog(
+  gitEntries: readonly ChangelogEntry[],
+  curatedEntries: readonly ChangelogEntry[] = CURATED_CHANGELOG
+): ChangelogEntry[] {
+  const seenIds = new Set<string>();
+  const combined: Array<{ entry: ChangelogEntry; index: number }> = [];
+
+  for (const source of [gitEntries, curatedEntries]) {
+    for (const entry of source) {
+      if (!isValidEntry(entry)) continue;
+      if (seenIds.has(entry.id)) continue;
+      seenIds.add(entry.id);
+      combined.push({ entry, index: combined.length });
+    }
+  }
+
+  combined.sort((a, b) => {
+    const dateDiff = b.entry.date.localeCompare(a.entry.date);
+    return dateDiff !== 0 ? dateDiff : a.index - b.index;
+  });
+
+  return combined.map((item) => item.entry);
+}
+
+function readInjectedGitChangelog(): ChangelogEntry[] {
+  try {
+    if (
+      typeof __GIT_CHANGELOG_UPDATES__ !== 'undefined' &&
+      Array.isArray(__GIT_CHANGELOG_UPDATES__)
+    ) {
+      return __GIT_CHANGELOG_UPDATES__;
+    }
+  } catch {
+    // Default to [] when running outside Vite (e.g. Node/Vitest)
+  }
+  return [];
+}
+
+/**
+ * Ordered strictly newest-first. Always keep `LATEST_UPDATE_ID` derived from
+ * `APP_CHANGELOG[0].id` so the show-once update notice tracks the latest release.
+ */
+export const APP_CHANGELOG: ChangelogEntry[] = buildMergedChangelog(
+  readInjectedGitChangelog(),
+  CURATED_CHANGELOG
+);
 
 export const LATEST_UPDATE_ID: string = APP_CHANGELOG[0].id;

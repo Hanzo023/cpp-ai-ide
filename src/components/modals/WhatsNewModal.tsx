@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { ArrowUpRight, ShieldCheck, Tag, Wrench, X } from 'lucide-react';
 import {
   APP_CHANGELOG,
+  CHANGELOG_KIND_LABELS,
   type ChangelogEntry,
   type ChangelogItemKind,
 } from '@shared/changelog';
@@ -24,25 +25,25 @@ const KIND_META: Record<
   }
 > = {
   new: {
-    label: 'New',
+    label: CHANGELOG_KIND_LABELS.new,
     icon: Tag,
     className: 'border-[var(--accent)] text-[var(--accent)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
   },
   improved: {
-    label: 'Improved',
+    label: CHANGELOG_KIND_LABELS.improved,
     icon: ArrowUpRight,
     className:
       'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]',
   },
   fix: {
-    label: 'Fix',
+    label: CHANGELOG_KIND_LABELS.fix,
     icon: Wrench,
     className: 'border-[var(--status-warning)] text-[var(--status-warning)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)' },
   },
   security: {
-    label: 'Security',
+    label: CHANGELOG_KIND_LABELS.security,
     icon: ShieldCheck,
     className: 'border-[var(--status-success)] text-[var(--status-success)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--status-success) 12%, transparent)' },
@@ -128,7 +129,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 >
                   <span
                     style={meta.style}
-                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
+                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
                   >
                     <Icon className="h-2.5 w-2.5 shrink-0" />
                     <span>{meta.label}</span>

@@ -25,7 +25,11 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { APP_CHANGELOG, type ChangelogItemKind } from '@shared/changelog';
+import {
+  APP_CHANGELOG,
+  CHANGELOG_KIND_LABELS,
+  type ChangelogItemKind,
+} from '@shared/changelog';
 import { DEFAULT_GEMINI_CHAT_MODEL, normalizeGeminiModel } from '@shared/geminiModels';
 import { CPP_STANDARDS, PSEUDOCODE_DIALECTS } from '@shared/languages';
 import type {
@@ -91,6 +95,7 @@ export interface SettingsModalProps {
   localFiles?: WorkspaceFile[];
   hasUnreadUpdates?: boolean;
   onMarkUpdatesSeen?: () => void;
+  onOpenWhatsNew?: () => void;
 }
 
 const PROVIDERS: Array<{ id: LLMProvider; label: string; defaultModel: string }> = [
@@ -110,25 +115,25 @@ const CHANGELOG_KIND_META: Record<
   }
 > = {
   new: {
-    label: 'New',
+    label: CHANGELOG_KIND_LABELS.new,
     icon: Tag,
     className: 'border-[var(--accent)] text-[var(--accent)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
   },
   improved: {
-    label: 'Improved',
+    label: CHANGELOG_KIND_LABELS.improved,
     icon: ArrowUpRight,
     className:
       'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]',
   },
   fix: {
-    label: 'Fix',
+    label: CHANGELOG_KIND_LABELS.fix,
     icon: Wrench,
     className: 'border-[var(--status-warning)] text-[var(--status-warning)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)' },
   },
   security: {
-    label: 'Security',
+    label: CHANGELOG_KIND_LABELS.security,
     icon: ShieldCheck,
     className: 'border-[var(--status-success)] text-[var(--status-success)]',
     style: { backgroundColor: 'color-mix(in srgb, var(--status-success) 12%, transparent)' },
@@ -202,6 +207,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   localFiles = [],
   hasUnreadUpdates = false,
   onMarkUpdatesSeen,
+  onOpenWhatsNew,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general');
   const [vaultKeys, setVaultKeys] = useState<StoredApiKeyEntry[]>([]);
@@ -1698,6 +1704,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === 'news' && (
             <div className="space-y-4" data-testid="settings-news-panel">
+              {onOpenWhatsNew && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                  <div className="min-w-0 text-xs text-[var(--text-secondary)]">
+                    Latest updates from git commits and curated releases.
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-show-whats-new-btn"
+                    onClick={onOpenWhatsNew}
+                    className="inline-flex min-h-[44px] md:min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                    <span>Show What&apos;s New</span>
+                  </button>
+                </div>
+              )}
+
               {APP_CHANGELOG.map((entry) => (
                 <section
                   key={entry.id}
@@ -1733,7 +1756,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           <span
                             style={meta.style}
-                            className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
+                            className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
                           >
                             <Icon className="h-2.5 w-2.5 shrink-0" />
                             <span>{meta.label}</span>

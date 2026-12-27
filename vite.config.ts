@@ -1,10 +1,35 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+
+function loadGitChangelogForBuild(): unknown[] {
+  // Keep unit tests deterministic and verify the undefined-global fallback in Node/Vitest
+  if (process.env.VITEST) return [];
+  const scriptPath = path.resolve(__dirname, './scripts/generate-changelog.mjs');
+  // Docker builds exclude /scripts and .git via .dockerignore; fall back cleanly to []
+  if (!fs.existsSync(scriptPath)) return [];
+  try {
+    const raw = execFileSync(process.execPath, [scriptPath, '--json'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export default defineConfig({
   base: '/',
   plugins: [react()],
+  define: {
+    __GIT_CHANGELOG_UPDATES__: JSON.stringify(loadGitChangelogForBuild()),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

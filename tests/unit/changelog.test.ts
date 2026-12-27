@@ -1,17 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_CHANGELOG,
+  CHANGELOG_KIND_LABELS,
+  CURATED_CHANGELOG,
   LATEST_UPDATE_ID,
+  buildMergedChangelog,
+  type ChangelogEntry,
   type ChangelogItemKind,
 } from '@shared/changelog';
+import {
+  loadGitChangelogEntries,
+  parseGitCommitsToChangelogEntries,
+} from '../../scripts/generate-changelog.mjs';
 
 const VALID_KINDS = new Set<ChangelogItemKind>(['new', 'improved', 'fix', 'security']);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function makeGitRecord(shortSha: string, authorIso: string, subject: string): string {
+  return `${shortSha}\x1f${authorIso}\x1f${subject}\x1e`;
+}
 
 describe('shared/changelog', () => {
   it('points LATEST_UPDATE_ID directly to the newest entry', () => {
     expect(APP_CHANGELOG.length).toBeGreaterThan(0);
     expect(LATEST_UPDATE_ID).toBe(APP_CHANGELOG[0].id);
+  });
+
+  it('uses clear human-readable labels for all changelog item kinds', () => {
+    expect(CHANGELOG_KIND_LABELS).toEqual({
+      new: 'Big Update',
+      improved: 'Improvement',
+      fix: 'Bug Fix',
+      security: 'Security',
+    });
   });
 
   it('uses unique, non-empty IDs and strictly descending ISO dates', () => {
@@ -47,8 +68,13 @@ describe('shared/changelog', () => {
     }
   });
 
-  it('documents the latest shipped security, sync, auth, OCR, Gemini 4, Android, and GDB updates', () => {
-    const combined = APP_CHANGELOG[0].items
+  it('documents the latest curated security, sync, auth, OCR, Gemini 4, Android, and GDB updates', () => {
+    const curatedLatest = CURATED_CHANGELOG.find(
+      (entry) => entry.id === '2026-12-26-sync-security-release'
+    );
+    expect(curatedLatest).toBeDefined();
+
+    const combined = (curatedLatest?.items ?? [])
       .map((item) => `${item.text} ${item.detail ?? ''}`)
       .join(' ')
       .toLowerCase();
@@ -64,5 +90,172 @@ describe('shared/changelog', () => {
     expect(combined).toContain('neon');
     expect(combined).toContain('android');
     expect(combined).toContain('stopwaiter');
+  });
+
+  it('merges git and curated entries newest-first with deduplication and git-first tie-breaking', () => {
+    const curated: ChangelogEntry[] = [
+      {
+        id: 'curated-2026-12-26',
+        version: '2.1.0',
+        date: '2026-12-26',
+        title: 'Curated Release',
+        summary: 'Curated summary',
+        items: [{ kind: 'new', text: 'Curated feature' }],
+      },
+      {
+        id: 'curated-2026-12-20',
+        version: '2.0.11',
+        date: '2026-12-20',
+        title: 'Older Curated',
+        summary: 'Older summary',
+        items: [{ kind: 'fix', text: 'Older fix' }],
+      },
+    ];
+
+    const gitEntries: ChangelogEntry[] = [
+      {
+        id: 'git-abc1234',
+        version: '2.1.0',
+        date: '2026-12-26',
+        title: 'Git Updates',
+        summary: 'Auto-posted summary',
+        items: [{ kind: 'fix', text: 'Fix reload loop' }],
+      },
+      {
+        id: 'curated-2026-12-20',
+        version: '2.0.11',
+        date: '2026-12-20',
+        title: 'Duplicate ID Should Dedupe',
+        summary: 'Duplicate summary',
+        items: [{ kind: 'improved', text: 'Should only appear once' }],
+      },
+      {
+        id: 'git-9999999',
+        version: '2.1.1',
+        date: '2026-12-28',
+        title: 'Newest Push',
+        summary: 'Newest git summary',
+        items: [{ kind: 'new', text: 'Brand new push' }],
+      },
+      // Malformed entry with empty items should be dropped
+      {
+        id: 'git-bad0000',
+        version: '2.1.0',
+        date: '2026-12-29',
+        title: 'Empty',
+        summary: 'No items',
+        items: [],
+      },
+    ];
+
+    const merged = buildMergedChangelog(gitEntries, curated);
+    expect(merged.map((entry) => entry.id)).toEqual([
+      'git-9999999',
+      'git-abc1234',
+      'curated-2026-12-26',
+      'curated-2026-12-20',
+    ]);
+    expect(merged.find((entry) => entry.id === 'curated-2026-12-20')?.title).toBe(
+      'Duplicate ID Should Dedupe'
+    );
+  });
+});
+
+describe('scripts/generate-changelog', () => {
+  it('categorizes feat, fix, perf, refactor, style, security, and sec commits accurately', () => {
+    const rawLog = [
+      makeGitRecord('a1b2c3d', '2026-12-26T12:00:00Z', 'feat(sync): add live device badge'),
+      makeGitRecord('b2c3d4e', '2026-12-26T11:30:00Z', 'fix(ui): stop modal overlap'),
+      makeGitRecord('c3d4e5f', '2026-12-26T11:00:00Z', 'perf(editor): cache syntax tokens'),
+      makeGitRecord('d4e5f6g', '2026-12-26T10:30:00Z', 'refactor: simplify changelog merge'),
+      makeGitRecord('e5f6g7h', '2026-12-26T10:00:00Z', 'style(modal): align badge padding'),
+      makeGitRecord('f6g7h8i', '2026-12-26T09:30:00Z', 'security(keys): block cloud key writes'),
+      makeGitRecord('g7h8i9j', '2026-12-26T09:00:00Z', 'sec(auth): tighten session expiry'),
+    ].join('');
+
+    const entries = parseGitCommitsToChangelogEntries(rawLog, { version: '2.1.0' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe('git-a1b2c3d');
+    expect(entries[0].version).toBe('2.1.0');
+    expect(entries[0].date).toBe('2026-12-26');
+
+    const byKind = entries[0].items.map((item) => item.kind);
+    expect(byKind).toEqual([
+      'new',
+      'fix',
+      'improved',
+      'improved',
+      'improved',
+      'security',
+      'security',
+    ]);
+    expect(entries[0].items[0].detail).toContain('Scope: sync');
+    expect(entries[0].items[0].detail).toContain('Commit a1b2c3d');
+  });
+
+  it('skips chore, docs, ci, and test commits unless marked with ! or [release]', () => {
+    const rawLog = [
+      makeGitRecord('1111111', '2026-12-26T15:00:00Z', 'chore(ui): replace icon'),
+      makeGitRecord('2222222', '2026-12-26T14:00:00Z', 'docs: update README'),
+      makeGitRecord('3333333', '2026-12-26T13:00:00Z', 'ci(apk): adjust cache key'),
+      makeGitRecord('4444444', '2026-12-26T12:00:00Z', 'test(debug): fix flaky assertion'),
+      makeGitRecord('5555555', '2026-12-26T11:00:00Z', 'wip random commit'),
+      makeGitRecord('6666666', '2026-12-26T10:00:00Z', 'chore!: require Node 22 runtime'),
+      makeGitRecord('7777777', '2026-12-26T09:00:00Z', 'docs: announce public beta [release]'),
+      makeGitRecord('8888888', '2026-12-26T08:00:00Z', 'Major desktop refresh [release]'),
+    ].join('');
+
+    const entries = parseGitCommitsToChangelogEntries(rawLog, { version: '2.2.0' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe('git-6666666');
+    expect(entries[0].items).toHaveLength(3);
+    expect(entries[0].items[0]).toMatchObject({
+      kind: 'improved',
+      text: 'Require Node 22 runtime',
+    });
+    expect(entries[0].items[0].detail).toContain('Breaking change');
+    expect(entries[0].items[1]).toMatchObject({
+      kind: 'improved',
+      text: 'Announce public beta',
+    });
+    expect(entries[0].items[2]).toMatchObject({
+      kind: 'new',
+      text: 'Major desktop refresh',
+    });
+  });
+
+  it('groups commits by ISO date descending and changes id deterministically on a new commit SHA', () => {
+    const firstLog = [
+      makeGitRecord('older01', '2026-12-24T10:00:00Z', 'fix: fix older bug'),
+      makeGitRecord('day2new', '2026-12-26T18:00:00Z', 'feat: add feature B'),
+      makeGitRecord('day2old', '2026-12-26T08:00:00Z', 'fix: fix bug A'),
+    ].join('');
+
+    const firstEntries = parseGitCommitsToChangelogEntries(firstLog, { version: '2.1.0' });
+    expect(firstEntries.map((entry) => entry.date)).toEqual(['2026-12-26', '2026-12-24']);
+    expect(firstEntries[0].id).toBe('git-day2new');
+    expect(firstEntries[1].id).toBe('git-older01');
+
+    const secondLog =
+      makeGitRecord('day2top', '2026-12-26T19:00:00Z', 'fix: hotfix C') + firstLog;
+    const secondEntries = parseGitCommitsToChangelogEntries(secondLog, { version: '2.1.0' });
+    expect(secondEntries[0].id).toBe('git-day2top');
+    expect(secondEntries[0].id).not.toBe(firstEntries[0].id);
+  });
+
+  it('returns an empty array gracefully when git is unavailable or fails', () => {
+    const fromThrowingExec = loadGitChangelogEntries({
+      execGit: () => {
+        throw new Error('git not found');
+      },
+    });
+    expect(fromThrowingExec).toEqual([]);
+
+    const fromMissingDir = loadGitChangelogEntries({
+      cwd: 'Z:/definitely-missing-nonexistent-repo-path-12345',
+    });
+    expect(fromMissingDir).toEqual([]);
+
+    expect(parseGitCommitsToChangelogEntries('')).toEqual([]);
   });
 });
