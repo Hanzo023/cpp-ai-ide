@@ -64,6 +64,8 @@ export interface SyntaxCheckOptions {
   standard?: CppStandard | CStandard;
   buildMode?: BuildMode;
   isC?: boolean;
+  deepCheck?: boolean;
+  strictMode?: boolean;
 }
 
 export interface SyntaxCheckOutput {
@@ -71,6 +73,7 @@ export interface SyntaxCheckOutput {
   diagnostics: CompilerDiagnostic[];
   rawStderr: string;
   checkTimeMs: number;
+  checkersUsed?: string[];
 }
 
 export interface AssemblyOptions {

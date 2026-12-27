@@ -22,7 +22,16 @@ import type {
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
 import { compileSemaphore, createSemaphore, getServerApiKeys, hasDockerEnvFile, loadServerConfig } from '../config';
-import { cppEngine, detectCppToolchain } from '../cpp/index';
+import { cppEngine, detectCppToolchain, parseSarifOutput, sanitizeCompilerStderr, withToolchainPath } from '../cpp/index';
+import {
+  getStrictCppFlags,
+  probeCppCheckers,
+  runCppcheck,
+  runGccFanalyzer,
+} from '../checkers/cppCheckers';
+import { probePythonCheckers, runPythonDiagnostics } from '../checkers/pythonAstChecker';
+import { checkJsTsSyntax, probeJsTsCheckers } from '../checkers/jsTsChecker';
+import { checkHtmlSyntax, checkSqlSyntax } from '../checkers/webSqlChecker';
 import {
   createInteractiveChildHandle,
   DEFAULT_BATCH_TIMEOUT_MS,
@@ -51,6 +60,19 @@ const CAPABILITY_TTL_MS = 30_000;
 const runnerSemaphore = createSemaphore(4);
 let cachedCapabilities: { value: CapabilitiesResponse; expiresAt: number } | null = null;
 let cachedPythonProbe: PythonProbeInfo | null = null;
+let cachedShellcheckProbe: { available: boolean; binary?: string; version?: string; expiresAt: number } | null = null;
+
+async function probeShellcheck(forceRefresh = false): Promise<{ available: boolean; binary?: string; version?: string }> {
+  if (!forceRefresh && cachedShellcheckProbe && Date.now() < cachedShellcheckProbe.expiresAt) {
+    return cachedShellcheckProbe;
+  }
+  const probe = await probeBinary(['shellcheck'], ['--version'], (out) => {
+    const m = /version:\s*([^\s]+)/i.exec(out);
+    return m?.[1] ?? null;
+  });
+  cachedShellcheckProbe = { ...probe, expiresAt: Date.now() + 60_000 };
+  return probe;
+}
 
 function resolveTsxCliPath(): string | null {
   try {
@@ -422,81 +444,13 @@ const pythonRunner: LanguageRunner = {
   },
 
   async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
-    const start = performance.now();
     const py = await probePythonEnvironment();
-    if (!py.available || !py.binary) {
-      return {
-        success: true,
-        diagnostics: [],
-        rawStderr: '',
-        checkTimeMs: 0,
-      };
-    }
-
-    const { workDir, entryAbsPath, entryRelPath } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
-      'cpp-studio-pycheck-'
-    );
-    try {
-      const astChecker = [
-        'import ast, json, sys',
-        'try:',
-        '  src = open(sys.argv[1], encoding="utf-8").read()',
-        '  ast.parse(src, filename=sys.argv[2])',
-        'except SyntaxError as e:',
-        '  print(json.dumps({"line": e.lineno or 1, "column": e.offset or 1, "endLine": getattr(e, "end_lineno", None) or e.lineno or 1, "endColumn": getattr(e, "end_offset", None) or (e.offset or 1) + 1, "message": e.msg}))',
-        '  sys.exit(1)',
-      ].join('\n');
-
-      const res = await runBoundedProcess({
-        command: py.binary,
-        args: ['-I', '-B', '-c', astChecker, entryAbsPath, entryRelPath],
-        cwd: workDir,
-        timeoutMs: 5_000,
-      });
-
-      if (res.exitCode === 0) {
-        return {
-          success: true,
-          diagnostics: [],
-          rawStderr: '',
-          checkTimeMs: Math.round(performance.now() - start),
-        };
-      }
-
-      const diagnostics: CompilerDiagnostic[] = [];
-      try {
-        const parsed = JSON.parse(res.stdout.trim()) as {
-          line: number;
-          column: number;
-          endLine?: number;
-          endColumn?: number;
-          message: string;
-        };
-        diagnostics.push({
-          fileName: request.entryFile,
-          severity: 'error',
-          message: parsed.message,
-          line: Math.max(1, parsed.line),
-          column: Math.max(1, parsed.column),
-          endLine: parsed.endLine,
-          endColumn: parsed.endColumn,
-          source: 'python',
-        });
-      } catch {
-        diagnostics.push(...parsePythonDiagnostics(res.stderr, request.entryFile, workDir));
-      }
-
-      return {
-        success: false,
-        diagnostics,
-        rawStderr: sanitizeStderrPaths(res.stderr, workDir),
-        checkTimeMs: Math.round(performance.now() - start),
-      };
-    } finally {
-      await removeTempDir(workDir);
-    }
+    return runPythonDiagnostics({
+      files: request.files,
+      entryFile: request.entryFile,
+      py,
+      deepCheck: request.deepCheck,
+    });
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -586,30 +540,13 @@ const jsRunner: LanguageRunner = {
   },
 
   async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
-    const start = performance.now();
-    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
-      'cpp-studio-jscheck-'
-    );
-    try {
-      const res = await runBoundedProcess({
-        command: process.execPath,
-        args: ['--check', entryAbsPath],
-        cwd: workDir,
-        timeoutMs: 5_000,
-      });
-      const sanitized = sanitizeStderrPaths(res.stderr, workDir);
-      return {
-        success: res.exitCode === 0,
-        diagnostics:
-          res.exitCode === 0 ? [] : parseJsTsDiagnostics(sanitized, request.entryFile, 'runner'),
-        rawStderr: sanitized,
-        checkTimeMs: Math.round(performance.now() - start),
-      };
-    } finally {
-      await removeTempDir(workDir);
-    }
+    return checkJsTsSyntax({
+      files: request.files,
+      entryFile: request.entryFile,
+      isJs: true,
+      strictMode: request.strictMode,
+      deepCheck: request.deepCheck,
+    });
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -660,6 +597,16 @@ const tsRunner: LanguageRunner = {
       executionMode: tsxCli ? 'native' : 'worker',
       note: tsxCli ? 'TSX isolated subprocess' : 'Browser Web Worker fallback',
     };
+  },
+
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    return checkJsTsSyntax({
+      files: request.files,
+      entryFile: request.entryFile,
+      isJs: false,
+      strictMode: request.strictMode,
+      deepCheck: request.deepCheck,
+    });
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -730,6 +677,15 @@ const sqlRunner: LanguageRunner = {
         ? `SQLite ${py.sqliteVersion} (:memory:)`
         : 'Uses browser sql.js WASM worker',
     };
+  },
+
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    const py = await probePythonEnvironment();
+    return checkSqlSyntax({
+      files: request.files,
+      entryFile: request.entryFile || 'script.sql',
+      pythonBinary: py.available && py.sqliteVersion ? py.binary : undefined,
+    });
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -852,6 +808,7 @@ const pseudocodeRunner: LanguageRunner = {
       diagnostics,
       rawStderr: '',
       checkTimeMs: Math.round(performance.now() - start),
+      checkersUsed: ['pseudocode'],
     };
   },
 
@@ -873,6 +830,10 @@ const htmlRunner: LanguageRunner = {
       executionMode: 'iframe',
       note: 'Sandboxed Live Preview Iframe',
     };
+  },
+
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    return checkHtmlSyntax(getEntryContent(request), request.entryFile || 'index.html');
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -899,7 +860,8 @@ const htmlRunner: LanguageRunner = {
 function parseGenericLineDiagnostics(
   stderr: string,
   pattern: RegExp,
-  defaultFile: string
+  defaultFile: string,
+  source: CompilerDiagnostic['source'] = 'runner'
 ): CompilerDiagnostic[] {
   const diagnostics: CompilerDiagnostic[] = [];
   for (const line of stderr.split(/\r?\n/)) {
@@ -909,9 +871,9 @@ function parseGenericLineDiagnostics(
       fileName: match[1] ? path.basename(match[1]) : defaultFile,
       line: Math.max(1, Number.parseInt(match[2], 10) || 1),
       column: match[3] ? Math.max(1, Number.parseInt(match[3], 10) || 1) : 1,
-      severity: 'error',
+      severity: /\bwarning\b/i.test(line) ? 'warning' : 'error',
       message: (match[4] ?? line).trim(),
-      source: 'runner',
+      source,
     });
   }
   return diagnostics;
@@ -1055,6 +1017,43 @@ const javaRunner: LanguageRunner = {
     };
   },
 
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    const start = performance.now();
+    const cap = await this.detectCapability();
+    if (!cap.available) {
+      return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
+    }
+    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
+      request.files,
+      request.entryFile,
+      'cpp-studio-javacheck-'
+    );
+    try {
+      const res = await runBoundedProcess({
+        command: 'javac',
+        args: ['-encoding', 'UTF-8', '-Xlint:all', '-d', workDir, entryAbsPath],
+        cwd: workDir,
+        timeoutMs: 10_000,
+      });
+      const stderr = sanitizeStderrPaths(res.stderr, workDir);
+      const diagnostics = parseGenericLineDiagnostics(
+        stderr,
+        /^([^:\n]+\.java):(\d+):(?:\s*(\d+):)?\s*(?:error|warning):\s*(.+)$/,
+        request.entryFile,
+        'java'
+      );
+      return {
+        success: res.exitCode === 0 && diagnostics.every((d) => d.severity !== 'error'),
+        diagnostics,
+        rawStderr: stderr,
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['java'],
+      };
+    } finally {
+      await removeTempDir(workDir);
+    }
+  },
+
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
     const cap = await this.detectCapability();
     if (!cap.available) {
@@ -1165,6 +1164,47 @@ const goRunner: LanguageRunner = {
     };
   },
 
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    const start = performance.now();
+    const cap = await this.detectCapability();
+    if (!cap.available) {
+      return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
+    }
+    const { workDir, entryRelPath } = await materializeFilesToTempDir(
+      request.files,
+      request.entryFile,
+      'cpp-studio-gocheck-'
+    );
+    try {
+      const goModPath = path.join(workDir, 'go.mod');
+      if (!fs.existsSync(goModPath)) {
+        await fsp.writeFile(goModPath, 'module sandbox\n\ngo 1.21\n', 'utf8');
+      }
+      const res = await runBoundedProcess({
+        command: 'go',
+        args: ['vet', entryRelPath],
+        cwd: workDir,
+        timeoutMs: 10_000,
+      });
+      const stderr = sanitizeStderrPaths(res.stderr, workDir);
+      const diagnostics = parseGenericLineDiagnostics(
+        stderr,
+        /^\.?[\\/]?([^:\n]+\.go):(\d+):(\d+):\s*(.+)$/,
+        request.entryFile,
+        'go'
+      );
+      return {
+        success: res.exitCode === 0 && diagnostics.every((d) => d.severity !== 'error'),
+        diagnostics,
+        rawStderr: stderr,
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['go'],
+      };
+    } finally {
+      await removeTempDir(workDir);
+    }
+  },
+
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
     const cap = await this.detectCapability();
     if (!cap.available) {
@@ -1243,6 +1283,43 @@ const rustRunner: LanguageRunner = {
       executionMode: probe.available ? 'native' : 'highlight-only',
       note: probe.available ? 'Rust compiler (rustc)' : 'Requires Local/Docker Toolchain',
     };
+  },
+
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    const start = performance.now();
+    const cap = await this.detectCapability();
+    if (!cap.available) {
+      return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
+    }
+    const { workDir, entryAbsPath } = await materializeFilesToTempDir(
+      request.files,
+      request.entryFile,
+      'cpp-studio-rustcheck-'
+    );
+    try {
+      const res = await runBoundedProcess({
+        command: 'rustc',
+        args: ['--emit=metadata', '--error-format=short', '-o', path.join(workDir, 'check.rmeta'), entryAbsPath],
+        cwd: workDir,
+        timeoutMs: 10_000,
+      });
+      const stderr = sanitizeStderrPaths(res.stderr, workDir);
+      const diagnostics = parseGenericLineDiagnostics(
+        stderr,
+        /^([^:\n]+\.rs):(\d+):(\d+):\s*(?:error|warning)[^:]*:\s*(.+)$/,
+        request.entryFile,
+        'rust'
+      );
+      return {
+        success: res.exitCode === 0 && diagnostics.every((d) => d.severity !== 'error'),
+        diagnostics,
+        rawStderr: stderr,
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['rust'],
+      };
+    } finally {
+      await removeTempDir(workDir);
+    }
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -1348,6 +1425,63 @@ const csharpRunner: LanguageRunner = {
       executionMode: probe.available ? 'native' : 'highlight-only',
       note: probe.available ? '.NET SDK' : 'Requires Local/Docker Toolchain',
     };
+  },
+
+  async checkSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+    const start = performance.now();
+    const cap = await this.detectCapability();
+    if (!cap.available || !cap.version) {
+      return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
+    }
+    const { workDir } = await materializeFilesToTempDir(
+      request.files,
+      request.entryFile,
+      'cpp-studio-cscheck-'
+    );
+    try {
+      const major = Number.parseInt(cap.version.split('.')[0] ?? '8', 10) || 8;
+      const tfm = `net${major}.0`;
+      const csprojEntry = request.files.find((f) => f.name.toLowerCase().endsWith('.csproj'));
+      let projectFile: string;
+      if (!csprojEntry) {
+        projectFile = 'SandboxCheck.csproj';
+        await fsp.writeFile(
+          path.join(workDir, projectFile),
+          `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tfm}</TargetFramework><ImplicitUsings>enable</ImplicitUsings><RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources><RestoreSources></RestoreSources></PropertyGroup></Project>`,
+          'utf8'
+        );
+      } else {
+        projectFile = normalizeTempRelativePath(csprojEntry.name);
+      }
+      const env = getMinimalRunnerEnv({
+        DOTNET_NOLOGO: '1',
+        DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+        DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1',
+      });
+      const res = await runBoundedProcess({
+        command: 'dotnet',
+        args: ['build', '--no-restore', projectFile],
+        cwd: workDir,
+        timeoutMs: 12_000,
+        env,
+      });
+      const combined = sanitizeStderrPaths(`${res.stdout}\n${res.stderr}`, workDir);
+      const diagnostics = parseGenericLineDiagnostics(
+        combined,
+        /([^(\n]+\.cs)\((\d+),(\d+)\):\s*(?:error|warning)\s+[^:]+:\s*(.+)$/,
+        request.entryFile,
+        'dotnet'
+      );
+      return {
+        success: res.exitCode === 0 && diagnostics.every((d) => d.severity !== 'error'),
+        diagnostics,
+        rawStderr: combined,
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['dotnet'],
+      };
+    } finally {
+      await removeTempDir(workDir);
+    }
   },
 
   async runBatch(request: RunRequest): Promise<ExecutionResult> {
@@ -1499,6 +1633,70 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
       csharpRunner.detectCapability(),
     ]);
 
+  const pyProbe = await probePythonEnvironment();
+  const [cppCheckers, pyCheckers, jsTsCheckers, shellcheckProbe] = await Promise.all([
+    probeCppCheckers(forceRefresh, cppInfo),
+    probePythonCheckers(pyProbe, forceRefresh),
+    probeJsTsCheckers(forceRefresh),
+    probeShellcheck(forceRefresh),
+  ]);
+
+  const checkers = {
+    cppcheck: cppCheckers.cppcheck,
+    fanalyzer: cppCheckers.fanalyzer,
+    ccache: cppCheckers.ccache,
+    asan: cppCheckers.asan,
+    ubsan: cppCheckers.ubsan,
+    tsan: cppCheckers.tsan,
+    pythonAst: pyCheckers.pythonAst,
+    ruff: pyCheckers.ruff,
+    tsc: jsTsCheckers.tsc,
+    biome: jsTsCheckers.biome,
+    html: { available: true, binary: 'in-process', note: 'Structural HTML + inline script syntax validator' },
+    sqlite: {
+      available: sqlCap.available,
+      version: sqlCap.version,
+      binary: sqlCap.binary,
+      note: sqlCap.note,
+    },
+    pseudocode: {
+      available: true,
+      version: 'omni-5-dialects',
+      binary: 'in-process',
+      note: 'Offline AST static analyzer (uninitialized, unused, duplicate labels, type mismatch)',
+    },
+    dotnet: {
+      available: csCap.available,
+      version: csCap.version,
+      binary: csCap.binary,
+      note: csCap.note,
+    },
+    java: {
+      available: javaCap.available,
+      version: javaCap.version,
+      binary: javaCap.binary,
+      note: javaCap.note,
+    },
+    go: {
+      available: goCap.available,
+      version: goCap.version,
+      binary: goCap.binary,
+      note: goCap.note,
+    },
+    rust: {
+      available: rustCap.available,
+      version: rustCap.version,
+      binary: rustCap.binary,
+      note: rustCap.note,
+    },
+    shellcheck: {
+      available: shellcheckProbe.available,
+      version: shellcheckProbe.version,
+      binary: shellcheckProbe.binary,
+      note: shellcheckProbe.available ? 'ShellCheck static analyzer' : 'shellcheck not installed',
+    },
+  };
+
   const missingGdbNote = (compiler: 'g++' | 'gcc'): string =>
     cppInfo.gdbProbeError
       ? `GCC ${compiler} available (GDB unavailable: ${cppInfo.gdbProbeError} — step debug disabled)`
@@ -1570,6 +1768,7 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
     cppStandards: ['c++17', 'c++20', 'c++23', 'c++26'],
     defaultCppStandard: 'c++23',
     languages,
+    checkers,
     aiServerKeysConfigured: freshAiServerKeysConfigured,
     aiDefaults: freshAiDefaults,
   };
@@ -1611,6 +1810,148 @@ export async function runLanguageBatch(request: RunRequest): Promise<ExecutionRe
   );
 }
 
+async function runStrictCppSyntaxPass(request: RunRequest): Promise<SyntaxCheckOutput> {
+  const startedAt = Date.now();
+  const toolchain = await detectCppToolchain();
+  const isC = request.language === 'c';
+  const compilerBin = isC ? 'gcc' : 'g++';
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    return {
+      success: false,
+      diagnostics: [
+        {
+          severity: 'error',
+          message: `${compilerBin} compiler is not available on this host.`,
+          line: 1,
+          column: 1,
+          source: 'gcc',
+        },
+      ],
+      rawStderr: `${compilerBin} compiler is not available on this host.`,
+      checkTimeMs: Date.now() - startedAt,
+    };
+  }
+
+  const { workDir, entryAbsPath } = await materializeFilesToTempDir(
+    request.files,
+    request.entryFile,
+    'cpp-studio-strictcheck-'
+  );
+  try {
+    const stdFlag = request.standard ?? (isC ? 'c17' : 'c++23');
+    const args = [
+      `-std=${stdFlag}`,
+      '-fsyntax-only',
+      '-Wall',
+      '-Wextra',
+      ...getStrictCppFlags(isC),
+      `-I${workDir}`,
+      entryAbsPath,
+    ];
+    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
+    const res = await runBoundedProcess({
+      command: compilerBin,
+      args,
+      cwd: workDir,
+      env: env as Record<string, string>,
+      timeoutMs: 25_000,
+      maxOutputBytes: 1024 * 1024,
+    });
+    const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+    const diagnostics = parseSarifOutput(combinedRaw, workDir);
+    const rawStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+    return {
+      success: res.exitCode === 0 && !diagnostics.some((d) => d.severity === 'error'),
+      diagnostics,
+      rawStderr,
+      checkTimeMs: Date.now() - startedAt,
+      checkersUsed: [compilerBin],
+    };
+  } finally {
+    await removeTempDir(workDir);
+  }
+}
+
+function deduplicateDiagnostics(list: CompilerDiagnostic[]): CompilerDiagnostic[] {
+  const seen = new Set<string>();
+  const out: CompilerDiagnostic[] = [];
+  for (const d of list) {
+    const key = `${d.fileName ?? ''}:${d.line}:${d.column}:${d.severity}:${d.ruleId ?? ''}:${d.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(d);
+  }
+  return out;
+}
+
+async function checkShellSyntax(request: RunRequest): Promise<SyntaxCheckOutput> {
+  const start = performance.now();
+  const probe = await probeShellcheck();
+  if (!probe.available || !probe.binary) {
+    return {
+      success: true,
+      diagnostics: [],
+      rawStderr: '',
+      checkTimeMs: 0,
+      checkersUsed: [],
+    };
+  }
+
+  const { workDir, entryAbsPath } = await materializeFilesToTempDir(
+    request.files,
+    request.entryFile || 'script.sh',
+    'cpp-studio-shcheck-'
+  );
+  try {
+    const res = await runBoundedProcess({
+      command: probe.binary,
+      args: ['-f', 'json', entryAbsPath],
+      cwd: workDir,
+      timeoutMs: 6_000,
+      maxOutputBytes: 512 * 1024,
+    });
+    const parsed = JSON.parse(res.stdout || '[]') as Array<{
+      line?: number;
+      column?: number;
+      endLine?: number;
+      endColumn?: number;
+      level?: string;
+      code?: number;
+      message?: string;
+    }>;
+    const diagnostics: CompilerDiagnostic[] = Array.isArray(parsed)
+      ? parsed.map((item) => ({
+          fileName: request.entryFile,
+          severity: item.level === 'error' ? 'error' : item.level === 'warning' ? 'warning' : 'info',
+          ruleId: item.code ? `SC${item.code}` : undefined,
+          message: sanitizeStderrPaths(item.message ?? 'ShellCheck issue', workDir),
+          line: Math.max(1, item.line ?? 1),
+          column: Math.max(1, item.column ?? 1),
+          endLine: item.endLine,
+          endColumn: item.endColumn,
+          source: 'shellcheck',
+        }))
+      : [];
+    return {
+      success: diagnostics.every((d) => d.severity !== 'error'),
+      diagnostics,
+      rawStderr: '',
+      checkTimeMs: Math.round(performance.now() - start),
+      checkersUsed: ['shellcheck'],
+    };
+  } catch {
+    return {
+      success: true,
+      diagnostics: [],
+      rawStderr: '',
+      checkTimeMs: Math.round(performance.now() - start),
+      checkersUsed: [],
+    };
+  } finally {
+    await removeTempDir(workDir);
+  }
+}
+
 export async function checkLanguageSyntax(
   request: RunRequest
 ): Promise<SyntaxCheckOutput & { foreignDiagnostics: ForeignSyntaxDiagnostic[] }> {
@@ -1618,15 +1959,61 @@ export async function checkLanguageSyntax(
   const foreignDiagnostics = detectForeignLanguageSyntax(entryContent, request.language);
 
   if (request.language === 'cpp' || request.language === 'c') {
-    const res = await compileSemaphore.run(() =>
-      cppEngine.checkGccSyntax({
-        files: request.files,
-        entryFile: request.entryFile,
-        standard: request.standard,
-        buildMode: request.buildMode,
-        isC: request.language === 'c',
-      })
+    const isC = request.language === 'c';
+    const baseCheck = await compileSemaphore.run(() =>
+      request.strictMode
+        ? runStrictCppSyntaxPass(request)
+        : cppEngine.checkGccSyntax({
+            files: request.files,
+            entryFile: request.entryFile,
+            standard: request.standard,
+            buildMode: request.buildMode,
+            isC,
+            deepCheck: request.deepCheck,
+            strictMode: request.strictMode,
+          })
     );
+
+    const checkersUsed = [...(baseCheck.checkersUsed ?? [isC ? 'gcc' : 'g++'])];
+    let diagnostics = [...baseCheck.diagnostics];
+
+    if (request.deepCheck) {
+      const [cppcheckDiags, fanalyzerDiags] = await Promise.all([
+        runCppcheck({
+          files: request.files,
+          entryFile: request.entryFile,
+          standard: request.standard,
+          buildMode: request.buildMode,
+          isC,
+          deepCheck: true,
+          strictMode: request.strictMode,
+        }),
+        runGccFanalyzer({
+          files: request.files,
+          entryFile: request.entryFile,
+          standard: request.standard,
+          buildMode: request.buildMode,
+          isC,
+          deepCheck: true,
+          strictMode: request.strictMode,
+        }),
+      ]);
+      if (cppcheckDiags.length > 0) checkersUsed.push('cppcheck');
+      if (fanalyzerDiags.length > 0) checkersUsed.push('fanalyzer');
+      diagnostics = deduplicateDiagnostics([...diagnostics, ...cppcheckDiags, ...fanalyzerDiags]);
+    }
+
+    return {
+      ...baseCheck,
+      diagnostics,
+      success: baseCheck.success && diagnostics.every((d) => d.severity !== 'error'),
+      checkersUsed,
+      foreignDiagnostics,
+    };
+  }
+
+  if (request.language === 'bash') {
+    const res = await checkShellSyntax(request);
     return { ...res, foreignDiagnostics };
   }
 

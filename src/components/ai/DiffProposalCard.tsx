@@ -30,16 +30,16 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
   return (
     <div
       data-testid={`diff-proposal-card-${patch.id}`}
-      className="my-2 overflow-hidden rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs"
+      className="v3-panel-enter my-2 overflow-hidden rounded-xl border border-[var(--glass-border-highlight)] bg-[rgba(222,230,240,0.66)] text-xs shadow-[var(--glass-specular)] dark:bg-[rgba(12,18,30,0.52)]"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-3 py-2 dark:bg-[rgba(16,23,34,0.48)]">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-mono text-[11px] font-semibold text-[var(--text-primary)]">
             {patch.fileName}
           </span>
           {patch.startLine !== undefined && (
-            <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.56)] px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.45)]">
               L{patch.startLine}
               {patch.endLine ? `–${patch.endLine}` : ''}
             </span>
@@ -47,14 +47,14 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
         </div>
 
         <span
-          className={`rounded px-1.5 py-0.5 font-mono text-[10px] capitalize ${
+          className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] capitalize ${
             patch.status === 'accepted'
-              ? 'bg-[var(--diff-add-bg)] text-[var(--status-success)]'
+              ? 'border-[color-mix(in_srgb,var(--status-success)_35%,transparent)] bg-[var(--diff-add-bg)] text-[var(--status-success)]'
               : patch.status === 'rejected'
-                ? 'bg-[var(--diff-del-bg)] text-[var(--status-error)]'
+                ? 'border-[color-mix(in_srgb,var(--status-error)_35%,transparent)] bg-[var(--diff-del-bg)] text-[var(--status-error)]'
                 : isStale
-                  ? 'bg-[var(--bg-elevated)] text-[var(--status-warning)]'
-                  : 'bg-[var(--bg-active-row)] text-[var(--accent)]'
+                  ? 'border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_12%,transparent)] text-[var(--status-warning)]'
+                  : 'border-[color-mix(in_srgb,var(--accent)_38%,transparent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
           }`}
         >
           {isStale ? 'stale' : patch.status}
@@ -62,17 +62,17 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
       </div>
 
       {patch.explanation && (
-        <div className="border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+        <div className="border-b border-[var(--border-subtle)] px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
           {patch.explanation}
         </div>
       )}
 
-      {/* Search / Replace Diff Lines */}
-      <div className="max-h-56 overflow-auto font-mono text-[11px] leading-5">
+      {/* Search / Replace Diff Lines (zero backdrop-filter behind code) */}
+      <div className="max-h-56 overflow-auto bg-[rgba(227,232,240,0.84)] font-mono text-[11px] leading-5 dark:bg-[rgba(9,16,28,0.62)]">
         {delLines.map((line, i) => (
           <div
             key={`del-${i}`}
-            className="flex gap-2 bg-[var(--diff-del-bg)] px-2.5 text-[var(--text-primary)] whitespace-pre"
+            className="flex gap-2 whitespace-pre bg-[var(--diff-del-bg)] px-3 text-[var(--text-primary)]"
           >
             <span className="w-3 shrink-0 select-none text-[var(--status-error)]">-</span>
             <span className="min-w-0 flex-1">{line}</span>
@@ -81,7 +81,7 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
         {addLines.map((line, i) => (
           <div
             key={`add-${i}`}
-            className="flex gap-2 bg-[var(--diff-add-bg)] px-2.5 text-[var(--text-primary)] whitespace-pre"
+            className="flex gap-2 whitespace-pre bg-[var(--diff-add-bg)] px-3 text-[var(--text-primary)]"
           >
             <span className="w-3 shrink-0 select-none text-[var(--status-success)]">+</span>
             <span className="min-w-0 flex-1">{line}</span>
@@ -91,18 +91,18 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
 
       {/* Stale Hash Warning */}
       {isStale && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] px-3 py-1.5 text-[11px] text-[var(--status-warning)]">
           <span className="flex items-center gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
             <span>File changed since proposal (SHA-256 mismatch).</span>
           </span>
           {onRegenerate && (
             <button
               type="button"
               onClick={() => onRegenerate(patch)}
-              className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border bg-[rgba(224,231,241,0.66)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(210,232,255,0.06)]"
             >
-              <RefreshCw className="h-3 w-3" />
+              <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
               <span>Rebase / Regenerate</span>
             </button>
           )}
@@ -111,23 +111,23 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
 
       {/* Action Buttons */}
       {(isPending || patch.status === 'pending') && (
-        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.56)] px-3 py-2 dark:bg-[rgba(16,23,34,0.44)]">
           <button
             type="button"
             data-testid="diff-preview-btn"
             onClick={() => onPreview(patch)}
-            className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border bg-[rgba(224,231,241,0.66)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(210,232,255,0.06)]"
           >
-            <Eye className="h-3 w-3 text-[var(--accent)]" />
+            <Eye className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
             <span>Preview</span>
           </button>
           <button
             type="button"
             data-testid="diff-reject-btn"
             onClick={() => onReject(patch.id)}
-            className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)]"
+            className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border bg-[rgba(220,228,239,0.56)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--status-error)] dark:bg-[rgba(210,232,255,0.04)]"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3" strokeWidth={1.75} />
             <span>Reject</span>
           </button>
           <button
@@ -135,9 +135,9 @@ export const DiffProposalCard: React.FC<DiffProposalCardProps> = ({
             data-testid="diff-accept-btn"
             disabled={isStale}
             onClick={() => onAccept(patch.id)}
-            className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_22%,var(--status-success))] bg-[var(--status-success)] px-3 md:px-2.5 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <Check className="h-3 w-3" />
+            <Check className="h-3 w-3" strokeWidth={1.75} />
             <span>Accept</span>
           </button>
         </div>

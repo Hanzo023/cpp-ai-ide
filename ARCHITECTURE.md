@@ -1,6 +1,6 @@
 # System & Compiler Architecture — Ground-Up Rebuild (`C++ AI Studio`)
 
-**Architectural thesis:** A **unified, capability-probed workbench** (v`2.1.0`, synced to `2d05980`) built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **restored AI Rail with hash-verified Diff Preview (`3825f34`)**, **Firebase Auth gate + Firestore cross-device sync (`70e56b0`, `2d05980`)**, **zero-token PDF/DOCX/OCR File Upload Card importer**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**.
+**Architectural thesis:** A **unified, capability-probed workbench** (**`v3.0.0`**, `engines.node >=24.0.0`) built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, **Gate B1 zero-setup polyglot checkers (`server/checkers/` + `shared/pseudocode/analyzer.ts`)**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **V3 Soft Glass workbench + Vesper Ice-Glass login + Soft Slate Paper Daylight Light mode**, **restored AI Rail with hash-verified Diff Preview (`3825f34`)**, **Firebase Auth gate + Firestore cross-device sync (`70e56b0`, `2d05980`)**, **zero-token PDF/DOCX/OCR File Upload Card importer**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**.
 
 ---
 
@@ -36,7 +36,7 @@ Verified host environment on Windows (`d:\C++ compiler with ai agent`):
 | **Google Cloud Run** | **Yes** (custom `Dockerfile`) | **Capped** (max **60 min** WS request timeout; default 5 min; requires client reconnect) | Up to **32 GiB RAM** (Always-Free monthly CPU/GB-sec grant; **card required**); scales to zero | Best free RAM headroom for heavy C++23/polyglot Docker if client handles WS reconnect. |
 | **Render (Docker)** | **Yes** (`runtime: docker`, replacing broken `runtime: node`) | **Yes** (severed on spin-down; 30s `SIGTERM` window) | **512 MB RAM**, ephemeral FS, **15-min** idle spin-down (~1 min cold start), `PORT=10000` | Viable only after switching `render.yaml` to `runtime: docker` + concurrency cap. |
 
-> **Docker Image Profile Decision:** A lean default `Dockerfile` (`node:22-bookworm-slim` + `g++` + `gdb` + `python3`) fits comfortably inside **512 MB RAM** containers when concurrent compiles are bounded (`max 2`). Adding `openjdk` + `rust` + `golang` + `.NET SDK` bloats the image to multi-GB and risks OOM on 256–512 MB free tiers — expose an explicit **`ARG INSTALL_POLYGLOT_TOOLCHAINS=false`** build profile so full polyglot toolchains install cleanly on 1 GB+ Docker targets without breaking slim deploys.
+> **Docker Image Profile Decision:** A lean default `Dockerfile` (**`node:24-bookworm-slim`**, matching `engines.node >=24.0.0` + `g++` + `gdb` + `python3`, with `--no-audit --no-fund` and `rm -rf /root/.npm`) fits comfortably inside **512 MB RAM** containers when concurrent compiles are bounded (`max 2`). Adding `openjdk` + `rust` + `golang` + `.NET SDK` bloats the image to multi-GB and risks OOM on 256–512 MB free tiers — expose an explicit **`ARG INSTALL_POLYGLOT_TOOLCHAINS=false`** build profile so full polyglot toolchains install cleanly on 1 GB+ Docker targets without breaking slim deploys.
 
 ### Browser-Only C++ Wasm Reality Check (`Vercel` / Offline Fallback)
 - **Viable Engine:** `@yowasp/clang` (`wasm32-wasi` Clang/LLD + `libc++` via in-memory VFS) or Wasmer JS SDK running inside a **dedicated Web Worker**.
@@ -62,7 +62,7 @@ Every C/C++ compile runs inside a freshly created ephemeral directory (`tmpDir`,
 ```text
 g++ -std=c++23 -fsyntax-only -fdiagnostics-format=sarif-stderr <files...>
 ```
-1. **SARIF Parser (`server/cpp/sarifParser.ts`):** Maps `runs[0].results[]` into `CompilerDiagnostic` (`fileName`, `severity`, `line`, `column`, `endLine`, `endColumn`, `message`, `ruleId`, `fixes[]`).
+1. **SARIF Parser (`server/cpp/sarifParser.ts`):** Maps `runs[0].results[]` into `CompilerDiagnostic` (`fileName`, `severity`, `line`, `column`, `endLine`, `endColumn`, `message`, `ruleId`, `fixes[]`). Includes **GCC 16.2.0 SARIF+PCH retry** handling so precompiled headers do not break structured diagnostics.
 2. **Sanitization Guard:** Strip `invocations[].arguments`, `originalUriBaseIds`, and host `tmpDir` prefixes before returning diagnostics or raw stderr.
 3. **LSP Drop-In Boundary:** Both `sarif-stderr` and any future `clangd` WebSocket JSON-RPC adapter emit the identical `CompilerDiagnostic[]` contract for Monaco markers and the **Problems** table.
 
@@ -107,10 +107,18 @@ On boot, the server probes installed runtimes and returns exact capabilities alo
 | **Java, Go, Rust, C#** | Auto-enabled **only** when `javac`/`go`/`rustc`/`dotnet` SDK is detected locally or installed in Docker (`INSTALL_POLYGLOT_TOOLCHAINS=true`) | Marked `"Requires Local/Docker Toolchain"` | `Console`, `Problems` (never routed to dead Piston) |
 | **30+ Extra Languages** | Monaco syntax highlighting built-in (`ruby`, `php`, `swift`, `kotlin`, `bash`, `r`, `json`, `yaml`, `markdown`, `rust`, `go`, etc.) | Monaco highlighting + explicit `"Highlight-Only (No Runtime)"` badge | Never fakes execution |
 
-### 3.2 Universal Pseudocode Engine (`shared/pseudocode/`)
+### 3.2 Zero-Setup Polyglot Checkers (`server/checkers/` & `shared/pseudocode/analyzer.ts`)
+Gate B1 adds capability-probed static checkers routed behind the same `CompilerDiagnostic[]` contract:
+- **C / C++ (`server/checkers/cppCheckers.ts`):** Strict GCC flags, `Cppcheck` (`2.22.0` local), GCC `-fanalyzer`, and `ccache` (`4.14.2` local) wrapper detection.
+- **JS / TS (`server/checkers/jsTsChecker.ts`):** Syntax & diagnostic probing via local Node/TypeScript tooling.
+- **Python (`server/checkers/pythonAstChecker.ts`):** Python AST diagnostics without executing user code.
+- **HTML / SQL (`server/checkers/webSqlChecker.ts`):** Deterministic HTML and SQL syntax checking.
+- **Pseudocode (`shared/pseudocode/analyzer.ts`):** Static analyzer complementing the omni-dialect interpreter (`shared/pseudocode/`).
+
+### 3.3 Universal Pseudocode Engine (`shared/pseudocode/`)
 Preserves all 5 dialects (`universal`, `textbook`, `cambridge`, `french`, `ib_ap`): case-insensitive keywords, zero semicolon requirement, `<-` / `←` / `:=` / `=` / `SET..TO`, `{var}` interpolation, zero-space quotes (`Display"Hello"`), `OUTPUT`/`PRINT`/`DISPLAY`/`AFFICHER`, `INPUT`/`ACCEPT`/`LIRE`, `IF..ENDIF`, `FOR..TO..STEP..NEXT`, `WHILE..ENDWHILE`, `REPEAT..UNTIL`, `FUNCTION`/`PROCEDURE`, 1D/2D arrays, and full step snapshots.
 
-### 3.3 Cross-Language Mismatch Detector (`shared/foreignSyntaxDetector.ts`)
+### 3.4 Cross-Language Mismatch Detector (`shared/foreignSyntaxDetector.ts`)
 Shared deterministic static analyzer (0ms, runs in browser on edit/paste AND server-side) that separates **foreign-language code** from real compiler syntax errors:
 
 1. **Comment & String Stripping First:** Strips active-language comments and string/char literals so `std::cout << "def foo():";` in C++ never triggers false positives.
@@ -205,7 +213,11 @@ Consolidated behind one Export dialog/menu (zero duplicated navbar/tree/editor b
 - **Formatted PDF (`jspdf`, dynamic `import('jspdf')`)**: A4 line-numbered code export with header metadata (`fileName`, `language`, standard, date, page numbers) and optional compiler output appendix.
 - **Microsoft Word (`.docx` via dynamic `import('docx')`)**: Genuine OOXML `.docx` (`Document`, `Packer`, line-numbered `Table`, header metadata) compatible with Word, Google Docs, and academic submission portals.
 
-### 5.6 Server & CSP Hardening
+### 5.6 V3 UI System, Preferences & Web Audio Cues
+- **Visual Design (`v3.0.0`):** Ships **V3 Soft Glass** workbench styling, **Vesper Ice-Glass** sign-in (`AuthModal.tsx`), and **Soft Slate Paper** Daylight Light mode.
+- **Preferences & Audio (`src/hooks/useUiPreferences.ts`, `src/services/uiAudio.ts`):** Client-side UI preference persistence and optional Web Audio interaction cues.
+
+### 5.7 Server & CSP Hardening
 - **No unauthenticated local bridge (`local-cpp-bridge.mjs` deleted):** Single local server (`127.0.0.1:3001`), strict origin allowlist (`http://localhost:5173`, `http://127.0.0.1:3001`, `ALLOWED_ORIGIN`), `express.json({ limit: '2mb' })`, rate limiting + compile concurrency semaphore (`max 2` concurrent `g++` jobs in 512 MB Docker).
 - **Hardened CSP (`index.html`):** Restrict `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, explicit `connect-src`, and isolate client JS/TS execution in a Web Worker rather than main-thread `new Function()`.
 
@@ -226,32 +238,33 @@ d:\C++_compiler_with_ai_agent\
 │   ├── sseParser.ts             # Chunk/CRLF-safe SSE frame decoder
 │   ├── searchReplace.ts         # Deterministic SEARCH/REPLACE parser & SHA-256 applier
 │   ├── foreignSyntaxDetector.ts # Comment/string-aware cross-language mismatch detector
-│   └── pseudocode/              # Omni-dialect lexer, parser, validator, & step interpreter
+│   └── pseudocode/              # Omni-dialect lexer, parser, analyzer, validator, & step interpreter
 ├── sandbox/
 │   ├── win32_sandbox.cpp        # Compiled via host g++ -> win32_sandbox.exe (Job Object + limits)
 │   └── unix_sandbox.sh          # Docker/Linux timeout --foreground + ulimit runner
-├── scripts/                     # Windows silent launcher scripts (dev-silent.{cmd,ps1,vbs})
+├── scripts/                     # Windows silent launcher scripts (dev-silent.{cmd,ps1,vbs}) & generate-changelog.mjs
 ├── server/
 │   ├── index.ts                 # Express + WS (/ws/exec, /ws/debug) + static SPA + SIGTERM
 │   ├── config.ts                # Env validation, origin allowlist, SSRF guard, secret redactor
+│   ├── checkers/                # Gate B1 polyglot zero-setup checkers (cppCheckers, jsTsChecker, pythonAstChecker, webSqlChecker)
 │   ├── cpp/                     # gccRunner, sarifParser, gdbMiSession, sandboxRunner, index
 │   ├── runners/                 # registry.ts (capability-probed runners) & processHelpers.ts
 │   ├── ai/                      # aiService.ts & prompts.ts (active backend SSE routes)
 │   ├── import/                  # driveLinkService.ts (Google Drive link fetcher for File Upload Card)
 │   └── workspace/               # Hardened workspaceService.ts (read-only template seed in public cloud)
 ├── src/
-│   ├── main.tsx & App.tsx       # Workbench shell (1,272 lines; 3-pane desktop + bottom dock + 4-tab mobile nav)
+│   ├── main.tsx & App.tsx       # Workbench shell (1,399 lines; V3 Soft Glass 3-pane desktop + bottom dock + 4-tab mobile nav)
 │   ├── storage/                 # idbStore.ts, cryptoVault.ts (rotating AES-GCM-256 key vault)
-│   ├── services/                # apiClient, authService, syncService, fileImportService, cppCodeExtractor, ocrService, workerRunner, js/sql/pseudocode workers, cppIntellisense, hybridPrediction, exportService, directAiClient
-│   ├── hooks/                   # useAuth, useCloudSync, useAiAssistant, useCompiler, useDebugger, useWorkspace, useTheme
+│   ├── services/                # apiClient, authService, syncService, fileImportService, cppCodeExtractor, ocrService, workerRunner, js/sql/pseudocode workers, cppIntellisense, hybridPrediction, exportService, directAiClient, uiAudio
+│   ├── hooks/                   # useAuth, useCloudSync, useAiAssistant, useCompiler, useDebugger, useWorkspace, useTheme, useUiPreferences
 │   ├── components/              # layout/, dock/, editor/, modals/ (Auth, Settings, Import, Export, SyncMergePrompt, WhatsNew), ai/
 │   └── types/workbench.ts       # Workbench layout & state types
-├── tests/                       # Vitest unit (18 files, 151 tests) & integration (4 files, 28 tests)
+├── tests/                       # Vitest unit (19 files, 168 tests) & integration (5 files, 35 tests)
 ├── e2e/                         # Playwright full-stack Chromium E2E specs (5 specs)
 ├── firestore.rules / firebase.json # Cross-device Firestore sync security rules & config
 ├── biome.json                   # Biome 2.6.12 lint-only config
 ├── tsconfig.json / tsconfig.build.json # Strict TS (noUnusedLocals/Parameters)
-├── Dockerfile                   # Multi-stage Node 22 + g++ + gdb + python3 (+ optional polyglot ARG)
+├── Dockerfile                   # Multi-stage Node 24 (`node:24-bookworm-slim`) + g++ + gdb + python3 (+ optional polyglot ARG)
 ├── render.yaml                  # runtime: docker, PORT-aware healthcheck
 ├── capacitor.config.ts          # Android-only Capacitor configuration
 └── vite.config.ts / vitest.config.ts / playwright.config.ts
@@ -267,6 +280,6 @@ d:\C++_compiler_with_ai_agent\
 
 | Tier | Tooling | Current Coverage |
 |---|---|---|
-| **1. Unit & Contract** | **Vitest** (`tests/unit/` — **18 files, 151 tests**) | `sarifParser`, `shared` (`searchReplace`, `sseParser`, `foreignSyntaxDetector`, pseudocode dialects, `geminiModels`, `changelog`), `cppIntellisense`, `inlinePredict`, `exportService`, `workspacePersistence`, `envSyncAndErrors`, `toolchainProbe`, `adminKeyLock`, `cryptoVault`, `syncService`, `cloudSyncSafety`, `cppCodeExtractor`, `driveLinkService`, `fileImportService`, `silentLauncher` (Win32-gated). |
-| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/` — **4 files, 28 tests**) | Inlined lab fixtures (`890d93b`) covering `g++` compile/run (`c++23`/`c++26` with `<print>` probe), interactive `stdin` over `WS /ws/exec`, SARIF mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping (`wsExecAndDebug.test.ts` fails fast on unexpected WS `error` events after `9b6d197` and accumulates chunked stdout after `a6721e3`), Python/JS/TS/SQLite execution, and **OS Sandbox containment** (timeout, OOM, Win32 fork-bomb). |
+| **1. Unit & Contract** | **Vitest** (`tests/unit/` — **19 files, 168 tests**) | `sarifParser`, `shared` (`searchReplace`, `sseParser`, `foreignSyntaxDetector`, pseudocode dialects, `geminiModels`, `changelog`), `cppIntellisense`, `inlinePredict`, `exportService`, `workspacePersistence`, `envSyncAndErrors`, `toolchainProbe`, `adminKeyLock`, `cryptoVault`, `syncService`, `cloudSyncSafety`, `aiSlashCommands`, `cppCodeExtractor`, `driveLinkService`, `fileImportService`, `silentLauncher` (Win32-gated). |
+| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/` — **5 files, 35 tests**) | Inlined lab fixtures (`890d93b`) covering `g++` compile/run (`c++23`/`c++26` with `<print>` probe), interactive `stdin` over `WS /ws/exec`, SARIF mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping (`wsExecAndDebug.test.ts` fails fast on unexpected WS `error` events after `9b6d197` and accumulates chunked stdout after `a6721e3`), Gate B1 `polyglotCheckers.test.ts` (7/7), Python/JS/TS/SQLite execution, and **OS Sandbox containment** (timeout, OOM, Win32 fork-bomb). |
 | **3. Browser Full-Stack E2E** | **`@playwright/test`** (`e2e/` — **5 specs**) | `01-boot-cpp-compile-stdin-sarif`, `02-debugger-and-assembly`, `03-foreign-syntax-and-multi-runtime`, `04-layout-collapse-theme-ai-export` (restored AI Rail, 5 Settings tabs, Dark/Light parity & PDF/DOCX/ZIP export), and `05-responsive-visual-audit` (desktop/tablet/mobile `scrollWidth <= clientWidth` & 44px touch targets). |

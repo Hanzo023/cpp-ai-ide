@@ -303,6 +303,8 @@ export interface CompileSyntaxRequest {
   entryFile: string;
   standard?: CppStandard | CStandard;
   buildMode?: BuildMode;
+  deepCheck?: boolean;
+  strictMode?: boolean;
 }
 
 export interface CompileSyntaxResponse extends SyntaxCheckOutput {

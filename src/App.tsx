@@ -33,8 +33,10 @@ import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
 import { useDebugger } from '@/hooks/useDebugger';
 import { useTheme } from '@/hooks/useTheme';
+import { useUiPreferences } from '@/hooks/useUiPreferences';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { checkSyntax, fetchCapabilities } from '@/services/apiClient';
+import { playUiSound } from '@/services/uiAudio';
 import type {
   AdminKeyLockState,
   DockTabId,
@@ -173,6 +175,7 @@ function readLayout(): StoredLayout {
 
 export const App: React.FC = () => {
   const { theme, setTheme, toggleTheme, monacoTheme } = useTheme();
+  const uiPrefs = useUiPreferences();
   const auth = useAuth();
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [capabilitiesResolved, setCapabilitiesResolved] = useState(false);
@@ -205,12 +208,14 @@ export const App: React.FC = () => {
   });
   const [exportOpen, setExportOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [loginPreviewOpen, setLoginPreviewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importInitialFiles, setImportInitialFiles] = useState<File[] | undefined>(undefined);
   const [importInitialImageBlob, setImportInitialImageBlob] = useState<Blob | null>(null);
   const [importInitialDriveUrl, setImportInitialDriveUrl] = useState<string | undefined>(undefined);
   const [isDragOverShell, setIsDragOverShell] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
+  const [lastRunPulse, setLastRunPulse] = useState<'pass' | 'fail' | null>(null);
   const editorRef = useRef<CodeEditorHandle>(null);
   const centerColumnRef = useRef<HTMLDivElement>(null);
   const diagStepIdxRef = useRef(0);
@@ -219,6 +224,16 @@ export const App: React.FC = () => {
   const prevWidthRef = useRef(viewportWidth);
   const lastCapSyncRef = useRef(0);
   const capabilitiesResolvedRef = useRef(false);
+  const pulseTimerRef = useRef<number | null>(null);
+  const prevCompilerStatusRef = useRef<string>('idle');
+  const prevAuthStateRef = useRef<{ ready: boolean; uid: string | null }>({
+    ready: false,
+    uid: null,
+  });
+  const prevSyncedAtRef = useRef<{ ready: boolean; ts: number | null }>({
+    ready: false,
+    ts: null,
+  });
 
   const authGateActive = auth.configured && !auth.user;
 
@@ -290,6 +305,64 @@ export const App: React.FC = () => {
     files: workspace.files,
     capabilities,
   });
+
+  // Trigger polite earcon + subtle TopBar pulse when a run finishes
+  useEffect(() => {
+    const prev = prevCompilerStatusRef.current;
+    const curr = compiler.status;
+    prevCompilerStatusRef.current = curr;
+    const wasActive = prev === 'compiling' || prev === 'running' || prev === 'waiting_stdin';
+    if (!wasActive || (curr !== 'done' && curr !== 'error')) return;
+
+    const pulse: 'pass' | 'fail' = curr === 'done' ? 'pass' : 'fail';
+    playUiSound(curr === 'done' ? 'pass' : 'error', uiPrefs.audioEnabled);
+    setLastRunPulse(pulse);
+    if (pulseTimerRef.current !== null) {
+      window.clearTimeout(pulseTimerRef.current);
+    }
+    pulseTimerRef.current = window.setTimeout(() => {
+      pulseTimerRef.current = null;
+      setLastRunPulse(null);
+    }, 650);
+  }, [compiler.status, uiPrefs.audioEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+        pulseTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Play login chime only when transitioning from signed-out to signed-in after initial load
+  useEffect(() => {
+    if (auth.loading) return;
+    const uid = auth.user?.uid ?? null;
+    if (!prevAuthStateRef.current.ready) {
+      prevAuthStateRef.current = { ready: true, uid };
+      return;
+    }
+    if (!prevAuthStateRef.current.uid && uid) {
+      playUiSound('login', uiPrefs.audioEnabled);
+    }
+    prevAuthStateRef.current = { ready: true, uid };
+  }, [auth.loading, auth.user?.uid, uiPrefs.audioEnabled]);
+
+  // Play subtle sync click when cloud sync completes a new cycle
+  useEffect(() => {
+    const ts = cloudSync.lastSyncedAt ?? null;
+    if (!prevSyncedAtRef.current.ready) {
+      if (ts !== null) {
+        prevSyncedAtRef.current = { ready: true, ts };
+      }
+      return;
+    }
+    if (ts !== null && ts !== prevSyncedAtRef.current.ts) {
+      playUiSound('sync', uiPrefs.audioEnabled);
+      prevSyncedAtRef.current = { ready: true, ts };
+    }
+  }, [cloudSync.lastSyncedAt, uiPrefs.audioEnabled]);
   const dbg = useDebugger({
     activeFile: workspace.activeFile,
     files: workspace.files,
@@ -453,6 +526,8 @@ export const App: React.FC = () => {
           files: [{ name: `imported.${ext}`, content: code }],
           entryFile: `imported.${ext}`,
           standard: language === 'cpp' ? compiler.cppStandard : undefined,
+          deepCheck: uiPrefs.deepCheck,
+          strictMode: uiPrefs.strictMode,
         });
         const diags = res.diagnostics ?? [];
         const hasError = diags.some((d) => d.severity === 'error');
@@ -480,7 +555,7 @@ export const App: React.FC = () => {
         };
       }
     },
-    [compiler.cppStandard]
+    [compiler.cppStandard, uiPrefs.deepCheck, uiPrefs.strictMode]
   );
 
   const isMobile = viewportWidth < 768;
@@ -502,41 +577,38 @@ export const App: React.FC = () => {
       })),
     []
   );
-  const toggleLeftRail = useCallback(
-    () =>
-      setLayout((p) => ({
-        ...p,
-        focusMode: false,
-        leftRailOpen: !p.leftRailOpen,
-        aiRailOpen: isTablet && !p.leftRailOpen ? false : p.aiRailOpen,
-      })),
-    [isTablet]
-  );
-  const toggleBottomDock = useCallback(
-    () =>
-      setLayout((p) => ({
-        ...p,
-        focusMode: false,
-        bottomDockOpen: !p.bottomDockOpen,
-        bottomDockMinimized: false,
-        bottomDockHeight: Math.max(240, p.bottomDockHeight),
-      })),
-    []
-  );
-  const toggleAiRail = useCallback(
-    () =>
-      setLayout((p) => ({
-        ...p,
-        focusMode: false,
-        aiRailOpen: !p.aiRailOpen,
-        leftRailOpen: isTablet && !p.aiRailOpen ? false : p.leftRailOpen,
-      })),
-    [isTablet]
-  );
-  const toggleFocusMode = useCallback(
-    () => setLayout((p) => ({ ...p, focusMode: !p.focusMode })),
-    []
-  );
+  const toggleLeftRail = useCallback(() => {
+    playUiSound('panel', uiPrefs.audioEnabled);
+    setLayout((p) => ({
+      ...p,
+      focusMode: false,
+      leftRailOpen: !p.leftRailOpen,
+      aiRailOpen: isTablet && !p.leftRailOpen ? false : p.aiRailOpen,
+    }));
+  }, [isTablet, uiPrefs.audioEnabled]);
+  const toggleBottomDock = useCallback(() => {
+    playUiSound('panel', uiPrefs.audioEnabled);
+    setLayout((p) => ({
+      ...p,
+      focusMode: false,
+      bottomDockOpen: !p.bottomDockOpen,
+      bottomDockMinimized: false,
+      bottomDockHeight: Math.max(240, p.bottomDockHeight),
+    }));
+  }, [uiPrefs.audioEnabled]);
+  const toggleAiRail = useCallback(() => {
+    playUiSound('panel', uiPrefs.audioEnabled);
+    setLayout((p) => ({
+      ...p,
+      focusMode: false,
+      aiRailOpen: !p.aiRailOpen,
+      leftRailOpen: isTablet && !p.aiRailOpen ? false : p.leftRailOpen,
+    }));
+  }, [isTablet, uiPrefs.audioEnabled]);
+  const toggleFocusMode = useCallback(() => {
+    playUiSound('panel', uiPrefs.audioEnabled);
+    setLayout((p) => ({ ...p, focusMode: !p.focusMode }));
+  }, [uiPrefs.audioEnabled]);
   const switchActiveLanguage = useCallback(
     (lang: SupportedLanguageId) => {
       if (workspace.activeFile) workspace.updateFileLanguage(workspace.activeFile.id, lang);
@@ -558,6 +630,7 @@ export const App: React.FC = () => {
   );
 
   const handleRun = useCallback(() => {
+    playUiSound('run', uiPrefs.audioEnabled);
     const lang = workspace.activeFile?.language;
     openDockTab(lang === 'sql' ? 'sql' : lang === 'html' ? 'preview' : 'console');
     void workspace
@@ -568,7 +641,7 @@ export const App: React.FC = () => {
       .finally(() => {
         void compiler.runActiveFile();
       });
-  }, [compiler, openDockTab, workspace]);
+  }, [compiler, openDockTab, uiPrefs.audioEnabled, workspace]);
 
   const handleStepDebug = useCallback(() => {
     setDebugEntryFileId(workspace.activeFile?.id ?? null);
@@ -983,7 +1056,7 @@ export const App: React.FC = () => {
       onDragOver={handleShellDragOver}
       onDragLeave={handleShellDragLeave}
       onDrop={handleShellDrop}
-      className="relative flex h-dvh-screen w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)] lg:gap-2.5 lg:p-3"
     >
       <Toaster theme={theme} position="bottom-right" />
       {isDragOverShell && (
@@ -1040,25 +1113,41 @@ export const App: React.FC = () => {
         authUser={auth.user}
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
         onSignOut={auth.configured ? () => void auth.signOut() : undefined}
+        audioEnabled={uiPrefs.audioEnabled}
+        onToggleAudio={() => {
+          const next = !uiPrefs.audioEnabled;
+          uiPrefs.setAudioEnabled(next);
+          if (next) playUiSound('tap', true);
+        }}
+        solidMode={uiPrefs.solidMode}
+        onToggleSolidMode={() => {
+          uiPrefs.toggleSolidMode();
+          playUiSound('tap', uiPrefs.audioEnabled);
+        }}
+        lastRunPulse={lastRunPulse}
       />
       {isMobile ? (
-        <main className="min-h-0 flex-1 overflow-hidden">
+        <main className="relative z-10 min-h-0 flex-1 overflow-hidden">
           {layout.mobileTab === 'code' && editorNode}
           {layout.mobileTab === 'console' && dockNode}
           {layout.mobileTab === 'ai' && aiRailNode}
           {layout.mobileTab === 'files' && fileRailNode}
         </main>
       ) : (
-        <main className="relative flex min-h-0 flex-1 overflow-hidden">
+        <main className="relative z-10 flex min-h-0 flex-1 overflow-hidden lg:gap-2">
           {!isTablet && layout.leftRailOpen && !layout.focusMode && (
             <>
-              <div style={{ width: layout.leftRailWidth }} className="h-full shrink-0 overflow-hidden">
+              <div
+                style={{ width: layout.leftRailWidth }}
+                className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-xl"
+              >
                 {fileRailNode}
               </div>
               <ResizableSplitter
                 direction="horizontal"
                 ariaLabel="Resize File Rail"
                 testId="left-rail-splitter"
+                className="lg:bg-transparent"
                 onResizeDelta={(dx) =>
                   setLayout((p) =>
                     p.leftRailWidth + dx < 90
@@ -1070,8 +1159,10 @@ export const App: React.FC = () => {
               />
             </>
           )}
-          <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="min-h-0 flex-1 overflow-hidden">{editorNode}</div>
+          <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:gap-2">
+            <div className="v3-enter-editor min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)] lg:rounded-xl lg:border lg:border-[var(--border-subtle)]">
+              {editorNode}
+            </div>
             {layout.bottomDockOpen && !layout.focusMode && (
               <>
                 {!layout.bottomDockMinimized && (
@@ -1079,6 +1170,7 @@ export const App: React.FC = () => {
                     direction="vertical"
                     ariaLabel="Resize Inspection Dock"
                     testId="bottom-dock-splitter"
+                    className="lg:bg-transparent"
                     onResizeDelta={handleResizeDock}
                     onResizeEnd={handleResizeDockEnd}
                     onReset={() =>
@@ -1089,10 +1181,10 @@ export const App: React.FC = () => {
                 <div
                   style={
                     layout.bottomDockMinimized
-                      ? { height: 34 }
+                      ? { height: 40 }
                       : { height: layout.bottomDockHeight, maxHeight: isTablet ? '65%' : '75%' }
                   }
-                  className="shrink-0 overflow-hidden border-t border-[var(--border-subtle)]"
+                  className="v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-xl lg:border-t-0"
                 >
                   {dockNode}
                 </div>
@@ -1105,6 +1197,7 @@ export const App: React.FC = () => {
                 direction="horizontal"
                 ariaLabel="Resize AI Rail"
                 testId="right-rail-splitter"
+                className="lg:bg-transparent"
                 onResizeDelta={(dx) =>
                   setLayout((p) =>
                     p.aiRailWidth - dx < 120
@@ -1114,7 +1207,10 @@ export const App: React.FC = () => {
                 }
                 onReset={() => setLayout((p) => ({ ...p, aiRailWidth: 340 }))}
               />
-              <div style={{ width: layout.aiRailWidth }} className="h-full shrink-0 overflow-hidden">
+              <div
+                style={{ width: layout.aiRailWidth }}
+                className="v3-enter-right h-full shrink-0 overflow-hidden lg:rounded-xl"
+              >
                 {aiRailNode}
               </div>
             </>
@@ -1200,6 +1296,20 @@ export const App: React.FC = () => {
         hasUnreadUpdates={hasUnreadUpdates}
         onMarkUpdatesSeen={markUpdatesSeen}
         onOpenWhatsNew={openWhatsNew}
+        solidMode={uiPrefs.solidMode}
+        onSetSolidMode={uiPrefs.setSolidMode}
+        reducedMotion={uiPrefs.reducedMotion}
+        onSetReducedMotion={uiPrefs.setReducedMotion}
+        audioEnabled={uiPrefs.audioEnabled}
+        onSetAudioEnabled={uiPrefs.setAudioEnabled}
+        deepCheck={uiPrefs.deepCheck}
+        onSetDeepCheck={uiPrefs.setDeepCheck}
+        strictMode={uiPrefs.strictMode}
+        onSetStrictMode={uiPrefs.setStrictMode}
+        onPreviewLogin={() => {
+          setSettingsOpen(false);
+          setLoginPreviewOpen(true);
+        }}
       />
       <ExportModal
         open={exportOpen}
@@ -1222,9 +1332,12 @@ export const App: React.FC = () => {
         onCheckSyntax={handleCheckImportedSyntax}
       />
       <AuthModal
-        open={authGateActive || authModalOpen}
+        open={authGateActive || authModalOpen || loginPreviewOpen}
         gateMode={authGateActive}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setLoginPreviewOpen(false);
+        }}
         configured={auth.configured}
         isNative={auth.isNative}
         loading={auth.loading}

@@ -114,11 +114,11 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
   return (
     <div
       data-testid="live-preview-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-transparent text-[var(--text-primary)]"
     >
-      {/* Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-        <div className="flex items-center gap-1">
+      {/* Recessed Translucent Hairline Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-2.5 py-1.5 dark:bg-[rgba(16,23,34,0.45)]">
+        <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.56)] p-0.5 dark:bg-[rgba(9,16,28,0.45)]">
           {(
             [
               { id: 'fit', label: 'Fit' },
@@ -126,35 +126,40 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
               { id: '768', label: '768px' },
               { id: '1280', label: '1280px' },
             ] as Array<{ id: ViewportPreset; label: string }>
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              data-testid={`preview-preset-${item.id}`}
-              onClick={() => setPreset(item.id)}
-              className={`min-h-[44px] md:min-h-0 rounded px-2 py-0.5 font-mono text-[11px] tabular-nums ${
-                preset === item.id
-                  ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)] border border-[var(--border-strong)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+          ).map((item) => {
+            const active = preset === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`preview-preset-${item.id}`}
+                onClick={() => setPreset(item.id)}
+                className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2.5 md:px-2 font-mono text-[11px] font-medium tabular-nums transition-all ${
+                  active
+                    ? 'v3-active-pill text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             data-testid="preview-console-toggle"
+            aria-pressed={showConsole}
             onClick={() => setShowConsole((prev) => !prev)}
-            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border px-2 text-[11px] ${
+            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-md border px-2.5 md:px-2 text-[11px] font-medium transition-all ${
               showConsole
-                ? 'border-[var(--border-strong)] bg-[var(--bg-active-row)] text-[var(--text-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                ? 'v3-active-pill text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[rgba(222,230,240,0.66)] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]'
             }`}
           >
-            <Terminal className="h-3 w-3" />
+            <Terminal className="h-3 w-3" strokeWidth={1.75} />
             <span>Console ({logs.length})</span>
           </button>
           <button
@@ -169,17 +174,17 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
               setLogs([]);
               setReloadKey((k) => k + 1);
             }}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="v3-interactive inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded-md border bg-[rgba(222,230,240,0.66)] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]"
           >
-            <RefreshCw className="h-3 w-3" />
+            <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
-      {/* Sandboxed Canvas with Proportional Scaling */}
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-2">
+      {/* Sandboxed Canvas with Proportional Scaling (zero backdrop-filter behind iframe) */}
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-2.5">
         <div
-          className="mx-auto overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          className="mx-auto overflow-hidden rounded-lg border border-[var(--glass-border)] bg-[var(--bg-canvas)] shadow-sm"
           style={{
             width: preset === 'fit' ? '100%' : `${Math.round(targetWidth * scale)}px`,
             height: preset === 'fit' ? '100%' : `${Math.round(targetHeight * scale)}px`,
@@ -204,12 +209,16 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
         </div>
       </div>
 
-      {/* Mini Preview Console */}
+      {/* Mini Preview Console (zero backdrop-filter behind log output) */}
       {showConsole && (
-        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11px]">
+        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] p-2.5 font-mono text-[11px] dark:bg-[rgba(9,16,28,0.58)]">
           <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
             <span>Preview Console</span>
-            <button type="button" className="min-h-[44px] md:min-h-0 px-2" onClick={() => setLogs([])}>
+            <button
+              type="button"
+              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2"
+              onClick={() => setLogs([])}
+            >
               Clear
             </button>
           </div>

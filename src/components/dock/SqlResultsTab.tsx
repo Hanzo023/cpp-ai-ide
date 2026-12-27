@@ -69,38 +69,52 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
   return (
     <div
       data-testid="sql-results-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-transparent text-[var(--text-primary)]"
     >
       {stderr.trim().length > 0 && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--status-error)]">
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-error)_8%,transparent)] px-3 py-2 font-mono text-xs text-[var(--status-error)]">
           {stderr}
         </div>
       )}
 
       {results.length === 0 ? (
-        <div className="flex items-center gap-2 p-4 text-xs text-[var(--text-muted)]">
-          <Database className="h-4 w-4 shrink-0" />
-          <span>Execute SQL statements (Ctrl+Enter) to inspect result tables.</span>
+        <div className="flex h-full min-h-[112px] flex-col items-center justify-center gap-2 p-4 text-center">
+          <Database
+            className="vesper-term-emblem h-6 w-6 shrink-0 text-[var(--text-secondary)]"
+            strokeWidth={1.5}
+          />
+          <div className="space-y-0.5">
+            <div className="font-sans text-xs font-medium text-[var(--text-primary)]">
+              SQL Query Results
+            </div>
+            <p className="font-sans text-[11px] text-[var(--text-muted)]">
+              Execute SQL statements (Ctrl+Enter) to inspect result tables.
+            </p>
+          </div>
         </div>
       ) : (
         <>
-          {/* Statement Switcher & Copy Bar */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+          {/* Recessed Translucent Hairline Statement Switcher & Copy Bar */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-2.5 py-1.5 dark:bg-[rgba(16,23,34,0.45)]">
             <div className="flex flex-wrap items-center gap-1">
-              {results.map((rs, idx) => (
-                <button
-                  key={`${rs.statementIndex}-${idx}`}
-                  type="button"
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`min-h-[44px] md:min-h-0 rounded px-2 py-0.5 font-mono text-[11px] tabular-nums ${
-                    idx === safeIdx
-                      ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)] border border-[var(--border-strong)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  Result #{idx + 1} ({rs.rows.length} rows)
-                </button>
-              ))}
+              {results.map((rs, idx) => {
+                const active = idx === safeIdx;
+                return (
+                  <button
+                    key={`${rs.statementIndex}-${idx}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedIdx(idx)}
+                    className={`min-h-[44px] md:min-h-0 md:h-6 rounded-md border px-2.5 md:px-2 font-mono text-[11px] font-medium tabular-nums transition-all ${
+                      active
+                        ? 'v3-active-pill text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Result #{idx + 1} ({rs.rows.length} rows)
+                  </button>
+                );
+              })}
               {activeResult?.executionTimeMs !== undefined && (
                 <span className="ml-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                   · {activeResult.executionTimeMs}ms
@@ -114,27 +128,35 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
                   type="button"
                   data-testid="sql-copy-csv-btn"
                   onClick={() => void handleCopy('csv')}
-                  className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border bg-[rgba(222,230,240,0.66)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]"
                 >
-                  {copiedType === 'csv' ? <Check className="h-3 w-3 text-[var(--status-success)]" /> : <Copy className="h-3 w-3" />}
+                  {copiedType === 'csv' ? (
+                    <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3 w-3" strokeWidth={1.75} />
+                  )}
                   <span>CSV</span>
                 </button>
                 <button
                   type="button"
                   data-testid="sql-copy-json-btn"
                   onClick={() => void handleCopy('json')}
-                  className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border bg-[rgba(222,230,240,0.66)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]"
                 >
-                  {copiedType === 'json' ? <Check className="h-3 w-3 text-[var(--status-success)]" /> : <Copy className="h-3 w-3" />}
+                  {copiedType === 'json' ? (
+                    <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3 w-3" strokeWidth={1.75} />
+                  )}
                   <span>JSON</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Data Table */}
+          {/* Data Table (zero backdrop-filter behind table cells) */}
           {activeResult && (
-            <div className="min-h-0 flex-1 overflow-auto">
+            <div className="min-h-0 flex-1 overflow-auto bg-[rgba(227,232,240,0.82)] dark:bg-[rgba(9,16,28,0.55)]">
               {activeResult.columns.length === 0 ? (
                 <div className="p-3 font-mono text-xs text-[var(--status-success)]">
                   Statement executed cleanly
@@ -144,7 +166,7 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
                 </div>
               ) : (
                 <table className="w-full border-collapse text-left font-mono text-xs tabular-nums">
-                  <thead className="sticky top-0 z-10 bg-[var(--bg-surface)]">
+                  <thead className="sticky top-0 z-10 bg-[rgba(214,222,234,0.94)] dark:bg-[rgba(16,23,34,0.94)]">
                     <tr>
                       <th className="border-b border-r border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
                         #
@@ -161,7 +183,7 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {activeResult.rows.map((row, rIdx) => (
-                      <tr key={rIdx} className="hover:bg-[var(--bg-hover)]">
+                      <tr key={rIdx} className="transition-colors hover:bg-[var(--glass-hover-bg)]">
                         <td className="border-r border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
                           {rIdx + 1}
                         </td>
@@ -171,7 +193,7 @@ export const SqlResultsTab: React.FC<SqlResultsTabProps> = ({ results, stderr })
                             className="border-r border-[var(--border-subtle)] px-2.5 py-1 whitespace-nowrap"
                           >
                             {cell === null ? (
-                              <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(209,218,231,0.65)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] dark:bg-[rgba(255,255,255,0.05)]">
                                 NULL
                               </span>
                             ) : (

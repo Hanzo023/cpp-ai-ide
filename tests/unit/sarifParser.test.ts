@@ -4,6 +4,7 @@ import {
   sanitizeCompilerStderr,
   sanitizeDiagnosticPath,
   sanitizeSarifObject,
+  stripSarifBlobs,
 } from '../../server/cpp/sarifParser';
 
 const REAL_GCC16_SARIF_PAYLOAD = JSON.stringify(
@@ -309,5 +310,168 @@ describe('sarifParser', () => {
     expect(
       sanitizeDiagnosticPath('C:\\Users\\alice\\AppData\\Local\\Temp\\cpp-studio-1\\main.cpp')
     ).toBe('main.cpp');
+  });
+
+  it('extracts all concatenated multi-TU SARIF docs and strips empty synthetic _studio_unbuffered_io.cpp runs', () => {
+    const syntheticUnbufDoc = JSON.stringify({
+      $schema:
+        'https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: { driver: { name: 'GNU C++23', version: '16.2.0' } },
+          invocations: [{ arguments: ['cc1plus.exe', '-secret-unbuf'], executionSuccessful: true }],
+          originalUriBaseIds: { PWD: { uri: 'file://D:\\secret\\' } },
+          artifacts: [
+            {
+              location: {
+                uri: `${workDirWin}\\_studio_unbuffered_io.cpp`,
+                uriBaseId: 'PWD',
+              },
+            },
+          ],
+          results: [],
+        },
+      ],
+    });
+
+    const userErrorDoc = JSON.stringify({
+      $schema:
+        'https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: { driver: { name: 'GNU C++23', version: '16.2.0' } },
+          invocations: [{ arguments: ['cc1plus.exe', '-secret-1a'], executionSuccessful: false }],
+          originalUriBaseIds: { PWD: { uri: 'file://D:\\secret\\' } },
+          artifacts: [
+            {
+              location: { uri: `${workDirWin}\\1a.cpp`, uriBaseId: 'PWD' },
+              contents: { text: 'int main() { cout >> "out"; }\n' },
+            },
+          ],
+          results: [
+            {
+              ruleId: 'error',
+              level: 'error',
+              message: {
+                text: "no match for 'operator>>' (operand types are 'std::ostream' and 'const char [4]')",
+              },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: `${workDirWin}\\1a.cpp`, uriBaseId: 'PWD' },
+                    region: { startLine: 14, startColumn: 10, endColumn: 12 },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Concatenated back-to-back with synthetic empty run FIRST.
+    const concatenated = `${syntheticUnbufDoc}\n${userErrorDoc}`;
+    const diags = parseSarifOutput(concatenated, workDirWin);
+
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      fileName: '1a.cpp',
+      severity: 'error',
+      line: 14,
+      column: 10,
+      endColumn: 12,
+      source: 'sarif',
+    });
+    expect(diags[0].message).toContain("no match for 'operator>>'");
+    expect(JSON.stringify(diags)).not.toContain('$schema');
+    expect(JSON.stringify(diags)).not.toContain('_studio_unbuffered_io.cpp');
+
+    // sanitizeCompilerStderr must sanitize BOTH docs and drop the empty synthetic run.
+    const sanitized = sanitizeCompilerStderr(concatenated, workDirWin);
+    expect(sanitized).not.toContain('-secret-unbuf');
+    expect(sanitized).not.toContain('-secret-1a');
+    expect(sanitized).not.toContain('originalUriBaseIds');
+    expect(sanitized).not.toContain('_studio_unbuffered_io.cpp');
+    expect(sanitized).toContain('1a.cpp');
+  });
+
+  it('never leaks malformed or truncated SARIF JSON blobs as 1:1 diagnostics', () => {
+    const malformedBalanced =
+      '{"$schema":"https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json","version":"2.1.0","runs":[{"artifacts":[{"location":{"uri":"_studio_unbuffered_io.cpp"}}],"results":[BROKEN]}]}';
+    expect(parseSarifOutput(malformedBalanced, workDirWin)).toEqual([]);
+    expect(sanitizeCompilerStderr(malformedBalanced, workDirWin)).toBe('');
+    expect(stripSarifBlobs(malformedBalanced)).toBe('');
+
+    const truncated =
+      '{"$schema":"https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json","version":"2.1.0","runs":[{"results":[{"message":{"text":"cut off';
+    expect(parseSarifOutput(truncated, workDirWin)).toEqual([]);
+    expect(stripSarifBlobs(truncated)).toBe('');
+  });
+
+  it('captures both SARIF diagnostics and trailing ld linker errors across mixed output', () => {
+    const validWarningSarif = JSON.stringify({
+      $schema:
+        'https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          results: [
+            {
+              ruleId: '-Wunused-variable',
+              level: 'warning',
+              message: { text: "unused variable 'tmp'" },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: `${workDirWin}\\main.cpp` },
+                    region: { startLine: 8, startColumn: 9 },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const mixed = [
+      validWarningSarif,
+      'C:/Users/tester/mingw64/bin/../x86_64-w64-mingw32/bin/ld.exe: C:\\Users\\tester\\AppData\\Local\\Temp\\ccAb12Cd.o:main.cpp:(.text+0x12): undefined reference to `helper()\'',
+      'collect2.exe: error: ld returned 1 exit status',
+    ].join('\n');
+
+    const diags = parseSarifOutput(mixed, workDirWin);
+    expect(diags).toHaveLength(2);
+    expect(diags[0]).toMatchObject({
+      fileName: 'main.cpp',
+      severity: 'warning',
+      line: 8,
+      column: 9,
+      ruleId: '-Wunused-variable',
+      source: 'sarif',
+    });
+    expect(diags[1]).toMatchObject({
+      fileName: 'main.cpp',
+      severity: 'error',
+      ruleId: 'linker',
+      source: 'gcc',
+    });
+    expect(diags[1].message).toContain("undefined reference to `helper()'");
+    expect(JSON.stringify(diags)).not.toContain('$schema');
+
+    // Also recover trailing ld error after a truncated SARIF blob.
+    const truncatedThenLd = [
+      '{"$schema":"https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json","version":"2.1.0","runs":[{"results":[',
+      'ld: main.cpp:(.text+0x4): undefined reference to `boom()\'',
+    ].join('\n');
+    const recovered = parseSarifOutput(truncatedThenLd, workDirWin);
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]).toMatchObject({
+      fileName: 'main.cpp',
+      severity: 'error',
+      ruleId: 'linker',
+    });
   });
 });

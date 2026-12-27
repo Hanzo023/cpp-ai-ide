@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Download, FileCode, FileText, X } from 'lucide-react';
 import type { ExportFormat, WorkspaceFile } from '@shared/types';
 import { exportService } from '@/services/exportService';
@@ -20,7 +21,7 @@ const FORMAT_CARDS: Array<{
   title: string;
   ext: string;
   desc: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }> = [
   {
     id: 'pdf',
@@ -266,26 +267,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       data-testid="export-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
     >
-      <div
-        className="absolute inset-0"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 70%, transparent)' }}
+      <button
+        type="button"
+        aria-label="Close export dialog"
+        tabIndex={-1}
+        className="absolute inset-0 cursor-default border-0 bg-[rgba(15,23,42,0.25)] p-0 backdrop-blur-[4px] dark:bg-[rgba(4,8,16,0.58)] [html.solid-mode_&]:bg-[rgba(15,23,42,0.45)] [html.solid-mode_&]:backdrop-blur-none dark:[html.solid-mode_&]:bg-[rgba(4,8,16,0.75)]"
         onClick={onClose}
       />
 
       <form
         onSubmit={(e) => void handleExport(e)}
-        className="relative z-10 flex max-h-[calc(100dvh-16px)] w-full max-w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay"
+        className="v3-glass-chrome v3-panel-enter relative z-10 flex max-h-[calc(100dvh-16px)] w-full max-w-[min(460px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-[var(--text-primary)] shadow-overlay"
       >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.55)] px-4 dark:bg-[rgba(16,23,34,0.45)]">
           <h2 className="text-sm font-semibold">Export Document &amp; Archive</h2>
           <button
             type="button"
             aria-label="Close export dialog"
             data-testid="export-close-btn"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:h-7 md:min-h-0 md:w-7 md:min-w-0"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
@@ -299,7 +302,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               Export File Name
             </label>
             <div
-              className={`flex items-center overflow-hidden rounded border bg-[var(--bg-elevated)] transition-colors focus-within:border-[var(--accent)] ${
+              className={`flex items-center overflow-hidden rounded-lg border bg-[rgba(255,255,255,0.68)] transition-colors focus-within:border-[var(--accent)] dark:bg-[rgba(9,16,28,0.58)] ${
                 filenameError
                   ? 'border-[var(--status-error)]'
                   : 'border-[var(--border-strong)]'
@@ -317,15 +320,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 aria-invalid={filenameError ? 'true' : 'false'}
                 className="min-w-0 flex-1 bg-transparent px-2.5 py-2 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:py-1.5 md:text-xs"
               />
-              <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] font-medium text-[var(--text-secondary)] md:py-1.5">
+              <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[rgba(236,242,250,0.65)] px-2.5 py-2 font-mono text-[11px] font-medium text-[var(--text-secondary)] dark:bg-[rgba(16,23,34,0.55)] md:py-1.5">
                 {extensionBadge}
               </span>
             </div>
             {filenameError && (
-              <p
-                role="alert"
-                className="text-[11px] text-[var(--status-error)]"
-              >
+              <p role="alert" className="text-[11px] text-[var(--status-error)]">
                 {filenameError}
               </p>
             )}
@@ -346,7 +346,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   data-testid="export-select-all-btn"
                   disabled={availableFiles.length === 0}
                   onClick={handleSelectAll}
-                  className="min-h-[44px] rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                  className="v3-interactive min-h-[44px] rounded-md border bg-[rgba(244,248,252,0.62)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-45 dark:bg-[rgba(210,232,255,0.06)] md:min-h-[26px]"
                 >
                   Select All
                 </button>
@@ -355,14 +355,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   data-testid="export-select-active-btn"
                   disabled={!activeFile}
                   onClick={handleSelectActiveOnly}
-                  className="min-h-[44px] rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                  className="v3-interactive min-h-[44px] rounded-md border bg-[rgba(244,248,252,0.62)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-45 dark:bg-[rgba(210,232,255,0.06)] md:min-h-[26px]"
                 >
                   Active Only
                 </button>
               </div>
             </div>
 
-            <div className="max-h-32 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            <div className="max-h-32 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)]">
               {availableFiles.length === 0 ? (
                 <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
                   No workspace files available.
@@ -374,7 +374,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   return (
                     <label
                       key={file.path}
-                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-2.5 py-1.5 transition-colors hover:bg-[var(--bg-hover)] md:min-h-[32px] ${
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 px-2.5 py-1.5 transition-colors hover:bg-[var(--glass-hover-bg)] md:min-h-[32px] ${
                         isChecked ? 'bg-[var(--bg-active-row)]' : ''
                       }`}
                     >
@@ -392,7 +392,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         {file.path}
                       </span>
                       {isActive && (
-                        <span className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                        <span className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.65)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--text-secondary)] dark:bg-[rgba(16,23,34,0.55)]">
                           active
                         </span>
                       )}
@@ -414,14 +414,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   type="button"
                   data-testid={`export-format-${card.id}`}
                   onClick={() => handleFormatChange(card.id)}
-                  className={`flex flex-col items-start gap-1 rounded border p-2.5 text-left transition-colors ${
+                  className={`flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-all ${
                     selected
-                      ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)]'
+                      ? 'v3-active-pill border-[color-mix(in_srgb,var(--accent)_52%,var(--glass-pill-border))]'
+                      : 'border-[var(--border-subtle)] bg-[rgba(244,248,252,0.50)] hover:border-[var(--border-strong)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(9,16,28,0.42)]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between">
-                    <Icon className="h-4 w-4 text-[var(--accent)]" />
+                    <Icon className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
                     <span className="font-mono text-[10px] text-[var(--text-muted)]">
                       {card.ext}
                     </span>
@@ -435,7 +435,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {/* Document Options */}
           {(format === 'pdf' || format === 'docx') && (
-            <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] p-3 dark:bg-[rgba(9,16,28,0.46)]">
               <label className="flex cursor-pointer items-center justify-between gap-2">
                 <span>Include line numbers</span>
                 <input
@@ -469,9 +469,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {statusMessage && (
             <div
               data-testid="export-status-success"
-              className="flex items-center gap-1.5 rounded border border-[var(--status-success)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[var(--status-success)]"
+              className="flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_10%,transparent)] px-2.5 py-2 text-[var(--status-success)]"
             >
-              <Check className="h-3.5 w-3.5 shrink-0" />
+              <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>{statusMessage}</span>
             </div>
           )}
@@ -479,18 +479,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded border border-[var(--status-error)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[var(--status-error)]"
+              className="rounded-lg border border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-2 text-[var(--status-error)]"
             >
               {errorMsg}
             </div>
           )}
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border-subtle)] bg-[rgba(236,242,250,0.50)] px-4 py-3 dark:bg-[rgba(16,23,34,0.42)]">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-[36px]"
+            className="v3-interactive min-h-[44px] rounded-lg border bg-[rgba(244,248,252,0.62)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)] md:min-h-[34px]"
           >
             Cancel
           </button>
@@ -498,9 +498,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             type="submit"
             data-testid="export-download-btn"
             disabled={exporting || selectedFiles.length === 0}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 md:min-h-[36px]"
+            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:opacity-45 md:min-h-[34px]"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>{exporting ? 'Generating...' : `Download ${format.toUpperCase()}`}</span>
           </button>
         </div>

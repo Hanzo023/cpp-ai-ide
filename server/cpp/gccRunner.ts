@@ -33,6 +33,7 @@ import {
   sanitizeCompilerStderr,
   sanitizeDiagnosticPath,
   sanitizeDiagnosticText,
+  stripSarifBlobs,
 } from './sarifParser';
 
 const CPP_STANDARD_SET = new Set<CppStandard>(['c++17', 'c++20', 'c++23', 'c++26']);
@@ -883,35 +884,71 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
         mingwBinDir: toolchain.mingwBinDir,
       });
 
-      const args: string[] = [
-        `-std=${standard}`,
-        debugSymbols ? '-g' : '-O0',
-        ...(debugSymbols ? ['-O0'] : []),
-        ...getCompilerPipelineArgs(),
-        '-Wall',
-        '-Wextra',
-        ...getDiagnosticFormatArgs(),
-        `-I${workDir}`,
-        ...pchArgs,
-        ...extraFlags,
-        ...tuFullPaths,
-        ...linkArgs,
-        '-o',
-        tempOutPath,
-      ];
-
       try {
         const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
-        const res = await runCommand(compilerBin, args, {
+        const buildArgs = (includePch: boolean, includeSarif: boolean): string[] => [
+          `-std=${standard}`,
+          debugSymbols ? '-g' : '-O0',
+          ...(debugSymbols ? ['-O0'] : []),
+          ...getCompilerPipelineArgs(),
+          '-Wall',
+          '-Wextra',
+          ...(includeSarif ? getDiagnosticFormatArgs() : []),
+          `-I${workDir}`,
+          ...(includePch ? pchArgs : []),
+          ...extraFlags,
+          ...tuFullPaths,
+          ...linkArgs,
+          '-o',
+          tempOutPath,
+        ];
+
+        let res = await runCommand(compilerBin, buildArgs(true, true), {
           cwd: workDir,
           env,
           timeoutMs: 45_000,
         });
 
-        const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
-        const diagnostics = parseSarifOutput(combinedRaw, workDir);
-        const sanitizedStderr = sanitizeCompilerStderr(combinedRaw, workDir);
-        const hasErrors = diagnostics.some((d) => d.severity === 'error');
+        let combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+        let diagnostics = parseSarifOutput(combinedRaw, workDir);
+        let sanitizedStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+        let hasErrors = diagnostics.some((d) => d.severity === 'error');
+
+        // GCC 16.2.0 silently drops the entire SARIF document (emitting only "\n") for
+        // certain diagnostics involving precompiled headers (e.g. `cout >> "out";` with iostream.gch).
+        // Keep PCH on the fast path, and retry without PCH when a non-zero exit lacks error diagnostics.
+        if (res.code !== 0 && !hasErrors && pchArgs.length > 0) {
+          const retryRes = await runCommand(compilerBin, buildArgs(false, true), {
+            cwd: workDir,
+            env,
+            timeoutMs: 45_000,
+          });
+          const retryRaw = [retryRes.stderr, retryRes.stdout].filter(Boolean).join('\n');
+          const retryDiags = parseSarifOutput(retryRaw, workDir);
+          const retrySanitized = sanitizeCompilerStderr(retryRaw, workDir);
+          res = retryRes;
+          combinedRaw = retryRaw;
+          diagnostics = retryDiags;
+          sanitizedStderr = retrySanitized;
+          hasErrors = diagnostics.some((d) => d.severity === 'error');
+        }
+
+        // Secondary safeguard: if SARIF still produced no error diagnostics on failure, re-run with plain stderr.
+        if (res.code !== 0 && !hasErrors && cachedSarifStderrSupported) {
+          const plainRes = await runCommand(compilerBin, buildArgs(false, false), {
+            cwd: workDir,
+            env,
+            timeoutMs: 45_000,
+          });
+          const plainRaw = [plainRes.stderr, plainRes.stdout].filter(Boolean).join('\n');
+          const plainDiags = parseSarifOutput(plainRaw, workDir);
+          if (plainDiags.length > 0) {
+            diagnostics = plainDiags;
+            sanitizedStderr = sanitizeCompilerStderr(plainRaw, workDir);
+            hasErrors = diagnostics.some((d) => d.severity === 'error');
+          }
+        }
+
         const ok = res.code === 0 && !hasErrors && fs.existsSync(tempOutPath);
 
         if (ok) {
@@ -925,14 +962,25 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
         }
 
         await fs.promises.unlink(tempOutPath).catch(() => {});
-        if (diagnostics.length === 0 && sanitizedStderr) {
-          diagnostics.push({
-            severity: 'error',
-            message: sanitizedStderr,
-            line: 1,
-            column: 1,
-            source: 'gcc',
-          });
+        if (diagnostics.length === 0) {
+          const plainFallback = stripSarifBlobs(sanitizedStderr);
+          if (plainFallback) {
+            diagnostics.push({
+              severity: 'error',
+              message: plainFallback,
+              line: 1,
+              column: 1,
+              source: 'gcc',
+            });
+          } else {
+            diagnostics.push({
+              severity: 'error',
+              message: `Compilation failed with exit code ${res.code} without diagnostic output.`,
+              line: 1,
+              column: 1,
+              source: 'gcc',
+            });
+          }
         }
         return { ok: false, diagnostics, rawStderr: sanitizedStderr };
       } catch (err) {
@@ -1047,28 +1095,58 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       mingwBinDir: toolchain.mingwBinDir,
     });
 
-    const args = [
+    const buildSyntaxArgs = (includePch: boolean, includeSarif: boolean): string[] => [
       `-std=${standard}`,
       '-fsyntax-only',
       '-Wall',
       '-Wextra',
-      ...getDiagnosticFormatArgs(),
+      ...(includeSarif ? getDiagnosticFormatArgs() : []),
       `-I${workDir}`,
-      ...pchArgs,
+      ...(includePch ? pchArgs : []),
       ...tuFullPaths,
     ];
 
     const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
-    const res = await runCommand(compilerBin, args, {
+    let res = await runCommand(compilerBin, buildSyntaxArgs(true, true), {
       cwd: workDir,
       env,
       timeoutMs: 35_000,
     });
 
-    const combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
-    const diagnostics = parseSarifOutput(combinedRaw, workDir);
-    const rawStderr = sanitizeCompilerStderr(combinedRaw, workDir);
-    const hasErrors = diagnostics.some((d) => d.severity === 'error');
+    let combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
+    let diagnostics = parseSarifOutput(combinedRaw, workDir);
+    let rawStderr = sanitizeCompilerStderr(combinedRaw, workDir);
+    let hasErrors = diagnostics.some((d) => d.severity === 'error');
+
+    // Mirror compileCpp(): retry without PCH if GCC 16.2.0 dropped SARIF output on failure.
+    if (res.code !== 0 && !hasErrors && pchArgs.length > 0) {
+      const retryRes = await runCommand(compilerBin, buildSyntaxArgs(false, true), {
+        cwd: workDir,
+        env,
+        timeoutMs: 35_000,
+      });
+      const retryRaw = [retryRes.stderr, retryRes.stdout].filter(Boolean).join('\n');
+      res = retryRes;
+      combinedRaw = retryRaw;
+      diagnostics = parseSarifOutput(retryRaw, workDir);
+      rawStderr = sanitizeCompilerStderr(retryRaw, workDir);
+      hasErrors = diagnostics.some((d) => d.severity === 'error');
+    }
+
+    if (res.code !== 0 && !hasErrors && cachedSarifStderrSupported) {
+      const plainRes = await runCommand(compilerBin, buildSyntaxArgs(false, false), {
+        cwd: workDir,
+        env,
+        timeoutMs: 35_000,
+      });
+      const plainRaw = [plainRes.stderr, plainRes.stdout].filter(Boolean).join('\n');
+      const plainDiags = parseSarifOutput(plainRaw, workDir);
+      if (plainDiags.length > 0) {
+        diagnostics = plainDiags;
+        rawStderr = sanitizeCompilerStderr(plainRaw, workDir);
+        hasErrors = diagnostics.some((d) => d.severity === 'error');
+      }
+    }
 
     return {
       success: res.code === 0 && !hasErrors,

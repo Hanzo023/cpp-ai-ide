@@ -115,6 +115,27 @@ export interface DiagnosticFix {
   endColumn: number;
 }
 
+export type DiagnosticSource =
+  | 'gcc'
+  | 'sarif'
+  | 'clangd'
+  | 'python'
+  | 'ts'
+  | 'sql'
+  | 'pseudocode'
+  | 'runner'
+  | 'cppcheck'
+  | 'fanalyzer'
+  | 'ruff'
+  | 'tsc'
+  | 'biome'
+  | 'html'
+  | 'dotnet'
+  | 'java'
+  | 'go'
+  | 'rust'
+  | 'shellcheck';
+
 export interface CompilerDiagnostic {
   fileName?: string;
   severity: DiagnosticSeverity;
@@ -124,7 +145,7 @@ export interface CompilerDiagnostic {
   endLine?: number;
   endColumn?: number;
   ruleId?: string;
-  source?: 'gcc' | 'sarif' | 'clangd' | 'python' | 'ts' | 'sql' | 'pseudocode' | 'runner';
+  source?: DiagnosticSource;
   codeSnippet?: string;
   fixes?: DiagnosticFix[];
 }
@@ -273,6 +294,8 @@ export interface RunRequest {
   buildMode?: BuildMode;
   dialect?: PseudocodeDialectId;
   unbufferedStdout?: boolean;
+  deepCheck?: boolean;
+  strictMode?: boolean;
 }
 
 export interface ExecutionResult {
@@ -357,6 +380,35 @@ export interface ToolchainCapability {
   note?: string;
 }
 
+export type CheckerId =
+  | 'cppcheck'
+  | 'fanalyzer'
+  | 'ccache'
+  | 'asan'
+  | 'ubsan'
+  | 'tsan'
+  | 'pythonAst'
+  | 'ruff'
+  | 'tsc'
+  | 'biome'
+  | 'html'
+  | 'sqlite'
+  | 'pseudocode'
+  | 'dotnet'
+  | 'java'
+  | 'go'
+  | 'rust'
+  | 'shellcheck';
+
+export interface CheckerCapability {
+  available: boolean;
+  version?: string;
+  binary?: string;
+  note?: string;
+}
+
+export type CheckersCapabilitiesMap = Record<CheckerId, CheckerCapability>;
+
 export interface CapabilitiesResponse {
   hostingMode: HostingMode;
   publicCloudMode: boolean;
@@ -367,6 +419,7 @@ export interface CapabilitiesResponse {
   cppStandards: CppStandard[];
   defaultCppStandard: CppStandard;
   languages: ToolchainCapability[];
+  checkers?: Partial<CheckersCapabilitiesMap>;
   aiServerKeysConfigured: Record<LLMProvider, boolean>;
   aiDefaults?: {
     geminiModel: string;

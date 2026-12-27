@@ -229,6 +229,12 @@ The workbench **MUST NOT** reintroduce any of the following scrapped files, effe
 - **Banned UX Bugs**: Unwired fake CLI writing into `stdin`, bypassed safety modals, fake voice banners, blind `String.replace()` overwrites, and floating bottom-right error banners occluding Monaco.
 
 > **Policy Change Requirement**: These Anti-AI-Slop bans remain fully in force for v2.1. Any future v3 soft-glass pilot **requires explicit user approval and a formal amendment** to §6.1 before introducing blur/translucency tokens.
+>
+> **V3 Soft Glass Amendment (User-Approved)**: Soft Glass chrome is now permitted strictly under these zero-lag guardrails (`src/index.css`):
+> - **Strict 4-Panel Blur Budget**: `.v3-glass-chrome` / `.v3-glass-dock` may be applied only to **`TopBar`**, **`FileRail`**, **`AiRail`**, and **`BottomDock`** (plus the frosted **`AuthModal`** card while mounted). **Zero `backdrop-filter` or translucency behind the Monaco code editor canvas (`CodeEditor.tsx`).**
+> - **Readability Floor**: `--glass-bg-dock` maintains **`88%` dark / `90%` light opacity (`>=85%`)** so terminal logs remain crisp in both themes; zero hardcoded dark backgrounds in Light mode.
+> - **GPU-Only Micro-Motion**: `.v3-panel-enter` (`180ms`), `.v3-run-shimmer`, `.v3-pulse-pass` / `.v3-pulse-fail`, `.v3-interactive`, and `.v3-aurora-bg` animate **`transform`/`opacity` only** (never `backdrop-filter`/`blur()`). `.v3-aurora-bg` is a pure-CSS radial gradient mounted **exclusively inside `AuthModal`** so zero animation loops run while coding (no WebGL shaders, no canvas loops).
+> - **Mandatory Accessibility & Performance Switches**: `html.solid-mode` disables `backdrop-filter` and snaps chrome back to opaque semantic surfaces (`--bg-surface` / `--bg-elevated`); `html.reduced-motion` and `@media (prefers-reduced-motion: reduce)` disable all motion animations while keeping instant state indicators.
 
 ### 6.2 Mobile Packaging & Rule Maintenance
 

@@ -17,8 +17,8 @@ import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
 import {
   ArrowRightLeft,
   Check,
-  FilePlus,
   Keyboard,
+  Plus,
   Wrench,
   X,
 } from 'lucide-react';
@@ -69,21 +69,34 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '71717a', fontStyle: 'italic' },
+      { token: 'comment', foreground: '7e92ad', fontStyle: 'italic' },
       { token: 'keyword', foreground: '38bdf8' },
       { token: 'string', foreground: '4ade80' },
       { token: 'number', foreground: 'fbbf24' },
       { token: 'type', foreground: '7dd3fc' },
     ],
     colors: {
-      'editor.background': '#09090b',
-      'editor.foreground': '#f4f4f5',
-      'editor.lineHighlightBackground': '#18181b',
-      'editorLineNumber.foreground': '#52525b',
-      'editorLineNumber.activeForeground': '#e4e4e7',
-      'editor.selectionBackground': '#0ea5e933',
-      'editorCursor.foreground': '#0ea5e9',
-      'editorGutter.background': '#09090b',
+      'editor.background': '#0b1220',
+      'editor.foreground': '#eef4fb',
+      'editor.lineHighlightBackground': '#132038',
+      'editorLineNumber.foreground': '#4a5f80',
+      'editorLineNumber.activeForeground': '#dce8f4',
+      'editor.selectionBackground': '#38bdf838',
+      'editor.inactiveSelectionBackground': '#38bdf81c',
+      'editorCursor.foreground': '#7dd3fc',
+      'editorGutter.background': '#09101c',
+      'editorIndentGuide.background1': '#1b2a44',
+      'editorIndentGuide.activeBackground1': '#344b70',
+      'editorRuler.foreground': '#1e2f4a',
+      'editorBracketMatch.background': '#38bdf824',
+      'editorBracketMatch.border': '#7dd3fc66',
+      'editorWidget.background': '#0e1726',
+      'editorWidget.border': '#243550',
+      'editorSuggestWidget.background': '#0e1726',
+      'editorSuggestWidget.border': '#243550',
+      'editorSuggestWidget.selectedBackground': '#1a2b47',
+      'scrollbarSlider.background': '#4a5f8040',
+      'scrollbarSlider.hoverBackground': '#647c9e66',
       'diffEditor.insertedTextBackground': '#22c55e24',
       'diffEditor.removedTextBackground': '#ef444424',
     },
@@ -94,22 +107,33 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
     inherit: true,
     rules: [
       { token: 'comment', foreground: '64748b', fontStyle: 'italic' },
-      { token: 'keyword', foreground: '0284c7' },
-      { token: 'string', foreground: '15803d' },
+      { token: 'keyword', foreground: '1d4ed8' },
+      { token: 'string', foreground: '0f766e' },
       { token: 'number', foreground: 'b45309' },
-      { token: 'type', foreground: '0369a1' },
+      { token: 'type', foreground: '6d28d9' },
     ],
     colors: {
-      'editor.background': '#ffffff',
-      'editor.foreground': '#0f172a',
-      'editor.lineHighlightBackground': '#f1f5f9',
-      'editorLineNumber.foreground': '#94a3b8',
-      'editorLineNumber.activeForeground': '#0f172a',
-      'editor.selectionBackground': '#0284c726',
-      'editorCursor.foreground': '#0284c7',
-      'editorGutter.background': '#ffffff',
-      'diffEditor.insertedTextBackground': '#16a34a20',
-      'diffEditor.removedTextBackground': '#dc262620',
+      'editor.background': '#e3e8f0',
+      'editor.foreground': '#1e293b',
+      'editor.lineHighlightBackground': '#cad3e166',
+      'editorLineNumber.foreground': '#64748b',
+      'editorLineNumber.activeForeground': '#1e293b',
+      'editor.selectionBackground': '#0284c730',
+      'editor.inactiveSelectionBackground': '#0284c718',
+      'editorCursor.foreground': '#0369a1',
+      'editorGutter.background': '#d9e0ea',
+      'editorIndentGuide.background1': '#c6cfdd',
+      'editorIndentGuide.activeBackground1': '#8d9cb2',
+      'editorRuler.foreground': '#c6cfdd',
+      'editorBracketMatch.background': '#0369a11e',
+      'editorBracketMatch.border': '#0369a155',
+      'editorWidget.background': '#dfe6f0',
+      'editorWidget.border': '#b6c2d3',
+      'editorSuggestWidget.background': '#dfe6f0',
+      'editorSuggestWidget.border': '#b6c2d3',
+      'editorSuggestWidget.selectedBackground': '#cad5e5',
+      'diffEditor.insertedTextBackground': '#0f766e22',
+      'diffEditor.removedTextBackground': '#b91c1c20',
     },
   });
 }
@@ -727,14 +751,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   return (
     <div
       data-testid="code-editor-pane"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none bg-[var(--bg-canvas)]"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border border-[rgba(15,23,42,0.10)] bg-[#e3e8f0] shadow-[inset_0_1px_0_rgba(255,255,255,0.40)] dark:border-[rgba(210,232,255,0.14)] dark:bg-[#0b1220] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
     >
-      {/* Tab Bar (44px mobile / 32px desktop) */}
-      <div className="flex h-11 md:h-8 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {/* Recessed Translucent Tab Strip (44px mobile / 34px desktop) */}
+      <div className="flex h-11 md:h-[34px] shrink-0 items-center justify-between border-b border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.36)] dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(16,23,34,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <div
           ref={tabBarRef}
           data-testid="editor-tabs"
-          className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto"
+          className="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-0 md:gap-1 overflow-x-auto md:px-1.5"
         >
           {openTabs.map((tab) => {
             const active = activeFile?.id === tab.id;
@@ -743,14 +767,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 key={tab.id}
                 ref={active ? activeTabRef : undefined}
                 data-testid={`editor-tab-${tab.name}`}
-                className={`group relative flex h-11 md:h-8 max-w-[220px] md:max-w-[180px] shrink-0 items-center gap-1 border-r border-[var(--border-subtle)] pl-2.5 pr-1 md:pr-2 text-xs ${
+                className={`group relative flex h-11 md:h-[26px] max-w-[220px] md:max-w-[188px] shrink-0 items-center gap-1 md:rounded-[6px] pl-2.5 pr-1 md:pr-1.5 text-xs transition-colors ${
                   active
-                    ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    ? 'border-r border-[rgba(15,23,42,0.10)] bg-[rgba(235,240,247,0.88)] text-[#1e293b] shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.45)] md:border md:border-[rgba(15,23,42,0.12)] dark:border-r-[rgba(210,232,255,0.14)] dark:bg-[#132038] dark:text-[#eef4fb] dark:shadow-[0_1px_4px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(226,240,255,0.18)] md:dark:border-[#38bdf8]/30'
+                    : 'bg-transparent text-[#475569] hover:bg-[#c8d2e0]/65 hover:text-[#1e293b] md:border md:border-transparent dark:text-[#7e95b5] dark:hover:bg-[#1a2942]/65 dark:hover:text-[#dce8f4]'
                 }`}
               >
                 {active && (
-                  <span className="absolute inset-x-0 top-0 h-[2px] bg-[var(--accent)]" />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-[#0369a1] dark:bg-[#38bdf8] dark:shadow-[0_0_8px_rgba(56,189,248,0.55)]"
+                  />
                 )}
                 <button
                   type="button"
@@ -770,9 +797,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   aria-label={`Close ${tab.name}`}
                   data-testid={`close-tab-${tab.name}`}
                   onClick={() => onCloseTab(tab.id)}
-                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-4 md:w-4 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-4 md:w-4 shrink-0 items-center justify-center rounded text-[#5c6b80] transition-colors hover:bg-[#c3cddc]/80 hover:text-[#1e293b] dark:text-[#6f86a8] dark:hover:bg-[#233657] dark:hover:text-[#eef4fb]"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3 w-3" strokeWidth={1.75} />
                 </button>
               </div>
             );
@@ -782,9 +809,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             title="New File"
             aria-label="New tab file"
             onClick={onCreateNewTab}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[#5c6b80] transition-colors hover:border-[rgba(15,23,42,0.12)] hover:bg-[#c8d2e0]/65 hover:text-[#1e293b] dark:text-[#6f86a8] dark:hover:border-[#d2e8ff]/15 dark:hover:bg-[#1a2942]/80 dark:hover:text-[#dce8f4]"
           >
-            <FilePlus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
 
@@ -793,9 +820,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           title="Toggle Symbol Quick-Keys Bar"
           aria-label="Toggle Symbol Quick-Keys"
           onClick={() => setShowSymbolBar((prev) => !prev)}
-          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[rgba(15,23,42,0.10)] text-[#475569] hover:bg-[#c8d2e0]/65 dark:border-[rgba(210,232,255,0.12)] dark:text-[#9cb1ce] dark:hover:bg-[#1a2942]/65 md:hidden"
         >
-          <Keyboard className="h-3.5 w-3.5" />
+          <Keyboard className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
       </div>
 
@@ -842,7 +869,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {diffPreview && (
         <div
           data-testid="diff-editor-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(15,23,42,0.10)] bg-[#d9e0ea] px-3 py-1.5 text-xs dark:border-[rgba(210,232,255,0.12)] dark:bg-[#0e1726]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
@@ -982,7 +1009,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
         <div
           data-testid="mobile-symbol-bar"
-          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 md:hidden"
+          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.92)] px-2 py-1 dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(9,16,28,0.94)] md:hidden"
         >
           {MOBILE_SYMBOL_KEYS.map((key) => (
             <button
@@ -998,7 +1025,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 ]);
                 editor.focus();
               }}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] active:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[rgba(15,23,42,0.12)] bg-[rgba(235,240,247,0.90)] px-2 font-mono text-xs font-medium text-[#1e293b] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)] active:bg-[#c3cddc] dark:border-[#d2e8ff]/15 dark:bg-[#132038] dark:text-[#dce8f4] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:active:bg-[#1d3050]"
             >
               {key.label}
             </button>

@@ -33,6 +33,46 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-27-v3-0-0-release',
+    version: '3.0.0',
+    date: '2026-12-27',
+    title: 'V3 Soft Glass Workbench, Polyglot Checkers & GCC 16 Fix',
+    summary:
+      'Major UI and diagnostics release introducing V3 Soft Glass styling, Vesper Ice-Glass sign-in, Soft Slate light mode, Web Audio feedback, zero-setup polyglot checkers, and GCC 16.2.0 SARIF+PCH stability.',
+    items: [
+      {
+        kind: 'new',
+        text: 'V3 Soft Glass workbench and Vesper Ice-Glass sign-in',
+        detail:
+          'Refines toolbar, popover, dock, and authentication surfaces with opaque layered glass, crisp borders, and aligned grid badges.',
+      },
+      {
+        kind: 'improved',
+        text: 'Soft Slate light mode and optional Web Audio UI feedback',
+        detail:
+          'Rebalances contrast tokens across light surfaces and adds subtle synthesized audio cues.',
+      },
+      {
+        kind: 'new',
+        text: 'Zero-setup polyglot static diagnostics engine',
+        detail:
+          'Adds offline pseudocode analysis, Python AST checks, virtual TypeScript/Biome checking, HTML/SQLite validators, and Cppcheck/sanitizer capability probes.',
+      },
+      {
+        kind: 'fix',
+        text: 'GCC 16.2.0 SARIF + PCH silent abort and multi-TU parsing resolved',
+        detail:
+          'Fixes compiler abort behavior with precompiled headers and multi-translation-unit SARIF diagnostic extraction.',
+      },
+      {
+        kind: 'improved',
+        text: 'Node 24 Docker image and clean Render build logs',
+        detail:
+          'Upgrades container runtime to Node 24 LTS matching @firebase/* v13 and removes noisy npm audit/funding/cache warnings.',
+      },
+    ],
+  },
+  {
     id: '2026-12-26-sync-security-release',
     version: '2.1.0',
     date: '2026-12-26',

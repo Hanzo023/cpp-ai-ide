@@ -111,7 +111,7 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     const lightCanvas = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim()
     );
-    expect(lightCanvas.toLowerCase()).toBe('#ffffff');
+    expect(lightCanvas.toLowerCase()).toBe('#e3e8f0');
 
     // Audit visible DOM elements in Light mode for forbidden dark background colors or broken text contrast
     const darkColorsInLight = await page.evaluate(() => {

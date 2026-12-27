@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -11,6 +12,7 @@ import {
   Terminal,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
@@ -201,7 +203,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     <section
       aria-label="Inspection Dock"
       data-testid="bottom-dock"
-      className="flex h-full min-h-0 w-full flex-col rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)]"
+      className="v3-glass-dock v3-panel-enter flex h-full min-h-0 w-full flex-col rounded-none text-[var(--text-primary)] lg:rounded-xl lg:border lg:border-[var(--glass-border)]"
     >
       {/* Draggable Dock Header Bar (32px-34px) */}
       <div
@@ -229,14 +231,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           onHeaderDragEnd?.();
         }}
         style={!isMobile && onHeaderDragDelta ? { touchAction: 'none' } : undefined}
-        className={`flex min-h-[44px] md:min-h-0 md:h-[34px] shrink-0 items-center justify-between gap-1 md:gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 md:px-2 ${
+        className={`flex min-h-[44px] md:min-h-0 md:h-10 shrink-0 items-center justify-between gap-1.5 md:gap-2 border-b border-[var(--border-subtle)] bg-transparent px-2 md:px-3 ${
           !isMobile && onHeaderDragDelta ? 'cursor-ns-resize' : ''
         }`}
       >
         {/* Scrollable Tab Strip */}
         <div
           ref={tabStripRef}
-          className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         >
           {tabs.map(({ id, label, icon: Icon, badge, badgeKind }) => {
             const active = activeTab === id && !isMinimized;
@@ -246,14 +248,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 data-testid={`dock-tab-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1 md:gap-1.5 whitespace-nowrap rounded px-2 md:px-2.5 text-xs font-medium transition-colors ${
+                className={`v3-interactive relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1.5 md:gap-1 whitespace-nowrap rounded-md px-2.5 md:px-2 py-1 text-[11.5px] font-medium ${
                   active
-                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    ? 'v3-active-pill border text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {active && (
-                  <span className="absolute inset-x-1 bottom-0 h-[2px] bg-[var(--accent)]" />
+                  <span className="v3-tab-indicator absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[var(--accent)]" />
                 )}
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{label}</span>
@@ -277,22 +279,42 @@ export const BottomDock: React.FC<BottomDockProps> = ({
 
         {/* Right Dock Utilities */}
         <div
-          className={`flex shrink-0 items-center gap-0.5 md:gap-1 ${
+          className={`flex shrink-0 items-center gap-1 md:gap-1.5 ${
             activeTab === 'console' && !isMinimized
-              ? 'border-l border-[var(--border-subtle)] pl-1 md:border-l-0 md:pl-0'
+              ? 'border-l border-[var(--border-subtle)] pl-1.5 md:border-l-0 md:pl-0'
               : ''
           }`}
         >
           {exitCode !== null && (
             <span
-              className={`hidden sm:inline-block rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                exitCode === 0
-                  ? 'text-[var(--status-success)]'
-                  : 'text-[var(--status-error)]'
-              }`}
+              data-testid="dock-status-badge"
+              className="hidden sm:inline-flex shrink-0 items-center overflow-hidden rounded-full border border-[var(--border-subtle)] font-mono text-[10px] leading-none tabular-nums"
             >
-              exit {exitCode}
-              {executionTimeMs !== null ? ` · ${executionTimeMs}ms` : ''}
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-1 font-medium ${
+                  exitCode === 0
+                    ? 'text-[var(--status-success)]'
+                    : 'text-[var(--status-error)]'
+                }`}
+                style={{
+                  backgroundColor:
+                    exitCode === 0
+                      ? 'color-mix(in srgb, var(--status-success) 12%, transparent)'
+                      : 'color-mix(in srgb, var(--status-error) 12%, transparent)',
+                }}
+              >
+                {exitCode === 0 ? (
+                  <CheckCircle2 className="h-2.5 w-2.5 shrink-0" strokeWidth={2} />
+                ) : (
+                  <XCircle className="h-2.5 w-2.5 shrink-0" strokeWidth={2} />
+                )}
+                <span>Exit {exitCode}</span>
+              </span>
+              {executionTimeMs !== null && (
+                <span className="border-l border-[var(--border-subtle)] px-1.5 py-1 text-[var(--text-secondary)]">
+                  {executionTimeMs}ms
+                </span>
+              )}
             </span>
           )}
 
@@ -305,31 +327,32 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 aria-pressed={showBatchDrawer}
                 title="Pre-filled stdin sent when program starts"
                 onClick={() => setShowBatchDrawer((prev) => !prev)}
-                className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 shrink-0 items-center whitespace-nowrap rounded border px-2 md:px-1.5 text-[11px] ${
+                className={`inline-flex min-h-[44px] md:min-h-0 md:h-7 md:w-7 2xl:w-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 md:px-0 2xl:px-2 text-[11px] font-medium transition-colors ${
                   showBatchDrawer
                     ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span className="hidden sm:inline">Batch&nbsp;</span>
-                <span>stdin</span>
+                <Terminal className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0" strokeWidth={1.75} />
+                <span className="md:hidden">stdin</span>
+                <span className="hidden 2xl:inline">Batch&nbsp;stdin</span>
               </button>
               <button
                 type="button"
                 title={copied ? 'Copied' : 'Copy console output'}
                 onClick={() => void handleCopyConsole()}
-                className="inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
               >
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
               <button
                 type="button"
                 title="Clear console"
                 data-testid="clear-console-btn"
                 onClick={onClearOutput}
-                className="inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[40px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </>
           )}
@@ -341,27 +364,30 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 title="Pull Up / Expand Dock"
                 data-testid="dock-expand-btn"
                 onClick={onExpandMax}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex h-7 w-7 items-center justify-center"
               >
-                <ChevronUp className="h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
               <button
                 type="button"
                 title={isMinimized ? 'Restore Dock' : 'Minimize Dock to Bar'}
                 data-testid="dock-minimize-btn"
                 onClick={onToggleMinimize}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex h-7 w-7 items-center justify-center"
               >
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isMinimized ? 'rotate-180' : ''}`} />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${isMinimized ? 'rotate-180' : ''}`}
+                  strokeWidth={1.75}
+                />
               </button>
               <button
                 type="button"
                 title="Hide Bottom Dock (Ctrl+J)"
                 data-testid="dock-hide-btn"
                 onClick={onHideDock}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex h-7 w-7 items-center justify-center"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </>
           )}

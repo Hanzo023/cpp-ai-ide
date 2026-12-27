@@ -88,7 +88,7 @@ test.describe('Gate 3: GDB Step & Memory + Intel Assembly Line Sync', () => {
 
     // Hover a source-mapped assembly instruction line and assert Monaco highlights the corresponding source line
     const mappedAsmLine = page
-      .locator('[data-testid="assembly-tab-panel"] div.cursor-pointer')
+      .locator('[data-testid="assembly-tab-panel"] button.cursor-pointer')
       .first();
     await expect(mappedAsmLine).toBeVisible();
     await mappedAsmLine.hover();

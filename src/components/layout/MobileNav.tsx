@@ -11,7 +11,11 @@ interface MobileNavProps {
   isAiStreaming: boolean;
 }
 
-const NAV_ITEMS: Array<{ id: MobileNavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const NAV_ITEMS: Array<{
+  id: MobileNavTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}> = [
   { id: 'code', label: 'Code', icon: Code2 },
   { id: 'console', label: 'Console', icon: Terminal },
   { id: 'ai', label: 'AI', icon: MessageSquareCode },
@@ -30,9 +34,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     <nav
       aria-label="Mobile workspace navigation"
       data-testid="mobile-nav"
-      className="md:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
+      className="v3-glass-chrome md:hidden shrink-0 border-t border-[var(--glass-border)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid h-[52px] grid-cols-4">
+      <div className="grid h-[56px] grid-cols-4 gap-1 px-1.5 py-1">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           const showProblemBadge = id === 'console' && (problemCount > 0 || foreignCount > 0);
@@ -46,17 +50,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               data-testid={`mobile-nav-${id}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(id)}
-              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border text-[11px] font-medium transition-all ${
                 active
-                  ? 'text-[var(--accent)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'v3-active-pill text-[var(--accent)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
               }`}
             >
               {active && (
-                <span className="absolute inset-x-4 top-0 h-[2px] bg-[var(--accent)]" />
+                <span className="v3-tab-indicator absolute inset-x-4 top-0 h-[2px] rounded-full bg-[var(--accent)]" />
               )}
               <span className="relative inline-flex items-center justify-center">
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4" strokeWidth={1.75} />
                 {showProblemBadge && (
                   <span
                     className={`ml-1 rounded px-1 font-mono text-[10px] leading-3 tabular-nums ${
@@ -69,7 +73,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   </span>
                 )}
                 {(showRunIndicator || showAiIndicator) && (
-                  <span className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                  <span className="v3-watchdog-dot ml-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                 )}
               </span>
               <span>{label}</span>

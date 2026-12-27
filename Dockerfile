@@ -5,7 +5,7 @@ FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.json tsconfig.build.json vite.config.ts tailwind.config.js postcss.config.js index.html ./
 COPY public ./public
@@ -53,7 +53,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd --system sandbox && useradd --system --gid sandbox --create-home sandbox
 
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && rm -rf /root/.npm
 
 COPY --from=builder /app/dist ./dist
 COPY shared ./shared

@@ -6,6 +6,7 @@ import type {
   PseudocodeDialectId,
   StepSnapshot,
 } from '../types';
+import { analyzePseudocode } from './analyzer';
 import { parsePseudocode, type ExprNode, type ProgramNode, type StmtNode } from './parser';
 
 export interface PseudoArray {
@@ -825,7 +826,12 @@ export function checkPseudocodeSyntax(
   code: string,
   dialect: PseudocodeDialectId = 'universal'
 ): CompilerDiagnostic[] {
-  return parsePseudocode(code, dialect).diagnostics;
+  const { program, diagnostics } = parsePseudocode(code, dialect);
+  // Only run semantic static analysis when the AST parsed cleanly (or keep parse errors prominent)
+  if (diagnostics.some((d) => d.severity === 'error')) {
+    return diagnostics;
+  }
+  return [...diagnostics, ...analyzePseudocode(program, code)];
 }
 
 export function runPseudocode(

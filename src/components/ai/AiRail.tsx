@@ -13,7 +13,6 @@ import {
   Paperclip,
   Send,
   ShieldCheck,
-  MessageSquareCode,
   Square,
   Trash2,
   X,
@@ -86,7 +85,7 @@ function renderFormattedLine(
       return (
         <code
           key={idx}
-          className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
+          className="rounded border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.06)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -147,9 +146,9 @@ const MarkdownMessageBody: React.FC<{
           return (
             <div
               key={segIdx}
-              className="overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+              className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] dark:bg-[rgba(9,16,28,0.6)]"
             >
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] text-[var(--text-muted)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.65)] px-2.5 py-1 font-mono text-[10px] text-[var(--text-muted)] dark:bg-[rgba(16,23,34,0.52)]">
                 <span>{lang}</span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -168,9 +167,9 @@ const MarkdownMessageBody: React.FC<{
                     className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
                   >
                     {copiedBlockIdx === segIdx ? (
-                      <Check className="h-3 w-3 text-[var(--status-success)]" />
+                      <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
                     ) : (
-                      <Copy className="h-3 w-3" />
+                      <Copy className="h-3 w-3" strokeWidth={1.75} />
                     )}
                     <span>Copy</span>
                   </button>
@@ -183,7 +182,7 @@ const MarkdownMessageBody: React.FC<{
                   </button>
                 </div>
               </div>
-              <pre className="overflow-x-auto p-2 font-mono text-[11px] leading-5 text-[var(--text-primary)]">
+              <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-5 text-[var(--text-primary)]">
                 {codeBody}
               </pre>
             </div>
@@ -243,6 +242,7 @@ export const AiRail: React.FC<AiRailProps> = ({
   isMobile = false,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [includeFile, setIncludeFile] = useState(true);
   const [includeSelection, setIncludeSelection] = useState(false);
@@ -259,7 +259,28 @@ export const AiRail: React.FC<AiRailProps> = ({
   const clearNoticeTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModelMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [modelMenuOpen]);
 
   const refreshVaultKeyStatus = useCallback(() => {
     if (ai.settings.provider === 'ollama') {
@@ -414,13 +435,13 @@ export const AiRail: React.FC<AiRailProps> = ({
   const renderApiKeyGuideCard = () => (
     <div
       data-testid="api-key-guide-card"
-      className="space-y-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[11px] leading-4 text-[var(--text-secondary)]"
+      className="space-y-2 rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] p-3 text-[11px] leading-4 text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]"
     >
       <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-        <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+        <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
         <span>How to get a free Gemini API key (30s)</span>
       </div>
-      <ol className="list-decimal space-y-1 pl-4">
+      <ol className="list-decimal space-y-1.5 pl-4">
         <li>
           Open{' '}
           <a
@@ -430,7 +451,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             className="inline-flex items-center gap-0.5 font-mono font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-90"
           >
             <span>aistudio.google.com/apikey</span>
-            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+            <ExternalLink className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
           </a>
           , sign in with Google, and click{' '}
           <strong className="font-semibold text-[var(--text-primary)]">Create API key</strong>{' '}
@@ -442,7 +463,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             type="button"
             data-testid="api-key-guide-open-vault-btn"
             onClick={openKeyVaultSettings}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-0 md:min-w-0 md:px-1.5"
+            className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] min-w-[44px] items-center rounded-md px-2.5 py-0.5 font-medium text-[var(--text-primary)] md:min-h-0 md:min-w-0 md:px-2"
           >
             Open Key Vault
           </button>{' '}
@@ -451,7 +472,7 @@ export const AiRail: React.FC<AiRailProps> = ({
           → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
         </li>
       </ol>
-      <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[11px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
         <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
         Treat your API key like a password — anyone with it can spend your quota. Your key is
         encrypted locally on this device with rotating{' '}
@@ -492,33 +513,41 @@ export const AiRail: React.FC<AiRailProps> = ({
     return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
   };
 
+  const activeModelFullLabel =
+    modelChoices.find((m) => m.value === ai.settings.model)?.label ?? ai.settings.model;
+  const activeModelShortLabel = activeModelFullLabel.replace(/\s*\([^)]*\)\s*$/, '').trim();
+
   return (
     <aside
       aria-label="AI Engineering Assistant"
       data-testid="ai-rail"
       onPointerEnter={refreshVaultKeyStatus}
-      className="relative flex h-full min-h-0 w-full flex-col rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)]"
+      className="v3-glass-chrome v3-panel-enter relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-xl lg:border lg:border-[var(--glass-border)]"
     >
-      {/* Non-Blocking Watchdog Status Strip (28px) */}
+      {/* Non-Blocking Watchdog Status Strip */}
       <div
         data-testid="watchdog-strip"
-        className={`flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2.5 text-[11px] ${
+        className={`flex min-h-[34px] shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] px-3 py-1.5 text-[11px] ${
           ai.watchdogStatus === 'alert' && ai.watchdogAlert
-            ? 'bg-[var(--bg-elevated)] text-[var(--status-warning)]'
-            : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+            ? 'bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] text-[var(--status-warning)]'
+            : 'bg-transparent text-[var(--text-muted)]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
             <>
-              <AlertTriangle className="h-3 w-3 shrink-0" />
+              <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span className="truncate font-medium">
                 L{ai.watchdogAlert.line}: {ai.watchdogAlert.title}
               </span>
             </>
           ) : (
             <>
-              <ShieldCheck className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
+              <span
+                aria-hidden="true"
+                className="v3-watchdog-dot inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--status-success)]"
+              />
+              <ShieldCheck className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
               <span className="truncate">
                 {ai.watchdogStatus === 'checking' ? 'Watchdog: Checking...' : 'Watchdog: Clean'}
               </span>
@@ -534,7 +563,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 onJumpToLine(ai.watchdogAlert!.line);
                 setWatchdogExpanded((prev) => !prev);
               }}
-              className="min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2 md:px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]"
             >
               View
             </button>
@@ -544,7 +573,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 setWatchdogExpanded(false);
                 ai.dismissWatchdog();
               }}
-              className="min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2 md:px-1.5 py-0.5 text-[10px]"
             >
               Dismiss
             </button>
@@ -557,9 +586,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="ai-lock-admin-btn"
                 onClick={() => void ai.lockAdminKey()}
                 title="Lock server admin API key"
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 md:px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)]"
               >
-                <Lock className="h-2.5 w-2.5" />
+                <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
                 <span>Lock</span>
               </button>
             )}
@@ -582,7 +611,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       ? 'Using Browser Vault key (click to configure)'
                       : 'Configure API key in .env or Settings'
               }
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] hover:bg-[var(--bg-hover)] md:min-h-0 md:min-w-0 md:px-1.5"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.60)] px-2 py-0.5 font-mono text-[10px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(255,255,255,0.04)] md:min-h-0 md:min-w-0 md:px-1.5"
             >
               {adminKeyLocked ? (
                 <span className="text-[var(--status-warning)]">Locked</span>
@@ -599,7 +628,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       </div>
 
       {watchdogExpanded && ai.watchdogAlert && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-secondary)]">
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.56)] px-3 py-2 text-xs text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.45)]">
           <div className="mb-1 font-medium text-[var(--text-primary)]">
             {ai.watchdogAlert.title} (Line {ai.watchdogAlert.line})
           </div>
@@ -607,68 +636,33 @@ export const AiRail: React.FC<AiRailProps> = ({
         </div>
       )}
 
-      {/* Header & Provider/Thinking Controls */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-testid="ai-threads-btn"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            <History className="h-3 w-3 text-[var(--text-secondary)]" />
-            <span>Threads ({ai.threads.length})</span>
-          </button>
+      {/* Spacious 2-Row Header (Zero Wrapping/Overflow in 340px Rail) */}
+      <div className="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.52)] px-3 py-2.5 dark:bg-[rgba(14,24,42,0.36)]">
+        {/* Row 1: Threads + Clear on left, Close pinned right */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="ai-threads-btn"
+              onClick={() => setDrawerOpen(true)}
+              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+            >
+              <History className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              <span>Threads ({ai.threads.length})</span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="ai-clear-chat-btn"
-            title="Clear active chat (/clear)"
-            aria-label="Clear active chat"
-            disabled={messages.length === 0 && !ai.isStreaming}
-            onClick={() => void handleClearChat()}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:px-1.5 items-center justify-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Trash2 className="h-3 w-3" />
-            <span className="hidden md:inline">Clear</span>
-          </button>
-
-          <select
-            aria-label="AI Model"
-            data-testid="ai-model-select"
-            value={ai.settings.model}
-            onChange={(e) => ai.updateSettings({ model: e.target.value, modelCustomized: true })}
-            className="min-h-[44px] md:min-h-0 md:h-6 max-w-[140px] rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            {modelChoices.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <div
-            role="group"
-            aria-label="Thinking Level"
-            className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10px]"
-          >
-            {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                data-testid={`thinking-level-${lvl}`}
-                onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
-                className={`min-h-[44px] md:min-h-0 rounded px-2 md:px-1.5 py-0.5 capitalize ${
-                  ai.settings.thinkingLevel === lvl
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {lvl === 'medium' ? 'Med' : lvl}
-              </button>
-            ))}
+            <button
+              type="button"
+              data-testid="ai-clear-chat-btn"
+              title="Clear active chat (/clear)"
+              aria-label="Clear active chat"
+              disabled={messages.length === 0 && !ai.isStreaming}
+              onClick={() => void handleClearChat()}
+              className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:px-2 items-center justify-center gap-1 whitespace-nowrap text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <span className="hidden md:inline">Clear</span>
+            </button>
           </div>
 
           {!isMobile && (
@@ -677,11 +671,115 @@ export const AiRail: React.FC<AiRailProps> = ({
               title="Collapse AI Rail (Ctrl+Shift+A)"
               aria-label="Collapse AI Rail"
               onClick={onCollapseRail}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           )}
+        </div>
+
+        {/* Row 2: Single-line Model Dropdown Pill (flex-1) + Low|Med|High Segmented Pill */}
+        <div className="flex items-center gap-2">
+          <div ref={modelMenuRef} className="relative min-w-0 flex-1">
+            <button
+              type="button"
+              aria-label="AI Model"
+              aria-haspopup="listbox"
+              aria-expanded={modelMenuOpen}
+              data-testid="ai-model-trigger"
+              onClick={() => setModelMenuOpen((prev) => !prev)}
+              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 w-full min-w-0 items-center justify-between gap-1.5 px-2.5"
+            >
+              <span className="truncate text-[11px] font-medium leading-none text-[var(--text-primary)]">
+                {activeModelShortLabel}
+              </span>
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 text-[var(--text-muted)] transition-transform ${
+                  modelMenuOpen ? 'rotate-180' : ''
+                }`}
+                strokeWidth={1.75}
+              />
+            </button>
+            {/* Synchronized sr-only native select preserves Playwright selectOption() */}
+            <select
+              aria-label="AI Model"
+              data-testid="ai-model-select"
+              tabIndex={-1}
+              value={ai.settings.model}
+              onChange={(e) => ai.updateSettings({ model: e.target.value, modelCustomized: true })}
+              className="sr-only"
+            >
+              {modelChoices.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            {modelMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="AI Model options"
+                data-testid="ai-model-popover"
+                className="v3-glass-popover v3-panel-enter absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 min-w-[210px] overflow-y-auto rounded-xl p-1"
+              >
+                {modelChoices.map((m) => {
+                  const selected = m.value === ai.settings.model;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      data-testid={`ai-model-option-${m.value}`}
+                      onClick={() => {
+                        ai.updateSettings({ model: m.value, modelCustomized: true });
+                        setModelMenuOpen(false);
+                      }}
+                      className={`flex min-h-[44px] md:min-h-[30px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-all ${
+                        selected
+                          ? 'v3-active-pill font-medium text-[var(--text-primary)]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span className="truncate">{m.label}</span>
+                      {selected && (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                          strokeWidth={1.75}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Thinking Level"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
+          >
+            {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => {
+              const active = ai.settings.thinkingLevel === lvl;
+              return (
+                <button
+                  key={lvl}
+                  type="button"
+                  data-testid={`thinking-level-${lvl}`}
+                  aria-pressed={active}
+                  onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
+                  className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2 md:px-1.5 font-medium capitalize transition-all ${
+                    active
+                      ? 'v3-active-pill text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {lvl === 'medium' ? 'Med' : lvl}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -694,7 +792,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] leading-snug text-[var(--status-warning)]"
             style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, transparent)' }}
           >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" />
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
             <span>
               <strong>Pay-as-you-go API billing required:</strong> Gemini 4 Carbon and Neon are not
               included in Google AI Pro or Ultra subscriptions.
@@ -702,60 +800,62 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-      {/* Compact Admin Key Locked Bar */}
+      {/* Compact Admin Key Locked Card */}
       {adminKeyLocked && (
         <div
           data-testid="admin-key-lock-bar"
-          className="shrink-0 space-y-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2"
+          className="shrink-0 space-y-2.5 border-b border-[var(--border-subtle)] p-3"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[var(--status-warning)]">
-              <Lock className="h-3 w-3 shrink-0" />
-              <span className="truncate">Admin Key Locked</span>
+          <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--status-warning)_28%,var(--glass-border))] bg-[rgba(224,231,241,0.72)] p-3 shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--status-warning)]">
+                <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">Admin Key Locked</span>
+              </div>
+              <button
+                type="button"
+                data-testid="admin-use-own-key-btn"
+                onClick={openKeyVaultSettings}
+                className="vesper-top-pill vesper-top-pill-btn min-h-[44px] md:min-h-0 md:h-6 shrink-0 rounded-md px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)]"
+              >
+                Use My Own Key
+              </button>
             </div>
-            <button
-              type="button"
-              data-testid="admin-use-own-key-btn"
-              onClick={openKeyVaultSettings}
-              className="min-h-[44px] md:min-h-0 shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            >
-              Use My Own Key
-            </button>
+            <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
+              <input
+                type="password"
+                data-testid="admin-unlock-password-input"
+                value={adminPassword}
+                onChange={(e) => {
+                  setAdminPassword(e.target.value);
+                  if (unlockError) setUnlockError(null);
+                }}
+                placeholder="Admin unlock password..."
+                autoComplete="current-password"
+                className="v3-vesper-field min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="admin-unlock-submit-btn"
+                disabled={unlockBusy || !adminPassword}
+                className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {unlockBusy ? 'Unlocking...' : 'Unlock'}
+              </button>
+            </form>
+            {unlockError && (
+              <div role="alert" className="text-[11px] text-[var(--status-error)]">
+                {unlockError}
+              </div>
+            )}
           </div>
-          <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
-            <input
-              type="password"
-              data-testid="admin-unlock-password-input"
-              value={adminPassword}
-              onChange={(e) => {
-                setAdminPassword(e.target.value);
-                if (unlockError) setUnlockError(null);
-              }}
-              placeholder="Admin unlock password..."
-              autoComplete="current-password"
-              className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
-            />
-            <button
-              type="submit"
-              data-testid="admin-unlock-submit-btn"
-              disabled={unlockBusy || !adminPassword}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-7 shrink-0 items-center rounded bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {unlockBusy ? 'Unlocking...' : 'Unlock'}
-            </button>
-          </form>
-          {unlockError && (
-            <div role="alert" className="text-[11px] text-[var(--status-error)]">
-              {unlockError}
-            </div>
-          )}
           {needsApiKey && renderApiKeyGuideCard()}
         </div>
       )}
 
       {/* Beginner API Key Guide when no unlocked server key and no saved Vault key */}
       {!adminKeyLocked && needsApiKey && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+        <div className="shrink-0 border-b border-[var(--border-subtle)] p-3">
           {renderApiKeyGuideCard()}
         </div>
       )}
@@ -766,12 +866,42 @@ export const AiRail: React.FC<AiRailProps> = ({
         className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
       >
         {messages.length === 0 && (
-          <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-secondary)]">
-            <div className="mb-1 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-              <MessageSquareCode className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>AI Compiler Copilot</span>
+          <div className="rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] p-3.5 text-xs text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.52)]">
+            <div className="mb-1.5 flex items-center gap-2">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                aria-hidden="true"
+                className="shrink-0 text-[var(--accent)]"
+              >
+                <rect
+                  x="2"
+                  y="3"
+                  width="20"
+                  height="18"
+                  rx="4"
+                  stroke="currentColor"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.4"
+                />
+                <path
+                  d="M6.5 9.5l3 2.5-3 2.5M12 14.5h4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M17.5 6.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z"
+                  fill="currentColor"
+                  fillOpacity="0.85"
+                />
+              </svg>
+              <span className="font-semibold text-[var(--text-primary)]">AI Compiler Copilot</span>
             </div>
-            <p className="leading-5">
+            <p className="text-[11px] leading-5">
               Ask about C++23 semantics, compiler diagnostics, pointers, or request a
               hash-verified diff edit. Context chips below control what gets sent.
             </p>
@@ -786,10 +916,10 @@ export const AiRail: React.FC<AiRailProps> = ({
             <div
               key={msg.id}
               data-testid={`ai-msg-${msg.role}`}
-              className={`rounded-md border p-2.5 ${
+              className={`v3-msg-enter rounded-xl border p-3 shadow-[var(--glass-specular)] ${
                 isUser
-                  ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
+                  ? 'border-[var(--glass-border-highlight)] bg-[rgba(228,234,243,0.72)] dark:bg-[rgba(210,232,255,0.06)]'
+                  : 'border-[var(--glass-border)] bg-[rgba(220,228,239,0.62)] dark:bg-[rgba(14,24,42,0.50)]'
               }`}
             >
               <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
@@ -801,7 +931,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {msg.contextLabels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="rounded bg-[var(--bg-surface)] px-1 font-mono text-[10px] text-[var(--text-secondary)]"
+                        className="rounded border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.04)]"
                       >
                         {lbl}
                       </span>
@@ -812,7 +942,7 @@ export const AiRail: React.FC<AiRailProps> = ({
 
               {/* Collapsible Thinking Accordion */}
               {!isUser && msg.thought && (
-                <div className="mb-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <div className="mb-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.54)] dark:bg-[rgba(255,255,255,0.035)]">
                   <button
                     type="button"
                     data-testid="ai-thinking-toggle"
@@ -822,17 +952,17 @@ export const AiRail: React.FC<AiRailProps> = ({
                         [msg.id]: !thoughtOpen,
                       }))
                     }
-                    className="flex w-full items-center gap-1.5 px-2 py-1 text-left font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     {thoughtOpen ? (
-                      <ChevronDown className="h-3 w-3 shrink-0" />
+                      <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                     ) : (
-                      <ChevronRight className="h-3 w-3 shrink-0" />
+                      <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                     )}
                     <span>{msg.isStreaming ? 'Thinking...' : 'Thought Process'}</span>
                   </button>
                   {thoughtOpen && (
-                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2 py-1.5 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
+                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2.5 py-2 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
                       {msg.thought}
                     </pre>
                   )}
@@ -852,7 +982,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               )}
 
               {msg.error && (
-                <div className="mt-2 rounded border border-[var(--status-error)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--status-error)]">
+                <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--status-error)_45%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1.5 text-xs text-[var(--status-error)]">
                   {msg.error}
                 </div>
               )}
@@ -887,9 +1017,9 @@ export const AiRail: React.FC<AiRailProps> = ({
         {ai.rateLimitRetrySeconds !== null && (
           <div
             data-testid="rate-limit-banner"
-            className="flex items-center gap-2 rounded border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs text-[var(--status-warning)]"
+            className="flex items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] px-3 py-2 text-xs text-[var(--status-warning)]"
           >
-            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
             <span className="tabular-nums">
               Rate limited — retry in {formatCountdown(ai.rateLimitRetrySeconds)}
             </span>
@@ -900,18 +1030,18 @@ export const AiRail: React.FC<AiRailProps> = ({
       </div>
 
       {/* Pinned Composer */}
-      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.42)] px-3 py-2.5 dark:bg-[rgba(14,24,42,0.30)]">
         {/* Context Pills */}
-        <div className="mb-2 flex flex-wrap items-center gap-1">
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {activeFile && (
             <button
               type="button"
               data-testid="ctx-pill-file"
               onClick={() => setIncludeFile((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium transition-all ${
                 includeFile
-                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'v3-active-pill text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
               }`}
             >
               @{activeFile.name}
@@ -922,10 +1052,10 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-selection"
               onClick={() => setIncludeSelection((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors ${
+              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all ${
                 includeSelection
-                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'v3-active-pill text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
               }`}
             >
               + Selection (L{selection.startLine}–{selection.endLine})
@@ -935,10 +1065,10 @@ export const AiRail: React.FC<AiRailProps> = ({
             type="button"
             data-testid="ctx-pill-errors"
             onClick={() => setIncludeDiagnostics((p) => !p)}
-            className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors ${
+            className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all ${
               includeDiagnostics
-                ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
-                : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'v3-active-pill text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
             }`}
           >
             + Errors ({diagnosticCount})
@@ -948,10 +1078,10 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-terminal"
               onClick={() => setIncludeTerminal((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded border px-2 md:px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium transition-all ${
                 includeTerminal
-                  ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'v3-active-pill text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
               }`}
             >
               + Terminal
@@ -965,17 +1095,18 @@ export const AiRail: React.FC<AiRailProps> = ({
             {attachments.map((att, idx) => (
               <span
                 key={`${att.name}-${idx}`}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.05)]"
               >
                 <span className="max-w-[120px] truncate">{att.name}</span>
                 <button
                   type="button"
-                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center"
+                  aria-label={`Remove ${att.name}`}
+                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center hover:text-[var(--text-primary)]"
                   onClick={() =>
                     setAttachments((prev) => prev.filter((_, i) => i !== idx))
                   }
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3 w-3" strokeWidth={1.75} />
                 </button>
               </span>
             ))}
@@ -988,38 +1119,45 @@ export const AiRail: React.FC<AiRailProps> = ({
             role="status"
             aria-live="polite"
             data-testid="ai-clear-notice"
-            className="mb-2 flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+            className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.5)]"
           >
-            <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
+            <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <span>{clearNotice}</span>
           </div>
         )}
 
         {/* Composer Input Box */}
-        <div className="flex flex-col gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 focus-within:border-[var(--accent)]">
+        <div className="v3-composer-box relative flex flex-col gap-1.5 rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] p-2.5 shadow-[var(--glass-specular)]">
           {slashSuggestions.length > 0 && (
             <div
               role="listbox"
               aria-label="Slash commands"
               data-testid="ai-slash-menu"
-              className="flex flex-col gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+              className="v3-glass-popover v3-panel-enter mb-1 flex flex-col gap-0.5 rounded-xl p-1"
             >
-              {slashSuggestions.map((cmd) => (
-                <button
-                  key={cmd.command}
-                  type="button"
-                  role="option"
-                  aria-selected={isClearSlashCommand(prompt)}
-                  data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
-                  onClick={() => void handleClearChat()}
-                  className="flex min-h-[44px] md:min-h-0 w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-[var(--bg-hover)]"
-                >
-                  <span className="font-mono font-medium text-[var(--accent)]">
-                    {cmd.command}
-                  </span>
-                  <span className="truncate text-[var(--text-muted)]">{cmd.description}</span>
-                </button>
-              ))}
+              {slashSuggestions.map((cmd) => {
+                const selected = isClearSlashCommand(prompt);
+                return (
+                  <button
+                    key={cmd.command}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
+                    onClick={() => void handleClearChat()}
+                    className={`flex min-h-[44px] md:min-h-0 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-all ${
+                      selected
+                        ? 'v3-active-pill'
+                        : 'border-transparent hover:bg-[var(--glass-hover-bg)]'
+                    }`}
+                  >
+                    <span className="font-mono font-medium text-[var(--accent)]">
+                      {cmd.command}
+                    </span>
+                    <span className="truncate text-[var(--text-muted)]">{cmd.description}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -1043,16 +1181,16 @@ export const AiRail: React.FC<AiRailProps> = ({
             className="max-h-32 w-full resize-none bg-transparent text-[16px] md:text-[13px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pt-0.5">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 title="Attach image, PDF, or source file"
                 aria-label="Attach file"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
               >
-                <Paperclip className="h-3.5 w-3.5" />
+                <Paperclip className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
               <input
                 ref={fileInputRef}
@@ -1069,9 +1207,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                 type="button"
                 data-testid="ai-stop-btn"
                 onClick={ai.stopStream}
-                className="inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1 rounded bg-[var(--status-error)] px-3 md:px-2.5 text-xs font-medium text-[var(--accent-fg)]"
+                className="v3-run-btn v3-run-btn-active inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-3 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
               >
-                <Square className="h-3 w-3 fill-current" />
+                <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
                 <span>Stop</span>
               </button>
             ) : (
@@ -1080,9 +1218,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="ai-send-btn"
                 disabled={!prompt.trim()}
                 onClick={() => void handleSend()}
-                className="inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1 rounded bg-[var(--accent)] px-3 md:px-2.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.26)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Send className="h-3 w-3" />
+                <Send className="h-3 w-3" strokeWidth={1.75} />
                 <span>Send</span>
               </button>
             )}

@@ -417,4 +417,30 @@ describe('scripts/generate-changelog', () => {
     // APP_VERSION tracks APP_CHANGELOG[0].version
     expect(APP_VERSION).toBe(APP_CHANGELOG[0]?.version ?? '2.1.0');
   });
+
+  it('resets version on explicit [vX.Y.Z] marker and continues minor/hotfix bumps', () => {
+    const commitsWithAnchor = [
+      { shortSha: 'ddd4444', subject: 'hotfix(ui): patch tooltip clipping' },
+      { shortSha: 'ccc3333', subject: 'feat(editor): add minimap toggle' },
+      { shortSha: 'bbb2222', subject: 'feat(release): ship V3 workbench [v3.0.0]' },
+      { shortSha: 'aaa1111', subject: 'fix(deploy): clean npm warnings' },
+      { shortSha: 'e7e5c3b', subject: 'chore(release): align v2.1.0 docs, version, and E2E fixtures' },
+    ];
+
+    const versions = computeCommitVersions(commitsWithAnchor);
+    expect(versions).not.toBeNull();
+    expect(versions?.get('e7e5c3b')).toBe('2.1.0');
+    expect(versions?.get('aaa1111')).toBe('2.2.0');
+    expect(versions?.get('bbb2222')).toBe('3.0.0');
+    expect(versions?.get('ccc3333')).toBe('3.1.0');
+    expect(versions?.get('ddd4444')).toBe('3.1.1');
+
+    // Works even when historical anchor e7e5c3b has rolled out of a shallow log
+    const shallowCommits = commitsWithAnchor.slice(0, 3);
+    const shallowVersions = computeCommitVersions(shallowCommits);
+    expect(shallowVersions).not.toBeNull();
+    expect(shallowVersions?.get('bbb2222')).toBe('3.0.0');
+    expect(shallowVersions?.get('ccc3333')).toBe('3.1.0');
+    expect(shallowVersions?.get('ddd4444')).toBe('3.1.1');
+  });
 });

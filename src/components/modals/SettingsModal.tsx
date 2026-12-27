@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Volume2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import type {
   AdminUnlockStatusResponse,
   BuildMode,
   CapabilitiesResponse,
+  CheckerId,
   CppStandard,
   LLMProvider,
   PseudocodeDialectId,
@@ -47,6 +49,7 @@ import {
   getConfiguredBackendUrl,
   setConfiguredBackendUrl,
 } from '@/services/apiClient';
+import { playUiSound } from '@/services/uiAudio';
 import type {
   DeviceSyncMode,
   MergeResolution,
@@ -96,7 +99,88 @@ export interface SettingsModalProps {
   hasUnreadUpdates?: boolean;
   onMarkUpdatesSeen?: () => void;
   onOpenWhatsNew?: () => void;
+  solidMode?: boolean;
+  onSetSolidMode?: (enabled: boolean) => void;
+  reducedMotion?: boolean;
+  onSetReducedMotion?: (enabled: boolean) => void;
+  audioEnabled?: boolean;
+  onSetAudioEnabled?: (enabled: boolean) => void;
+  deepCheck?: boolean;
+  onSetDeepCheck?: (enabled: boolean) => void;
+  strictMode?: boolean;
+  onSetStrictMode?: (enabled: boolean) => void;
+  onPreviewLogin?: () => void;
 }
+
+const CHECKER_CAPABILITY_LIST: Array<{ id: CheckerId; label: string }> = [
+  { id: 'cppcheck', label: 'cppcheck' },
+  { id: 'ccache', label: 'ccache' },
+  { id: 'fanalyzer', label: 'fanalyzer' },
+  { id: 'asan', label: 'asan' },
+  { id: 'ubsan', label: 'ubsan' },
+  { id: 'tsan', label: 'tsan' },
+  { id: 'pythonAst', label: 'pythonAst' },
+  { id: 'ruff', label: 'ruff' },
+  { id: 'tsc', label: 'tsc' },
+  { id: 'biome', label: 'biome' },
+  { id: 'html', label: 'html' },
+  { id: 'sqlite', label: 'sqlite' },
+  { id: 'pseudocode', label: 'pseudocode' },
+  { id: 'dotnet', label: 'dotnet' },
+  { id: 'java', label: 'java' },
+  { id: 'go', label: 'go' },
+  { id: 'rust', label: 'rust' },
+  { id: 'shellcheck', label: 'shellcheck' },
+];
+
+interface PreferenceSwitchRowProps {
+  label: string;
+  description: string;
+  checked: boolean;
+  testId: string;
+  onToggle: () => void;
+  trailing?: React.ReactNode;
+}
+
+const PreferenceSwitchRow: React.FC<PreferenceSwitchRowProps> = ({
+  label,
+  description,
+  checked,
+  testId,
+  onToggle,
+  trailing,
+}) => (
+  <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-3 py-2">
+    <div className="min-w-0 flex-1">
+      <div className="font-medium text-[var(--text-primary)]">{label}</div>
+      <div className="text-xs text-[var(--text-secondary)]">{description}</div>
+    </div>
+    <div className="flex shrink-0 items-center gap-2">
+      {trailing}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        data-testid={testId}
+        onClick={onToggle}
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+          checked
+            ? 'border-[var(--accent)] bg-[var(--accent)]'
+            : 'border-[var(--border-strong)] bg-[rgba(15,23,42,0.12)] dark:bg-[rgba(210,232,255,0.12)]'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full transition-transform ${
+            checked
+              ? 'translate-x-5 bg-[var(--accent-fg)]'
+              : 'translate-x-1 bg-[var(--text-secondary)]'
+          }`}
+        />
+      </button>
+    </div>
+  </div>
+);
 
 const PROVIDERS: Array<{ id: LLMProvider; label: string; defaultModel: string }> = [
   { id: 'gemini', label: 'Google Gemini', defaultModel: DEFAULT_GEMINI_CHAT_MODEL },
@@ -124,7 +208,7 @@ const CHANGELOG_KIND_META: Record<
     label: CHANGELOG_KIND_LABELS.improved,
     icon: ArrowUpRight,
     className:
-      'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]',
+      'border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] text-[var(--text-primary)]',
   },
   fix: {
     label: CHANGELOG_KIND_LABELS.fix,
@@ -208,6 +292,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   hasUnreadUpdates = false,
   onMarkUpdatesSeen,
   onOpenWhatsNew,
+  solidMode = false,
+  onSetSolidMode,
+  reducedMotion = false,
+  onSetReducedMotion,
+  audioEnabled = true,
+  onSetAudioEnabled,
+  deepCheck = true,
+  onSetDeepCheck,
+  strictMode = false,
+  onSetStrictMode,
+  onPreviewLogin,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general');
   const [vaultKeys, setVaultKeys] = useState<StoredApiKeyEntry[]>([]);
@@ -573,33 +668,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         type="button"
         aria-label="Close settings"
         tabIndex={-1}
-        className="absolute inset-0 cursor-default border-0 p-0"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 70%, transparent)' }}
+        className="absolute inset-0 cursor-default border-0 bg-[rgba(15,23,42,0.25)] p-0 backdrop-blur-[4px] dark:bg-[rgba(4,8,16,0.58)] [html.solid-mode_&]:bg-[rgba(15,23,42,0.45)] [html.solid-mode_&]:backdrop-blur-none dark:[html.solid-mode_&]:bg-[rgba(4,8,16,0.75)]"
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-[min(580px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-chrome v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(596px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.55)] px-4 dark:bg-[rgba(16,23,34,0.45)]">
           <h2 className="text-sm font-semibold">Workbench Settings</h2>
           <button
             type="button"
             aria-label="Close settings"
             data-testid="settings-close-btn"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:h-7 md:min-h-0 md:w-7 md:min-w-0"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Scrollable 5-Tab Bar (Zero clipping on 360px mobile viewports) */}
-        <div className="flex shrink-0 overflow-x-auto no-scrollbar border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 sm:px-4">
+        <div className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.42)] px-2 py-1.5 dark:bg-[rgba(16,23,34,0.36)] sm:px-3">
           {(
             [
               { id: 'general', label: 'General' },
               { id: 'ai', label: 'AI & Vault' },
-              { id: 'compiler', label: 'Compiler' },
+              { id: 'compiler', label: 'Compiler & Checkers' },
               { id: 'sync', label: 'Sync & Devices' },
               { id: 'news', label: 'News & Updates' },
             ] as Array<{ id: SettingsTab; label: string }>
@@ -609,10 +703,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               data-testid={`settings-tab-${item.id}`}
               onClick={() => setTab(item.id)}
-              className={`relative inline-flex min-h-[44px] md:min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 sm:px-3 text-xs font-medium transition-colors ${
+              className={`relative inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-all sm:px-3 md:h-8 md:min-h-0 ${
                 tab === item.id
-                  ? 'text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'v3-active-pill text-[var(--text-primary)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
               }`}
             >
               <span>{item.label}</span>
@@ -624,7 +718,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               )}
               {tab === item.id && (
-                <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent)]" />
+                <span className="v3-tab-indicator absolute inset-x-2.5 bottom-0 h-[2px] rounded-full bg-[var(--accent)]" />
               )}
             </button>
           ))}
@@ -641,17 +735,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Synced across UI surfaces and Monaco Editor
                   </div>
                 </div>
-                <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs">
+                <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.5)] p-0.5 text-xs dark:bg-[rgba(9,16,28,0.45)]">
                   {(['dark', 'light'] as ThemeMode[]).map((t) => (
                     <button
                       key={t}
                       type="button"
                       data-testid={`settings-theme-${t}`}
                       onClick={() => onSetTheme(t)}
-                      className={`min-h-[44px] md:min-h-0 rounded px-3 py-1 capitalize ${
+                      className={`min-h-[44px] rounded-md border px-3 py-1 capitalize transition-all md:min-h-0 ${
                         theme === t
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--text-secondary)]'
+                          ? 'v3-active-pill text-[var(--text-primary)]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {t}
@@ -671,7 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   aria-label="Editor font size"
                   value={fontSize}
                   onChange={(e) => onSetFontSize(Number(e.target.value))}
-                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]"
                 >
                   {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
                     <option key={sz} value={sz}>
@@ -695,14 +789,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   disabled={!diskAvailable}
                   value={storageMode}
                   onChange={(e) => onSetStorageMode(e.target.value as StorageMode)}
-                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
+                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
                 >
                   <option value="disk">Local Disk (workspace/)</option>
                   <option value="indexeddb">Browser IndexedDB</option>
                 </select>
               </div>
 
-              <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                 <div>
                   <label
                     htmlFor="settings-backend-url-input"
@@ -721,7 +815,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={backendUrlInput}
                     onChange={(e) => setBackendUrlInput(e.target.value)}
                     placeholder="https://your-docker-runner.example.com"
-                    className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                    className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                   <button
                     type="button"
@@ -738,7 +832,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setBackendSaved(false);
                       }, 1500);
                     }}
-                    className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                   >
                     {backendSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
                     <span>Save</span>
@@ -746,7 +840,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                 <div>
                   <div className="font-medium">AI Background Watchdog</div>
                   <div className="text-xs text-[var(--text-secondary)]">
@@ -760,6 +854,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="h-4 w-4 accent-[var(--accent)]"
                 />
               </label>
+
+              <section className="space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
+                <div className="pb-1 text-xs font-semibold text-[var(--text-primary)]">
+                  Appearance &amp; Performance
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  <PreferenceSwitchRow
+                    label="Solid / Performance Mode"
+                    description="Swaps glass blur for opaque slate surfaces"
+                    checked={solidMode}
+                    testId="settings-solid-mode-toggle"
+                    onToggle={() => onSetSolidMode?.(!solidMode)}
+                  />
+                  <PreferenceSwitchRow
+                    label="Reduced Motion"
+                    description="Disables slide, aurora, and shimmer transitions"
+                    checked={reducedMotion}
+                    testId="settings-reduced-motion-toggle"
+                    onToggle={() => onSetReducedMotion?.(!reducedMotion)}
+                  />
+                  <PreferenceSwitchRow
+                    label="UI Audio Cues"
+                    description="Enables polite Web Audio tones for run, pass, error, and panels"
+                    checked={audioEnabled}
+                    testId="settings-audio-toggle"
+                    onToggle={() => onSetAudioEnabled?.(!audioEnabled)}
+                    trailing={
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="settings-preview-chime-btn"
+                          onClick={() => playUiSound('pass', true)}
+                          className="v3-interactive inline-flex min-h-[44px] md:min-h-[30px] items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                          <span>Preview Chime</span>
+                        </button>
+                        {onPreviewLogin && (
+                          <button
+                            type="button"
+                            data-testid="preview-login-btn"
+                            onClick={onPreviewLogin}
+                            className="v3-interactive inline-flex min-h-[44px] md:min-h-[30px] items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <span>Preview Login Screen</span>
+                          </button>
+                        )}
+                      </div>
+                    }
+                  />
+                </div>
+              </section>
             </div>
           )}
 
@@ -788,7 +934,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         modelCustomized: false,
                       });
                     }}
-                    className="min-h-[44px] md:min-h-0 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                    className="min-h-[44px] md:min-h-0 w-full rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                   >
                     {PROVIDERS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -827,13 +973,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) =>
                       onUpdateAiSettings({ model: e.target.value, modelCustomized: true })
                     }
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                 </label>
               </div>
 
               {/* Key Source (.env Sync vs Browser Vault) */}
-              <div className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+              <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] px-3 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-[var(--text-primary)]">
@@ -852,14 +998,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
+                    <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.5)] p-0.5 text-[11px] dark:bg-[rgba(9,16,28,0.45)]">
                       <button
                         type="button"
                         onClick={() => onUpdateAiSettings({ keySource: 'env' })}
-                        className={`min-h-[44px] md:min-h-0 rounded px-2 py-0.5 ${
+                        className={`min-h-[44px] rounded-md border px-2 py-0.5 transition-all md:min-h-0 ${
                           aiSettings.keySource !== 'vault'
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'text-[var(--text-secondary)]'
+                            ? 'v3-active-pill text-[var(--text-primary)]'
+                            : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
                         Server .env
@@ -867,10 +1013,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onUpdateAiSettings({ keySource: 'vault' })}
-                        className={`min-h-[44px] md:min-h-0 rounded px-2 py-0.5 ${
+                        className={`min-h-[44px] rounded-md border px-2 py-0.5 transition-all md:min-h-0 ${
                           aiSettings.keySource === 'vault'
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'text-[var(--text-secondary)]'
+                            ? 'v3-active-pill text-[var(--text-primary)]'
+                            : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
                         Browser Vault
@@ -882,7 +1028,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         data-testid="settings-lock-admin-btn"
                         onClick={() => void onLockAdminKey()}
                         title="Lock server admin key"
-                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         <Lock className="h-3 w-3" />
                         <span>Lock</span>
@@ -894,7 +1040,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         data-testid="sync-env-btn"
                         onClick={onRefreshCapabilities}
                         title="Re-read .env from server"
-                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         <RefreshCw className="h-3 w-3" />
                         <span>Sync .env</span>
@@ -920,7 +1066,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onUpdateAiSettings({ keySource: 'vault' });
                           vaultKeyInputRef.current?.focus();
                         }}
-                        className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         Use My Own Key
                       </button>
@@ -936,13 +1082,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         placeholder="Enter admin unlock password..."
                         autoComplete="current-password"
-                        className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                        className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
                       />
                       <button
                         type="submit"
                         data-testid="settings-admin-unlock-btn"
                         disabled={adminUnlockBusy || !adminPasswordInput}
-                        className="inline-flex min-h-[44px] md:min-h-0 items-center rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)] disabled:opacity-45"
+                        className="v3-run-btn inline-flex min-h-[44px] items-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:opacity-45 md:min-h-0"
                       >
                         {adminUnlockBusy ? 'Unlocking...' : 'Unlock'}
                       </button>
@@ -957,14 +1103,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Web Crypto Non-Extractable Vault */}
-              <div className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-medium">
                     <Shield className="h-3.5 w-3.5 text-[var(--status-success)]" />
                     <span>Encrypted Key Vault (AES-GCM-256)</span>
                   </div>
                   {serverKeyConfigured && (
-                    <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--status-success)]">
+                    <span className="rounded bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-1.5 py-0.5 text-[10px] text-[var(--status-success)]">
                       Server .env key active
                     </span>
                   )}
@@ -973,7 +1119,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Master Key Rotation Strip */}
                 <div
                   data-testid="vault-master-key-rotation"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px]"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)] px-2.5 py-2 text-[11px]"
                 >
                   <div className="min-w-0 text-[var(--text-secondary)]">
                     <div className="font-mono tabular-nums text-[var(--text-primary)]">
@@ -994,7 +1140,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     disabled={masterRotateBusy}
                     data-testid="vault-rotate-master-key-btn"
                     onClick={() => void handleRotateMasterKey()}
-                    className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                    className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                   >
                     {masterRotateBusy ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1011,7 +1157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={keyLabel}
                     onChange={(e) => setKeyLabel(e.target.value)}
                     placeholder="Label (e.g. Primary)"
-                    className="w-28 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-[16px] md:text-xs text-[var(--text-primary)]"
+                    className="w-28 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                   <input
                     ref={vaultKeyInputRef}
@@ -1020,14 +1166,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={keyInput}
                     onChange={(e) => setKeyInput(e.target.value)}
                     placeholder={`Paste ${aiSettings.provider} API key...`}
-                    className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                    className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                   <button
                     type="submit"
                     data-testid="vault-save-key-btn"
-                    className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)]"
+                    className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] md:min-h-0"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>Encrypt</span>
                   </button>
                 </form>
@@ -1057,7 +1203,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {vaultKeys.map((entry) => (
                       <div
                         key={entry.id}
-                        className="flex items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)] px-2.5 py-1.5 text-xs"
                       >
                         <button
                           type="button"
@@ -1107,7 +1253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Collapsible Free Gemini API Key Guide */}
               <div
                 data-testid="gemini-api-key-guide"
-                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)]"
               >
                 <button
                   type="button"
@@ -1153,7 +1299,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className="font-medium text-[var(--text-primary)]">Encrypt</span>.
                       </li>
                     </ol>
-                    <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] leading-4">
+                    <div className="flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)] px-2.5 py-2 text-[11px] leading-4">
                       <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
                       <span>
                         API keys control your quota and billing tier. Keys stay strictly local inside
@@ -1177,7 +1323,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="url"
                     value={aiSettings.customEndpoint ?? 'http://127.0.0.1:11434/v1'}
                     onChange={(e) => onUpdateAiSettings({ customEndpoint: e.target.value })}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)]"
                   />
                 </label>
               )}
@@ -1196,7 +1342,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <select
                   value={cppStandard}
                   onChange={(e) => onSetCppStandard(e.target.value as CppStandard)}
-                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]"
                 >
                   {CPP_STANDARDS.map((std) => (
                     <option key={std.id} value={std.id}>
@@ -1216,7 +1362,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <select
                   value={buildMode}
                   onChange={(e) => onSetBuildMode(e.target.value as BuildMode)}
-                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                 >
                   <option value="single">Single Entry File</option>
                   <option value="multi">Multi-File Project</option>
@@ -1235,7 +1381,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) =>
                     onSetPseudocodeDialect(e.target.value as PseudocodeDialectId)
                   }
-                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                 >
                   {PSEUDOCODE_DIALECTS.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -1244,13 +1390,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ))}
                 </select>
               </div>
+
+              <section className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Polyglot Diagnostics
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      Auto-routes per language: Cppcheck / Python AST / tsc + Biome / SQL dry-run /
+                      HTML / Pseudocode
+                    </div>
+                  </div>
+                  {onRefreshCapabilities && (
+                    <button
+                      type="button"
+                      onClick={onRefreshCapabilities}
+                      className="inline-flex min-h-[44px] md:min-h-[30px] items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      <RefreshCw className="h-3 w-3 shrink-0" />
+                      <span>Re-probe</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                  <PreferenceSwitchRow
+                    label="Deep Static Checks"
+                    description="Runs language-appropriate deep analyzers alongside compiler syntax checks"
+                    checked={deepCheck}
+                    testId="settings-deep-check-toggle"
+                    onToggle={() => onSetDeepCheck?.(!deepCheck)}
+                  />
+                  <PreferenceSwitchRow
+                    label="Strict Mode"
+                    description="Enables strict C/C++ warnings (-Wpedantic -Wconversion -Wshadow) and TS strict mode"
+                    checked={strictMode}
+                    testId="settings-strict-mode-toggle"
+                    onToggle={() => onSetStrictMode?.(!strictMode)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    Detected Checkers &amp; Sanitizers
+                  </div>
+                  <div
+                    data-testid="settings-checker-pills"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {CHECKER_CAPABILITY_LIST.map(({ id, label }) => {
+                      const cap = capabilities?.checkers?.[id];
+                      const available = Boolean(cap?.available);
+                      const tooltip = cap
+                        ? [
+                            available ? 'Available' : 'Unavailable',
+                            cap.version,
+                            cap.note,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : 'Pending server capability probe';
+                      return (
+                        <span
+                          key={id}
+                          title={tooltip}
+                          data-testid={`checker-pill-${id}`}
+                          style={
+                            available
+                              ? {
+                                  color: 'var(--status-success)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--status-success) 45%, var(--border-subtle))',
+                                  backgroundColor:
+                                    'color-mix(in srgb, var(--status-success) 10%, transparent)',
+                                }
+                              : undefined
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] leading-tight ${
+                            available
+                              ? ''
+                              : 'border-[var(--border-subtle)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              available ? 'bg-[var(--status-success)]' : 'bg-[var(--text-muted)]'
+                            }`}
+                          />
+                          <span>{label}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
             </div>
           )}
 
           {tab === 'sync' && (
             <div className="space-y-4" data-testid="settings-sync-panel">
               {!isSignedInForSync ? (
-                <div className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-xs">
+                <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3.5 text-xs">
                   <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                     <Cloud className="h-4 w-4 text-[var(--accent)]" />
                     <span>
@@ -1264,7 +1506,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? 'Firebase Auth / Firestore environment keys are not configured. Workspace files continue saving locally to Disk or Browser IndexedDB.'
                       : 'Sign in from the top bar to keep a shared workspace across desktop and mobile devices, or maintain separate per-device buckets with snapshot-backed file merges.'}
                   </p>
-                  <div className="flex items-start gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
+                  <div className="flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
                     <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
                     <span>
                       Security guarantee: encrypted Vault API keys never leave this device and are
@@ -1304,7 +1546,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
 
                   {/* This Device Card */}
-                  <div className="space-y-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-semibold text-[var(--text-primary)]">
@@ -1321,7 +1563,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         disabled={cloudSync?.syncing}
                         data-testid="sync-now-btn"
                         onClick={() => void cloudSync?.syncNow()}
-                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${cloudSync?.syncing ? 'animate-spin' : ''}`}
@@ -1338,12 +1580,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         value={deviceLabelInput}
                         onChange={(e) => setDeviceLabelInput(e.target.value)}
                         placeholder="Device name (e.g. Desktop PC)"
-                        className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] md:text-xs text-[var(--text-primary)]"
+                        className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1.5 text-[16px] md:text-xs text-[var(--text-primary)]"
                       />
                       <button
                         type="submit"
                         data-testid="sync-device-name-save-btn"
-                        className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         {deviceSavedFeedback && (
                           <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
@@ -1363,7 +1605,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'Merged shared workspace across devices'}
                         </div>
                       </div>
-                      <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs">
+                      <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.5)] p-0.5 text-xs dark:bg-[rgba(9,16,28,0.45)]">
                         {(
                           [
                             { id: 'merged', label: 'Merged' },
@@ -1378,10 +1620,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               disabled={cloudSync?.syncing}
                               data-testid={`sync-mode-${m.id}`}
                               onClick={() => void cloudSync?.setSyncMode(m.id)}
-                              className={`min-h-[44px] md:min-h-0 rounded px-2.5 py-1 font-medium ${
+                              className={`min-h-[44px] rounded-md border px-2.5 py-1 font-medium transition-all md:min-h-0 ${
                                 active
-                                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  ? 'v3-active-pill text-[var(--text-primary)]'
+                                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                               }`}
                             >
                               {m.label}
@@ -1411,7 +1653,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Other Devices List */}
-                  <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                     <div className="text-xs font-semibold text-[var(--text-primary)]">
                       Other Devices ({cloudSync?.otherDevices.length ?? 0})
                     </div>
@@ -1420,7 +1662,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         No other devices registered on this account yet.
                       </div>
                     ) : (
-                      <ul className="divide-y divide-[var(--border-subtle)] rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                      <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)]">
                         {cloudSync.otherDevices.map((dev) => (
                           <li
                             key={dev.id}
@@ -1436,10 +1678,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                                 {dev.fileCount} {dev.fileCount === 1 ? 'file' : 'files'}
                               </span>
-                              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                              <span className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
                                 {dev.syncMode === 'merged' ? 'Merged' : 'Separate'}
                               </span>
                             </div>
@@ -1450,7 +1692,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Per-File Merge Tool */}
-                  <div className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                         <GitMerge className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -1462,7 +1704,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           data-testid="merge-source-select"
                           value={mergeSourceId}
                           onChange={(e) => setMergeSourceId(e.target.value)}
-                          className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-primary)]"
+                          className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 text-xs text-[var(--text-primary)]"
                         >
                           <option value="shared">Shared Merged Workspace</option>
                           {(cloudSync?.otherDevices ?? []).map((dev) => (
@@ -1476,7 +1718,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           disabled={loadingSourceFiles}
                           onClick={() => void handleLoadSourceFiles(mergeSourceId)}
                           aria-label="Reload source files"
-                          className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                         >
                           <RefreshCw
                             className={`h-3.5 w-3.5 ${loadingSourceFiles ? 'animate-spin' : ''}`}
@@ -1496,7 +1738,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        <ul className="divide-y divide-[var(--border-subtle)] rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                        <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)]">
                           {sourceFiles.map((sf) => {
                             const localMatch = localByPath.get(
                               normalizeMatchPath(sf.path || sf.name)
@@ -1527,7 +1769,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       {sf.path || sf.name}
                                     </span>
                                     {identical ? (
-                                      <span className="shrink-0 rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                                      <span className="shrink-0 rounded bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
                                         Identical
                                       </span>
                                     ) : hasConflict ? (
@@ -1552,7 +1794,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                             [sf.id]: e.target.value as MergeResolution,
                                           }))
                                         }
-                                        className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
+                                        className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
                                       >
                                         <option value="use_source">Use Source</option>
                                         <option value="use_target">Keep This Device</option>
@@ -1566,7 +1808,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                           type="button"
                                           title="Split file to selected device bucket"
                                           onClick={() => void handleSplitSingleFile(sf)}
-                                          className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                                          className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                                         >
                                           <HardDrive className="h-3 w-3" />
                                           <span>Split</span>
@@ -1594,7 +1836,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       localMatch ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
                                     }`}
                                   >
-                                    <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-2">
                                       <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                                         Source ({selectedSourceLabel})
                                       </div>
@@ -1603,7 +1845,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       </pre>
                                     </div>
                                     {localMatch && (
-                                      <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-2">
                                         <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                                           This Device ({localMatch.path || localMatch.name})
                                         </div>
@@ -1627,7 +1869,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 aria-label="Split destination device"
                                 value={splitTargetDeviceId}
                                 onChange={(e) => setSplitTargetDeviceId(e.target.value)}
-                                className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
+                                className="min-h-[44px] md:min-h-0 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
                               >
                                 {(cloudSync?.otherDevices ?? []).map((dev) => (
                                   <option key={dev.id} value={dev.id}>
@@ -1644,9 +1886,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             disabled={cloudSync?.syncing || selectedMergeCount === 0}
                             data-testid="merge-selected-btn"
                             onClick={() => void handleMergeSelected()}
-                            className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1.5 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
                           >
-                            <GitMerge className="h-3.5 w-3.5" />
+                            <GitMerge className="h-3.5 w-3.5" strokeWidth={1.75} />
                             <span>Merge Selected (Saves Backup)</span>
                           </button>
                         </div>
@@ -1655,7 +1897,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Pre-Merge Backups & Unmerge */}
-                  <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                       <History className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                       <span>Pre-Merge Backups &amp; Unmerge</span>
@@ -1666,7 +1908,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         restore point here.
                       </div>
                     ) : (
-                      <ul className="divide-y divide-[var(--border-subtle)] rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                      <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)]">
                         {cloudSync.snapshots.map((snap) => (
                           <li
                             key={snap.id}
@@ -1687,7 +1929,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               disabled={cloudSync.syncing}
                               data-testid={`unmerge-snapshot-btn-${snap.id}`}
                               onClick={() => void handleUnmergeSnapshot(snap.id)}
-                              className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                              className="inline-flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>Unmerge / Restore</span>
@@ -1705,7 +1947,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'news' && (
             <div className="space-y-4" data-testid="settings-news-panel">
               {onOpenWhatsNew && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] px-3 py-2">
                   <div className="min-w-0 text-xs text-[var(--text-secondary)]">
                     Latest updates from git commits and curated releases.
                   </div>
@@ -1713,9 +1955,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     data-testid="settings-show-whats-new-btn"
                     onClick={onOpenWhatsNew}
-                    className="inline-flex min-h-[44px] md:min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                    className="v3-interactive inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border bg-[rgba(244,248,252,0.62)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(210,232,255,0.06)] md:min-h-[34px]"
                   >
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                     <span>Show What&apos;s New</span>
                   </button>
                 </div>
@@ -1725,11 +1967,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <section
                   key={entry.id}
                   data-testid={`changelog-release-${entry.version}`}
-                  className="space-y-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
+                  className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)] p-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                      <span className="rounded border border-[var(--border-strong)] bg-[rgba(244,248,252,0.62)] dark:bg-[rgba(210,232,255,0.07)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
                         v{entry.version}
                       </span>
                       <h3 className="text-xs font-semibold text-[var(--text-primary)]">
@@ -1745,7 +1987,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {entry.summary}
                   </p>
 
-                  <ul className="divide-y divide-[var(--border-subtle)] rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs">
+                  <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(16,23,34,0.48)] text-xs">
                     {entry.items.map((item) => {
                       const meta = CHANGELOG_KIND_META[item.kind];
                       const Icon = meta.icon;

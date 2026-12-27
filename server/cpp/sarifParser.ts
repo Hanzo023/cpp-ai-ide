@@ -72,6 +72,72 @@ interface SarifJsonSpan {
   parsed: SarifLog;
 }
 
+interface TextSpan {
+  start: number;
+  end: number;
+}
+
+interface SarifScanResult {
+  validSpans: SarifJsonSpan[];
+  malformedSpans: TextSpan[];
+}
+
+const SYNTHETIC_UNBUFFERED_HELPER_RE = /(?:^|\/)_studio_unbuffered_io\.(?:cpp|c)$/i;
+
+const NON_SARIF_DIAG_LINE_RE =
+  /^(?:ld(?:\.exe)?:\s*|(?:g\+\+|gcc)(?:\.exe)?:\s*(?:fatal error|error|warning):\s*|collect2(?:\.exe)?:\s*|.+?:\d+:(?:\d+:)?\s*(?:fatal error|error|warning|note):\s*)/i;
+
+function isSyntheticUnbufferedHelperUri(uri?: string): boolean {
+  if (!uri) return false;
+  return SYNTHETIC_UNBUFFERED_HELPER_RE.test(normalizeSlashes(uri.trim()));
+}
+
+function isEmptySyntheticSarifLog(sarif: SarifLog): boolean {
+  const runs = sarif.runs;
+  if (!Array.isArray(runs) || runs.length === 0) return false;
+  return runs.every((run) => {
+    const hasResults = Array.isArray(run.results) && run.results.length > 0;
+    if (hasResults) return false;
+    const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
+    return (
+      artifacts.length > 0 &&
+      artifacts.every((artifact) => isSyntheticUnbufferedHelperUri(artifact.location?.uri))
+    );
+  });
+}
+
+function looksLikeSarifBlob(text: string): boolean {
+  return (
+    /"\$schema"\s*:\s*"[^"]*sarif/i.test(text) ||
+    (/"version"\s*:\s*"2\.1\.0"/.test(text) && /"runs"\s*:/.test(text))
+  );
+}
+
+function findNextNonSarifDiagnosticOffset(rawOutput: string, fromOffset: number): number {
+  let lineStart = rawOutput.indexOf('\n', fromOffset);
+  while (lineStart !== -1 && lineStart + 1 < rawOutput.length) {
+    const nextStart = lineStart + 1;
+    const lineEnd = rawOutput.indexOf('\n', nextStart);
+    const line = (lineEnd === -1 ? rawOutput.slice(nextStart) : rawOutput.slice(nextStart, lineEnd)).trim();
+    if (line && !line.startsWith('{') && !line.startsWith('"') && NON_SARIF_DIAG_LINE_RE.test(line)) {
+      return nextStart;
+    }
+    lineStart = lineEnd;
+  }
+  return rawOutput.length;
+}
+
+function looksLikeRawSarifLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (/"\$schema"\s*:\s*"[^"]*sarif/i.test(trimmed)) return true;
+  if (/^\{.*"runs"\s*:\s*\[/.test(trimmed)) return true;
+  if (/^"(?:\$schema|version|runs|tool|invocations|originalUriBaseIds|artifacts|results)"\s*:/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -182,11 +248,14 @@ export function sanitizeDiagnosticText(text: string, workDir?: string): string {
   return out;
 }
 
-function extractSarifJsonSpan(rawOutput: string): SarifJsonSpan | null {
+function scanSarifJsonSpans(rawOutput: string): SarifScanResult {
+  const validSpans: SarifJsonSpan[] = [];
+  const malformedSpans: TextSpan[] = [];
   let searchFrom = 0;
+
   while (searchFrom < rawOutput.length) {
     const start = rawOutput.indexOf('{', searchFrom);
-    if (start === -1) return null;
+    if (start === -1) break;
 
     let depth = 0;
     let inString = false;
@@ -218,20 +287,73 @@ function extractSarifJsonSpan(rawOutput: string): SarifJsonSpan | null {
       }
     }
 
-    if (end === -1) return null;
+    if (end === -1) {
+      // Handle truncated/unclosed SARIF JSON blobs without swallowing trailing linker lines.
+      const remainder = rawOutput.slice(start);
+      if (looksLikeSarifBlob(remainder)) {
+        const stopAt = findNextNonSarifDiagnosticOffset(rawOutput, start);
+        malformedSpans.push({ start, end: stopAt });
+        searchFrom = stopAt;
+        continue;
+      }
+      break;
+    }
 
     const candidate = rawOutput.slice(start, end);
     try {
       const parsed = JSON.parse(candidate) as SarifLog;
       if (parsed && typeof parsed === 'object' && Array.isArray(parsed.runs)) {
-        return { start, end, parsed };
+        validSpans.push({ start, end, parsed });
+        searchFrom = end;
+        continue;
       }
     } catch {
-      // Not valid SARIF JSON at this brace offset; try the next '{'.
+      if (looksLikeSarifBlob(candidate)) {
+        malformedSpans.push({ start, end });
+        searchFrom = end;
+        continue;
+      }
     }
     searchFrom = start + 1;
   }
-  return null;
+
+  return { validSpans, malformedSpans };
+}
+
+function collectNonSarifText(rawOutput: string, scan: SarifScanResult): string {
+  const excluded: TextSpan[] = [
+    ...scan.validSpans.map((s) => ({ start: s.start, end: s.end })),
+    ...scan.malformedSpans,
+  ].sort((a, b) => a.start - b.start);
+
+  if (excluded.length === 0) return rawOutput;
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const span of excluded) {
+    if (span.start > cursor) {
+      chunks.push(rawOutput.slice(cursor, span.start));
+    }
+    cursor = Math.max(cursor, span.end);
+  }
+  if (cursor < rawOutput.length) {
+    chunks.push(rawOutput.slice(cursor));
+  }
+  return chunks.join('\n');
+}
+
+/**
+ * Strips valid and malformed SARIF JSON documents from raw stderr text so raw
+ * `{"$schema": ...}` blobs can never leak into plain-text diagnostic fallbacks.
+ */
+export function stripSarifBlobs(rawOutput: string): string {
+  if (!rawOutput) return '';
+  const scan = scanSarifJsonSpans(rawOutput);
+  return collectNonSarifText(rawOutput, scan)
+    .split(/\r?\n/)
+    .filter((line) => !looksLikeRawSarifLine(line))
+    .join('\n')
+    .trim();
 }
 
 /**
@@ -310,17 +432,50 @@ export function sanitizeSarifObject(sarif: SarifLog, workDir?: string): SarifLog
  */
 export function sanitizeCompilerStderr(rawOutput: string, workDir?: string): string {
   if (!rawOutput) return '';
-  const span = extractSarifJsonSpan(rawOutput);
-  if (!span) {
+  const scan = scanSarifJsonSpans(rawOutput);
+  if (scan.validSpans.length === 0 && scan.malformedSpans.length === 0) {
     return sanitizeDiagnosticText(rawOutput, workDir).trim();
   }
 
-  const sanitizedSarif = sanitizeSarifObject(span.parsed, workDir);
-  const before = sanitizeDiagnosticText(rawOutput.slice(0, span.start), workDir).trim();
-  const after = sanitizeDiagnosticText(rawOutput.slice(span.end), workDir).trim();
-  const jsonText = JSON.stringify(sanitizedSarif, null, 2);
+  const events: Array<{ start: number; end: number; sarif?: SarifLog }> = [
+    ...scan.validSpans.map((s) => ({ start: s.start, end: s.end, sarif: s.parsed })),
+    ...scan.malformedSpans.map((s) => ({ start: s.start, end: s.end })),
+  ].sort((a, b) => a.start - b.start);
 
-  return [before, jsonText, after].filter(Boolean).join('\n');
+  const parts: string[] = [];
+  let cursor = 0;
+
+  for (const event of events) {
+    if (event.start > cursor) {
+      const gap = sanitizeDiagnosticText(rawOutput.slice(cursor, event.start), workDir)
+        .split(/\r?\n/)
+        .filter((line) => !looksLikeRawSarifLine(line))
+        .join('\n')
+        .trim();
+      if (gap) parts.push(gap);
+    }
+
+    if (event.sarif) {
+      const sanitizedSarif = sanitizeSarifObject(event.sarif, workDir);
+      // Omit empty synthetic _studio_unbuffered_io.{cpp,c} runs so they never mask real errors.
+      if (!isEmptySyntheticSarifLog(sanitizedSarif)) {
+        parts.push(JSON.stringify(sanitizedSarif, null, 2));
+      }
+    }
+
+    cursor = Math.max(cursor, event.end);
+  }
+
+  if (cursor < rawOutput.length) {
+    const tail = sanitizeDiagnosticText(rawOutput.slice(cursor), workDir)
+      .split(/\r?\n/)
+      .filter((line) => !looksLikeRawSarifLine(line))
+      .join('\n')
+      .trim();
+    if (tail) parts.push(tail);
+  }
+
+  return parts.join('\n');
 }
 
 function mapSarifSeverity(level?: string, kind?: string, ruleId?: string): DiagnosticSeverity {
@@ -384,7 +539,7 @@ function parsePlainAndLinkerDiagnostics(
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line || looksLikeRawSarifLine(line)) continue;
 
     // Standard GCC/Clang text line: file.cpp:12:5: error: message
     const gccMatch = line.match(
@@ -483,23 +638,33 @@ export function parseSarifOutput(rawOutput: string, workDir?: string): CompilerD
   if (!rawOutput || !rawOutput.trim()) return [];
 
   const diagnostics: CompilerDiagnostic[] = [];
-  const span = extractSarifJsonSpan(rawOutput);
+  const scan = scanSarifJsonSpans(rawOutput);
 
-  if (span) {
+  for (const span of scan.validSpans) {
     const sanitized = sanitizeSarifObject(span.parsed, workDir);
+    if (isEmptySyntheticSarifLog(sanitized)) continue;
+
     for (const run of sanitized.runs ?? []) {
+      const runIsSyntheticOnly =
+        Array.isArray(run.artifacts) &&
+        run.artifacts.length > 0 &&
+        run.artifacts.every((artifact) => isSyntheticUnbufferedHelperUri(artifact.location?.uri));
+      if (runIsSyntheticOnly) continue;
+
       for (const result of run.results ?? []) {
+        const primaryLocation = result.locations?.[0]?.physicalLocation;
+        const fileName = sanitizeDiagnosticPath(primaryLocation?.artifactLocation?.uri, workDir);
+        if (isSyntheticUnbufferedHelperUri(fileName)) continue;
+
         const message = (result.message?.text ?? '').trim();
         if (!message) continue;
 
         const severity = mapSarifSeverity(result.level, result.kind, result.ruleId);
-        const primaryLocation = result.locations?.[0]?.physicalLocation;
         const region = primaryLocation?.region;
         const line = Math.max(1, region?.startLine ?? 1);
         const column = Math.max(1, region?.startColumn ?? 1);
         const endLine = region?.endLine ? Math.max(line, region.endLine) : undefined;
         const endColumn = region?.endColumn ? Math.max(1, region.endColumn) : undefined;
-        const fileName = sanitizeDiagnosticPath(primaryLocation?.artifactLocation?.uri, workDir);
         const codeSnippet = primaryLocation?.contextRegion?.snippet?.text?.replace(/\r?\n$/, '');
         const fixes = mapSarifFixes(result.fixes, line, column);
 
@@ -518,15 +683,10 @@ export function parseSarifOutput(rawOutput: string, workDir?: string): CompilerD
         });
       }
     }
-
-    const trailingText = [
-      rawOutput.slice(0, span.start),
-      rawOutput.slice(span.end),
-    ].join('\n');
-    diagnostics.push(...parsePlainAndLinkerDiagnostics(trailingText, workDir));
-  } else {
-    diagnostics.push(...parsePlainAndLinkerDiagnostics(rawOutput, workDir));
   }
+
+  const nonSarifText = collectNonSarifText(rawOutput, scan);
+  diagnostics.push(...parsePlainAndLinkerDiagnostics(nonSarifText, workDir));
 
   // Deduplicate identical diagnostics while preserving compiler emission order.
   const seen = new Set<string>();

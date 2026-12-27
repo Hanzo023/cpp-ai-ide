@@ -16,6 +16,7 @@ const DEFAULT_COMMIT_LIMIT = 100;
 const BASE_VERSION = '2.1.0';
 const VERSION_ANCHOR_SHA = 'e7e5c3b';
 const HOTFIX_RE = /\bhotfix\b/i;
+const VERSION_MARKER_RE = /\[v(\d+)\.(\d+)\.(\d+)\]/i;
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const DEFAULT_GITHUB_REPO = 'Hanzo023/cpp-ai-ide';
 const GITHUB_FETCH_TIMEOUT_MS = 5000;
@@ -126,6 +127,14 @@ function formatSemver(ver) {
 }
 
 function bumpSemver(ver, subject) {
+  const markerMatch = VERSION_MARKER_RE.exec(subject);
+  if (markerMatch) {
+    return {
+      major: Number(markerMatch[1]),
+      minor: Number(markerMatch[2]),
+      patch: Number(markerMatch[3]),
+    };
+  }
   if (HOTFIX_RE.test(subject)) {
     return { major: ver.major, minor: ver.minor, patch: ver.patch + 1 };
   }
@@ -142,9 +151,10 @@ function matchesAnchorSha(shortSha, anchorSha) {
 
 /**
  * Pure version calculator walking newest-first non-merge commits from an anchor
- * commit (`e7e5c3b` = `2.1.0`). Normal commits bump minor (`+0.1.0`, patch -> 0);
- * commits whose subject matches `/\bhotfix\b/i` bump patch (`+0.0.1`).
- * Returns `null` when the anchor commit is absent so callers fall back cleanly.
+ * commit (`e7e5c3b` = `2.1.0`) or the oldest explicit `[vX.Y.Z]` release marker.
+ * Explicit `[vX.Y.Z]` markers reset `(major, minor, patch)`; normal commits bump
+ * minor (`+0.1.0`, patch -> 0); subjects matching `/\bhotfix\b/i` bump patch (`+0.0.1`).
+ * Returns `null` when neither anchor nor release marker is present.
  */
 export function computeCommitVersions(commits, options = {}) {
   const baseVersion =
@@ -159,21 +169,39 @@ export function computeCommitVersions(commits, options = {}) {
   if (!Array.isArray(commits) || commits.length === 0) return null;
 
   const anchorIndex = commits.findIndex((c) => matchesAnchorSha(c?.shortSha, anchorSha));
-  if (anchorIndex === -1) return null;
-
   const versionsBySha = new Map();
+  let startIndex = anchorIndex;
   let current = parseSemverBase(baseVersion);
-  const baseLabel = formatSemver(current);
 
-  // Commits at or older than the anchor stay at the base version.
-  for (let i = anchorIndex; i < commits.length; i += 1) {
-    const sha = commits[i]?.shortSha;
-    if (sha) versionsBySha.set(sha, baseLabel);
+  if (anchorIndex !== -1) {
+    const baseLabel = formatSemver(current);
+    // Commits at or older than the anchor stay at the base version.
+    for (let i = anchorIndex; i < commits.length; i += 1) {
+      const sha = commits[i]?.shortSha;
+      if (sha) versionsBySha.set(sha, baseLabel);
+    }
+  } else {
+    // Fallback when anchor rolled off a shallow history: seed from oldest [vX.Y.Z] marker.
+    let oldestMarkerIndex = -1;
+    for (let i = commits.length - 1; i >= 0; i -= 1) {
+      if (VERSION_MARKER_RE.test(commits[i]?.subject ?? '')) {
+        oldestMarkerIndex = i;
+        break;
+      }
+    }
+    if (oldestMarkerIndex === -1) return null;
+    startIndex = oldestMarkerIndex;
+    current = bumpSemver(current, commits[oldestMarkerIndex]?.subject ?? '');
+    const markerLabel = formatSemver(current);
+    for (let i = oldestMarkerIndex; i < commits.length; i += 1) {
+      const sha = commits[i]?.shortSha;
+      if (sha) versionsBySha.set(sha, markerLabel);
+    }
   }
 
-  // Walk chronologically forward (anchorIndex - 1 -> 0) in log order so rebases
+  // Walk chronologically forward (startIndex - 1 -> 0) in log order so rebases
   // with non-monotonic author timestamps still compute identical versions.
-  for (let i = anchorIndex - 1; i >= 0; i -= 1) {
+  for (let i = startIndex - 1; i >= 0; i -= 1) {
     const commit = commits[i];
     current = bumpSemver(current, commit?.subject ?? '');
     if (commit?.shortSha) {
