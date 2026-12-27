@@ -15,6 +15,32 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_COMMIT_LIMIT = 100;
 const BASE_VERSION = '2.1.0';
 const VERSION_ANCHOR_SHA = 'e7e5c3b';
+// Deterministic commit-SHA milestone anchors (7-char prefix for `git log %h` and
+// GitHub REST API `sha.slice(0, 7)` parity). Never query local `git tag` so
+// Docker/Render `--fetch-github` builds match local builds identically and stay
+// stable as older commits roll past GitHub's `per_page=100` cap.
+const HISTORICAL_MILESTONE_ANCHORS = new Map([
+  // 1.0.x era (pre-c6977cb)
+  ['db91c80', { major: 1, minor: 0, patch: 0 }], // 2026-11-03 initial commit
+  ['1de4bb1', { major: 1, minor: 0, patch: 1 }], // 2026-11-06 pre-tag patch
+  ['25bd921', { major: 1, minor: 0, patch: 2 }], // 2026-11-07 pre-tag patch
+  ['6ccad70', { major: 1, minor: 0, patch: 9 }], // 2026-11-09 tag v1.0.9-apk
+  ['cab8822', { major: 1, minor: 0, patch: 11 }], // 2026-11-10 tag v1.0.11-apk
+  ['65789ea', { major: 1, minor: 0, patch: 12 }], // 2026-11-11 untagged mobile fix
+  ['ceb0947', { major: 1, minor: 0, patch: 25 }], // 2026-11-13 tag v1.0.25-apk
+  ['63ec94e', { major: 1, minor: 0, patch: 26 }], // 2026-11-20 tag v1.0.26-apk
+  // 2.0.x era (c6977cb..fd1b8a2, pre-2.0.11)
+  ['c6977cb', { major: 2, minor: 0, patch: 0 }], // 2026-12-04 package.json 2.0.0
+  ['79bdd6e', { major: 2, minor: 0, patch: 1 }], // 2026-12-17 Render/GCC 12/PCH
+  ['266821c', { major: 2, minor: 0, patch: 2 }], // 2026-12-20 GDB probing/lifecycle
+  ['fd1b8a2', { major: 2, minor: 0, patch: 3 }], // 2026-12-21 mobile Monaco keyboard
+]);
+// Release eras >= 2.0.11 hold their curated release version instead of bumping per date.
+const HOLD_RELEASE_ANCHORS = new Map([
+  ['c288a49', { major: 2, minor: 0, patch: 11 }], // 2026-12-22 package.json 2.0.11
+  ['5b06b90', { major: 2, minor: 1, patch: 0 }], // 2026-12-26 start of 2.1.0 era
+]);
+const HOLD_RELEASE_FLOOR = { major: 2, minor: 0, patch: 11 };
 const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;
 const VERSION_MARKER_RE = /\[v(\d+)\.(\d+)\.(\d+)\]/i;
 const VERSION_MARKER_STRIP_RE = /\s*\[v\d+\.\d+\.\d+\]\s*/gi;
@@ -189,15 +215,159 @@ function matchesAnchorSha(shortSha, anchorSha) {
   return a === b || a.startsWith(b) || b.startsWith(a);
 }
 
+function compareSemverObjects(a, b) {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  return a.patch - b.patch;
+}
+
+function lookupShaAnchor(shortSha, anchorMap) {
+  if (!shortSha) return null;
+  for (const [prefix, ver] of anchorMap) {
+    if (matchesAnchorSha(shortSha, prefix)) return ver;
+  }
+  return null;
+}
+
+function isHoldReleaseVersion(ver) {
+  return compareSemverObjects(ver, HOLD_RELEASE_FLOOR) >= 0;
+}
+
+function assignHistoricalVersions(commits, anchorIndex, versionsBySha, baseVersion) {
+  const histStart = commits.length - 1;
+  const histEnd = anchorIndex + 1;
+  if (histStart < histEnd) return;
+
+  let hasAnyHistoricalSeed = false;
+  let oldestSeed = null;
+  let firstHoldIndex = -1;
+
+  for (let i = histStart; i >= histEnd; i -= 1) {
+    const commit = commits[i];
+    const sha = commit?.shortSha;
+    const subject = commit?.subject ?? '';
+    const holdAnchor = lookupShaAnchor(sha, HOLD_RELEASE_ANCHORS);
+    const milestoneAnchor = lookupShaAnchor(sha, HISTORICAL_MILESTONE_ANCHORS);
+    const subjectMarker = extractReleaseMarker(subject);
+
+    const holdVer =
+      holdAnchor ?? (subjectMarker && isHoldReleaseVersion(subjectMarker) ? subjectMarker : null);
+    if (holdVer && firstHoldIndex === -1) {
+      firstHoldIndex = i;
+    }
+
+    const seed = holdVer ?? milestoneAnchor ?? subjectMarker;
+    if (seed) {
+      hasAnyHistoricalSeed = true;
+      if (!oldestSeed) oldestSeed = seed;
+    }
+  }
+
+  if (!hasAnyHistoricalSeed || !oldestSeed) {
+    const baseLabel = formatSemver(baseVersion);
+    for (let i = histStart; i >= histEnd; i -= 1) {
+      const sha = commits[i]?.shortSha;
+      if (sha) versionsBySha.set(sha, baseLabel);
+    }
+    return;
+  }
+
+  // Pre-scan milestone anchors per ISO date before the first hold era so
+  // same-day commits stay merged on one card even when author timestamps are
+  // non-monotonic (e.g. 25bd921 on 2026-11-07 sits between 2026-11-09 commits).
+  const preHoldEnd = firstHoldIndex === -1 ? histEnd : firstHoldIndex + 1;
+  const dateMilestoneMap = new Map();
+  for (let i = histStart; i >= preHoldEnd; i -= 1) {
+    const commit = commits[i];
+    const date = typeof commit?.date === 'string' && commit.date.length > 0 ? commit.date : null;
+    if (!date) continue;
+    const sha = commit?.shortSha;
+    const milestoneAnchor = lookupShaAnchor(sha, HISTORICAL_MILESTONE_ANCHORS);
+    const subjectMarker = extractReleaseMarker(commit?.subject ?? '');
+    const ver =
+      milestoneAnchor ??
+      (subjectMarker && !isHoldReleaseVersion(subjectMarker) ? subjectMarker : null);
+    if (!ver) continue;
+    const existing = dateMilestoneMap.get(date);
+    if (!existing || compareSemverObjects(ver, existing) > 0) {
+      dateMilestoneMap.set(date, ver);
+    }
+  }
+
+  const assignedDateVersions = new Map();
+  let histCurrent = oldestSeed.major >= 2 ? { major: 1, minor: 0, patch: 0 } : { ...oldestSeed };
+  let hasAssignedFirstPreHold = false;
+
+  for (let i = histStart; i >= preHoldEnd; i -= 1) {
+    const commit = commits[i];
+    const sha = commit?.shortSha;
+    const date = typeof commit?.date === 'string' && commit.date.length > 0 ? commit.date : null;
+    let resolved;
+
+    if (date && dateMilestoneMap.has(date)) {
+      resolved = dateMilestoneMap.get(date);
+      if (compareSemverObjects(resolved, histCurrent) > 0) {
+        histCurrent = { ...resolved };
+      }
+      assignedDateVersions.set(date, resolved);
+      hasAssignedFirstPreHold = true;
+    } else if (date && assignedDateVersions.has(date)) {
+      resolved = assignedDateVersions.get(date);
+    } else {
+      const directAnchor =
+        lookupShaAnchor(sha, HISTORICAL_MILESTONE_ANCHORS) ??
+        extractReleaseMarker(commit?.subject ?? '');
+      if (directAnchor && !isHoldReleaseVersion(directAnchor)) {
+        resolved = directAnchor;
+        if (compareSemverObjects(resolved, histCurrent) > 0) {
+          histCurrent = { ...resolved };
+        }
+        hasAssignedFirstPreHold = true;
+      } else if (date) {
+        if (hasAssignedFirstPreHold) {
+          histCurrent = {
+            major: histCurrent.major,
+            minor: histCurrent.minor,
+            patch: histCurrent.patch + 1,
+          };
+        }
+        resolved = { ...histCurrent };
+        assignedDateVersions.set(date, resolved);
+        hasAssignedFirstPreHold = true;
+      } else {
+        resolved = { ...histCurrent };
+      }
+    }
+
+    if (sha) versionsBySha.set(sha, formatSemver(resolved));
+  }
+
+  if (firstHoldIndex !== -1) {
+    let holdCurrent = histCurrent;
+    for (let i = firstHoldIndex; i >= histEnd; i -= 1) {
+      const commit = commits[i];
+      const sha = commit?.shortSha;
+      const holdAnchor = lookupShaAnchor(sha, HOLD_RELEASE_ANCHORS);
+      const subjectMarker = extractReleaseMarker(commit?.subject ?? '');
+      if (holdAnchor) {
+        holdCurrent = holdAnchor;
+      } else if (subjectMarker && isHoldReleaseVersion(subjectMarker)) {
+        holdCurrent = subjectMarker;
+      }
+      if (sha) versionsBySha.set(sha, formatSemver(holdCurrent));
+    }
+  }
+}
+
 /**
  * Pure version calculator walking newest-first non-merge commits from an anchor
  * commit (`e7e5c3b` = `2.1.0`) or the oldest explicit release marker.
  *
- * Pre-anchor history resolves against explicit release milestones in commit
- * subjects (e.g. `ship ... v2.0.0`, `bump version to v2.0.11`, `[vX.Y.Z]`),
- * defaulting commits older than a `>= 2.0.0` milestone to `1.0.0` instead of
- * flat-stamping `2.1.0`. Post-anchor commits bump minor (`+0.1.0`, patch -> 0),
- * bump patch (`+0.0.1`) on `/\bhotfix\b/i`, and reset on `[vX.Y.Z]` markers.
+ * Pre-anchor `1.0.x` and `2.0.x` history resolves uniquely per ISO date using
+ * deterministic SHA milestone anchors (falling back to `+0.0.1` per distinct
+ * unanchored date), while curated release eras (`>= 2.0.11`) hold their
+ * release version. Post-anchor commits bump minor (`+0.1.0`, patch -> 0),
+ * bump patch (`+0.0.1`) on `hotfix` subjects, and reset on `[vX.Y.Z]` markers.
  * Returns `null` when neither anchor nor release marker is present.
  */
 export function computeCommitVersions(commits, options = {}) {
@@ -218,34 +388,7 @@ export function computeCommitVersions(commits, options = {}) {
   let current = parseSemverBase(baseVersion);
 
   if (anchorIndex !== -1) {
-    // Check if there are historical release markers older than the anchor.
-    let oldestHistMarker = null;
-    for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
-      const marker = extractReleaseMarker(commits[i]?.subject ?? '');
-      if (marker) {
-        oldestHistMarker = marker;
-        break;
-      }
-    }
-
-    if (oldestHistMarker) {
-      // Pre-2.0.0 history belongs to the 1.0.0 release line instead of inheriting 2.1.0.
-      let histCurrent =
-        oldestHistMarker.major >= 2 ? { major: 1, minor: 0, patch: 0 } : oldestHistMarker;
-      for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
-        const marker = extractReleaseMarker(commits[i]?.subject ?? '');
-        if (marker) histCurrent = marker;
-        const sha = commits[i]?.shortSha;
-        if (sha) versionsBySha.set(sha, formatSemver(histCurrent));
-      }
-    } else {
-      const baseLabel = formatSemver(current);
-      for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
-        const sha = commits[i]?.shortSha;
-        if (sha) versionsBySha.set(sha, baseLabel);
-      }
-    }
-
+    assignHistoricalVersions(commits, anchorIndex, versionsBySha, current);
     const anchorShaValue = commits[anchorIndex]?.shortSha;
     if (anchorShaValue) versionsBySha.set(anchorShaValue, formatSemver(current));
   } else {

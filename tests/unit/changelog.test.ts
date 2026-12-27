@@ -474,9 +474,9 @@ describe('scripts/generate-changelog', () => {
       '2026-12-27::2.2.1',
       '2026-12-27::2.2.0',
       '2026-12-25::2.0.11',
-      '2026-12-20::2.0.0',
+      '2026-12-20::2.0.2',
       '2026-12-04::2.0.0',
-      '2026-11-20::1.0.0',
+      '2026-11-20::1.0.26',
     ]);
 
     // Bracketed [vX.Y.Z] marker is stripped from displayed text, and hotfix: is included as a Bug Fix
@@ -488,5 +488,134 @@ describe('scripts/generate-changelog', () => {
     // Mentioning "hotfix" inside a feat subject must not trigger a patch-only bump
     expect(entries[2].version).toBe('2.2.0');
     expect(entries[1].version).toBe('2.2.1');
+  });
+
+  it('assigns unique monotonically ordered versions across all 1.0.x, 2.0.x, 2.0.11, 2.1, and 3.x eras with full git/GitHub parity', () => {
+    const fixtureCommits = [
+      { sha: 'a78f746000000000000000000000000000000001', date: '2026-12-27T13:38:29+07:00', subject: 'fix(changelog): resolve historical versions' },
+      { sha: 'b2161f4000000000000000000000000000000002', date: '2026-12-27T13:23:34+07:00', subject: 'feat(v3): ship V3.0.0 Soft Glass UI [v3.0.0]' },
+      { sha: '2427473000000000000000000000000000000003', date: '2026-12-27T12:43:12+07:00', subject: 'hotfix(deploy): upgrade base image to node:24-bookworm-slim' },
+      { sha: '7e2f6c3000000000000000000000000000000004', date: '2026-12-27T12:39:44+07:00', subject: 'feat(version): auto-bump +0.1 per commit' },
+      { sha: 'f739893000000000000000000000000000000005', date: '2026-12-27T12:09:59+07:00', subject: 'fix(ai): add /clear command' },
+      { sha: '0305a58000000000000000000000000000000006', date: '2026-12-27T12:09:59+07:00', subject: 'fix(deploy): fetch git changelog updates' },
+      { sha: 'e7e5c3b000000000000000000000000000000007', date: '2026-12-27T11:59:01+07:00', subject: 'chore(release): align v2.1.0 docs' },
+      { sha: '5b06b90000000000000000000000000000000008', date: '2026-12-26T09:54:49+07:00', subject: 'chore(ios): remove standalone iOS app' },
+      { sha: '00fad1b000000000000000000000000000000009', date: '2026-12-26T02:22:30Z', subject: 'fix(ui): touch-friendly stdin' },
+      { sha: 'c288a49000000000000000000000000000000010', date: '2026-12-22T08:41:40+07:00', subject: 'chore: bump version to v2.0.11' },
+      { sha: 'fd1b8a2000000000000000000000000000000011', date: '2026-12-21T19:03:42+07:00', subject: 'fix(mobile): preserve Monaco inputarea sizing' },
+      { sha: '266821c000000000000000000000000000000012', date: '2026-12-20T21:21:22+07:00', subject: 'fix(debug): harden GDB probing' },
+      { sha: '031040c000000000000000000000000000000013', date: '2026-12-20T18:48:14+07:00', subject: 'fix(debug): harden step-debug capability checks' },
+      { sha: '79bdd6e000000000000000000000000000000014', date: '2026-12-17T21:10:40+07:00', subject: 'perf(render): fix fork starvation and add PCH warm-up' },
+      { sha: 'c6977cb000000000000000000000000000000015', date: '2026-12-04T15:12:32+07:00', subject: 'feat(ide): ship C++ AI Studio v2.0.0' },
+      { sha: '0cdd19d000000000000000000000000000000016', date: '2026-11-20T15:01:57+07:00', subject: 'chore(config): add .env.example' },
+      { sha: '63ec94e000000000000000000000000000000017', date: '2026-11-20T14:56:53+07:00', subject: 'feat(ai): optimize assistant for gemini-3.8-flash' },
+      { sha: 'ceb0947000000000000000000000000000000018', date: '2026-11-13T21:29:31+07:00', subject: 'fix(monitor): update default TARGET_URL' },
+      { sha: '65789ea000000000000000000000000000000019', date: '2026-11-11T10:15:35+07:00', subject: 'fix(mobile): resolve top bar overflow' },
+      { sha: 'cab8822000000000000000000000000000000020', date: '2026-11-10T12:08:41+07:00', subject: 'fix(editor): fix expanding line highlight' },
+      { sha: '6ccad70000000000000000000000000000000021', date: '2026-11-09T21:21:08+07:00', subject: 'feat(export): add Export As PDF and Word' },
+      // Non-monotonic timestamp: 2026-11-07 commit sits between 2026-11-09 commits
+      { sha: '25bd921000000000000000000000000000000022', date: '2026-11-07T10:20:33+07:00', subject: 'fix(settings): prevent Save & Encrypt mini-game' },
+      { sha: 'ec65e7f000000000000000000000000000000023', date: '2026-11-09T21:04:41+07:00', subject: 'feat(editor): add 1-click Save button' },
+      { sha: '2005abb000000000000000000000000000000024', date: '2026-11-07T10:11:23+07:00', subject: 'fix(agent-panel): fix microphone instant drop' },
+      { sha: '1de4bb1000000000000000000000000000000025', date: '2026-11-06T21:56:33+07:00', subject: 'fix: resolve workspace reload resurrection' },
+      { sha: 'db91c80000000000000000000000000000000026', date: '2026-11-03T12:15:42+07:00', subject: 'feat(ide): initial release [release]' },
+    ];
+
+    const rawLog = fixtureCommits
+      .map((c) => makeGitRecord(c.sha.slice(0, 7), c.date, c.subject))
+      .join('');
+    const ghPayload = fixtureCommits.map((c) => ({
+      sha: c.sha,
+      parents: [{ sha: '0' }],
+      commit: { message: c.subject, author: { date: c.date } },
+    }));
+
+    const gitEntries = parseGitCommitsToChangelogEntries(rawLog);
+    const ghEntries = parseGitHubCommitsToChangelogEntries(ghPayload);
+    expect(ghEntries).toEqual(gitEntries);
+
+    const mergedGit = buildMergedChangelog(gitEntries, CURATED_CHANGELOG);
+    const mergedGh = buildMergedChangelog(ghEntries, CURATED_CHANGELOG);
+    expect(mergedGh).toEqual(mergedGit);
+
+    // Every single card has a strictly unique version and strictly descending order
+    expect(mergedGit.map((entry) => `${entry.date}::${entry.version}::${entry.id}`)).toEqual([
+      '2026-12-27::3.1.0::git-a78f746',
+      '2026-12-27::3.0.0::2026-12-27-v3-0-0-release',
+      '2026-12-27::2.4.1::git-2427473',
+      '2026-12-27::2.4.0::git-7e2f6c3',
+      '2026-12-27::2.3.0::git-f739893',
+      '2026-12-27::2.2.0::git-0305a58',
+      '2026-12-26::2.1.0::2026-12-26-sync-security-release',
+      '2026-12-26::2.0.11::2026-12-20-workbench-hardening',
+      '2026-12-21::2.0.3::git-fd1b8a2',
+      '2026-12-20::2.0.2::git-266821c',
+      '2026-12-17::2.0.1::git-79bdd6e',
+      '2026-12-04::2.0.0::git-c6977cb',
+      '2026-11-20::1.0.26::git-63ec94e',
+      '2026-11-13::1.0.25::git-ceb0947',
+      '2026-11-11::1.0.12::git-65789ea',
+      '2026-11-10::1.0.11::git-cab8822',
+      '2026-11-09::1.0.9::git-6ccad70',
+      '2026-11-07::1.0.2::git-25bd921',
+      '2026-11-06::1.0.1::git-1de4bb1',
+      '2026-11-03::1.0.0::git-db91c80',
+    ]);
+
+    const seenVersions = new Set<string>();
+    for (const entry of mergedGit) {
+      expect(seenVersions.has(entry.version)).toBe(false);
+      seenVersions.add(entry.version);
+      expect(entry.title).not.toMatch(/\[v\d+\.\d+\.\d+\]/i);
+    }
+
+    // Window rolloff safety: dropping c6977cb keeps 2.0.1..2.0.3 pinned instead of resetting to 1.0.0
+    const rolledOff = parseGitCommitsToChangelogEntries(
+      fixtureCommits
+        .slice(0, 14)
+        .map((c) => makeGitRecord(c.sha.slice(0, 7), c.date, c.subject))
+        .join('')
+    );
+    expect(rolledOff.filter((e) => e.date >= '2026-12-17' && e.date <= '2026-12-21').map((e) => e.version)).toEqual([
+      '2.0.3',
+      '2.0.2',
+      '2.0.1',
+    ]);
+  });
+
+  it('auto-bumps patch (+0.0.1) per distinct unanchored historical date in the 2.0.x era', () => {
+    const rawLog = [
+      makeGitRecord('e7e5c3b', '2026-12-27T11:59:01+07:00', 'chore(release): align v2.1.0'),
+      makeGitRecord('f222222', '2026-12-19T12:00:00Z', 'fix: unanchored patch day 2'),
+      makeGitRecord('f111111', '2026-12-18T12:00:00Z', 'fix: unanchored patch day 1'),
+      makeGitRecord('c6977cb', '2026-12-04T15:12:32+07:00', 'feat(ide): ship C++ AI Studio v2.0.0'),
+    ].join('');
+
+    const entries = parseGitCommitsToChangelogEntries(rawLog);
+    expect(entries.map((entry) => `${entry.date}::${entry.version}`)).toEqual([
+      '2026-12-19::2.0.2',
+      '2026-12-18::2.0.1',
+      '2026-12-04::2.0.0',
+    ]);
+  });
+
+  it('keeps versions strictly unique across APP_CHANGELOG and live git-merged releases when .git is present', () => {
+    const curatedVersions = new Set<string>();
+    for (const entry of APP_CHANGELOG) {
+      expect(curatedVersions.has(entry.version)).toBe(false);
+      curatedVersions.add(entry.version);
+    }
+
+    const liveGit = loadGitChangelogEntries({ limit: 100 });
+    if (liveGit.length > 0) {
+      const merged = buildMergedChangelog(liveGit, CURATED_CHANGELOG);
+      const seenVersions = new Set<string>();
+      for (const entry of merged) {
+        expect(seenVersions.has(entry.version)).toBe(false);
+        seenVersions.add(entry.version);
+        expect(entry.title).not.toMatch(/\[v\d+\.\d+\.\d+\]/i);
+        expect(entry.summary).not.toMatch(/\[v\d+\.\d+\.\d+\]/i);
+      }
+    }
   });
 });

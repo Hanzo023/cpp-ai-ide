@@ -9,6 +9,7 @@ export interface ParseGitChangelogOptions {
 export interface ComputeCommitVersionInput {
   shortSha: string;
   subject: string;
+  date?: string;
 }
 
 export interface ComputeCommitVersionsOptions {
