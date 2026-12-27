@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   MessageSquareCode,
   Square,
+  Trash2,
   X,
 } from 'lucide-react';
 import { GEMINI_MODELS } from '@shared/geminiModels';
@@ -27,6 +28,7 @@ import type {
   ThinkingLevel,
   WorkspaceFile,
 } from '@shared/types';
+import { isClearSlashCommand, matchSlashCommands } from '@/hooks/useAiAssistant';
 import * as cryptoVault from '@/storage/cryptoVault';
 import type { UseAiAssistantResult } from '@/types/workbench';
 import { DiffProposalCard } from './DiffProposalCard';
@@ -253,6 +255,8 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [hasVaultKey, setHasVaultKey] = useState(false);
+  const [clearNotice, setClearNotice] = useState<string | null>(null);
+  const clearNoticeTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -280,7 +284,24 @@ export const AiRail: React.FC<AiRailProps> = ({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (clearNoticeTimerRef.current !== null) {
+        window.clearTimeout(clearNoticeTimerRef.current);
+        clearNoticeTimerRef.current = null;
+      }
     };
+  }, []);
+
+  const showClearNotice = useCallback((message = 'Chat cleared') => {
+    setClearNotice(message);
+    if (clearNoticeTimerRef.current !== null) {
+      window.clearTimeout(clearNoticeTimerRef.current);
+    }
+    clearNoticeTimerRef.current = window.setTimeout(() => {
+      clearNoticeTimerRef.current = null;
+      if (mountedRef.current) {
+        setClearNotice(null);
+      }
+    }, 2500);
   }, []);
 
   const messages = ai.activeThread?.messages ?? [];
@@ -330,9 +351,28 @@ export const AiRail: React.FC<AiRailProps> = ({
     setAttachments((prev) => [...prev, ...loaded]);
   };
 
+  const handleClearChat = useCallback(async () => {
+    setPrompt('');
+    setAttachments([]);
+    setExpandedThoughts({});
+    if (ai.isStreaming) {
+      ai.stopStream();
+    }
+    await ai.sendMessage('/clear');
+    if (mountedRef.current) {
+      showClearNotice('Chat cleared');
+    }
+  }, [ai, showClearNotice]);
+
   const handleSend = async () => {
     const trimmed = prompt.trim();
-    if (!trimmed || ai.isStreaming) return;
+    if (!trimmed) return;
+    // Allow /clear even while an AI response is streaming
+    if (isClearSlashCommand(trimmed)) {
+      await handleClearChat();
+      return;
+    }
+    if (ai.isStreaming) return;
     const currentAttachments = attachments;
     setPrompt('');
     setAttachments([]);
@@ -344,6 +384,8 @@ export const AiRail: React.FC<AiRailProps> = ({
       terminalOutput: includeTerminal ? terminalOutput : undefined,
     });
   };
+
+  const slashSuggestions = matchSlashCommands(prompt);
 
   const baseModelChoices = PROVIDER_MODELS[ai.settings.provider] ?? PROVIDER_MODELS.gemini;
   const modelChoices = baseModelChoices.some((m) => m.value === ai.settings.model)
@@ -576,6 +618,19 @@ export const AiRail: React.FC<AiRailProps> = ({
           >
             <History className="h-3 w-3 text-[var(--text-secondary)]" />
             <span>Threads ({ai.threads.length})</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="ai-clear-chat-btn"
+            title="Clear active chat (/clear)"
+            aria-label="Clear active chat"
+            disabled={messages.length === 0 && !ai.isStreaming}
+            onClick={() => void handleClearChat()}
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:px-1.5 items-center justify-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span className="hidden md:inline">Clear</span>
           </button>
 
           <select
@@ -927,20 +982,64 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
+        {/* Clear confirmation status */}
+        {clearNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="ai-clear-notice"
+            className="mb-2 flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]"
+          >
+            <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
+            <span>{clearNotice}</span>
+          </div>
+        )}
+
         {/* Composer Input Box */}
         <div className="flex flex-col gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 focus-within:border-[var(--accent)]">
+          {slashSuggestions.length > 0 && (
+            <div
+              role="listbox"
+              aria-label="Slash commands"
+              data-testid="ai-slash-menu"
+              className="flex flex-col gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+            >
+              {slashSuggestions.map((cmd) => (
+                <button
+                  key={cmd.command}
+                  type="button"
+                  role="option"
+                  aria-selected={isClearSlashCommand(prompt)}
+                  data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
+                  onClick={() => void handleClearChat()}
+                  className="flex min-h-[44px] md:min-h-0 w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-[var(--bg-hover)]"
+                >
+                  <span className="font-mono font-medium text-[var(--accent)]">
+                    {cmd.command}
+                  </span>
+                  <span className="truncate text-[var(--text-muted)]">{cmd.description}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <textarea
             rows={2}
             data-testid="ai-composer-input"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
+              if (e.key === 'Tab' && slashSuggestions.length === 1) {
+                e.preventDefault();
+                setPrompt(slashSuggestions[0].command);
+                return;
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void handleSend();
               }
             }}
-            placeholder="Ask AI or describe an edit... (Enter to send)"
+            placeholder="Ask AI, describe an edit, or type /clear... (Enter to send)"
             className="max-h-32 w-full resize-none bg-transparent text-[16px] md:text-[13px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
@@ -1001,6 +1100,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             await ai.createThread();
           }}
           onRenameThread={ai.renameThread}
+          onClearActiveThread={handleClearChat}
           onDeleteThread={ai.deleteThread}
           onClose={() => setDrawerOpen(false)}
         />

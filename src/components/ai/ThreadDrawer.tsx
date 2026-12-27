@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, MessageSquarePlus, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Check, Eraser, MessageSquarePlus, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { ChatThread } from '@shared/types';
 
 interface ThreadDrawerProps {
@@ -8,6 +8,7 @@ interface ThreadDrawerProps {
   onSelectThread: (id: string) => void;
   onCreateThread: () => Promise<void>;
   onRenameThread: (id: string, title: string) => Promise<void>;
+  onClearActiveThread?: () => Promise<void>;
   onDeleteThread: (id: string) => Promise<void>;
   onClose: () => void;
 }
@@ -18,6 +19,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
   onSelectThread,
   onCreateThread,
   onRenameThread,
+  onClearActiveThread,
   onDeleteThread,
   onClose,
 }) => {
@@ -133,7 +135,21 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
                       {new Date(thread.updatedAt).toLocaleDateString()}
                     </div>
                   </button>
-                  <div className="flex shrink-0 items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100">
+                  <div className="flex shrink-0 items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                    {active && thread.messages.length > 0 && onClearActiveThread && (
+                      <button
+                        type="button"
+                        data-testid="thread-clear-active-btn"
+                        title="Clear chat messages (/clear)"
+                        aria-label="Clear chat messages"
+                        onClick={() => {
+                          void onClearActiveThread().then(() => onClose());
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                      >
+                        <Eraser className="h-3 w-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label="Rename thread"
@@ -162,7 +178,9 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
 
         {filtered.length === 0 && (
           <div className="p-4 text-center text-xs text-[var(--text-muted)]">
-            No threads match your search.
+            {threads.length === 0
+              ? 'No saved threads yet.'
+              : 'No threads match your search.'}
           </div>
         )}
       </div>

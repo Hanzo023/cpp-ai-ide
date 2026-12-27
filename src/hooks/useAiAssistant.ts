@@ -32,6 +32,34 @@ import type {
 
 const AI_SETTINGS_KEY = 'cpp_studio_ai_settings';
 
+export interface AiSlashCommand {
+  command: '/clear';
+  description: string;
+}
+
+export const AI_SLASH_COMMANDS: readonly AiSlashCommand[] = [
+  { command: '/clear', description: 'Clear active chat messages' },
+] as const;
+
+export function isClearSlashCommand(input: string): boolean {
+  return input.trim().toLowerCase() === '/clear';
+}
+
+export function matchSlashCommands(input: string): readonly AiSlashCommand[] {
+  const trimmed = input.trimStart();
+  if (!trimmed.startsWith('/') || /\s/.test(trimmed)) return [];
+  const token = trimmed.toLowerCase();
+  return AI_SLASH_COMMANDS.filter((cmd) => cmd.command.startsWith(token));
+}
+
+export function clearThreadMessages(thread: ChatThread, now = Date.now()): ChatThread {
+  return {
+    ...thread,
+    messages: [],
+    updatedAt: now,
+  };
+}
+
 const DEFAULT_AI_SETTINGS: AISettings = {
   provider: 'gemini',
   model: DEFAULT_GEMINI_CHAT_MODEL,
@@ -151,19 +179,31 @@ export function useAiAssistant({
   const [settings, setSettings] = useState<AISettings>(readAiSettings);
 
   const streamAbortRef = useRef<AbortController | null>(null);
+  const streamingThreadIdRef = useRef<string | null>(null);
+  const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const watchdogAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const threadsRef = useRef<ChatThread[]>(threads);
   threadsRef.current = threads;
+  const activeThreadIdRef = useRef<string | null>(activeThreadId);
+  activeThreadIdRef.current = activeThreadId;
 
   // Load persisted threads from IndexedDB on mount
   useEffect(() => {
     let mounted = true;
     void idbStore.getAllThreads().then((loaded) => {
       if (!mounted) return;
-      setThreads(loaded);
-      if (loaded.length > 0) {
-        setActiveThreadId((prev) => prev ?? loaded[0].id);
+      // Avoid overwriting threads created or cleared before initial IDB load resolved
+      if (threadsRef.current.length > 0) return;
+      const filtered = loaded.filter((t) => !deletedThreadIdsRef.current.has(t.id));
+      threadsRef.current = filtered;
+      setThreads(filtered);
+      if (filtered.length > 0) {
+        setActiveThreadId((prev) => {
+          const next = prev ?? filtered[0].id;
+          activeThreadIdRef.current = next;
+          return next;
+        });
       }
     });
     return () => {
@@ -292,12 +332,14 @@ export function useAiAssistant({
     await idbStore.saveThread(thread);
     const nextThreads = [thread, ...threadsRef.current];
     threadsRef.current = nextThreads;
+    activeThreadIdRef.current = thread.id;
     setThreads(nextThreads);
     setActiveThreadId(thread.id);
     return thread;
   }, [activeFile]);
 
   const selectThread = useCallback((id: string) => {
+    activeThreadIdRef.current = id;
     setActiveThreadId(id);
   }, []);
 
@@ -313,26 +355,55 @@ export function useAiAssistant({
     setThreads(nextThreads);
   }, []);
 
-  const deleteThread = useCallback(
-    async (id: string) => {
-      await idbStore.deleteThread(id);
-      const remaining = threadsRef.current.filter((t) => t.id !== id);
-      threadsRef.current = remaining;
-      setThreads(remaining);
-      if (activeThreadId === id) {
-        setActiveThreadId(remaining[0]?.id ?? null);
-      }
-    },
-    [activeThreadId]
-  );
-
   const stopStream = useCallback(() => {
     if (streamAbortRef.current) {
       streamAbortRef.current.abort();
       streamAbortRef.current = null;
     }
-    setIsStreaming(false);
+    streamingThreadIdRef.current = null;
+    if (mountedRef.current) {
+      setIsStreaming(false);
+    }
   }, []);
+
+  const clearActiveThread = useCallback(async () => {
+    // Cancel any in-flight stream before clearing so chunks cannot repopulate messages
+    stopStream();
+    const targetId = activeThreadIdRef.current;
+    if (!targetId) return;
+    const target = threadsRef.current.find((t) => t.id === targetId);
+    if (!target) return;
+    const cleared = clearThreadMessages(target);
+    const nextThreads = threadsRef.current.map((t) => (t.id === targetId ? cleared : t));
+    threadsRef.current = nextThreads;
+    if (mountedRef.current) {
+      setThreads(nextThreads);
+    }
+    await idbStore.saveThread(cleared);
+  }, [stopStream]);
+
+  const deleteThread = useCallback(
+    async (id: string) => {
+      if (streamingThreadIdRef.current === id || activeThreadIdRef.current === id) {
+        stopStream();
+      }
+      deletedThreadIdsRef.current.add(id);
+      const remaining = threadsRef.current.filter((t) => t.id !== id);
+      threadsRef.current = remaining;
+      if (mountedRef.current) {
+        setThreads(remaining);
+      }
+      if (activeThreadIdRef.current === id) {
+        const nextActive = remaining[0]?.id ?? null;
+        activeThreadIdRef.current = nextActive;
+        if (mountedRef.current) {
+          setActiveThreadId(nextActive);
+        }
+      }
+      await idbStore.deleteThread(id);
+    },
+    [stopStream]
+  );
 
   const mutateThreadMessage = useCallback(
     (
@@ -341,9 +412,12 @@ export function useAiAssistant({
       updater: (msg: ChatMessage) => ChatMessage,
       persist = false
     ) => {
+      if (deletedThreadIdsRef.current.has(threadId)) return;
       let modifiedThread: ChatThread | null = null;
       const nextThreads = threadsRef.current.map((t) => {
         if (t.id !== threadId) return t;
+        // Skip writes if the message was already removed (e.g., via /clear)
+        if (!t.messages.some((m) => m.id === messageId)) return t;
         modifiedThread = {
           ...t,
           updatedAt: Date.now(),
@@ -351,11 +425,12 @@ export function useAiAssistant({
         };
         return modifiedThread;
       });
+      if (!modifiedThread) return;
       threadsRef.current = nextThreads;
       if (mountedRef.current) {
         setThreads(nextThreads);
       }
-      if (persist && modifiedThread) {
+      if (persist && !deletedThreadIdsRef.current.has(threadId)) {
         void idbStore.saveThread(modifiedThread);
       }
     },
@@ -365,6 +440,10 @@ export function useAiAssistant({
   const sendMessage = useCallback(
     async (text: string, options: SendMessageOptions = {}) => {
       const trimmed = text.trim();
+      if (isClearSlashCommand(trimmed)) {
+        await clearActiveThread();
+        return;
+      }
       if (!trimmed && (!options.attachments || options.attachments.length === 0)) return;
 
       stopStream();
@@ -373,12 +452,13 @@ export function useAiAssistant({
       streamAbortRef.current = controller;
 
       let targetThread =
-        threadsRef.current.find((t) => t.id === activeThreadId) ?? null;
+        threadsRef.current.find((t) => t.id === activeThreadIdRef.current) ?? null;
       if (!targetThread) {
         targetThread = await createThread();
       }
       if (!mountedRef.current || controller.signal.aborted) return;
       const threadId = targetThread.id;
+      streamingThreadIdRef.current = threadId;
 
       const includeFile = options.includeFile !== false;
       const includeDiagnostics = options.includeDiagnostics !== false;
@@ -583,27 +663,32 @@ export function useAiAssistant({
       } finally {
         if (streamAbortRef.current === controller) {
           streamAbortRef.current = null;
+          streamingThreadIdRef.current = null;
         }
-        if (mountedRef.current) {
+        if (mountedRef.current && streamAbortRef.current === null) {
           setIsStreaming(false);
         }
-        // Ensure final message state is persisted cleanly
-        const finalThread = threadsRef.current.find((t) => t.id === threadId);
-        if (finalThread) {
-          const cleaned: ChatThread = {
-            ...finalThread,
-            messages: finalThread.messages.map((m) =>
-              m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
-            ),
-          };
-          void idbStore.saveThread(cleaned);
+        // Only finalize if this thread still exists and still contains the streaming placeholder
+        if (!deletedThreadIdsRef.current.has(threadId)) {
+          const finalThread = threadsRef.current.find((t) => t.id === threadId);
+          if (
+            finalThread?.messages.some((m) => m.id === assistantMsgId && m.isStreaming)
+          ) {
+            const cleaned: ChatThread = {
+              ...finalThread,
+              messages: finalThread.messages.map((m) =>
+                m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
+              ),
+            };
+            void idbStore.saveThread(cleaned);
+          }
         }
       }
     },
     [
       activeFile,
-      activeThreadId,
       capabilities,
+      clearActiveThread,
       createThread,
       cursorLine,
       diagnostics,
