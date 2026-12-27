@@ -99,7 +99,7 @@ describe('shared/changelog', () => {
     expect(combined).toContain('stopwaiter');
   });
 
-  it('merges git and curated entries newest-first with deduplication and git-first tie-breaking', () => {
+  it('merges git and curated entries newest-first, prefers curated releases per version, and orders same-date versions by semver', () => {
     const curated: ChangelogEntry[] = [
       {
         id: 'curated-2026-12-26',
@@ -124,7 +124,7 @@ describe('shared/changelog', () => {
         id: 'git-abc1234',
         version: '2.1.0',
         date: '2026-12-26',
-        title: 'Git Updates',
+        title: 'Duplicate Raw Git Card For Curated Version',
         summary: 'Auto-posted summary',
         items: [{ kind: 'fix', text: 'Fix reload loop' }],
       },
@@ -144,10 +144,18 @@ describe('shared/changelog', () => {
         summary: 'Newest git summary',
         items: [{ kind: 'new', text: 'Brand new push' }],
       },
+      {
+        id: 'git-8888888',
+        version: '2.1.2',
+        date: '2026-12-28',
+        title: 'Same Day Higher Semver',
+        summary: 'Higher semver summary',
+        items: [{ kind: 'fix', text: 'Hotfix' }],
+      },
       // Malformed entry with empty items should be dropped
       {
         id: 'git-bad0000',
-        version: '2.1.0',
+        version: '2.2.0',
         date: '2026-12-29',
         title: 'Empty',
         summary: 'No items',
@@ -157,13 +165,13 @@ describe('shared/changelog', () => {
 
     const merged = buildMergedChangelog(gitEntries, curated);
     expect(merged.map((entry) => entry.id)).toEqual([
+      'git-8888888',
       'git-9999999',
-      'git-abc1234',
       'curated-2026-12-26',
       'curated-2026-12-20',
     ]);
     expect(merged.find((entry) => entry.id === 'curated-2026-12-20')?.title).toBe(
-      'Duplicate ID Should Dedupe'
+      'Older Curated'
     );
   });
 });
@@ -385,8 +393,11 @@ describe('scripts/generate-changelog', () => {
       makeGitRecord('d5c0472', '2026-12-26T20:00:00Z', 'feat(news): auto-populate News & Updates'),
     ].join('');
     const parsed = parseGitCommitsToChangelogEntries(rawLog);
-    expect(parsed[0].version).toBe('2.3.0');
-    expect(parsed[1].version).toBe('2.1.0');
+    expect(parsed.map((entry) => `${entry.date}::${entry.version}`)).toEqual([
+      '2026-12-27::2.3.0',
+      '2026-12-27::2.2.0',
+      '2026-12-26::2.1.0',
+    ]);
 
     // GitHub payload produces the exact same version when anchor e7e5c3b is present
     const ghParsed = parseGitHubCommitsToChangelogEntries([
@@ -442,5 +453,40 @@ describe('scripts/generate-changelog', () => {
     expect(shallowVersions?.get('bbb2222')).toBe('3.0.0');
     expect(shallowVersions?.get('ccc3333')).toBe('3.1.0');
     expect(shallowVersions?.get('ddd4444')).toBe('3.1.1');
+  });
+
+  it('resolves historical v1.0.0, v2.0.0, and v2.0.11 commits instead of flat-stamping v2.1.0, and splits same-day entries by version', () => {
+    const rawLog = [
+      makeGitRecord('b2161f4', '2026-12-27T13:23:34+07:00', 'feat(v3): ship Soft Glass UI [v3.0.0]'),
+      makeGitRecord('2427473', '2026-12-27T12:43:12+07:00', 'hotfix(deploy): upgrade base image to node:24-bookworm-slim'),
+      makeGitRecord('7e2f6c3', '2026-12-27T12:39:44+07:00', 'feat(version): auto-bump +0.1 per commit and +0.0.1 for hotfix'),
+      makeGitRecord('e7e5c3b', '2026-12-27T11:59:01+07:00', 'chore(release): align v2.1.0 docs, version, and E2E fixtures'),
+      makeGitRecord('5e00470', '2026-12-25T15:56:57+07:00', 'feat(editor): scroll tab bar horizontally'),
+      makeGitRecord('c288a49', '2026-12-22T08:41:40+07:00', 'chore: bump version to v2.0.11'),
+      makeGitRecord('266821c', '2026-12-20T21:21:22+07:00', 'fix(debug): harden GDB probing'),
+      makeGitRecord('c6977cb', '2026-12-04T15:12:32+07:00', 'feat(ide): ship C++ AI Studio v2.0.0 with sandboxed toolchain'),
+      makeGitRecord('63ec94e', '2026-11-20T14:56:53+07:00', 'feat(ai): optimize assistant for gemini-3.8-flash'),
+    ].join('');
+
+    const entries = parseGitCommitsToChangelogEntries(rawLog);
+    expect(entries.map((entry) => `${entry.date}::${entry.version}`)).toEqual([
+      '2026-12-27::3.0.0',
+      '2026-12-27::2.2.1',
+      '2026-12-27::2.2.0',
+      '2026-12-25::2.0.11',
+      '2026-12-20::2.0.0',
+      '2026-12-04::2.0.0',
+      '2026-11-20::1.0.0',
+    ]);
+
+    // Bracketed [vX.Y.Z] marker is stripped from displayed text, and hotfix: is included as a Bug Fix
+    expect(entries[0].items[0].text).toBe('Ship Soft Glass UI');
+    expect(entries[1].items[0]).toMatchObject({
+      kind: 'fix',
+      text: 'Upgrade base image to node:24-bookworm-slim',
+    });
+    // Mentioning "hotfix" inside a feat subject must not trigger a patch-only bump
+    expect(entries[2].version).toBe('2.2.0');
+    expect(entries[1].version).toBe('2.2.1');
   });
 });

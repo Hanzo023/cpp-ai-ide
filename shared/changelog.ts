@@ -133,7 +133,7 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
     id: '2026-12-20-workbench-hardening',
     version: '2.0.11',
-    date: '2026-12-20',
+    date: '2026-12-26',
     title: 'Mobile Stdin Ergonomics, Tab Scrolling & Runner Hardening',
     summary:
       'Refined touch ergonomics across phone and tablet viewports alongside compiler, sandbox, and editor usability fixes.',
@@ -177,31 +177,60 @@ function isValidEntry(entry: unknown): entry is ChangelogEntry {
   );
 }
 
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+
+function compareSemverDesc(a: string, b: string): number {
+  const aMatch = SEMVER_RE.exec(a.trim());
+  const bMatch = SEMVER_RE.exec(b.trim());
+  if (!aMatch && !bMatch) return 0;
+  if (!aMatch) return 1;
+  if (!bMatch) return -1;
+  for (let i = 1; i <= 3; i += 1) {
+    const diff = Number(bMatch[i]) - Number(aMatch[i]);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 /**
  * Merges auto-generated git commit blocks with hand-curated releases:
- * deduplicated by `id`, sorted strictly newest-first by ISO date.
- * Git entries precede curated entries on identical dates so every new
- * relevant push automatically advances `LATEST_UPDATE_ID`.
+ * deduplicated by `id`, suppresses raw git dumps for versions that already
+ * have a hand-curated release entry, and sorts strictly newest-first by
+ * ISO date then semver descending. New uncurated git pushes still precede
+ * older releases and automatically advance `LATEST_UPDATE_ID`.
  */
 export function buildMergedChangelog(
   gitEntries: readonly ChangelogEntry[],
   curatedEntries: readonly ChangelogEntry[] = CURATED_CHANGELOG
 ): ChangelogEntry[] {
   const seenIds = new Set<string>();
+  const curatedVersions = new Set<string>();
   const combined: Array<{ entry: ChangelogEntry; index: number }> = [];
 
-  for (const source of [gitEntries, curatedEntries]) {
-    for (const entry of source) {
-      if (!isValidEntry(entry)) continue;
-      if (seenIds.has(entry.id)) continue;
-      seenIds.add(entry.id);
-      combined.push({ entry, index: combined.length });
+  for (const entry of curatedEntries) {
+    if (!isValidEntry(entry)) continue;
+    if (seenIds.has(entry.id)) continue;
+    seenIds.add(entry.id);
+    if (typeof entry.version === 'string' && entry.version.trim().length > 0) {
+      curatedVersions.add(entry.version.trim());
     }
+    combined.push({ entry, index: combined.length });
+  }
+
+  for (const entry of gitEntries) {
+    if (!isValidEntry(entry)) continue;
+    if (seenIds.has(entry.id)) continue;
+    if (curatedVersions.has(entry.version.trim())) continue;
+    seenIds.add(entry.id);
+    combined.push({ entry, index: combined.length });
   }
 
   combined.sort((a, b) => {
     const dateDiff = b.entry.date.localeCompare(a.entry.date);
-    return dateDiff !== 0 ? dateDiff : a.index - b.index;
+    if (dateDiff !== 0) return dateDiff;
+    const versionDiff = compareSemverDesc(a.entry.version, b.entry.version);
+    if (versionDiff !== 0) return versionDiff;
+    return a.index - b.index;
   });
 
   return combined.map((item) => item.entry);

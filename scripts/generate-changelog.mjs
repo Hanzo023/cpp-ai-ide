@@ -15,8 +15,10 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_COMMIT_LIMIT = 100;
 const BASE_VERSION = '2.1.0';
 const VERSION_ANCHOR_SHA = 'e7e5c3b';
-const HOTFIX_RE = /\bhotfix\b/i;
+const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;
 const VERSION_MARKER_RE = /\[v(\d+)\.(\d+)\.(\d+)\]/i;
+const VERSION_MARKER_STRIP_RE = /\s*\[v\d+\.\d+\.\d+\]\s*/gi;
+const RELEASE_SUBJECT_RE = /\b(?:ship|release|align|bump(?:\s+version)?\s+to)\b.*?\bv(\d+)\.(\d+)\.(\d+)\b/i;
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const DEFAULT_GITHUB_REPO = 'Hanzo023/cpp-ai-ide';
 const GITHUB_FETCH_TIMEOUT_MS = 5000;
@@ -32,6 +34,7 @@ const SKIPPED_TYPES = new Set(['chore', 'docs', 'ci', 'test', 'build', 'revert']
 const TYPE_TO_KIND = new Map([
   ['feat', 'new'],
   ['fix', 'fix'],
+  ['hotfix', 'fix'],
   ['perf', 'improved'],
   ['refactor', 'improved'],
   ['style', 'improved'],
@@ -49,7 +52,11 @@ const KIND_PLURAL = {
 };
 
 function cleanSubjectText(rawText) {
-  const withoutTag = rawText.replace(RELEASE_TAG_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
+  const withoutTag = rawText
+    .replace(RELEASE_TAG_STRIP_RE, ' ')
+    .replace(VERSION_MARKER_STRIP_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!withoutTag) return '';
   return withoutTag.charAt(0).toUpperCase() + withoutTag.slice(1);
 }
@@ -126,6 +133,39 @@ function formatSemver(ver) {
   return `${ver.major}.${ver.minor}.${ver.patch}`;
 }
 
+function extractReleaseMarker(subject) {
+  const bracketMatch = VERSION_MARKER_RE.exec(subject);
+  if (bracketMatch) {
+    return {
+      major: Number(bracketMatch[1]),
+      minor: Number(bracketMatch[2]),
+      patch: Number(bracketMatch[3]),
+    };
+  }
+  const subjectMatch = RELEASE_SUBJECT_RE.exec(subject);
+  if (subjectMatch) {
+    return {
+      major: Number(subjectMatch[1]),
+      minor: Number(subjectMatch[2]),
+      patch: Number(subjectMatch[3]),
+    };
+  }
+  return null;
+}
+
+function compareSemverDesc(aStr, bStr) {
+  const aMatch = SEMVER_RE.exec(String(aStr ?? '').trim());
+  const bMatch = SEMVER_RE.exec(String(bStr ?? '').trim());
+  if (!aMatch && !bMatch) return 0;
+  if (!aMatch) return 1;
+  if (!bMatch) return -1;
+  for (let i = 1; i <= 3; i += 1) {
+    const diff = Number(bMatch[i]) - Number(aMatch[i]);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 function bumpSemver(ver, subject) {
   const markerMatch = VERSION_MARKER_RE.exec(subject);
   if (markerMatch) {
@@ -151,9 +191,13 @@ function matchesAnchorSha(shortSha, anchorSha) {
 
 /**
  * Pure version calculator walking newest-first non-merge commits from an anchor
- * commit (`e7e5c3b` = `2.1.0`) or the oldest explicit `[vX.Y.Z]` release marker.
- * Explicit `[vX.Y.Z]` markers reset `(major, minor, patch)`; normal commits bump
- * minor (`+0.1.0`, patch -> 0); subjects matching `/\bhotfix\b/i` bump patch (`+0.0.1`).
+ * commit (`e7e5c3b` = `2.1.0`) or the oldest explicit release marker.
+ *
+ * Pre-anchor history resolves against explicit release milestones in commit
+ * subjects (e.g. `ship ... v2.0.0`, `bump version to v2.0.11`, `[vX.Y.Z]`),
+ * defaulting commits older than a `>= 2.0.0` milestone to `1.0.0` instead of
+ * flat-stamping `2.1.0`. Post-anchor commits bump minor (`+0.1.0`, patch -> 0),
+ * bump patch (`+0.0.1`) on `/\bhotfix\b/i`, and reset on `[vX.Y.Z]` markers.
  * Returns `null` when neither anchor nor release marker is present.
  */
 export function computeCommitVersions(commits, options = {}) {
@@ -174,24 +218,62 @@ export function computeCommitVersions(commits, options = {}) {
   let current = parseSemverBase(baseVersion);
 
   if (anchorIndex !== -1) {
-    const baseLabel = formatSemver(current);
-    // Commits at or older than the anchor stay at the base version.
-    for (let i = anchorIndex; i < commits.length; i += 1) {
-      const sha = commits[i]?.shortSha;
-      if (sha) versionsBySha.set(sha, baseLabel);
-    }
-  } else {
-    // Fallback when anchor rolled off a shallow history: seed from oldest [vX.Y.Z] marker.
-    let oldestMarkerIndex = -1;
-    for (let i = commits.length - 1; i >= 0; i -= 1) {
-      if (VERSION_MARKER_RE.test(commits[i]?.subject ?? '')) {
-        oldestMarkerIndex = i;
+    // Check if there are historical release markers older than the anchor.
+    let oldestHistMarker = null;
+    for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
+      const marker = extractReleaseMarker(commits[i]?.subject ?? '');
+      if (marker) {
+        oldestHistMarker = marker;
         break;
       }
     }
-    if (oldestMarkerIndex === -1) return null;
+
+    if (oldestHistMarker) {
+      // Pre-2.0.0 history belongs to the 1.0.0 release line instead of inheriting 2.1.0.
+      let histCurrent =
+        oldestHistMarker.major >= 2 ? { major: 1, minor: 0, patch: 0 } : oldestHistMarker;
+      for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
+        const marker = extractReleaseMarker(commits[i]?.subject ?? '');
+        if (marker) histCurrent = marker;
+        const sha = commits[i]?.shortSha;
+        if (sha) versionsBySha.set(sha, formatSemver(histCurrent));
+      }
+    } else {
+      const baseLabel = formatSemver(current);
+      for (let i = commits.length - 1; i > anchorIndex; i -= 1) {
+        const sha = commits[i]?.shortSha;
+        if (sha) versionsBySha.set(sha, baseLabel);
+      }
+    }
+
+    const anchorShaValue = commits[anchorIndex]?.shortSha;
+    if (anchorShaValue) versionsBySha.set(anchorShaValue, formatSemver(current));
+  } else {
+    // Fallback when anchor rolled off a shallow history: seed from oldest explicit [vX.Y.Z] marker
+    // (or release-subject marker if no bracket marker exists).
+    let oldestMarkerIndex = -1;
+    let oldestMarker = null;
+    for (let i = commits.length - 1; i >= 0; i -= 1) {
+      const subject = commits[i]?.subject ?? '';
+      if (VERSION_MARKER_RE.test(subject)) {
+        oldestMarkerIndex = i;
+        oldestMarker = extractReleaseMarker(subject);
+        break;
+      }
+    }
+    if (oldestMarkerIndex === -1) {
+      for (let i = commits.length - 1; i >= 0; i -= 1) {
+        const marker = extractReleaseMarker(commits[i]?.subject ?? '');
+        if (marker) {
+          oldestMarkerIndex = i;
+          oldestMarker = marker;
+          break;
+        }
+      }
+    }
+    if (oldestMarkerIndex === -1 || !oldestMarker) return null;
     startIndex = oldestMarkerIndex;
-    current = bumpSemver(current, commits[oldestMarkerIndex]?.subject ?? '');
+    current = oldestMarker;
     const markerLabel = formatSemver(current);
     for (let i = oldestMarkerIndex; i < commits.length; i += 1) {
       const sha = commits[i]?.shortSha;
@@ -259,42 +341,48 @@ export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
     anchorSha: options.anchorSha ?? VERSION_ANCHOR_SHA,
   });
 
-  // Track each date's latest commit version (first encountered in newest-first order).
-  const latestVersionByDate = new Map();
-  for (const commit of allCommits) {
-    if (!latestVersionByDate.has(commit.date)) {
-      latestVersionByDate.set(
-        commit.date,
-        versionsBySha?.get(commit.shortSha) ?? fallbackVersion
-      );
-    }
-  }
-
+  // Group by (date, version) so no card ever mixes commits from different releases.
   const groups = new Map();
-  for (const commit of allCommits) {
+  for (let orderIndex = 0; orderIndex < allCommits.length; orderIndex += 1) {
+    const commit = allCommits[orderIndex];
     const classified = classifyCommit(commit.subject);
     if (!classified) continue;
 
-    let group = groups.get(commit.date);
+    const commitVersion = versionsBySha?.get(commit.shortSha) ?? fallbackVersion;
+    const groupKey = `${commit.date}::${commitVersion}`;
+
+    let group = groups.get(groupKey);
     if (!group) {
-      group = [];
-      groups.set(commit.date, group);
+      group = {
+        date: commit.date,
+        version: commitVersion,
+        firstOrderIndex: orderIndex,
+        commits: [],
+      };
+      groups.set(groupKey, group);
     }
 
-    group.push({
+    group.commits.push({
       shortSha: commit.shortSha,
-      timestamp: commit.timestamp,
+      orderIndex,
       ...classified,
     });
   }
 
-  const sortedDates = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a));
+  const sortedGroups = Array.from(groups.values()).sort((a, b) => {
+    const dateDiff = b.date.localeCompare(a.date);
+    if (dateDiff !== 0) return dateDiff;
+    const versionDiff = compareSemverDesc(a.version, b.version);
+    if (versionDiff !== 0) return versionDiff;
+    return a.firstOrderIndex - b.firstOrderIndex;
+  });
+
   const entries = [];
 
-  for (const date of sortedDates) {
-    const commits = groups.get(date);
-    // Keep newest commit first within each date so `id` is deterministic
-    commits.sort((a, b) => b.timestamp - a.timestamp);
+  for (const group of sortedGroups) {
+    const { date, version: entryVersion, commits } = group;
+    // Keep newest commit first in git log order so `id` is deterministic even across rebases.
+    commits.sort((a, b) => a.orderIndex - b.orderIndex);
 
     const seenKeys = new Set();
     const items = [];
@@ -318,8 +406,6 @@ export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
     if (items.length === 0) continue;
 
     const latestShortSha = commits[0].shortSha;
-    const entryVersion =
-      latestVersionByDate.get(date) ?? versionsBySha?.get(latestShortSha) ?? fallbackVersion;
     const commitWord = items.length === 1 ? 'commit' : 'commits';
 
     entries.push({
