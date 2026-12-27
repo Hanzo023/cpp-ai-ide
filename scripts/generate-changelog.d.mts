@@ -2,7 +2,24 @@ import type { ChangelogEntry } from '../shared/changelog';
 
 export interface ParseGitChangelogOptions {
   version?: string;
+  baseVersion?: string;
+  anchorSha?: string;
 }
+
+export interface ComputeCommitVersionInput {
+  shortSha: string;
+  subject: string;
+}
+
+export interface ComputeCommitVersionsOptions {
+  baseVersion?: string;
+  anchorSha?: string;
+}
+
+export function computeCommitVersions(
+  commits: ComputeCommitVersionInput[],
+  options?: ComputeCommitVersionsOptions
+): Map<string, string> | null;
 
 export interface LoadGitChangelogOptions extends ParseGitChangelogOptions {
   cwd?: string;

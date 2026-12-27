@@ -191,3 +191,4 @@ export const APP_CHANGELOG: ChangelogEntry[] = buildMergedChangelog(
 );
 
 export const LATEST_UPDATE_ID: string = APP_CHANGELOG[0].id;
+export const APP_VERSION: string = APP_CHANGELOG[0]?.version ?? '2.1.0';

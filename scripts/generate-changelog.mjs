@@ -12,7 +12,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DEFAULT_COMMIT_LIMIT = 40;
+const DEFAULT_COMMIT_LIMIT = 100;
+const BASE_VERSION = '2.1.0';
+const VERSION_ANCHOR_SHA = 'e7e5c3b';
+const HOTFIX_RE = /\bhotfix\b/i;
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const DEFAULT_GITHUB_REPO = 'Hanzo023/cpp-ai-ide';
 const GITHUB_FETCH_TIMEOUT_MS = 5000;
 const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -106,18 +110,78 @@ function buildGroupTitle(items) {
   return parts.join(' · ') || 'Recent Updates';
 }
 
-function readPackageVersion(cwd) {
-  try {
-    const pkgPath = path.join(cwd, 'package.json');
-    if (!fs.existsSync(pkgPath)) return 'git';
-    const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    if (parsed && typeof parsed.version === 'string' && parsed.version.trim().length > 0) {
-      return parsed.version.trim();
-    }
-  } catch {
-    // Ignore missing or unreadable package.json
+function parseSemverBase(rawVersion) {
+  if (typeof rawVersion !== 'string') return { major: 2, minor: 1, patch: 0 };
+  const match = SEMVER_RE.exec(rawVersion.trim());
+  if (!match) return { major: 2, minor: 1, patch: 0 };
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+function formatSemver(ver) {
+  return `${ver.major}.${ver.minor}.${ver.patch}`;
+}
+
+function bumpSemver(ver, subject) {
+  if (HOTFIX_RE.test(subject)) {
+    return { major: ver.major, minor: ver.minor, patch: ver.patch + 1 };
   }
-  return 'git';
+  return { major: ver.major, minor: ver.minor + 1, patch: 0 };
+}
+
+function matchesAnchorSha(shortSha, anchorSha) {
+  if (!shortSha || !anchorSha) return false;
+  const a = shortSha.trim().toLowerCase();
+  const b = anchorSha.trim().toLowerCase();
+  if (!a || !b) return false;
+  return a === b || a.startsWith(b) || b.startsWith(a);
+}
+
+/**
+ * Pure version calculator walking newest-first non-merge commits from an anchor
+ * commit (`e7e5c3b` = `2.1.0`). Normal commits bump minor (`+0.1.0`, patch -> 0);
+ * commits whose subject matches `/\bhotfix\b/i` bump patch (`+0.0.1`).
+ * Returns `null` when the anchor commit is absent so callers fall back cleanly.
+ */
+export function computeCommitVersions(commits, options = {}) {
+  const baseVersion =
+    typeof options.baseVersion === 'string' && SEMVER_RE.test(options.baseVersion.trim())
+      ? options.baseVersion.trim()
+      : BASE_VERSION;
+  const anchorSha =
+    typeof options.anchorSha === 'string' && options.anchorSha.trim().length > 0
+      ? options.anchorSha.trim()
+      : VERSION_ANCHOR_SHA;
+
+  if (!Array.isArray(commits) || commits.length === 0) return null;
+
+  const anchorIndex = commits.findIndex((c) => matchesAnchorSha(c?.shortSha, anchorSha));
+  if (anchorIndex === -1) return null;
+
+  const versionsBySha = new Map();
+  let current = parseSemverBase(baseVersion);
+  const baseLabel = formatSemver(current);
+
+  // Commits at or older than the anchor stay at the base version.
+  for (let i = anchorIndex; i < commits.length; i += 1) {
+    const sha = commits[i]?.shortSha;
+    if (sha) versionsBySha.set(sha, baseLabel);
+  }
+
+  // Walk chronologically forward (anchorIndex - 1 -> 0) in log order so rebases
+  // with non-monotonic author timestamps still compute identical versions.
+  for (let i = anchorIndex - 1; i >= 0; i -= 1) {
+    const commit = commits[i];
+    current = bumpSemver(current, commit?.subject ?? '');
+    if (commit?.shortSha) {
+      versionsBySha.set(commit.shortSha, formatSemver(current));
+    }
+  }
+
+  return versionsBySha;
 }
 
 /**
@@ -127,12 +191,12 @@ function readPackageVersion(cwd) {
 export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
   if (typeof rawLog !== 'string' || rawLog.trim().length === 0) return [];
 
-  const version =
+  const fallbackVersion =
     typeof options.version === 'string' && options.version.trim().length > 0
       ? options.version.trim()
-      : 'git';
+      : BASE_VERSION;
 
-  const groups = new Map();
+  const allCommits = [];
   const records = rawLog.split('\x1e');
 
   for (const record of records) {
@@ -152,21 +216,46 @@ export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
     if (!dateMatch) continue;
     const date = dateMatch[1];
 
-    const classified = classifyCommit(subject);
-    if (!classified) continue;
-
     const parsedTime = Date.parse(authorIso);
     const timestamp = Number.isNaN(parsedTime) ? 0 : parsedTime;
 
-    let group = groups.get(date);
+    allCommits.push({ shortSha, date, timestamp, subject });
+  }
+
+  if (allCommits.length === 0) return [];
+
+  // Compute versions over ALL non-merge commits (including chore/docs/ci/test)
+  // before filtering display items so every commit counts toward the version.
+  const versionsBySha = computeCommitVersions(allCommits, {
+    baseVersion: options.baseVersion ?? BASE_VERSION,
+    anchorSha: options.anchorSha ?? VERSION_ANCHOR_SHA,
+  });
+
+  // Track each date's latest commit version (first encountered in newest-first order).
+  const latestVersionByDate = new Map();
+  for (const commit of allCommits) {
+    if (!latestVersionByDate.has(commit.date)) {
+      latestVersionByDate.set(
+        commit.date,
+        versionsBySha?.get(commit.shortSha) ?? fallbackVersion
+      );
+    }
+  }
+
+  const groups = new Map();
+  for (const commit of allCommits) {
+    const classified = classifyCommit(commit.subject);
+    if (!classified) continue;
+
+    let group = groups.get(commit.date);
     if (!group) {
       group = [];
-      groups.set(date, group);
+      groups.set(commit.date, group);
     }
 
     group.push({
-      shortSha,
-      timestamp,
+      shortSha: commit.shortSha,
+      timestamp: commit.timestamp,
       ...classified,
     });
   }
@@ -201,11 +290,13 @@ export function parseGitCommitsToChangelogEntries(rawLog, options = {}) {
     if (items.length === 0) continue;
 
     const latestShortSha = commits[0].shortSha;
+    const entryVersion =
+      latestVersionByDate.get(date) ?? versionsBySha?.get(latestShortSha) ?? fallbackVersion;
     const commitWord = items.length === 1 ? 'commit' : 'commits';
 
     entries.push({
       id: `git-${latestShortSha}`,
-      version,
+      version: entryVersion,
       date,
       title: buildGroupTitle(items),
       summary: `Auto-posted from ${items.length} ${commitWord} on ${date} (latest ${latestShortSha}).`,
@@ -265,7 +356,6 @@ export function parseGitHubCommitsToChangelogEntries(commits, options = {}) {
  * into `ChangelogEntry[]`. Never throws; returns [] on offline/rate-limit/errors.
  */
 export async function fetchGitHubChangelogEntries(options = {}) {
-  const cwd = options.cwd ?? process.cwd();
   const repo = (options.repo ?? process.env.GIT_CHANGELOG_REPO ?? DEFAULT_GITHUB_REPO).trim();
   if (!GITHUB_REPO_RE.test(repo)) return [];
 
@@ -278,7 +368,7 @@ export async function fetchGitHubChangelogEntries(options = {}) {
   const version =
     typeof options.version === 'string' && options.version.trim().length > 0
       ? options.version.trim()
-      : readPackageVersion(cwd);
+      : BASE_VERSION;
 
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
   if (typeof fetchImpl !== 'function') return [];
@@ -338,7 +428,7 @@ export function loadGitChangelogEntries(options = {}) {
   const version =
     typeof options.version === 'string' && options.version.trim().length > 0
       ? options.version.trim()
-      : readPackageVersion(cwd);
+      : BASE_VERSION;
 
   const runGit =
     typeof options.execGit === 'function'

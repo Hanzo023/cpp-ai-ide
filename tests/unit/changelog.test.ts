@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   APP_CHANGELOG,
+  APP_VERSION,
   CHANGELOG_KIND_LABELS,
   CURATED_CHANGELOG,
   LATEST_UPDATE_ID,
@@ -12,6 +13,7 @@ import {
   type ChangelogItemKind,
 } from '@shared/changelog';
 import {
+  computeCommitVersions,
   fetchGitHubChangelogEntries,
   loadGitChangelogEntries,
   parseGitCommitsToChangelogEntries,
@@ -353,5 +355,66 @@ describe('scripts/generate-changelog', () => {
       },
     });
     expect(offline).toEqual([]);
+  });
+
+  it('bumps minor (+0.1.0) per normal commit and patch (+0.0.1) per hotfix from anchor e7e5c3b', () => {
+    const commits = [
+      { shortSha: 'ccc3333', subject: 'feat(sync): next regular feature' },
+      { shortSha: 'bbb2222', subject: 'hotfix(ui): patch mobile button clip' },
+      { shortSha: 'aaa1111', subject: 'chore(release): normal commit bumps minor' },
+      { shortSha: 'e7e5c3b', subject: 'chore(release): align v2.1.0 docs, version, and E2E fixtures' },
+      { shortSha: '0000000', subject: 'feat: pre-anchor commit' },
+    ];
+
+    const versions = computeCommitVersions(commits);
+    expect(versions).not.toBeNull();
+    expect(versions?.get('0000000')).toBe('2.1.0');
+    expect(versions?.get('e7e5c3b')).toBe('2.1.0');
+    expect(versions?.get('aaa1111')).toBe('2.2.0');
+    expect(versions?.get('bbb2222')).toBe('2.2.1');
+    expect(versions?.get('ccc3333')).toBe('2.3.0');
+
+    // Missing anchor falls back cleanly to null (parser uses 2.1.0)
+    expect(computeCommitVersions([{ shortSha: 'deadbee', subject: 'feat: standalone' }])).toBeNull();
+
+    // End-to-end parser check matching the real anchor e7e5c3b + 2 commits after it
+    const rawLog = [
+      makeGitRecord('f739893', '2026-12-27T12:10:00Z', 'fix(ai): add /clear command'),
+      makeGitRecord('0305a58', '2026-12-27T12:08:00Z', 'fix(deploy): fetch git changelog updates'),
+      makeGitRecord('e7e5c3b', '2026-12-27T11:55:00Z', 'chore(release): align v2.1.0'),
+      makeGitRecord('d5c0472', '2026-12-26T20:00:00Z', 'feat(news): auto-populate News & Updates'),
+    ].join('');
+    const parsed = parseGitCommitsToChangelogEntries(rawLog);
+    expect(parsed[0].version).toBe('2.3.0');
+    expect(parsed[1].version).toBe('2.1.0');
+
+    // GitHub payload produces the exact same version when anchor e7e5c3b is present
+    const ghParsed = parseGitHubCommitsToChangelogEntries([
+      {
+        sha: 'f739893abcdef1234567890abcdef12345678901',
+        parents: [{ sha: '0' }],
+        commit: { message: 'fix(ai): add /clear command', author: { date: '2026-12-27T12:10:00Z' } },
+      },
+      {
+        sha: '0305a58abcdef1234567890abcdef12345678901',
+        parents: [{ sha: '0' }],
+        commit: { message: 'fix(deploy): fetch git changelog updates', author: { date: '2026-12-27T12:08:00Z' } },
+      },
+      {
+        sha: 'e7e5c3babcdef1234567890abcdef12345678901',
+        parents: [{ sha: '0' }],
+        commit: { message: 'chore(release): align v2.1.0', author: { date: '2026-12-27T11:55:00Z' } },
+      },
+    ]);
+    expect(ghParsed[0].version).toBe('2.3.0');
+
+    // Fallback to 2.1.0 when anchor isn't found
+    const fallbackParsed = parseGitCommitsToChangelogEntries(
+      makeGitRecord('999aaaa', '2026-12-27T12:00:00Z', 'feat: without anchor')
+    );
+    expect(fallbackParsed[0].version).toBe('2.1.0');
+
+    // APP_VERSION tracks APP_CHANGELOG[0].version
+    expect(APP_VERSION).toBe(APP_CHANGELOG[0]?.version ?? '2.1.0');
   });
 });
