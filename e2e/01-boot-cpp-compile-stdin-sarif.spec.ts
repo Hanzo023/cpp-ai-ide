@@ -37,19 +37,28 @@ test.describe('Gate 1 & 2: Instant Boot, Zero Errors, Real C++23/26, Stdin & SAR
     gate.assertClean();
   });
 
-  test('opens workspace/3.cpp, compiles & runs C++23 with live interactive stdin, exit 0, and verifies C++26 option', async ({
+  test('creates isolated C++ fixture in sandbox, compiles & runs C++23 with live interactive stdin, exit 0, and verifies C++26 option', async ({
     page,
   }) => {
     const gate = attachErrorGates(page);
 
     await page.goto('/');
     await waitForWorkbenchReady(page);
+    await switchToSandboxStorage(page);
 
-    // Open workspace/3.cpp from disk file rail
-    const file3 = page.getByTestId('file-row-3.cpp');
-    await expect(file3).toBeVisible();
-    await file3.click();
-    await expect(page.getByTestId('editor-tab-3.cpp')).toBeVisible();
+    const interactiveCpp = [
+      '#include <iostream>',
+      '#include <string>',
+      'int main() {',
+      '    std::string studentId;',
+      '    std::cout << "Enter your StudentID: ";',
+      '    std::cin >> studentId;',
+      '    std::cout << studentId << "@student.curtin.edu.my\\n";',
+      '    return 0;',
+      '}',
+    ].join('\n');
+
+    await createFileInRail(page, 'stdin_echo.cpp', interactiveCpp);
 
     // Verify C++23 & C++26 standard options are selectable
     const stdSelect = page.getByTestId('cpp-standard-select');
@@ -59,7 +68,7 @@ test.describe('Gate 1 & 2: Instant Boot, Zero Errors, Real C++23/26, Stdin & SAR
     await stdSelect.selectOption('c++23');
     await expect(stdSelect).toHaveValue('c++23');
 
-    // Compile & run 3.cpp via Run button
+    // Compile & run isolated fixture via Run button
     await page.getByTestId('run-btn').click();
 
     // Wait for un-newlined prompt & inline interactive stdin input

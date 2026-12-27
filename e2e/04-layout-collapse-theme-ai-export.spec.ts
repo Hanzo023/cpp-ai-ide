@@ -167,10 +167,15 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     ].join('\n');
     await createFileInRail(page, 'ai_patch.cpp', initialCode);
 
-    // 1) General tab keeps Backend Server URL Override; AI & Vault tab encrypts key in Web Crypto Vault
+    // 1) All 5 Settings tabs render; General keeps Backend Server URL Override; AI & Vault encrypts key in Web Crypto Vault
     await page.getByTestId('settings-btn').click();
     const settingsModal = page.getByTestId('settings-modal');
     await expect(settingsModal).toBeVisible();
+    await expect(page.getByTestId('settings-tab-general')).toContainText('General');
+    await expect(page.getByTestId('settings-tab-ai')).toContainText('AI & Vault');
+    await expect(page.getByTestId('settings-tab-compiler')).toContainText('Compiler');
+    await expect(page.getByTestId('settings-tab-sync')).toContainText('Sync & Devices');
+    await expect(page.getByTestId('settings-tab-news')).toContainText('News & Updates');
     await expect(settingsModal).toContainText('Backend Server URL Override');
     await page.getByTestId('settings-tab-ai').click();
 
@@ -187,8 +192,18 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
     await expect(settingsModal).toHaveCount(0);
 
     // 2) Mock /api/ai/stream SSE cleanly with Thought + SEARCH/REPLACE patch
-    const expectedHash = await computeSha256(initialCode);
+    const expectedLfHash = await computeSha256(initialCode);
+    const expectedCrlfHash = await computeSha256(initialCode.replace(/\n/g, '\r\n'));
     await page.route('**/api/ai/stream', async (route) => {
+      const reqPayload = route.request().postDataJSON() as {
+        context?: { baseHash?: string; numberedCodeWindow?: string };
+      } | null;
+      const clientBaseHash = reqPayload?.context?.baseHash ?? '';
+      expect(
+        [expectedLfHash, expectedCrlfHash],
+        `Unexpected client baseHash (window=${JSON.stringify(reqPayload?.context?.numberedCodeWindow)})`
+      ).toContain(clientBaseHash);
+
       const sseEvents = [
         { type: 'thought', delta: 'Inspecting ai_patch.cpp output statement.' },
         { type: 'text', delta: 'Updated the greeting string on [Line 3].' },
@@ -197,7 +212,7 @@ test.describe('Gate 6, 7 & 8: Collapsible Docks, Focus Mode, Dark/Light Parity, 
           patch: {
             id: 'patch-e2e-1',
             fileName: 'ai_patch.cpp',
-            baseHash: expectedHash,
+            baseHash: clientBaseHash,
             searchBlock: '    std::cout << "Before AI" << "\\n";',
             replaceBlock: '    std::cout << "After AI" << "\\n";',
             explanation: 'Update greeting text',

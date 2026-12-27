@@ -1,6 +1,6 @@
 # System & Compiler Architecture — Ground-Up Rebuild (`C++ AI Studio`)
 
-**Architectural thesis:** A **unified, capability-probed workbench** built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**. Active AI UI triggers (AI Rail, Diff Preview, Settings Vault) are **temporarily disabled** (since `c4019ca`); optional backend AI routes and client modules remain in the repository.
+**Architectural thesis:** A **unified, capability-probed workbench** (v`2.1.0`, synced to `2d05980`) built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **restored AI Rail with hash-verified Diff Preview (`3825f34`)**, **Firebase Auth gate + Firestore cross-device sync (`70e56b0`, `2d05980`)**, **zero-token PDF/DOCX/OCR File Upload Card importer**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**.
 
 ---
 
@@ -15,7 +15,9 @@ Verified host environment on Windows (`d:\C++ compiler with ai agent`):
 | **Debugger** | `gdb` **18.1** (`-q -i=mi` verified) | Drives real step debugging, call stack frames, and local variable inspection (`-stack-list-locals --simple-values`), replacing the broken 4,000-line TypeScript AST VM. |
 | **Web / Scripting** | `node` **v24.18.0**, `npm` **12.1.0**, `python` **3.13.15** (with `sqlite3` **3.50.4**), `git` **2.55.0** | Powers Express/WS server, `tsx`/`tsc`, and Python/SQLite runners. |
 | **Browser QA** | Playwright **1.65.1** (`chromium-1255` cached in `%LOCALAPPDATA%\ms-playwright`) | Add `@playwright/test` to `devDependencies` and wire full-stack E2E tests alongside `vitest`. |
-| **Absent / Removed** | `clang++`, `clangd`, `cl` (MSVC), `docker`, `wsl`, `java`, `gradle`, `go`, `rustc`, `php`, `ruby`, local Android SDK, standalone **iOS** (`ios/`, `@capacitor/ios`, `build-ipa.yml` removed) | **Android APK** builds run via Capacitor (`android/`, `@capacitor/{core,android,cli}`) in GitHub Actions (`build-apk.yml`). Enable Java/Go/Rust/C# dynamically via `GET /api/capabilities` when present locally or built into the Docker image. |
+| **Static Analysis & Caching** | **`Cppcheck 2.22.0`**, **`ccache 4.14.2`** (both installed locally) | Available for offline static C/C++ analysis and incremental rebuild acceleration. |
+| **Sanitizers (Verified Unavailable)** | **`-fsanitize=address`**, **`-fsanitize=undefined`**, **`-fsanitize=thread`** fail to link on WinLibs MinGW-W64 `g++ 16.2.0` (`ld.exe: cannot find -lasan / -lubsan / -ltsan`) | Do **not** assume ASan/UBSan/TSan work on the local Windows host; run sanitizer checks in Linux/Docker CI instead. |
+| **Absent / Removed** | `clang++`, `clang-tidy`, `clangd`, `valgrind`, `cl` (MSVC), `docker`, `wsl`, `java`, `gradle`, `go`, `rustc`, `php`, `ruby`, local Android SDK, standalone **iOS** (`ios/`, `@capacitor/ios`, `build-ipa.yml` removed) | **Android APK** builds run via Capacitor (`android/`, `@capacitor/{core,android,cli}`) in GitHub Actions (`build-apk.yml`). Enable Java/Go/Rust/C# dynamically via `GET /api/capabilities` when present locally or built into the Docker image. |
 
 ### Hosting Decision: Host Locally First (Portable Cloud-Ready Design)
 
@@ -41,7 +43,7 @@ Verified host environment on Windows (`d:\C++ compiler with ai agent`):
 - **Hard Constraints:** Compressed download is **30–50+ MB** (**100+ MB uncompressed**); C++23 `<iostream>`/`<format>`/`std::ranges` templates require ~8 MB Wasm stack and large resizable `WebAssembly.Memory` (risking OOM on constrained mobile tabs); `wasm32` uses 4-byte pointers; no `std::thread`, native sockets, or `gdb -i=mi` step debugging.
 - **Architectural Rule:** **Lazy-load `clang-wasm` on demand** (with explicit download progress UI and Worker `terminate()` timeout) ONLY when operating in `Browser-Only (Vercel/Offline)` mode without a native backend. **Never** bundle Wasm compilers into the initial app chunk, and **never** call dead public Piston (`emkc.org`, HTTP 401 since Feb 15, 2026).
 
-> **Legacy Removals (Completed):** Removed `local-cpp-bridge.mjs`, `server/admin/admin_protocol.ts`, `monitor.py`, the custom C++ AST VM, `@google/generative-ai`, standalone iOS packaging (`ios/`, `.github/workflows/build-ipa.yml`, `@capacitor/ios`), and active AI UI triggers (`c4019ca`). Capacitor **Android** (`android/`, `@capacitor/{core,android,cli}`) is actively maintained.
+> **Legacy Removals (Completed):** Removed `local-cpp-bridge.mjs`, `server/admin/admin_protocol.ts`, `monitor.py`, the custom C++ AST VM, `@google/generative-ai`, and standalone iOS packaging (`ios/`, `.github/workflows/build-ipa.yml`, `@capacitor/ios`). Capacitor **Android** (`android/`, `@capacitor/{core,android,cli}`) is actively maintained. The Right AI Rail, Diff Preview, and Settings `AI & Vault` tab were **restored in `3825f34`**.
 
 ---
 
@@ -137,19 +139,20 @@ Shared deterministic static analyzer (0ms, runs in browser on edit/paste AND ser
    - **SQL** (`SELECT ... FROM`, `CREATE TABLE`, `INSERT INTO`, `ALTER TABLE`)
    - **HTML** (`<!DOCTYPE html>`, `<html>`/`<body>`/`<div>` outside C++ `#include <...>`)
    - **Java / Go / Rust** (`public static void main`, `System.out.println`, `package main` + `func main(`, `fn main(` + `println!(`)
-4. **Action Contracts:** In the current UI (`c4019ca`), clicking **"Switch to `<Lang>`"** changes editor language immediately. The `convert_with_ai` action remains in the shared diagnostic schema, though its UI button is unmounted.
+4. **Action Contracts:** Both **"Switch to `<Lang>`"** and **"Convert with AI"** are wired in the active UI (`ProblemsTab.tsx`, `CodeEditor.tsx`, restored in `3825f34`).
 
 ---
 
-## 4. AI Coding Assistant Architecture *(Temporarily Disabled in UI Since `c4019ca`)*
+## 4. AI Coding Assistant Architecture *(Restored in `3825f34`, Updated in `5bca894` / `45ec101` / `70e56b0`)*
 
-> **Current UI Status:** Commit `c4019ca` temporarily removed the right **AI Rail**, `Ctrl+Shift+A`, **Diff Preview** banner, inline AI buttons, and the **Settings → AI & Vault** tab from `src/App.tsx`. The backend routes (`server/ai/*`), shared contracts (`shared/sseParser.ts`, `shared/searchReplace.ts`), and client modules (`src/components/ai/*`, `src/hooks/useAiAssistant.ts`, `src/storage/cryptoVault.ts`, `src/services/directAiClient.ts`) remain intact in the repository so the AI panel can be re-enabled later. `CodeEditor.tsx` runs `hybridPrediction.ts` in local-only mode (`serverHasGeminiKey: false`, `getApiKey: async () => null`).
+> **Current UI Status:** Commit `3825f34` restored the right **AI Rail**, `Ctrl+Shift+A`, **Diff Preview** (`DiffEditor`), inline AI triggers (`Fix with AI` / `Convert with AI` / `Explain with AI`), and **Settings → AI & Vault**. Model defaults and failover chains are defined in `shared/geminiModels.ts`.
 
 ### 4.1 Single-SDK `@google/genai` + Multi-Provider SSE
 Consolidate all LLM logic in `server/ai/aiService.ts` using **only `@google/genai`** for Google models (removing `@google/generative-ai`):
 
-- **Primary Chat & Refactoring (`gemini-3.8-flash`):** `thinkingConfig: { thinkingLevel: 'low' | 'medium' | 'high' }` (never `MINIMAL`); **keep default `temperature: 1.0`** per Gemini 3 reasoning guidance; stream thoughts and answer deltas cleanly.
-- **Debounced Watchdog (`gemini-3.5-flash-lite`):** 6s `AbortController` timeout, 45s LRU cache (`fileHash + diagHash + cursorLine`), skips unfinished syntax on `activeCursorLine`.
+- **Fast Default Chat & Watchdog (`gemini-3.5-flash-lite`):** `DEFAULT_GEMINI_CHAT_MODEL` and `DEFAULT_GEMINI_FAST_MODEL` (`70e56b0`), supports `thinkingLevel: 'minimal'`, debounced watchdog with LRU cache and `5s` failover across the active model chain (`primary → gemini-3.5-flash-lite → gemini-3.8-flash → gemini-4-helium`).
+- **Balanced Tier (`gemini-3.8-flash`):** Requires `thinkingLevel: 'low'` minimum (`supportsMinimalThinking()` returns `false`).
+- **Gemini 4 Lineup (`45ec101`, `70e56b0`):** `gemini-4-helium` (supports `'minimal'` thinking), `gemini-4-hydrogen`, `gemini-4-neon` (**Pay-As-You-Go** notice in AI Rail), and `gemini-4-carbon` (**Pay-As-You-Go** notice). Deprecated aliases (e.g., `gemini-2.5-flash`, `gemini-4-argon`, `gemini-3.1-flash-lite`) are normalized via `normalizeGeminiModel()`.
 - **Anthropic / OpenAI / Ollama:** Normalized behind the same SSE event schema; Ollama (`127.0.0.1:11434/v1`) enabled only when `!isCloudProduction && ALLOW_LOCAL_ENDPOINTS === 'true'`.
 
 ### 4.2 Unified SSE Protocol, Cancellation & Credential Security
@@ -176,24 +179,33 @@ export type AIStreamEvent =
 
 ---
 
-## 5. Persistence, Mobile/APK, Exports (`PDF` + `DOCX`) & Security
+## 5. Auth Gate, Cross-Device Sync, Persistence, File Importer, Mobile/APK & Security
 
-### 5.1 Dual Storage Architecture & Mobile/Tablet Stdin
-- **Browser `IndexedDB` (`src/storage/idbStore.ts`):** Stores **sandbox project files** (used in `Browser-Only` / `Cloud Docker` / Android APK modes so public users never collide on server disk) plus legacy chat thread stores. `src/storage/cryptoVault.ts` (non-extractable AES-GCM-256 `CryptoKey`) remains in the repo but is unmounted from the Settings UI. `localStorage` holds lightweight UI prefs (`theme`, panel sizes, C++ standard, disk-mode language overrides from `2cf45b3`, and the backend URL override configured in **Settings → General**).
+### 5.1 Firebase Auth Gate & Firestore Cross-Device Sync (`3825f34`, `70e56b0`, `2d05980`)
+- **Auth Gate (`src/hooks/useAuth.ts`, `src/services/authService.ts`, `src/components/modals/AuthModal.tsx`):** Activated when `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, and `VITE_FIREBASE_PROJECT_ID` are set (`3e718b6` passes `VITE_FIREBASE_*` build args through Docker and `render.yaml`). Supports **Email/Password**, **password reset**, and **Google OAuth on web** (disabled inside Android APK WebView where popup OAuth fails). **Passkey / WebAuthn is not implemented yet.**
+- **Firestore Cross-Device Sync (`src/hooks/useCloudSync.ts`, `src/services/syncService.ts`, `src/components/modals/SyncMergePromptModal.tsx`, `firestore.rules`):** Syncs workspace files across signed-in devices with a one-time merge prompt, conflict-safe renaming, pre-merge backup snapshots, and one-click **Unmerge / Restore** in **Settings → Sync & Devices**. **API keys are strictly excluded from Firestore payloads.** Commit `2d05980` resolved an infinite remote-file reload loop in `SettingsModal.tsx` and `useCloudSync.ts`.
+- **Release Notes & Show-Once Update Notice (`shared/changelog.ts`, `src/components/modals/WhatsNewModal.tsx`):** **Settings → News & Updates** renders **static release notes from `APP_CHANGELOG`** in `shared/changelog.ts` (not a live external C++ news feed). `WhatsNewModal` displays once per device (`LAST_SEEN_UPDATE_KEY`) and mirrors seen state via `cloudSync.mirrorSeenUpdateId`.
+
+### 5.2 Zero-Token File Upload Card Importer (`3825f34`)
+- **Client Extractors (`src/components/modals/ImportFileModal.tsx`, `src/services/fileImportService.ts`, `src/services/cppCodeExtractor.ts`, `src/services/ocrService.ts`):** Locally extracts code from **PDF** (`pdfjs-dist`), **Word `.docx`** (`jszip`), **images/screenshots via OCR** (`tesseract.js`), clipboard image pastes, and global drag-and-drop without spending LLM tokens.
+- **Google Drive Link Import (`server/import/driveLinkService.ts`):** Fetches shared Drive links server-side for review and optional syntax check preview before insertion into the workspace.
+
+### 5.3 Dual Storage Architecture & Mobile/Tablet Stdin
+- **Browser `IndexedDB` (`src/storage/idbStore.ts`):** Stores **sandbox project files** (used in `Browser-Only` / `Cloud Docker` / Android APK modes so public users never collide on server disk) plus chat thread stores. **`src/storage/cryptoVault.ts`** (non-extractable AES-GCM-256 `CryptoKey` with rotation support) is mounted in **Settings → AI & Vault**. `localStorage` holds lightweight UI prefs (`theme`, panel sizes, C++ standard, disk-mode language overrides from `2cf45b3`, `LAST_SEEN_UPDATE_KEY`, and the backend URL override configured in **Settings → General**).
 - **Local Disk (`workspace/` via `/api/workspace/*`):** Active in Local PC mode (`PUBLIC_CLOUD_MODE !== 'true'`), guarded by `fs.realpathSync` + `workspaceRoot + path.sep` checks, `listFiles()` size cap, and binary sniffing (`890d93b`). In `Cloud Docker`, `/api/workspace/*` serves read-only starter templates while user edits persist in `IndexedDB`.
 - **Touch-Friendly Mobile & Tablet Stdin (`00fad1b`):** `BottomDock` exposes `toggle-batch-stdin-btn` below `640px` (`44px` hit target); `ConsoleTab` provides an idle `Input (stdin)` trigger, caps `batch-stdin-drawer` at `40%`, uses `16px` input font below `lg`, and scrolls focused inputs into view; `App.tsx` caps non-minimized dock `maxHeight` (`65%` tablet / `75%` desktop) and selects the `console` tab when tapping **Console** in `MobileNav`; `useCompiler.ts` debounces interactive stdin auto-focus by `250ms` when `batchStdin` is empty.
 
-### 5.2 Android-Only Capacitor Packaging
+### 5.4 Android-Only Capacitor Packaging
 - **Pipeline:** `android/` + `capacitor.config.ts` + `.github/workflows/build-apk.yml` (runs on pushes to `main` and `workflow_dispatch`; installs `platforms;android-36` + `build-tools;36.0.0`, runs `test:unit`, `client:build`, `npx cap sync android`, and `./gradlew assembleDebug --stacktrace`). Standalone iOS packaging (`ios/`, `@capacitor/ios`, `build-ipa.yml`) has been removed; iPhone/iPad users use the hosted web app via Safari **Add to Home Screen**.
 - **Signing & HTTPS caveats:** CI signs with an **ephemeral debug key** (`versionCode 1`, no persisted release keystore), so upgrading across builds may require uninstalling the prior APK. `usesCleartextTraffic` is `false` (`AndroidManifest.xml`), so remote GCC/GDB backends configured in **Settings → General → Backend Server URL Override** must use HTTPS.
 
-### 5.2 Unified Export Service (`src/services/exportService.ts`)
+### 5.5 Unified Export Service (`src/services/exportService.ts`)
 Consolidated behind one Export dialog/menu (zero duplicated navbar/tree/editor buttons):
 - **ZIP Workspace Archive (`jszip`)**: Exports/imports multi-file workspaces cleanly across both Local Disk and `IndexedDB` modes.
 - **Formatted PDF (`jspdf`, dynamic `import('jspdf')`)**: A4 line-numbered code export with header metadata (`fileName`, `language`, standard, date, page numbers) and optional compiler output appendix.
 - **Microsoft Word (`.docx` via dynamic `import('docx')`)**: Genuine OOXML `.docx` (`Document`, `Packer`, line-numbered `Table`, header metadata) compatible with Word, Google Docs, and academic submission portals.
 
-### 5.3 Server & CSP Hardening
+### 5.6 Server & CSP Hardening
 - **No unauthenticated local bridge (`local-cpp-bridge.mjs` deleted):** Single local server (`127.0.0.1:3001`), strict origin allowlist (`http://localhost:5173`, `http://127.0.0.1:3001`, `ALLOWED_ORIGIN`), `express.json({ limit: '2mb' })`, rate limiting + compile concurrency semaphore (`max 2` concurrent `g++` jobs in 512 MB Docker).
 - **Hardened CSP (`index.html`):** Restrict `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, explicit `connect-src`, and isolate client JS/TS execution in a Web Worker rather than main-thread `new Function()`.
 
@@ -208,6 +220,8 @@ d:\C++_compiler_with_ai_agent\
 ├── shared/                      # Shared pure TS contracts & analyzers (client + server + tests)
 │   ├── types.ts                 # ExecutionResult, CompilerDiagnostic, ForeignSyntaxDiagnostic, AIStreamEvent
 │   ├── languages.ts             # 48-language catalog & standards metadata
+│   ├── geminiModels.ts          # Gemini 3.5/3.8 defaults, Gemini 4 lineup, alias & failover helpers
+│   ├── changelog.ts             # Static release notes registry (APP_CHANGELOG, LATEST_UPDATE_ID)
 │   ├── serverContracts.ts       # Shared backend DTOs
 │   ├── sseParser.ts             # Chunk/CRLF-safe SSE frame decoder
 │   ├── searchReplace.ts         # Deterministic SEARCH/REPLACE parser & SHA-256 applier
@@ -222,17 +236,19 @@ d:\C++_compiler_with_ai_agent\
 │   ├── config.ts                # Env validation, origin allowlist, SSRF guard, secret redactor
 │   ├── cpp/                     # gccRunner, sarifParser, gdbMiSession, sandboxRunner, index
 │   ├── runners/                 # registry.ts (capability-probed runners) & processHelpers.ts
-│   ├── ai/                      # Optional backend aiService.ts & prompts.ts (UI removed in c4019ca)
+│   ├── ai/                      # aiService.ts & prompts.ts (active backend SSE routes)
+│   ├── import/                  # driveLinkService.ts (Google Drive link fetcher for File Upload Card)
 │   └── workspace/               # Hardened workspaceService.ts (read-only template seed in public cloud)
 ├── src/
-│   ├── main.tsx & App.tsx       # Workbench shell (~396 lines; 2-pane desktop + bottom dock + 3-tab mobile nav)
-│   ├── storage/                 # idbStore.ts; unmounted cryptoVault.ts
-│   ├── services/                # apiClient, workerRunner, js/sql/pseudocode workers, cppIntellisense, hybridPrediction, exportService; unused directAiClient
-│   ├── hooks/                   # useCompiler, useDebugger, useWorkspace, useTheme; unmounted useAiAssistant
-│   ├── components/              # layout/, dock/, editor/, modals/; unmounted ai/
+│   ├── main.tsx & App.tsx       # Workbench shell (1,272 lines; 3-pane desktop + bottom dock + 4-tab mobile nav)
+│   ├── storage/                 # idbStore.ts, cryptoVault.ts (rotating AES-GCM-256 key vault)
+│   ├── services/                # apiClient, authService, syncService, fileImportService, cppCodeExtractor, ocrService, workerRunner, js/sql/pseudocode workers, cppIntellisense, hybridPrediction, exportService, directAiClient
+│   ├── hooks/                   # useAuth, useCloudSync, useAiAssistant, useCompiler, useDebugger, useWorkspace, useTheme
+│   ├── components/              # layout/, dock/, editor/, modals/ (Auth, Settings, Import, Export, SyncMergePrompt, WhatsNew), ai/
 │   └── types/workbench.ts       # Workbench layout & state types
-├── tests/                       # Vitest unit (10 files, 82 tests) & integration (4 files, 27 tests)
+├── tests/                       # Vitest unit (18 files, 151 tests) & integration (4 files, 28 tests)
 ├── e2e/                         # Playwright full-stack Chromium E2E specs (5 specs)
+├── firestore.rules / firebase.json # Cross-device Firestore sync security rules & config
 ├── biome.json                   # Biome 2.6.12 lint-only config
 ├── tsconfig.json / tsconfig.build.json # Strict TS (noUnusedLocals/Parameters)
 ├── Dockerfile                   # Multi-stage Node 22 + g++ + gdb + python3 (+ optional polyglot ARG)
@@ -251,6 +267,6 @@ d:\C++_compiler_with_ai_agent\
 
 | Tier | Tooling | Current Coverage |
 |---|---|---|
-| **1. Unit & Contract** | **Vitest** (`tests/unit/` — **10 files, 82 tests**) | `sarifParser`, `shared` (`searchReplace`, `sseParser`, `foreignSyntaxDetector`, pseudocode dialects), `cppIntellisense`, `inlinePredict`, `exportService`, `workspacePersistence`, `envSyncAndErrors`, `toolchainProbe`, `adminKeyLock`, `silentLauncher` (Win32-gated). |
-| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/` — **4 files, 27 tests**) | Inlined lab fixtures (`890d93b`) covering `g++` compile/run (`c++23`/`c++26` with `<print>` probe), interactive `stdin` over `WS /ws/exec`, SARIF mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping (`wsExecAndDebug.test.ts` fails fast on unexpected WS `error` events after `9b6d197`), Python/JS/TS/SQLite execution, and **OS Sandbox containment** (timeout, OOM, Win32 fork-bomb). |
-| **3. Browser Full-Stack E2E** | **`@playwright/test`** (`e2e/` — **5 specs**) | `01-boot-cpp-compile-stdin-sarif`, `02-debugger-and-assembly`, `03-foreign-syntax-and-multi-runtime`, `04-layout-collapse-theme-ai-export` (asserts AI UI removal, Settings tabs, Dark/Light parity & PDF/DOCX/ZIP export), and `05-responsive-visual-audit` (desktop/tablet/mobile `scrollWidth <= clientWidth` & 44px touch targets). |
+| **1. Unit & Contract** | **Vitest** (`tests/unit/` — **18 files, 151 tests**) | `sarifParser`, `shared` (`searchReplace`, `sseParser`, `foreignSyntaxDetector`, pseudocode dialects, `geminiModels`, `changelog`), `cppIntellisense`, `inlinePredict`, `exportService`, `workspacePersistence`, `envSyncAndErrors`, `toolchainProbe`, `adminKeyLock`, `cryptoVault`, `syncService`, `cloudSyncSafety`, `cppCodeExtractor`, `driveLinkService`, `fileImportService`, `silentLauncher` (Win32-gated). |
+| **2. API & Sandbox Integration** | **Vitest + `fetch`/`ws`** on ephemeral Express port (`tests/integration/` — **4 files, 28 tests**) | Inlined lab fixtures (`890d93b`) covering `g++` compile/run (`c++23`/`c++26` with `<print>` probe), interactive `stdin` over `WS /ws/exec`, SARIF mapping, Intel ASM `.loc` mapping, real `gdb -i=mi` stepping (`wsExecAndDebug.test.ts` fails fast on unexpected WS `error` events after `9b6d197` and accumulates chunked stdout after `a6721e3`), Python/JS/TS/SQLite execution, and **OS Sandbox containment** (timeout, OOM, Win32 fork-bomb). |
+| **3. Browser Full-Stack E2E** | **`@playwright/test`** (`e2e/` — **5 specs**) | `01-boot-cpp-compile-stdin-sarif`, `02-debugger-and-assembly`, `03-foreign-syntax-and-multi-runtime`, `04-layout-collapse-theme-ai-export` (restored AI Rail, 5 Settings tabs, Dark/Light parity & PDF/DOCX/ZIP export), and `05-responsive-visual-audit` (desktop/tablet/mobile `scrollWidth <= clientWidth` & 44px touch targets). |
