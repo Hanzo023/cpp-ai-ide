@@ -342,13 +342,39 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const asmDecoIdsRef = useRef<string[]>([]);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const activeTabRef = useRef<HTMLDivElement | null>(null);
-  const [showSymbolBar, setShowSymbolBar] = useState(true);
+  const [showSymbolBar, setShowSymbolBar] = useState<boolean>(() => {
+    try {
+      const saved =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem('cpp_studio_mobile_symbol_bar')
+          : null;
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1280 : false
+  );
 
   useEffect(() => {
-    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('cpp_studio_mobile_symbol_bar', showSymbolBar ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [showSymbolBar]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsMobileViewport(window.innerWidth < 768);
+      setIsCompactViewport(window.innerWidth < 1280);
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -971,8 +997,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   insertSpaces: true,
                   glyphMargin: !isMobileViewport,
                   folding: !isMobileViewport,
-                  lineNumbersMinChars: isMobileViewport ? 3 : 4,
-                  wordWrap: isMobileViewport ? 'on' : 'off',
+                  lineNumbersMinChars: isCompactViewport ? 3 : 4,
+                  wordWrap: isCompactViewport ? 'on' : 'off',
                   padding: { top: 8, bottom: 12 },
                   smoothScrolling: true,
                   renderWhitespace: 'selection',
@@ -1009,7 +1035,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
         <div
           data-testid="mobile-symbol-bar"
-          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.92)] px-2 py-1 dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(9,16,28,0.94)] md:hidden"
+          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.92)] px-2 py-0.5 dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(9,16,28,0.94)] md:hidden"
         >
           {MOBILE_SYMBOL_KEYS.map((key) => (
             <button

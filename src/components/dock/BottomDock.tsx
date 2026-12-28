@@ -248,7 +248,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 data-testid={`dock-tab-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`v3-interactive relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1.5 md:gap-1 whitespace-nowrap rounded-md px-2.5 md:px-2 py-1 text-[11.5px] font-medium ${
+                className={`v3-interactive relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] md:text-[11.5px] font-medium ${
                   active
                     ? 'v3-active-pill border text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -327,14 +327,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 aria-pressed={showBatchDrawer}
                 title="Pre-filled stdin sent when program starts"
                 onClick={() => setShowBatchDrawer((prev) => !prev)}
-                className={`inline-flex min-h-[44px] md:min-h-0 md:h-7 md:w-7 2xl:w-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 md:px-0 2xl:px-2 text-[11px] font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] min-w-[40px] sm:min-w-0 md:min-h-0 md:h-7 md:w-7 2xl:w-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 md:px-0 2xl:px-2 text-[11px] font-medium transition-colors ${
                   showBatchDrawer
                     ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0" strokeWidth={1.75} />
-                <span className="md:hidden">stdin</span>
+                <span className="hidden sm:inline md:hidden">stdin</span>
                 <span className="hidden 2xl:inline">Batch&nbsp;stdin</span>
               </button>
               <button

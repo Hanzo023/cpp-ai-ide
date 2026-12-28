@@ -103,6 +103,7 @@ const VIEWPORTS: Array<{ name: string; width: number; height: number; mode: 'mob
   { name: 'Standard iPhone', width: 390, height: 844, mode: 'mobile' },
   { name: 'Large Phone', width: 430, height: 932, mode: 'mobile' },
   { name: 'Tablet Portrait', width: 768, height: 1024, mode: 'tablet' },
+  { name: 'Tablet Landscape', width: 1120, height: 700, mode: 'tablet' },
   { name: 'Desktop Standard', width: 1440, height: 900, mode: 'desktop' },
 ];
 

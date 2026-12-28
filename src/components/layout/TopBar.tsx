@@ -315,7 +315,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       data-testid="top-bar"
-      className={`v3-glass-chrome v3-enter-topbar ${pulseClass} relative z-40 flex min-h-[56px] py-1.5 md:min-h-0 md:h-12 md:py-0 shrink-0 items-center justify-between gap-2 md:gap-2.5 border-b border-[var(--glass-border)] px-2 md:px-3.5 lg:rounded-xl lg:border`}
+      className={`v3-glass-chrome v3-enter-topbar ${pulseClass} relative z-40 flex min-h-[48px] py-0.5 md:min-h-0 md:h-12 md:py-0 shrink-0 items-center justify-between gap-2 md:gap-2.5 border-b border-[var(--glass-border)] px-2 md:px-3.5 lg:rounded-xl lg:border`}
     >
       {(compilerStatus === 'compiling' || compilerStatus === 'running') && (
         <div
@@ -841,9 +841,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
           <div
             data-testid="mobile-overflow-sheet"
-            className="v3-glass-popover v3-panel-enter relative z-10 mb-2 w-full max-w-[calc(100vw-16px)] rounded-xl p-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
+            className="v3-glass-popover v3-panel-enter relative z-10 mb-2 flex max-h-[85dvh] w-full max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-xl p-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
           >
-            <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+            <div className="mb-2 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
                   Workbench Actions
@@ -862,7 +862,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain">
               {activeLanguage === 'cpp' && (
                 <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.58)] px-3 dark:bg-[rgba(16,23,34,0.44)]">
                   <span className="text-xs font-medium text-[var(--text-primary)]">C++ Standard</span>

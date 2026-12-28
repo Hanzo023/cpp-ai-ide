@@ -36,7 +36,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       data-testid="mobile-nav"
       className="v3-glass-chrome md:hidden shrink-0 border-t border-[var(--glass-border)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid h-[56px] grid-cols-4 gap-1 px-1.5 py-1">
+      <div className="grid h-[48px] grid-cols-4 gap-1 px-1.5 py-0.5">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           const showProblemBadge = id === 'console' && (problemCount > 0 || foreignCount > 0);

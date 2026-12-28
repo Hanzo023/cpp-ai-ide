@@ -95,16 +95,21 @@ function findBestMatchingFile(
 const LAYOUT_KEY = 'cpp_studio_layout';
 const FONT_SIZE_KEY = 'cpp_studio_font_size';
 const LAST_SEEN_UPDATE_KEY = 'cpp_studio_last_seen_update_id';
+const COMPACT_WORKBENCH_BREAKPOINT = 1280;
+const MIN_DESKTOP_EDITOR_WIDTH = 420;
 interface StoredLayout extends PanelLayoutState {
   bottomDockMinimized: boolean;
 }
 function getDefaultLayout(): StoredLayout {
-  const desktop = typeof window === 'undefined' || window.innerWidth >= 1024;
+  const desktop = typeof window === 'undefined' || window.innerWidth >= COMPACT_WORKBENCH_BREAKPOINT;
+  const compactHeight =
+    typeof window !== 'undefined' &&
+    (window.innerWidth < COMPACT_WORKBENCH_BREAKPOINT || window.innerHeight < 760);
   return {
     leftRailOpen: desktop,
     leftRailWidth: 240,
     bottomDockOpen: true,
-    bottomDockHeight: 240,
+    bottomDockHeight: compactHeight ? 180 : 240,
     bottomDockMinimized: false,
     activeDockTab: 'console',
     aiRailOpen: desktop,
@@ -165,8 +170,16 @@ function readLayout(): StoredLayout {
       focusMode: typeof parsed.focusMode === 'boolean' ? parsed.focusMode : def.focusMode,
       mobileTab,
     };
-    return typeof window !== 'undefined' && window.innerWidth < 1024
-      ? { ...normalized, leftRailOpen: false, aiRailOpen: false }
+    return typeof window !== 'undefined' && window.innerWidth < COMPACT_WORKBENCH_BREAKPOINT
+      ? {
+          ...normalized,
+          leftRailOpen: false,
+          aiRailOpen: false,
+          bottomDockHeight:
+            window.innerHeight < 760
+              ? Math.min(normalized.bottomDockHeight, 200)
+              : normalized.bottomDockHeight,
+        }
       : normalized;
   } catch {
     return def;
@@ -264,7 +277,10 @@ export const App: React.FC = () => {
     };
     const onResize = () => {
       const w = window.innerWidth;
-      if (prevWidthRef.current >= 1024 && w < 1024) {
+      if (
+        prevWidthRef.current >= COMPACT_WORKBENCH_BREAKPOINT &&
+        w < COMPACT_WORKBENCH_BREAKPOINT
+      ) {
         setLayout((p) => ({ ...p, leftRailOpen: false, aiRailOpen: false }));
       }
       prevWidthRef.current = w;
@@ -559,7 +575,8 @@ export const App: React.FC = () => {
   );
 
   const isMobile = viewportWidth < 768;
-  const isTablet = viewportWidth >= 768 && viewportWidth < 1024;
+  const isTablet = viewportWidth >= 768 && viewportWidth < COMPACT_WORKBENCH_BREAKPOINT;
+  const defaultExpandedDockHeight = isTablet ? 180 : 240;
   const cppFileCount = useMemo(
     () => workspace.files.filter((f) => f.language === 'cpp' || f.language === 'c').length,
     [workspace.files]
@@ -571,11 +588,11 @@ export const App: React.FC = () => {
         focusMode: false,
         bottomDockOpen: true,
         bottomDockMinimized: false,
-        bottomDockHeight: Math.max(240, p.bottomDockHeight),
+        bottomDockHeight: Math.max(defaultExpandedDockHeight, p.bottomDockHeight),
         activeDockTab: tab,
         mobileTab: 'console',
       })),
-    []
+    [defaultExpandedDockHeight]
   );
   const toggleLeftRail = useCallback(() => {
     playUiSound('panel', uiPrefs.audioEnabled);
@@ -593,9 +610,9 @@ export const App: React.FC = () => {
       focusMode: false,
       bottomDockOpen: !p.bottomDockOpen,
       bottomDockMinimized: false,
-      bottomDockHeight: Math.max(240, p.bottomDockHeight),
+      bottomDockHeight: Math.max(defaultExpandedDockHeight, p.bottomDockHeight),
     }));
-  }, [uiPrefs.audioEnabled]);
+  }, [defaultExpandedDockHeight, uiPrefs.audioEnabled]);
   const toggleAiRail = useCallback(() => {
     playUiSound('panel', uiPrefs.audioEnabled);
     setLayout((p) => ({
@@ -906,6 +923,19 @@ export const App: React.FC = () => {
   const errorCount = compiler.diagnostics.filter((d) => d.severity === 'error').length;
   const warningCount = compiler.diagnostics.filter((d) => d.severity !== 'error').length;
 
+  let effectiveLeftRailWidth = layout.leftRailWidth;
+  let effectiveAiRailWidth = layout.aiRailWidth;
+  if (!isMobile && !isTablet && !layout.focusMode && layout.leftRailOpen && layout.aiRailOpen) {
+    const chromeAllowance = 56;
+    const maxCombined = Math.max(460, viewportWidth - MIN_DESKTOP_EDITOR_WIDTH - chromeAllowance);
+    const combined = effectiveLeftRailWidth + effectiveAiRailWidth;
+    if (combined > maxCombined) {
+      const scale = maxCombined / combined;
+      effectiveLeftRailWidth = Math.max(180, Math.floor(effectiveLeftRailWidth * scale));
+      effectiveAiRailWidth = Math.max(280, Math.floor(effectiveAiRailWidth * scale));
+    }
+  }
+
   const fileRailNode = (
     <FileRail
       files={workspace.files}
@@ -1056,7 +1086,7 @@ export const App: React.FC = () => {
       onDragOver={handleShellDragOver}
       onDragLeave={handleShellDragLeave}
       onDrop={handleShellDrop}
-      className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)] lg:gap-2.5 lg:p-3"
+      className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)] lg:gap-1.5 lg:p-1.5 xl:gap-2.5 xl:p-3"
     >
       <Toaster theme={theme} position="bottom-right" />
       {isDragOverShell && (
@@ -1138,7 +1168,7 @@ export const App: React.FC = () => {
           {!isTablet && layout.leftRailOpen && !layout.focusMode && (
             <>
               <div
-                style={{ width: layout.leftRailWidth }}
+                style={{ width: effectiveLeftRailWidth }}
                 className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-xl"
               >
                 {fileRailNode}
@@ -1182,7 +1212,7 @@ export const App: React.FC = () => {
                   style={
                     layout.bottomDockMinimized
                       ? { height: 40 }
-                      : { height: layout.bottomDockHeight, maxHeight: isTablet ? '65%' : '75%' }
+                      : { height: layout.bottomDockHeight, maxHeight: isTablet ? '55%' : '75%' }
                   }
                   className="v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-xl lg:border-t-0"
                 >
@@ -1208,7 +1238,7 @@ export const App: React.FC = () => {
                 onReset={() => setLayout((p) => ({ ...p, aiRailWidth: 340 }))}
               />
               <div
-                style={{ width: layout.aiRailWidth }}
+                style={{ width: effectiveAiRailWidth }}
                 className="v3-enter-right h-full shrink-0 overflow-hidden lg:rounded-xl"
               >
                 {aiRailNode}
@@ -1226,12 +1256,12 @@ export const App: React.FC = () => {
                 onClick={() => setLayout((p) => ({ ...p, leftRailOpen: false, aiRailOpen: false }))}
               />
               {layout.leftRailOpen && (
-                <div className="relative z-10 h-full w-[300px] max-w-[85vw] border-r border-[var(--border-strong)] shadow-overlay">
+                <div className="relative z-10 h-full w-[280px] max-w-[82vw] border-r border-[var(--border-strong)] shadow-overlay">
                   {fileRailNode}
                 </div>
               )}
               {layout.aiRailOpen && (
-                <div className="relative z-10 ml-auto h-full w-[320px] max-w-[85vw] border-l border-[var(--border-strong)] shadow-overlay">
+                <div className="relative z-10 ml-auto h-full w-[360px] max-w-[88vw] border-l border-[var(--border-strong)] shadow-overlay">
                   {aiRailNode}
                 </div>
               )}
