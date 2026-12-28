@@ -40,6 +40,11 @@ const HOLD_RELEASE_ANCHORS = new Map([
   ['c288a49', { major: 2, minor: 0, patch: 11 }], // 2026-12-22 package.json 2.0.11
   ['5b06b90', { major: 2, minor: 1, patch: 0 }], // 2026-12-26 start of 2.1.0 era
 ]);
+// Explicit post-anchor version pins; later commits continue counting from the pinned version.
+const POST_ANCHOR_VERSION_PINS = new Map([
+  ['8cf1dd1', { major: 3, minor: 2, patch: 1 }], // fix(debug): cloud WebSocket handshake retry
+  ['b3f79c6', { major: 3, minor: 2, patch: 2 }], // fix(apk): hosted backend default
+]);
 const HOLD_RELEASE_FLOOR = { major: 2, minor: 0, patch: 11 };
 const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;
 const VERSION_MARKER_RE = /\[v(\d+)\.(\d+)\.(\d+)\]/i;
@@ -428,7 +433,8 @@ export function computeCommitVersions(commits, options = {}) {
   // with non-monotonic author timestamps still compute identical versions.
   for (let i = startIndex - 1; i >= 0; i -= 1) {
     const commit = commits[i];
-    current = bumpSemver(current, commit?.subject ?? '');
+    const pin = lookupShaAnchor(commit?.shortSha, POST_ANCHOR_VERSION_PINS);
+    current = pin ? { ...pin } : bumpSemver(current, commit?.subject ?? '');
     if (commit?.shortSha) {
       versionsBySha.set(commit.shortSha, formatSemver(current));
     }
