@@ -45,6 +45,7 @@ const POST_ANCHOR_VERSION_PINS = new Map([
   ['8cf1dd1', { major: 3, minor: 2, patch: 1 }], // fix(debug): cloud WebSocket handshake retry
   ['b3f79c6', { major: 3, minor: 2, patch: 2 }], // fix(apk): hosted backend default
   ['ceb15f6', { major: 3, minor: 3, patch: 1 }], // feat(v3.3.1): closed-loop GCC repair agent & evals
+  ['5a34d95', { major: 3, minor: 3, patch: 2 }], // hotfix(mobile): compact mobile AI panel & collapsible key guide
 ]);
 const HOLD_RELEASE_FLOOR = { major: 2, minor: 0, patch: 11 };
 const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;
