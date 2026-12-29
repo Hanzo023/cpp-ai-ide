@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Maximize2,
+  Megaphone,
   Minimize2,
   Moon,
   MoreHorizontal,
@@ -82,6 +83,9 @@ interface TopBarProps {
   authUser?: { email: string | null; displayName: string | null; photoURL: string | null } | null;
   onOpenAuth?: () => void;
   onSignOut?: () => void;
+  canAnnounce?: boolean;
+  hasActiveAnnouncement?: boolean;
+  onOpenAnnounce?: () => void;
   audioEnabled?: boolean;
   onToggleAudio?: () => void;
   solidMode?: boolean;
@@ -126,6 +130,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   authUser,
   onOpenAuth,
   onSignOut,
+  canAnnounce = false,
+  hasActiveAnnouncement = false,
+  onOpenAnnounce,
   audioEnabled = true,
   onToggleAudio,
   solidMode = false,
@@ -752,6 +759,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span className="hidden max-w-[96px] truncate xl:inline">
                     {authUser.displayName || authUser.email || 'Account'}
                   </span>
+                  {canAnnounce && hasActiveAnnouncement && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="auth-announce-active-dot"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-warning)]"
+                    />
+                  )}
                 </button>
                 {accountMenuOpen && (
                   <div
@@ -768,6 +782,25 @@ export const TopBar: React.FC<TopBarProps> = ({
                         </div>
                       )}
                     </div>
+                    {canAnnounce && onOpenAnnounce && (
+                      <button
+                        type="button"
+                        data-testid="auth-announce-btn"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onOpenAnnounce();
+                        }}
+                        className="mb-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Megaphone className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                          <span className="truncate">Announce</span>
+                        </span>
+                        {hasActiveAnnouncement && (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-warning)]" />
+                        )}
+                      </button>
+                    )}
                     {onSignOut && (
                       <button
                         type="button"
@@ -1076,6 +1109,28 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Settings className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
                 <span>Workbench Settings &amp; Vault</span>
               </button>
+
+              {authUser && canAnnounce && onOpenAnnounce && (
+                <button
+                  type="button"
+                  data-testid="mobile-announce-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenAnnounce();
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-lg border-t border-[var(--border-subtle)] px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Megaphone className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                    <span className="truncate">Announce</span>
+                  </span>
+                  {hasActiveAnnouncement && (
+                    <span className="shrink-0 font-mono text-[10px] text-[var(--status-warning)]">
+                      Live
+                    </span>
+                  )}
+                </button>
+              )}
 
               {authUser && onSignOut && (
                 <button

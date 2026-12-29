@@ -184,3 +184,14 @@ export async function signOutCurrentUser(): Promise<void> {
   if (!auth) return;
   await signOut(auth);
 }
+
+export async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  try {
+    const user = getFirebaseAuth()?.currentUser;
+    if (!user) return null;
+    const token = await user.getIdToken(forceRefresh);
+    return token?.trim() ? token : null;
+  } catch {
+    return null;
+  }
+}

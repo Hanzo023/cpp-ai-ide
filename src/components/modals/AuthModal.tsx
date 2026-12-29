@@ -27,6 +27,7 @@ export interface AuthModalProps {
   onSignInGoogle: () => Promise<boolean>;
   onResetPassword: (email: string) => Promise<boolean>;
   onClearError: () => void;
+  announcementBanner?: React.ReactNode;
 }
 
 const GoogleGlyph: React.FC = () => (
@@ -51,6 +52,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onSignInGoogle,
   onResetPassword,
   onClearError,
+  announcementBanner,
 }) => {
   const [mode, setMode] = useState<AuthModalMode>('signin');
   const [email, setEmail] = useState('');
@@ -275,7 +277,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       )}
 
       {/* 3D Tilt Stage */}
-      <div className="v3-vesper-stage relative z-10 w-full max-w-[min(436px,calc(100vw-24px))]">
+      <div className="v3-vesper-stage relative z-10 flex w-full max-w-[min(436px,calc(100vw-24px))] flex-col gap-2.5">
+        {announcementBanner && <div className="w-full">{announcementBanner}</div>}
         <div
           ref={tiltRef}
           data-tilting="false"

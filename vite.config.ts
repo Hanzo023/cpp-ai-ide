@@ -34,11 +34,14 @@ function loadGitChangelogForBuild(): unknown[] {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: '/',
   plugins: [react()],
   define: {
     __GIT_CHANGELOG_UPDATES__: JSON.stringify(loadGitChangelogForBuild()),
+    __ENABLE_ANNOUNCEMENTS__: JSON.stringify(
+      mode !== 'android' && process.env.VITE_EXCLUDE_ANNOUNCEMENTS !== 'true'
+    ),
   },
   resolve: {
     alias: {
@@ -82,4 +85,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

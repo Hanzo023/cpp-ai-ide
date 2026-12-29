@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { LATEST_UPDATE_ID } from '@shared/changelog';
@@ -16,6 +16,7 @@ import type {
 import { AiRail } from '@/components/ai/AiRail';
 import { BottomDock } from '@/components/dock/BottomDock';
 import { CodeEditor, type CodeEditorHandle, type DiffPreviewState } from '@/components/editor/CodeEditor';
+import { AnnouncementBanner } from '@/components/layout/AnnouncementBanner';
 import { FileRail } from '@/components/layout/FileRail';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { ResizableSplitter } from '@/components/layout/ResizableSplitter';
@@ -28,6 +29,7 @@ import { SettingsModal, type SettingsTab } from '@/components/modals/SettingsMod
 import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
+import { useAnnouncements } from '@/hooks/useAnnouncements';
 import { useAuth } from '@/hooks/useAuth';
 import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
@@ -44,6 +46,15 @@ import type {
   MobileNavTab,
   PanelLayoutState,
 } from '@/types/workbench';
+
+const AnnouncementComposerModal =
+  typeof __ENABLE_ANNOUNCEMENTS__ !== 'undefined' && __ENABLE_ANNOUNCEMENTS__
+    ? lazy(() =>
+        import('@/components/modals/AnnouncementComposerModal').then((m) => ({
+          default: m.AnnouncementComposerModal,
+        }))
+      )
+    : null;
 
 const VALID_DOCK_TABS = new Set<DockTabId>([
   'console',
@@ -190,6 +201,8 @@ export const App: React.FC = () => {
   const { theme, setTheme, toggleTheme, monacoTheme } = useTheme();
   const uiPrefs = useUiPreferences();
   const auth = useAuth();
+  const announcements = useAnnouncements(auth.user, { audioEnabled: uiPrefs.audioEnabled });
+  const [announceModalOpen, setAnnounceModalOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [capabilitiesResolved, setCapabilitiesResolved] = useState(false);
   const [layout, setLayout] = useState<StoredLayout>(readLayout);
@@ -249,6 +262,12 @@ export const App: React.FC = () => {
   });
 
   const authGateActive = auth.configured && !auth.user;
+
+  useEffect(() => {
+    if (!announcements.canAnnounce && announceModalOpen) {
+      setAnnounceModalOpen(false);
+    }
+  }, [announcements.canAnnounce, announceModalOpen]);
 
   const refreshCapabilities = useCallback(async (force = true, signal?: AbortSignal) => {
     try {
@@ -809,6 +828,7 @@ export const App: React.FC = () => {
         !exportOpen &&
         !importOpen &&
         !authModalOpen &&
+        !announceModalOpen &&
         !syncMergeModalOpen &&
         !whatsNewModalOpen
       ) {
@@ -820,6 +840,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     ai,
+    announceModalOpen,
     authGateActive,
     authModalOpen,
     compiler.diagnostics,
@@ -1143,6 +1164,9 @@ export const App: React.FC = () => {
         authUser={auth.user}
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
         onSignOut={auth.configured ? () => void auth.signOut() : undefined}
+        canAnnounce={announcements.enabled && announcements.canAnnounce}
+        hasActiveAnnouncement={Boolean(announcements.announcement)}
+        onOpenAnnounce={() => setAnnounceModalOpen(true)}
         audioEnabled={uiPrefs.audioEnabled}
         onToggleAudio={() => {
           const next = !uiPrefs.audioEnabled;
@@ -1156,6 +1180,12 @@ export const App: React.FC = () => {
         }}
         lastRunPulse={lastRunPulse}
       />
+      {announcements.enabled && announcements.visibleAnnouncement && (
+        <AnnouncementBanner
+          announcement={announcements.visibleAnnouncement}
+          onDismiss={announcements.dismissAnnouncement}
+        />
+      )}
       {isMobile ? (
         <main className="relative z-10 min-h-0 flex-1 overflow-hidden">
           {layout.mobileTab === 'code' && editorNode}
@@ -1377,7 +1407,49 @@ export const App: React.FC = () => {
         onSignInGoogle={auth.signInGoogle}
         onResetPassword={auth.resetPassword}
         onClearError={auth.clearError}
+        announcementBanner={
+          authGateActive && announcements.enabled && announcements.visibleAnnouncement ? (
+            <AnnouncementBanner
+              compact
+              announcement={announcements.visibleAnnouncement}
+              onDismiss={announcements.dismissAnnouncement}
+            />
+          ) : undefined
+        }
       />
+      {AnnouncementComposerModal &&
+        announcements.enabled &&
+        announcements.canAnnounce &&
+        announceModalOpen && (
+        <Suspense fallback={null}>
+          <AnnouncementComposerModal
+            open={announceModalOpen}
+            onClose={() => setAnnounceModalOpen(false)}
+            activeAnnouncement={announcements.announcement}
+            busy={announcements.busy}
+            error={announcements.error}
+            onClearError={announcements.clearError}
+            onSend={async (draft) => {
+              try {
+                await announcements.sendAnnouncement(draft);
+                toast.success('Announcement broadcasted to live web users.');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed to send announcement.');
+                throw err;
+              }
+            }}
+            onClearActive={async () => {
+              try {
+                await announcements.removeAnnouncement();
+                toast.success('Active announcement cleared.');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed to clear announcement.');
+                throw err;
+              }
+            }}
+          />
+        </Suspense>
+      )}
       <SyncMergePromptModal
         open={syncMergeModalOpen}
         currentDeviceLabel={cloudSync.device?.label ?? 'This Device'}

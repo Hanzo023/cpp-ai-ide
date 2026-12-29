@@ -12,6 +12,14 @@ import {
 import type { HostingMode } from '../shared/types';
 import type { ServerConfig } from '../shared/serverContracts';
 
+export interface AnnouncementOwnerConfig {
+  ownerGoogleEmail: string;
+  ownerFirebaseUid: string;
+  firebaseProjectId: string;
+}
+
+export type FullServerConfig = ServerConfig & AnnouncementOwnerConfig;
+
 if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
   dotenv.config();
 }
@@ -211,7 +219,7 @@ function detectDockerEnvironment(): boolean {
   return hasDockerEnvFile();
 }
 
-export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfig {
+export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullServerConfig {
   syncDotEnvFromDisk();
   const nodeEnv = (process.env.NODE_ENV || 'development').trim() || 'development';
   const port = parseBoundedIntEnv(process.env.PORT, 3001, 1, 65535);
@@ -244,6 +252,15 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
   const adminSessionSecret =
     process.env.ADMIN_SESSION_SECRET?.trim() || DEFAULT_EPHEMERAL_SESSION_SECRET;
 
+  // Read strictly from runtime process.env; never logged or returned to clients.
+  const ownerGoogleEmail = (process.env.OWNER_GOOGLE_EMAIL ?? '').trim().toLowerCase();
+  const ownerFirebaseUid = (process.env.OWNER_FIREBASE_UID ?? '').trim();
+  const firebaseProjectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+
   return {
     port,
     host,
@@ -262,6 +279,9 @@ export function loadServerConfig(overrides?: Partial<ServerConfig>): ServerConfi
       : DEFAULT_GEMINI_FAST_MODEL,
     adminUnlockPassword,
     adminSessionSecret,
+    ownerGoogleEmail,
+    ownerFirebaseUid,
+    firebaseProjectId,
     ...overrides,
   };
 }
@@ -883,5 +903,5 @@ export function createSemaphore(maxConcurrency: number): AsyncSemaphore {
   return new AsyncSemaphore(maxConcurrency);
 }
 
-export const serverConfig: ServerConfig = loadServerConfig();
+export const serverConfig: FullServerConfig = loadServerConfig();
 export const compileSemaphore = new AsyncSemaphore(serverConfig.maxConcurrentCompiles);

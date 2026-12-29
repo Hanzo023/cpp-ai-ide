@@ -7,6 +7,7 @@ import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { encodeSseEvent } from '../shared/sseParser';
+import { validateAnnouncementDraft } from '../shared/announcements';
 import type {
   AdminUnlockStatusResponse,
   AgentRepairEvent,
@@ -43,6 +44,13 @@ import {
 } from './ai/aiService';
 import { runCompilerVerifiedRepairAgent } from './ai/repairAgent';
 import {
+  createAnnouncementHub,
+  createFirebaseTokenVerifier,
+  isConfiguredOwner,
+  MAX_SSE_CLIENTS_GLOBAL,
+  MAX_SSE_CLIENTS_PER_IP,
+} from './announcements/announcementService';
+import {
   ADMIN_UNLOCK_COOKIE_NAME,
   ADMIN_UNLOCK_TTL_MS,
   compileSemaphore,
@@ -56,6 +64,7 @@ import {
   shouldTrustProxy,
   verifyAdminPassword,
   verifyAdminUnlockToken,
+  type FullServerConfig,
 } from './config';
 import { cppEngine, clearCompileCache, warmCppToolchain } from './cpp/index';
 import { DriveLinkError, fetchPublicDriveFile } from './import/driveLinkService';
@@ -101,7 +110,12 @@ function createRateLimiter(config: ServerConfig): {
   cleanupTimer.unref();
 
   const handler: express.RequestHandler = (req: Request, res: Response, next: NextFunction) => {
-    if (req.path === '/health' || req.path === '/api/health') {
+    if (
+      req.path === '/health' ||
+      req.path === '/api/health' ||
+      req.path === '/announcements/stream' ||
+      req.path === '/api/announcements/stream'
+    ) {
       next();
       return;
     }
@@ -231,6 +245,94 @@ function createUnlockRateLimiter(): {
       buckets.clear();
     },
   };
+}
+
+function createSimpleRateLimiter(maxRequests: number, windowMs = 60_000): {
+  handler: express.RequestHandler;
+  dispose: () => void;
+} {
+  const buckets = new Map<string, RateBucket>();
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, bucket] of buckets.entries()) {
+      if (bucket.resetAt <= now) {
+        buckets.delete(key);
+      }
+    }
+  }, 60_000);
+  cleanupTimer.unref();
+
+  const handler: express.RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const existing = buckets.get(clientIp);
+
+    if (!existing || existing.resetAt <= now) {
+      if (existing) {
+        buckets.delete(clientIp);
+      } else if (buckets.size >= MAX_RATE_BUCKETS) {
+        for (const [k, b] of buckets.entries()) {
+          if (b.resetAt <= now) buckets.delete(k);
+        }
+        if (buckets.size >= MAX_RATE_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey !== undefined) buckets.delete(oldestKey);
+        }
+      }
+      buckets.set(clientIp, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+
+    existing.count += 1;
+    if (existing.count > maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Rate limit exceeded. Please wait before retrying.',
+        retryAfterSeconds: retryAfterSec,
+      });
+      return;
+    }
+
+    next();
+  };
+
+  return {
+    handler,
+    dispose: () => {
+      clearInterval(cleanupTimer);
+      buckets.clear();
+    },
+  };
+}
+
+function extractBearerToken(req: Request): string | null {
+  const header = req.header('authorization');
+  if (!header) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match) return null;
+  const token = match[1];
+  return token.length > 0 && token.length <= 8192 ? token : null;
+}
+
+function checkAnnouncementOrigin(req: Request, res: Response, config: FullServerConfig): boolean {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (!origin) return true;
+  const trustProxy = shouldTrustProxy(config);
+  if (
+    isRequestOriginAllowed(
+      origin,
+      req.headers.host,
+      config.allowedOrigins,
+      trustProxy ? req.headers['x-forwarded-host'] : undefined,
+      { trustProxy }
+    )
+  ) {
+    return true;
+  }
+  res.status(403).json({ error: 'Origin not allowed by CORS policy', code: 'CORS_DENIED' });
+  return false;
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -364,7 +466,7 @@ export interface CreateAppResult {
 
 const appCleanupRegistry = new WeakMap<Express, () => void>();
 
-export function createApp(overrides?: Partial<ServerConfig>): Express {
+export function createApp(overrides?: Partial<FullServerConfig>): Express {
   const config = loadServerConfig(overrides);
   const workspaceService = createWorkspaceService({
     workspaceRoot: config.workspaceRoot,
@@ -386,6 +488,7 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: [
           'Content-Type',
+          'Authorization',
           'x-provider-api-key',
           'x-gemini-api-key',
           'x-anthropic-api-key',
@@ -415,10 +518,23 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
   app.use(express.json({ limit: '2mb' }));
   const rateLimiter = createRateLimiter(config);
   const unlockRateLimiter = createUnlockRateLimiter();
+  const announcementStreamLimiter = createSimpleRateLimiter(60, 60_000);
+  const announcementWriteLimiter = createSimpleRateLimiter(20, 60_000);
+  const announcementHub = createAnnouncementHub();
+  const firebaseTokenVerifier = createFirebaseTokenVerifier();
+  const announcementKeepaliveTimer = setInterval(() => {
+    announcementHub.broadcastKeepalive();
+  }, SSE_KEEPALIVE_MS);
+  announcementKeepaliveTimer.unref();
+
   app.use('/api', rateLimiter.handler);
   appCleanupRegistry.set(app, () => {
+    clearInterval(announcementKeepaliveTimer);
     rateLimiter.dispose();
     unlockRateLimiter.dispose();
+    announcementStreamLimiter.dispose();
+    announcementWriteLimiter.dispose();
+    announcementHub.dispose();
   });
 
   // ---------------------------------------------------------------------------
@@ -438,6 +554,93 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
 
   app.get('/api/health', handleHealth);
   app.get('/health', handleHealth);
+
+  // ---------------------------------------------------------------------------
+  // Render-Only Live Announcements (Server-Verified RS256 Google ID Token)
+  // ---------------------------------------------------------------------------
+
+  const requireOwnerGoogleAuth = async (req: Request, res: Response): Promise<boolean> => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return false;
+    }
+    const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
+    if (!verified.ok) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return false;
+    }
+    if (!isConfiguredOwner(verified, config)) {
+      res.status(403).json({ error: 'Not authorized to manage announcements.' });
+      return false;
+    }
+    return true;
+  };
+
+  app.get('/api/announcements/active', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    res.json({ announcement: announcementHub.getActive() });
+  });
+
+  app.get('/api/announcements/stream', announcementStreamLimiter.handler, (req, res) => {
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (
+      announcementHub.getClientCount() >= MAX_SSE_CLIENTS_GLOBAL ||
+      announcementHub.getClientCountForIp(clientIp) >= MAX_SSE_CLIENTS_PER_IP
+    ) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(429).json({ error: 'Too many active announcement streams.' });
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const accepted = announcementHub.addClient(clientIp, res);
+    if (!accepted && !res.writableEnded) {
+      res.end();
+    }
+  });
+
+  app.get('/api/announcements/capabilities', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.json({ canAnnounce: false });
+      return;
+    }
+    const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
+    const canAnnounce = verified.ok && isConfiguredOwner(verified, config);
+    res.json({ canAnnounce });
+  });
+
+  app.post('/api/announcements', announcementWriteLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    if (!(await requireOwnerGoogleAuth(req, res))) return;
+    const validated = validateAnnouncementDraft(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    const announcement = announcementHub.publish(validated.draft);
+    res.status(200).json({ announcement });
+  });
+
+  app.delete('/api/announcements', announcementWriteLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    if (!(await requireOwnerGoogleAuth(req, res))) return;
+    announcementHub.clear();
+    res.status(200).json({ ok: true });
+  });
 
   app.get('/api/capabilities', async (req, res, next) => {
     try {
@@ -1591,10 +1794,10 @@ export function attachWebSockets(
   };
 }
 
-export function createHttpServer(overrides?: Partial<ServerConfig>): {
+export function createHttpServer(overrides?: Partial<FullServerConfig>): {
   app: Express;
   server: http.Server;
-  config: ServerConfig;
+  config: FullServerConfig;
   close: () => Promise<void>;
 } {
   const config = loadServerConfig(overrides);

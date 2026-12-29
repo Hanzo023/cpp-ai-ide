@@ -33,6 +33,46 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-29-v3-3-3-hotfix-announcements',
+    version: '3.3.3',
+    date: '2026-12-29',
+    title: 'Hotfix & Update Notice: Render-Only Live Announcements',
+    summary:
+      'Hotfix and update notice for the hosted Render web app introducing real-time owner-published top banners via SSE, server-side RS256 Google ID token verification, zero personal info in the browser bundle, and explicit exclusion from standalone Android APKs.',
+    items: [
+      {
+        kind: 'new',
+        text: 'Render-only live announcements with in-flow top banner display',
+        detail:
+          'Streams real-time status, maintenance, and update notices over Server-Sent Events into a clean in-flow top banner that never overlaps editor or toolbar controls.',
+      },
+      {
+        kind: 'security',
+        text: 'Server-side RS256 Firebase Google ID token verification',
+        detail:
+          'Verifies owner publishing and clearing actions exclusively on the server using Google x509 public keys, timing-safe owner checks, verified Google sign-in enforcement, and fail-closed defaults.',
+      },
+      {
+        kind: 'security',
+        text: 'Zero personal information leaked to the browser bundle or payloads',
+        detail:
+          'Broadcast payloads omit author email, UID, and photo fields, and server-side owner configuration is read only from runtime environment variables.',
+      },
+      {
+        kind: 'improved',
+        text: 'Standalone Android APK exclusion via build-time flag',
+        detail:
+          'Builds the Android APK with Vite android mode so live Render announcement polling, SSE streams, and UI controls are omitted from standalone mobile binaries.',
+      },
+      {
+        kind: 'fix',
+        text: 'Hotfix: resilient SSE connection caps and graceful cleanup',
+        detail:
+          'Adds per-IP and global SSE limits, dedicated stream connect throttling, automatic expiry timers, and clean shutdown disposal.',
+      },
+    ],
+  },
+  {
     id: '2026-12-27-v3-0-0-release',
     version: '3.0.0',
     date: '2026-12-27',
