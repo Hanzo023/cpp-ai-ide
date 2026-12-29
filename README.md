@@ -1,9 +1,9 @@
 # C++ AI Studio
 
-A browser-based **C++ and polyglot IDE** powered by real **GCC (`g++`/`gcc`)**, **GDB/MI step debugging**, **Intel x86-64 assembly inspection**, and **sandboxed execution** — with an offline-capable **Android APK** build via Capacitor.
+A browser-based **C++ and polyglot IDE** powered by real **GCC (`g++`/`gcc`)**, **SARIF 2.1.0 diagnostics**, a **closed-loop compiler-verified AI repair agent**, **bilingual Socratic Tutor mode (English & Khmer)**, **GDB/MI step debugging**, **Intel x86-64 assembly inspection**, and **OS-enforced sandboxed execution** — with an offline-capable **Android APK** build via Capacitor.
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-cpp--ai--ide--docker.onrender.com-0ea5e9?style=for-the-badge)](https://cpp-ai-ide-docker.onrender.com)
-[![Version](https://img.shields.io/badge/Version-v2.0.11-10b981?style=for-the-badge)](./package.json)
+[![Version](https://img.shields.io/badge/Version-v3.3.1-10b981?style=for-the-badge)](./package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-zinc.svg?style=for-the-badge)](./LICENSE)
 
 ---
@@ -12,35 +12,135 @@ A browser-based **C++ and polyglot IDE** powered by real **GCC (`g++`/`gcc`)**, 
 
 **Open the live app:** [https://cpp-ai-ide-docker.onrender.com](https://cpp-ai-ide-docker.onrender.com)
 
-No installation required. You can write, compile, run, and step-debug C/C++ directly in the browser.
+No installation required. Write, compile, run, step-debug, and iteratively repair C/C++ directly in the browser.
 
 > **Good to know when testing the live demo:**
 > - **Cold start:** The live server runs on Render's Docker free tier and sleeps after idle time, so the first visit may take **~30–60 seconds** to wake up.
-> - **Your files stay private:** Public cloud mode keeps your edits in your browser's **IndexedDB** instead of shared server disk, so visitors never overwrite each other's files.
-> - **No API key required:** Core editing, compilation, debugging, assembly inspection, and exports work without an API key. The AI panel, diff previews, and Settings Vault UI are **temporarily removed** (since `c4019ca`); optional backend AI endpoints and dormant client modules remain in the repo for when AI is re-enabled.
+> - **Your files stay private:** Public cloud mode keeps edits in your browser's **IndexedDB** instead of shared server disk, so visitors never overwrite each other's files.
+> - **Bring Your Own Key (BYOK) or Local-Only:** Core editing, GCC compilation, GDB/MI debugging, assembly inspection, and exports work without an API key. For **Auto-Fix Agent**, **Socratic Tutor**, and **AI Chat**, enter your own Gemini, Anthropic, or OpenAI key in the encrypted browser vault (or configure server-side keys when self-hosting).
 > - **Included runtimes on the live container:** `g++`, `gdb`, `python3`, plus in-browser workers for JavaScript, TypeScript, SQL (SQLite WASM), HTML/CSS/JS Live Preview, and Pseudocode.
+
+---
+
+## System & Agentic Architecture
+
+Every AI-proposed C/C++ repair in **Auto-Fix Agent** mode is verified against the real `g++`/`gcc` compiler and executed in an OS-enforced sandbox before it is surfaced to the user as a **Verified by GCC + Sandbox** diff.
+
+```mermaid
+flowchart LR
+    subgraph Client["Browser Frontend (React 19 + Monaco + IndexedDB)"]
+        UI["Editor & AiRail (Chat / Auto-Fix / Socratic)"]
+        Timeline["AgentTraceTimeline & SHA-256 Diff Preview"]
+        UI --> Timeline
+    end
+
+    subgraph Server["Express + WebSocket Server (Node.js)"]
+        API["REST / SSE (/api/run, /api/ai/stream, /api/ai/agent-repair)"]
+        WS["WebSockets (/ws/exec, /ws/debug)"]
+        Agent["Closed-Loop Repair Agent (maxIterations = 4)"]
+        Socratic["Socratic Tutor Prompt Engine (EN / Khmer)"]
+        API --> Agent
+        API --> Socratic
+    end
+
+    subgraph Toolchains["Native Execution & Verification Layer"]
+        GCC["GCC g++/gcc (SARIF 2.1.0 Diagnostics)"]
+        Sandbox["OS Sandbox (Win32 Job Object / Linux ulimit + non-root)"]
+        GDB["GDB/MI Step Debugger (gdb -i=mi)"]
+    end
+
+    LLM["LLM Provider (Gemini / Anthropic / OpenAI / Ollama)"]
+
+    UI -- "HTTPS / SSE" --> API
+    UI -- "Interactive I/O & Debug" --> WS
+    Agent -- "Compile & Parse SARIF" --> GCC
+    GCC -- "Structured Diagnostics" --> Agent
+    Agent -- "Execute Binary + stdin" --> Sandbox
+    Sandbox -- "exitCode + stdout/stderr" --> Agent
+    Agent <-- "SEARCH/REPLACE Patches" --> LLM
+    Socratic <-- "Hints & Guiding Questions" --> LLM
+    WS <--> Sandbox
+    WS <--> GDB
+    Agent -- "SSE trace_step & verified_patch" --> Timeline
+```
+
+---
+
+## Empirical Evaluation Results (`cpp_bug_bench`)
+
+To validate whether closed-loop compiler and sandbox feedback improves C++ bug repair over single-shot prompting, the repository includes a reproducible 20-case benchmark suite ([`evals/datasets/cpp_bug_bench.json`](./evals/datasets/cpp_bug_bench.json)) covering **Syntax & Type**, **Memory & Undefined Behavior**, **Logic & Algorithms**, and **CS Curriculum** bugs. Every benchmark case is pre-verified to fail `g++` compilation or runtime stdout matching before repair.
+
+Full measured report: [`evals/results/benchmark-report.md`](./evals/results/benchmark-report.md) (`gemini-3.5-flash-lite`, `maxIterations = 4`, `N = 20`):
+
+| Metric | Baseline (Single-Shot LLM) | Closed-Loop Verified Agent | Delta |
+|---|---:|---:|---:|
+| **Compile Pass Rate** | 95.0% (19/20) | **100.0% (20/20)** | **+5.0 pp** |
+| **Test Pass Rate (End-to-End)** | 95.0% (19/20) | **100.0% (20/20)** | **+5.0 pp** |
+| **Patch Valid Rate** | 100.0% (20/20) | **100.0% (20/20)** | 0.0 pp |
+| **Avg Iterations** | 1.0 | 2.2 | +1.2 |
+| **Avg Latency (ms)** | 4,790 ms | 6,208 ms | +1,418 ms |
+
+### Category Breakdown
+
+| Category | Cases | Baseline Test Pass | Agent Test Pass | Agent Avg Iter | Key Observation |
+|---|---:|---:|---:|---:|---|
+| **Syntax & Type** (`syntax_type`) | 5 | 100.0% (5/5) | **100.0% (5/5)** | 2.0 | Single repair pass + verification pass |
+| **Memory & UB** (`memory_ub`) | 5 | 80.0% (4/5) | **100.0% (5/5)** | 2.2 | Recovered `mem-03` (dangling pointer after `std::vector` reallocation) on iteration 3 after baseline failed compilation |
+| **Logic & Algorithms** (`logic_algo`) | 5 | 100.0% (5/5) | **100.0% (5/5)** | 2.0 | Verified against expected stdout in OS sandbox |
+| **CS Curriculum** (`cs_curriculum`) | 5 | 100.0% (5/5) | **100.0% (5/5)** | 2.4 | Self-corrected `cs-02` (struct tie-break) and `cs-05` (prime sieve boundary) on iteration 3 via runtime stdout diffs |
+
+Reproduce the benchmark locally with your own `.env` API key:
+
+```bash
+npm run eval -- --limit 3   # Quick 3-case smoke run
+npm run eval                # Full 20-case benchmark -> evals/results/benchmark-report.md
+```
+
+---
+
+## Socratic Tutor Mode (English & Khmer)
+
+Standard coding assistants make it trivial for introductory CS students to paste an assignment, copy a working `SEARCH/REPLACE` patch, and bypass the debugging process entirely. **Socratic Tutor Mode** (`AiRail` → **Socratic Tutor**) flips that default into an active-learning workflow:
+
+- **No First-Turn Solution Dumps:** Enforced at the system-prompt layer (`server/ai/prompts.ts` → `buildSocraticSystemPrompt`), the tutor refuses to emit complete code fixes or `SEARCH/REPLACE` blocks on the first turn.
+- **Compiler-Grounded Guidance:** Cites exact **GCC SARIF line numbers** and diagnostic messages from the active editor buffer so hints point to the real root cause rather than generic advice.
+- **Structured Pedagogical Cadence:** Responds with **1 focused conceptual hint** explaining *why* the compiler or runtime behavior occurred, followed by **1 targeted guiding question** that prompts the student to reason through the fix themselves.
+- **Bilingual Support (`EN | ខ្មែរ`):** Students can toggle between **English** and **Khmer (`ខ្មែរ`)** directly in the `AiRail` header. In Khmer mode, conceptual explanations and guiding questions are written in clear Khmer while preserving C++ keywords, standard library symbols, and identifiers in English — lowering the language barrier for Cambodian CS students without diluting technical vocabulary.
+
+---
+
+## Engineering Decisions & Trade-Offs (ADRs)
+
+| ADR | Decision | Trade-Off Accepted | Why It Wins Here |
+|---|---|---|---|
+| **ADR-1: Compiler-in-the-Loop Grounding** | Run `runCompilerVerifiedRepairAgent` in a bounded loop (`maxIterations = 4`) that feeds real GCC SARIF 2.1.0 errors and OS sandbox stdout/exit codes back into the LLM, with identical-diagnostic stall detection. | **+1,418 ms** average latency (+1.2 iterations) compared to single-shot prompting. | Eliminates unverified "looks plausible" patches — pushing end-to-end test pass rate from 95% to **100%** on `cpp_bug_bench` and surfacing a live `AgentTraceTimeline` with a **Verified by GCC + Sandbox** badge. |
+| **ADR-2: `SEARCH/REPLACE` + SHA-256 Stale-Patch Guards** | Express AI edits as localized `SEARCH/REPLACE` blocks anchored to a SHA-256 `baseHash` of the original file, verified before applying in the Diff Preview. | Slightly stricter model formatting requirements than raw full-file code dumps. | Prevents silent truncation of long files and guarantees that edits made by the user while the agent is streaming cannot be clobbered by a stale patch. |
+| **ADR-3: OS-Enforced Sandboxing** | Execute compiled binaries inside Windows Job Objects (`sandbox/win32_sandbox.cpp`) on Windows and `timeout --foreground` + `ulimit` + non-root `sandbox` user (`sandbox/unix_sandbox.sh`) on Linux/Docker. | Narrower isolation boundary than per-invocation microVMs (e.g., Firecracker). | Sub-second cold start and low memory overhead (<512 MB Render tier) while still enforcing wall-clock timeouts, memory caps, file-size limits, and fork/process containment. |
+| **ADR-4: Socratic Pedagogical Guardrails** | Isolate tutoring into a dedicated `socratic_tutor` mode with explicit prompt-level anti-spoiler constraints and bilingual (`en` / `km`) instruction framing. | Prompt-level guardrails can be bypassed if a student switches back to `Auto-Fix Agent` or `Chat` mode. | Preserves full flexibility for developers and instructors while giving students a low-friction, zero-latency study mode that teaches debugging instead of copy-pasting. |
 
 ---
 
 ## Quick Walkthrough (What to Try First)
 
-1. **Compile & Run C++:** Edit code in the Monaco editor and press `Ctrl+Enter` (or click **Run**) to compile with `g++` and execute in an isolated sandbox. Interactive `std::cin` / `scanf` prompts stream live in the **Console** tab, or open **Batch stdin** / **Input (stdin)** to pass pre-filled input (touch-friendly on mobile and tablet).
-2. **Step Debug & Inspect Memory:** Press `Ctrl+Shift+D` to launch a real `gdb -i=mi` debug session. Step through lines, inspect the call stack and local variables, and watch changed values highlight between steps in **Step & Memory**.
-3. **View Intel Assembly:** Open the **Assembly** tab to inspect GCC-generated Intel x86-64 output (`-O0` / `-O2`) with bidirectional source-line highlighting.
-4. **Try Other Languages or Pseudocode:** Create a `.py`, `.js`, `.ts`, `.sql`, `.html`, or `.pseudo` file. Paste Python inside a `.cpp` file to see the **cross-language mismatch detector** suggest a 1-click language switch.
-5. **Export Your Work:** Open the **Export** modal from the File Rail or Command Palette (`Ctrl+K`) to download formatted **PDF**, **Word (`.docx`)**, a **Workspace `.zip`**, or raw source files.
+1. **Compile & Run C++:** Edit code in Monaco and press `Ctrl+Enter` (or click **Run**) to compile with `g++` and run in an isolated sandbox. Interactive `std::cin` / `scanf` prompts stream live in **Console**, or switch to **Batch stdin** / **Input (stdin)** for pre-filled input.
+2. **Run Auto-Fix Agent:** Open the right **AI Rail**, switch the mode selector to **Auto-Fix Agent**, optionally enter **Test Stdin** and **Expected Output**, and submit. Watch each `compile`, `run`, `diagnose`, `patch`, and `verify` step stream live in **AgentTraceTimeline**, then review and apply the **Verified by GCC + Sandbox** diff.
+3. **Learn with Socratic Tutor:** Switch the **AI Rail** to **Socratic Tutor**, choose `EN` or `ខ្មែរ`, and ask about a compiler error or logic bug to receive line-cited hints and guiding questions.
+4. **Step Debug & Inspect Memory:** Press `Ctrl+Shift+D` to launch a real `gdb -i=mi` session. Step through lines, inspect the call stack and locals, and watch changed values highlight between steps in **Step & Memory**.
+5. **View Intel Assembly:** Open the **Assembly** tab to inspect GCC-generated Intel x86-64 output (`-O0` / `-O2`) with bidirectional source-line highlighting.
+6. **Try Other Languages or Export:** Create `.py`, `.js`, `.ts`, `.sql`, `.html`, or `.pseudo` files, or open **Export** (`Ctrl+K`) to download formatted **PDF**, **Word (`.docx`)**, or a **Workspace `.zip`**.
 
 ---
 
 ## Features
 
-### 1. Real C/C++ Compilation, Debugging & Assembly
-- **Native GCC Toolchain:** Compiles real C++ and C with capability-probed standard flags (`c++23`, `c++26`, `c++20`, `c++17`, `c23`, `c17`, `c11`), SHA-256 compile caching, and `<iostream>` precompiled header warm-up for faster builds.
-- **Structured Diagnostics:** Parses compiler diagnostics (including GCC SARIF 2.1.0 when supported) into inline Monaco squiggles and the **Problems** tab with click-to-jump navigation.
-- **Live & Batch I/O:** Streams `stdout`/`stderr` and accepts interactive `stdin` over WebSocket (`/ws/exec`), or runs with pre-supplied **Batch stdin** (`POST /api/run`).
+### 1. Real C/C++ Compilation, Debugging, Assembly & AI Agent
+- **Native GCC Toolchain:** Compiles real C++ and C with capability-probed standard flags (`c++23`, `c++26`, `c++20`, `c++17`, `c23`, `c17`, `c11`), SHA-256 compile caching, and `<iostream>` precompiled header warm-up.
+- **Structured SARIF Diagnostics:** Parses GCC SARIF 2.1.0 diagnostics into inline Monaco squiggles, the **Problems** tab, and structured context for the AI repair loop and Socratic tutor.
+- **Closed-Loop Auto-Fix Agent (`POST /api/ai/agent-repair`):** Iteratively compiles, executes in the OS sandbox, checks exit codes and expected stdout, patches via `SEARCH/REPLACE`, and streams live `AgentTraceStep` events to `AgentTraceTimeline`.
+- **Socratic Tutor (`EN | ខ្មែរ`) & AI Chat (`POST /api/ai/stream`):** Supports Gemini, Anthropic, OpenAI, and local Ollama endpoints with SHA-256-guarded Diff Previews and an encrypted client-side API key vault.
 - **Real GDB/MI Debugger:** Step-over, step-into, step-out, continue, validated multi-file breakpoints, call stack frames, local variable inspection, and frame-over-frame delta highlighting over `/ws/debug`. Uses `-gdb-set mi-async off` and a `stopWaiter` identity guard (`server/cpp/gdbMiSession.ts`) to prevent `^running` + `*stopped` race conditions.
-- **Intel Assembly View:** On-demand `-S -masm=intel -fverbose-asm` output mapped to source lines for quick optimization comparisons.
-- **OS-Enforced Sandboxing:** Runs compiled binaries with timeout, memory, core-dump, and file-size limits via Windows Job Objects (`sandbox/win32_sandbox.cpp`) on Windows or `sandbox/unix_sandbox.sh` (`timeout --foreground`) + non-root `sandbox` user in Linux/Docker.
+- **Intel Assembly View:** On-demand `-S -masm=intel -fverbose-asm` output mapped to source lines.
+- **OS-Enforced Sandboxing:** Windows Job Objects (`sandbox/win32_sandbox.cpp`) on Windows and `sandbox/unix_sandbox.sh` (`timeout --foreground`, `ulimit`, non-root `sandbox` user) on Linux/Docker.
 
 ### 2. Polyglot Workbench (48 Languages)
 
@@ -55,18 +155,16 @@ No installation required. You can write, compile, run, and step-debug C/C++ dire
 
 ### 3. Exports, Themes & Mobile Support
 - **Unified Export Modal:** Export single files or multi-file selections to **PDF** (`.pdf`), **Word** (`.docx`), **Workspace Archive** (`.zip`), or **Raw Source**.
-- **Themes & Layout:** Obsidian Dark and Daylight Light themes, resizable/collapsible File Rail and Bottom Dock, horizontal wheel/auto-scrolling tab bars, and Focus/Zen mode (`Ctrl+\`).
-- **Mobile & Tablet Ready:** Responsive 3-tab mobile navigation (`Code`, `Console`, `Files`), soft-keyboard-aware Monaco sizing, touch-friendly **Batch stdin** / **Input (stdin)** controls (44px hit targets, 16px input font below `lg`, capped dock/drawer heights, 250ms debounced stdin auto-focus), and a Capacitor **Android APK** project.
-
-> **Status of AI features:** Active AI UI triggers (the right **AI Rail**, `Ctrl+Shift+A`, **Diff Preview** banner, inline AI actions, and the **Settings → AI & Vault** tab) were removed in `c4019ca`. Backend routes (`server/ai/*`) and unmounted client modules (`src/components/ai/*`, `src/hooks/useAiAssistant.ts`, `src/storage/cryptoVault.ts`, `src/services/directAiClient.ts`) remain in the repository but are not wired into `src/App.tsx`.
+- **Themes & Layout:** Obsidian Dark and Daylight Light themes, resizable/collapsible File Rail, Bottom Dock, and AI Rail, horizontal wheel/auto-scrolling tab bars, and Focus/Zen mode (`Ctrl+\`).
+- **Mobile & Tablet Ready:** Responsive mobile navigation, soft-keyboard-aware Monaco sizing, touch-friendly **Batch stdin** / **Input (stdin)** controls (44px hit targets, 16px input font below `lg`, capped dock/drawer heights, 250ms debounced stdin auto-focus), and a Capacitor **Android APK** project.
 
 ---
 
 ## Run Locally
 
 ### Prerequisites
-- **Node.js** `>= 20.11.0` and `npm`
-- **Optional (for native execution & debugging):** `g++`/`gcc`, `gdb`, and `python3` on your `PATH` (in-browser JS/TS, SQL, HTML Live Preview, and Pseudocode work without them)
+- **Node.js** `>= 24.0.0` (Node 20.11+ also supported in CI/dev) and `npm`
+- **Optional (for native C/C++/Python execution & debugging):** `g++`/`gcc`, `gdb`, and `python3` on your `PATH` (in-browser JS/TS, SQL, HTML Live Preview, and Pseudocode work without them)
 
 ### Setup
 ```bash
@@ -93,7 +191,7 @@ In local mode (`PUBLIC_CLOUD_MODE=false`), workspace files are stored on disk un
 ## Deploy with Docker or Render
 
 ### Docker
-The multi-stage [`Dockerfile`](./Dockerfile) builds the Vite frontend and runs a hardened non-root `sandbox` container with Node 22, `g++`, `gdb`, and `python3`:
+The multi-stage [`Dockerfile`](./Dockerfile) builds the Vite frontend and runs a hardened non-root `sandbox` container with Node, `g++`, `gdb`, and `python3`:
 
 ```bash
 # Slim image (recommended for 512 MB RAM tiers)
@@ -113,15 +211,15 @@ docker build --build-arg INSTALL_POLYGLOT_TOOLCHAINS=true -t cpp-ai-studio-polyg
 |---|---|---|
 | `PORT` | `3001` | Server listen port (injected automatically by Render) |
 | `HOST` | `127.0.0.1` (dev) / `0.0.0.0` (prod/Docker) | Network interface to bind |
-| `PUBLIC_CLOUD_MODE` | `false` (`true` in Docker) | Serves server `workspace/` read-only, gates optional backend AI routes behind admin unlock, disables local endpoints |
-| `ALLOW_LOCAL_ENDPOINTS` | `true` (`false` in cloud) | Allows optional backend routes to reach local Ollama (`127.0.0.1:11434/v1`) |
+| `PUBLIC_CLOUD_MODE` | `false` (`true` in Docker) | Serves server `workspace/` read-only, gates server-key AI routes behind admin unlock (BYOK headers still supported), disables local Ollama endpoints |
+| `ALLOW_LOCAL_ENDPOINTS` | `true` (`false` in cloud) | Allows backend AI routes to reach local Ollama (`127.0.0.1:11434/v1`) |
 | `ALLOWED_ORIGINS` | Localhost dev origins | Comma-separated CORS/WebSocket origin allowlist (supports wildcard subdomains like `https://*.onrender.com`) |
 | `MAX_CONCURRENT_COMPILES` | `2` | Limits parallel native compiles to prevent OOM on small containers |
-| `ADMIN_UNLOCK_PASSWORD` | *(unset)* | Optional password for backend AI endpoints (unused by the current UI) |
+| `ADMIN_UNLOCK_PASSWORD` | *(unset)* | Optional password to unlock server-side AI keys in `PUBLIC_CLOUD_MODE` |
 | `ADMIN_SESSION_SECRET` | *(auto-generated)* | Secret used to sign admin unlock session cookies |
-| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | *(unset)* | Optional server-side keys for backend AI endpoints (not active in current UI) |
-| `GEMINI_MODEL` | `gemini-4-hydrogen` | Default Gemini model for backend AI endpoints |
-| `GEMINI_WATCHDOG_MODEL` | `gemini-3.5-flash-lite` | Default fast Gemini model for backend Watchdog/prediction routes |
+| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | *(unset)* | Server-side API keys for AI Chat, Socratic Tutor, Auto-Fix Agent, and `npm run eval` |
+| `GEMINI_MODEL` | `gemini-4-hydrogen` | Default Gemini model for AI streaming & repair agent |
+| `GEMINI_WATCHDOG_MODEL` | `gemini-3.5-flash-lite` | Default fast Gemini model for lightweight prediction / eval runs |
 
 ---
 
@@ -130,7 +228,7 @@ docker build --build-arg INSTALL_POLYGLOT_TOOLCHAINS=true -t cpp-ai-studio-polyg
 The repository maintains an **Android-only** Capacitor project under `android/` and a GitHub Actions workflow ([`.github/workflows/build-apk.yml`](./.github/workflows/build-apk.yml)) that installs Android SDK `platforms;android-36` + `build-tools;36.0.0` and compiles/publishes an offline-capable Android APK on pushes to `main`.
 
 - **In-app offline execution:** Pseudocode (with step debugger), JavaScript, TypeScript, SQL (`sql.js` WASM), and HTML/CSS/JS Live Preview.
-- **Remote native toolchains:** Point **Settings → General → Backend Server URL Override** at an HTTPS Docker runner (such as the Render instance) for GCC/G++ and GDB/MI. (`usesCleartextTraffic` is disabled in `AndroidManifest.xml`, so plain `http://` LAN servers are blocked.)
+- **Remote native toolchains:** Point **Settings → General → Backend Server URL Override** at an HTTPS Docker runner (such as the Render instance) for GCC/G++, GDB/MI, and Auto-Fix Agent. (`usesCleartextTraffic` is disabled in `AndroidManifest.xml`, so plain `http://` LAN servers are blocked.)
 - **Debug signing caveat:** CI currently runs `./gradlew assembleDebug` without a persisted release keystore, so each workflow run signs with an ephemeral debug key (`versionCode 1`). Upgrading across separately built APKs may fail with *"App not installed"* unless the previous build is uninstalled first.
 
 To build/sync locally:
@@ -143,7 +241,7 @@ npm run apk:build   # npm run client:build && npx cap sync android
 
 ---
 
-## Testing, Linting & CI
+## Testing, Evaluation, Linting & CI
 
 TypeScript runs with `strict: true`, `noUnusedLocals: true`, and `noUnusedParameters: true` (`tsconfig.json`), and build/type-only packages live in `devDependencies`.
 
@@ -151,13 +249,14 @@ TypeScript runs with `strict: true`, `noUnusedLocals: true`, and `noUnusedParame
 npm run typecheck         # TypeScript check across src, server, shared, tests, e2e
 npm run lint              # Biome 2.6.12 lint (biome.json; non-blocking in CI)
 npm run build             # Alias for client:build (tsc -p tsconfig.build.json --noEmit && vite build)
-npm run test              # All Vitest suites (10 unit + 4 integration files)
-npm run test:unit         # Unit & contract tests (tests/unit/ — 10 files, 82 tests)
-npm run test:integration  # API, toolchain, WebSocket & sandbox tests (tests/integration/ — 4 files, 27 tests)
-npm run test:e2e          # Playwright Chromium E2E tests (e2e/ — 5 specs)
+npm run test              # All Vitest suites (unit + integration)
+npm run test:unit         # Unit & contract tests (tests/unit/ — 20 files, 176 tests)
+npm run test:integration  # API, toolchain, WebSocket & sandbox tests (tests/integration/)
+npm run test:e2e          # Playwright Chromium E2E tests (e2e/)
+npm run eval              # Run 20-case C++ bug-repair benchmark (supports --limit N)
 ```
 
-[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on `ubuntu-24.04` (Node 22, `g++`, `gdb`, `python3`) for pushes to `main` and pull requests: `npm ci` → `npm run typecheck` → `npm run lint -- --reporter=summary` (`continue-on-error: true` while legacy lint findings are resolved) → `npm run build` → `npm test`.
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on `ubuntu-24.04` (Node, `g++`, `gdb`, `python3`) for pushes to `main` and pull requests: `npm ci` → `npm run typecheck` → `npm run lint -- --reporter=summary` (`continue-on-error: true` while legacy lint findings are resolved) → `npm run build` → `npm test`.
 
 ---
 
@@ -165,28 +264,32 @@ npm run test:e2e          # Playwright Chromium E2E tests (e2e/ — 5 specs)
 
 ```text
 cpp-ai-ide/
-├── shared/          # Shared TS types, language catalog (48 langs), server contracts, SSE parser, SEARCH/REPLACE, foreign syntax detector, pseudocode engine
+├── shared/          # Shared TS types (AgentMode, AgentRepairEvent, etc.), language catalog (48 langs), SSE parser, SEARCH/REPLACE + SHA-256 patcher, foreign syntax detector, pseudocode engine
 ├── server/          # Express + WebSocket (/ws/exec, /ws/debug) backend
 │   ├── cpp/         # gccRunner, sarifParser, gdbMiSession, sandboxRunner
 │   ├── runners/     # Capability-probed polyglot runner registry & process helpers
-│   ├── ai/          # Optional backend AI service & prompts (unused by current UI)
+│   ├── ai/          # aiService, repairAgent (closed-loop GCC+sandbox agent), prompts (Socratic EN/km & repair prompts)
 │   └── workspace/   # Hardened local/read-only workspace service
+├── evals/           # Quantitative C++ bug-repair evaluation harness
+│   ├── datasets/    # cpp_bug_bench.json (20 pre-verified C++20 bug cases)
+│   ├── run_eval.ts  # Baseline single-shot vs. closed-loop verified agent runner
+│   └── results/     # latest.json & benchmark-report.md
 ├── sandbox/         # win32_sandbox.cpp (Windows Job Objects) & unix_sandbox.sh (Linux/Docker limits)
 ├── scripts/         # Windows silent dev launcher helpers (dev-silent.{cmd,ps1,vbs})
 ├── src/             # React 19 + Monaco Editor + Tailwind frontend
-│   ├── components/  # Layout rails, dock tabs (Console, Problems, Step & Memory, Assembly, SQL, Live Preview), modals; unmounted ai/
-│   ├── hooks/       # Compiler, debugger, workspace, theme hooks; unmounted useAiAssistant
-│   ├── services/    # API/WS clients, Web Workers (JS/SQL/Pseudocode), IntelliSense, local inline predictions, PDF/DOCX/ZIP exports; unused directAiClient
-│   ├── storage/     # IndexedDB store (unmounted cryptoVault)
+│   ├── components/  # Layout rails, dock tabs (Console, Problems, Step & Memory, Assembly, SQL, Live Preview), modals, ai/ (AiRail, AgentTraceTimeline, DiffPreview)
+│   ├── hooks/       # Compiler, debugger, workspace, theme, and useAiAssistant (Chat / Auto-Fix Agent / Socratic Tutor)
+│   ├── services/    # API/WS clients (streamAgentRepair), Web Workers (JS/SQL/Pseudocode), IntelliSense, exports
+│   ├── storage/     # IndexedDB store & encrypted cryptoVault
 │   └── types/       # Frontend workbench state contracts
 ├── android/         # Capacitor Android project (Android-only)
 ├── .github/workflows/ # ci.yml (typecheck, Biome lint, build, Vitest) & build-apk.yml (Android APK)
-├── tests/           # Vitest unit (10 files) & integration (4 files) suites
-├── e2e/             # Playwright end-to-end specs (5 specs)
+├── tests/           # Vitest unit (20 files) & integration suites
+├── e2e/             # Playwright end-to-end specs
 ├── biome.json       # Biome 2.6.12 lint-only configuration
 ├── tsconfig.json / tsconfig.build.json # Strict TS config (noUnusedLocals/Parameters)
 ├── vite.config.ts / vitest.config.ts / playwright.config.ts
-├── Dockerfile       # Multi-stage Node 22 + g++ + gdb + python3 runtime
+├── Dockerfile       # Multi-stage Node + g++ + gdb + python3 runtime
 └── render.yaml      # Render Docker Blueprint
 ```
 
@@ -207,7 +310,7 @@ For deeper design notes, see [`ARCHITECTURE.md`](./ARCHITECTURE.md) and [`UI-SPE
 | `Ctrl + B` | Toggle left File Rail |
 | `Ctrl + J` | Toggle bottom Inspection Dock |
 | `Ctrl + \` | Toggle Focus / Zen Mode |
-| `Ctrl + ,` | Open Settings (`General` & `Compiler`) |
+| `Ctrl + ,` | Open Settings |
 | `Esc` | Exit Focus Mode |
 
 *(On macOS, use `Cmd` in place of `Ctrl`.)*

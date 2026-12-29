@@ -1,0 +1,579 @@
+{
+  "generatedAt": "2026-12-29T01:54:11.930Z",
+  "datasetPath": "evals/datasets/cpp_bug_bench.json",
+  "totalCases": 20,
+  "model": "gemini-3.5-flash-lite",
+  "maxIterations": 4,
+  "aggregate": {
+    "baseline": {
+      "totalCases": 20,
+      "compilePassCount": 19,
+      "compilePassRatePct": 95,
+      "testPassCount": 19,
+      "testPassRatePct": 95,
+      "patchValidCount": 20,
+      "patchValidRatePct": 100,
+      "avgIterations": 1,
+      "avgLatencyMs": 4790
+    },
+    "agent": {
+      "totalCases": 20,
+      "compilePassCount": 20,
+      "compilePassRatePct": 100,
+      "testPassCount": 20,
+      "testPassRatePct": 100,
+      "patchValidCount": 20,
+      "patchValidRatePct": 100,
+      "avgIterations": 2.2,
+      "avgLatencyMs": 6208
+    }
+  },
+  "categories": [
+    {
+      "category": "syntax_type",
+      "totalCases": 5,
+      "baseline": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 1,
+        "avgLatencyMs": 6342
+      },
+      "agent": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 2,
+        "avgLatencyMs": 6443
+      }
+    },
+    {
+      "category": "memory_ub",
+      "totalCases": 5,
+      "baseline": {
+        "totalCases": 5,
+        "compilePassCount": 4,
+        "compilePassRatePct": 80,
+        "testPassCount": 4,
+        "testPassRatePct": 80,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 1,
+        "avgLatencyMs": 6296
+      },
+      "agent": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 2.2,
+        "avgLatencyMs": 9214
+      }
+    },
+    {
+      "category": "logic_algo",
+      "totalCases": 5,
+      "baseline": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 1,
+        "avgLatencyMs": 3551
+      },
+      "agent": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 2,
+        "avgLatencyMs": 3254
+      }
+    },
+    {
+      "category": "cs_curriculum",
+      "totalCases": 5,
+      "baseline": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 1,
+        "avgLatencyMs": 2970
+      },
+      "agent": {
+        "totalCases": 5,
+        "compilePassCount": 5,
+        "compilePassRatePct": 100,
+        "testPassCount": 5,
+        "testPassRatePct": 100,
+        "patchValidCount": 5,
+        "patchValidRatePct": 100,
+        "avgIterations": 2.4,
+        "avgLatencyMs": 5920
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "syn-01",
+      "category": "syntax_type",
+      "title": "Missing standard headers and std:: qualifiers",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 5734,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 4472,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "syn-02",
+      "category": "syntax_type",
+      "title": "Template argument deduction mismatch",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 6546,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 5658,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "syn-03",
+      "category": "syntax_type",
+      "title": "Const-correctness violation on member function",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 7884,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 7770,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "syn-04",
+      "category": "syntax_type",
+      "title": "Missing struct semicolon and broken stream operator",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2655,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 8396,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "syn-05",
+      "category": "syntax_type",
+      "title": "String concatenation with integer without std::to_string",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 8891,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 5918,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "mem-01",
+      "category": "memory_ub",
+      "title": "Out-of-bounds vector access in prefix sum loop",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 7587,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 7727,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "mem-02",
+      "category": "memory_ub",
+      "title": "Uninitialized accumulator variable",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 8765,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 5205,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "mem-03",
+      "category": "memory_ub",
+      "title": "Dangling pointer after std::vector reallocation",
+      "difficulty": "hard",
+      "baseline": {
+        "compilePassed": false,
+        "testPassed": false,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 8982,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 3,
+        "latencyMs": 18529,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "mem-04",
+      "category": "memory_ub",
+      "title": "32-bit signed integer overflow in arithmetic series sum",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2675,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 10679,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "mem-05",
+      "category": "memory_ub",
+      "title": "Missing division-by-zero guard for empty positive filter",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 3473,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3930,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "alg-01",
+      "category": "logic_algo",
+      "title": "Binary search off-by-one misses last element",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 5247,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3909,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "alg-02",
+      "category": "logic_algo",
+      "title": "Wrong recursion base case in fast exponentiation",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2102,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 2510,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "alg-03",
+      "category": "logic_algo",
+      "title": "Inverted std::sort comparator for ascending order",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 5291,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3552,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "alg-04",
+      "category": "logic_algo",
+      "title": "BFS shortest path missing visited mark on start node",
+      "difficulty": "hard",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2583,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3143,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "alg-05",
+      "category": "logic_algo",
+      "title": "Palindrome boundary index off-by-one",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2533,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3157,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "cs-01",
+      "category": "cs_curriculum",
+      "title": "Matrix multiplication inner dimension and index bug",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 3464,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3387,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "cs-02",
+      "category": "cs_curriculum",
+      "title": "Struct array sorting missing tie-break and wrong score order",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 3149,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 3,
+        "latencyMs": 11533,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "cs-03",
+      "category": "cs_curriculum",
+      "title": "std::getline after std::cin >> leaves trailing newline",
+      "difficulty": "easy",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2493,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 3849,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "cs-04",
+      "category": "cs_curriculum",
+      "title": "Linked list head insertion passes pointer by value",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 2552,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 2,
+        "latencyMs": 2635,
+        "model": "gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "id": "cs-05",
+      "category": "cs_curriculum",
+      "title": "Prime sieve boundary bug excludes n and counts 0 and 1",
+      "difficulty": "medium",
+      "baseline": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 1,
+        "latencyMs": 3193,
+        "model": "gemini-3.5-flash-lite"
+      },
+      "agent": {
+        "compilePassed": true,
+        "testPassed": true,
+        "patchValid": true,
+        "iterations": 3,
+        "latencyMs": 8195,
+        "model": "gemini-3.5-flash-lite"
+      }
+    }
+  ]
+}

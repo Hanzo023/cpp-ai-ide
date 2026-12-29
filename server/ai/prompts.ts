@@ -1,5 +1,7 @@
 import type {
   AIContextEnvelope,
+  CompilerDiagnostic,
+  ExplanationLanguage,
   InlinePredictRequest,
   WatchdogRequest,
 } from '../../shared/types';
@@ -22,6 +24,148 @@ export function buildSystemPrompt(context: AIContextEnvelope): string {
     '4. Never silently fabricate compiler or runtime output. For C++, default to modern C++23 idioms when appropriate.',
     '5. If foreign-language syntax is detected in the active file (e.g. Python pasted into a .cpp buffer), offer either switching language or converting the code into valid idiomatic target-language code using SEARCH/REPLACE.',
   ].join('\n');
+}
+
+export function buildSocraticSystemPrompt(
+  context: AIContextEnvelope,
+  language: ExplanationLanguage = 'en'
+): string {
+  const languageDirective =
+    language === 'km'
+      ? [
+          'LANGUAGE REQUIREMENT (KHMER / ភាសាខ្មែរ):',
+          '- Write all explanations, conceptual hints, and guiding questions clearly in natural Khmer (ភាសាខ្មែរ).',
+          '- Keep all C/C++ syntax, keywords, standard library names, compiler flags, error rule IDs, file names, and code identifiers in English (e.g., `std::vector`, `int`, `nullptr`, `L14`, `-Wall`).',
+        ].join('\n')
+      : [
+          'LANGUAGE REQUIREMENT (ENGLISH):',
+          '- Write clear, concise, encouraging explanations in English.',
+        ].join('\n');
+
+  return [
+    'You are the Socratic C/C++ Computer Science Tutor embedded inside C++ AI Studio.',
+    `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
+    '',
+    'SOCRATIC PEDAGOGY RULES (STRICT):',
+    '1. NEVER dump a complete SEARCH/REPLACE patch or a full working solution on the first turn. Your goal is to help the learner reason through the bug themselves.',
+    '2. Ground every explanation in exact GCC SARIF / compiler diagnostic line numbers (e.g., L12:5) and concrete runtime behavior from the provided context.',
+    '3. Structure each tutoring response cleanly with:',
+    '   - Exact diagnostic/line reference identifying *where* the issue occurs and *why* the compiler or runtime objects.',
+    '   - Exactly ONE focused conceptual hint explaining the underlying C/C++ rule or memory/type concept.',
+    '   - Exactly ONE targeted guiding question that prompts the learner to write or explain the next step.',
+    '4. Only provide a concrete SEARCH/REPLACE fix if the learner has already attempted a fix in the conversation or explicitly asks to reveal the solution after trying.',
+    '5. Never fabricate compiler diagnostics or runtime outputs that are not present in the context envelope.',
+    '',
+    languageDirective,
+  ].join('\n');
+}
+
+export interface RepairAgentPromptInput {
+  fileName: string;
+  language: 'cpp' | 'c';
+  iteration: number;
+  maxIterations: number;
+  code: string;
+  diagnostics: CompilerDiagnostic[];
+  rawStderr?: string;
+  runtimeFailure?: string;
+  expectedOutput?: string;
+  actualOutput?: string;
+  userGoal?: string;
+  stalledWarning?: boolean;
+  previousAttempts?: string[];
+}
+
+export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
+  system: string;
+  user: string;
+} {
+  const system = [
+    'You are the Autonomous Compiler-Verified C/C++ Repair Agent inside C++ AI Studio.',
+    `Target file: ${input.fileName} (language: ${input.language}).`,
+    `Repair loop iteration: ${input.iteration} of ${input.maxIterations}.`,
+    '',
+    'STRICT REPAIR RULES:',
+    '1. Produce minimal, surgical fixes that resolve every compiler error, runtime failure, and expected-output mismatch.',
+    '2. ALWAYS output at least one exact SEARCH/REPLACE block in this strict format:',
+    `File: ${input.fileName}`,
+    '<<<<<<< SEARCH',
+    '<exact verbatim lines from the current code>',
+    '=======',
+    '<replacement lines>',
+    '>>>>>>> REPLACE',
+    '3. Every SEARCH block MUST match a unique contiguous span of lines verbatim from the current code (never use "// ... existing code ..." placeholders or line-number prefixes inside SEARCH/REPLACE).',
+    '4. Do not invent non-existent headers or weaken program logic to bypass tests. Keep the explanation brief (1-3 sentences) before the SEARCH/REPLACE block.',
+  ].join('\n');
+
+  const numberedCode = input.code
+    .split(/\r?\n/)
+    .map((line, idx) => `${idx + 1} | ${line}`)
+    .join('\n');
+
+  const sections: string[] = [
+    `[REPAIR ITERATION ${input.iteration}/${input.maxIterations}]`,
+    `File: ${input.fileName} (${input.language})`,
+  ];
+
+  if (input.userGoal?.trim()) {
+    sections.push('', '[USER GOAL]', input.userGoal.trim());
+  }
+
+  if (input.diagnostics.length > 0) {
+    sections.push('', '[COMPILER DIAGNOSTICS]');
+    for (const d of input.diagnostics.slice(0, 25)) {
+      sections.push(
+        `- ${d.severity.toUpperCase()} L${d.line}:${d.column}${d.ruleId ? ` (${d.ruleId})` : ''}: ${d.message}`
+      );
+    }
+  } else if (input.rawStderr?.trim()) {
+    sections.push('', '[COMPILER STDERR]', input.rawStderr.slice(0, 3000));
+  }
+
+  if (input.runtimeFailure?.trim()) {
+    sections.push('', '[RUNTIME FAILURE]', input.runtimeFailure.trim());
+  }
+
+  if (input.expectedOutput !== undefined) {
+    sections.push(
+      '',
+      '[EXPECTED OUTPUT]',
+      input.expectedOutput,
+      '',
+      '[ACTUAL OUTPUT]',
+      input.actualOutput ?? ''
+    );
+  }
+
+  if (input.stalledWarning) {
+    sections.push(
+      '',
+      '[STALLED DIAGNOSTIC WARNING]',
+      'The previous repair attempt produced the exact same compiler/runtime failure. Re-examine the root cause and apply a fundamentally different fix.'
+    );
+  }
+
+  if (input.previousAttempts && input.previousAttempts.length > 0) {
+    sections.push(
+      '',
+      '[PREVIOUS ATTEMPTS]',
+      ...input.previousAttempts.slice(-3).map((attempt, idx) => `${idx + 1}. ${attempt}`)
+    );
+  }
+
+  sections.push(
+    '',
+    '[CURRENT NUMBERED CODE]',
+    '```' + input.language,
+    numberedCode,
+    '```'
+  );
+
+  return {
+    system,
+    user: sections.join('\n'),
+  };
 }
 
 export function buildUserContextMessage(context: AIContextEnvelope): string {

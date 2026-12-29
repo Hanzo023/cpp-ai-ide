@@ -1,10 +1,12 @@
 import { Capacitor } from '@capacitor/core';
-import { parseSseResponse } from '@shared/sseParser';
+import { SseParser, parseSseResponse, type SseFrame } from '@shared/sseParser';
 import type { SyntaxCheckOutput } from '@shared/serverContracts';
 import type {
   AIStreamEvent,
   AIStreamRequest,
   AdminUnlockStatusResponse,
+  AgentRepairEvent,
+  AgentRepairRequest,
   AssemblyResult,
   BuildMode,
   CapabilitiesResponse,
@@ -395,6 +397,155 @@ export async function* streamAiResponse(
 
   for await (const event of parseSseResponse(response, signal)) {
     yield event;
+  }
+}
+
+function frameToAgentRepairEvent(frame: SseFrame): AgentRepairEvent | null {
+  const trimmed = frame.data.trim();
+  if (!trimmed) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(frame.data);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : 'Invalid JSON';
+    return {
+      type: 'error',
+      message: `Malformed SSE JSON payload: ${detail}`,
+      code: 'SSE_PARSE_ERROR',
+    };
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      type: 'error',
+      message: 'Malformed SSE event payload: expected JSON object.',
+      code: 'SSE_INVALID_EVENT',
+    };
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const eventType = typeof record.type === 'string' ? record.type : frame.event;
+
+  if (
+    eventType !== 'trace_step' &&
+    eventType !== 'text' &&
+    eventType !== 'verified_patch' &&
+    eventType !== 'error' &&
+    eventType !== 'done'
+  ) {
+    return {
+      type: 'error',
+      message: `Unknown agent repair SSE event type: ${String(eventType)}`,
+      code: 'SSE_UNKNOWN_EVENT',
+    };
+  }
+
+  if (typeof record.type !== 'string') {
+    return { ...record, type: eventType } as AgentRepairEvent;
+  }
+
+  return parsed as AgentRepairEvent;
+}
+
+export async function* streamAgentRepair(
+  request: AgentRepairRequest,
+  apiKey: string | null,
+  signal?: AbortSignal
+): AsyncGenerator<AgentRepairEvent> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  };
+  if (apiKey && apiKey.trim()) {
+    headers['x-provider-api-key'] = apiKey.trim();
+  }
+
+  const response = await fetch(resolveApiUrl('/api/ai/agent-repair'), {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify(request),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  if (signal?.aborted) {
+    return;
+  }
+
+  const parser = new SseParser();
+
+  if (!response.body) {
+    const raw = await response.text();
+    for (const frame of parser.feed(raw)) {
+      const ev = frameToAgentRepairEvent(frame);
+      if (ev) yield ev;
+    }
+    for (const frame of parser.flush()) {
+      const ev = frameToAgentRepairEvent(frame);
+      if (ev) yield ev;
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    while (!signal?.aborted) {
+      let readResult: ReadableStreamReadResult<Uint8Array>;
+      try {
+        readResult = await reader.read();
+      } catch (err) {
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        throw err;
+      }
+
+      if (readResult.done) {
+        break;
+      }
+
+      const textChunk = decoder.decode(readResult.value, { stream: true });
+      for (const frame of parser.feed(textChunk)) {
+        const ev = frameToAgentRepairEvent(frame);
+        if (ev) yield ev;
+      }
+    }
+
+    if (signal?.aborted) {
+      return;
+    }
+
+    const tail = decoder.decode();
+    if (tail) {
+      for (const frame of parser.feed(tail)) {
+        const ev = frameToAgentRepairEvent(frame);
+        if (ev) yield ev;
+      }
+    }
+
+    for (const frame of parser.flush()) {
+      const ev = frameToAgentRepairEvent(frame);
+      if (ev) yield ev;
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Lock already released.
+    }
   }
 }
 

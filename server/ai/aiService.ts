@@ -40,6 +40,7 @@ import {
 } from '../config';
 import {
   buildInlinePredictPrompt,
+  buildSocraticSystemPrompt,
   buildSystemPrompt,
   buildUserContextMessage,
   buildWatchdogPrompt,
@@ -299,7 +300,10 @@ function buildConversationTurns(request: AIStreamRequest): {
   systemPrompt: string;
   turns: AIConversationTurn[];
 } {
-  const systemPrompt = buildSystemPrompt(request.context);
+  const systemPrompt =
+    request.agentMode === 'socratic_tutor'
+      ? buildSocraticSystemPrompt(request.context, request.explanationLanguage ?? 'en')
+      : buildSystemPrompt(request.context);
   const contextText = buildUserContextMessage(request.context);
   const turns = request.messages.map((m) => ({ ...m }));
 

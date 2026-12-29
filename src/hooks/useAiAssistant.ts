@@ -7,11 +7,15 @@ import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
   AIContextEnvelope,
   AdminUnlockStatusResponse,
+  AgentMode,
+  AgentRepairRequest,
+  AgentTraceStep,
   CapabilitiesResponse,
   ChatMessage,
   ChatThread,
   CompilerDiagnostic,
   EditorSelectionRange,
+  ExplanationLanguage,
   ForeignSyntaxDiagnostic,
   ProposedPatch,
   SupportedLanguageId,
@@ -26,6 +30,7 @@ import * as idbStore from '@/storage/idbStore';
 import type {
   AISettings,
   AdminKeyLockState,
+  RunAgentRepairOptions,
   SendMessageOptions,
   UseAiAssistantResult,
 } from '@/types/workbench';
@@ -64,10 +69,20 @@ const DEFAULT_AI_SETTINGS: AISettings = {
   provider: 'gemini',
   model: DEFAULT_GEMINI_CHAT_MODEL,
   thinkingLevel: 'low',
+  agentMode: 'chat',
+  explanationLanguage: 'en',
   keySource: 'env',
   modelCustomized: false,
   watchdogEnabled: true,
 };
+
+function isValidAgentMode(value: unknown): value is AgentMode {
+  return value === 'chat' || value === 'agent_repair' || value === 'socratic_tutor';
+}
+
+function isValidExplanationLanguage(value: unknown): value is ExplanationLanguage {
+  return value === 'en' || value === 'km';
+}
 
 function readAiSettings(): AISettings {
   try {
@@ -77,6 +92,12 @@ function readAiSettings(): AISettings {
     const merged: AISettings = {
       ...DEFAULT_AI_SETTINGS,
       ...parsed,
+      agentMode: isValidAgentMode(parsed.agentMode)
+        ? parsed.agentMode
+        : DEFAULT_AI_SETTINGS.agentMode,
+      explanationLanguage: isValidExplanationLanguage(parsed.explanationLanguage)
+        ? parsed.explanationLanguage
+        : DEFAULT_AI_SETTINGS.explanationLanguage,
     };
     if (merged.provider === 'gemini') {
       merged.model = normalizeGeminiModel(merged.model);
@@ -555,6 +576,8 @@ export function useAiAssistant({
           provider: settings.provider,
           model: settings.model,
           thinkingLevel: settings.thinkingLevel,
+          agentMode: settings.agentMode,
+          explanationLanguage: settings.explanationLanguage,
           messages: historyTurns,
           context,
           customEndpoint: settings.customEndpoint,
@@ -695,13 +718,300 @@ export function useAiAssistant({
       foreignDiagnostics,
       markAdminKeyLocked,
       mutateThreadMessage,
+      settings.agentMode,
       settings.customEndpoint,
+      settings.explanationLanguage,
       settings.keySource,
       settings.model,
       settings.provider,
       settings.thinkingLevel,
       stopStream,
       terminalOutput,
+    ]
+  );
+
+  const runAgentRepair = useCallback(
+    async (options: RunAgentRepairOptions = {}) => {
+      stopStream();
+
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+
+      let targetThread =
+        threadsRef.current.find((t) => t.id === activeThreadIdRef.current) ?? null;
+      if (!targetThread) {
+        targetThread = await createThread();
+      }
+      if (!mountedRef.current || controller.signal.aborted) return;
+      const threadId = targetThread.id;
+      streamingThreadIdRef.current = threadId;
+
+      const trimmedGoal = options.userGoal?.trim() ?? '';
+      const isCppOrC =
+        activeFile !== null && (activeFile.language === 'cpp' || activeFile.language === 'c');
+
+      const contextLabels: string[] = [];
+      if (activeFile) contextLabels.push(`@${activeFile.name}`);
+      contextLabels.push('Auto-Fix Agent');
+      if (options.stdin && options.stdin.length > 0) contextLabels.push('+ stdin');
+      if (options.expectedOutput !== undefined && options.expectedOutput.length > 0) {
+        contextLabels.push('+ expected output');
+      }
+
+      const userMsg: ChatMessage = {
+        id: createUuid(),
+        role: 'user',
+        content:
+          trimmedGoal ||
+          `Auto-fix and verify ${activeFile?.name ?? 'current file'} with GCC + Sandbox`,
+        contextLabels,
+        timestamp: Date.now(),
+      };
+
+      const assistantMsgId = createUuid();
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        content: '',
+        patches: [],
+        agentTrace: [],
+        timestamp: Date.now(),
+        isStreaming: isCppOrC,
+        error: isCppOrC
+          ? undefined
+          : 'Auto-Fix Agent only supports C and C++ files. Select a .cpp or .c file to run compiler-verified repair.',
+      };
+
+      const isFirstMessage = targetThread.messages.length === 0;
+      const updatedTitle = isFirstMessage
+        ? (trimmedGoal || `Auto-Fix ${activeFile?.name ?? 'C++'}`).slice(0, 48)
+        : targetThread.title;
+
+      const seededThread: ChatThread = {
+        ...targetThread,
+        title: updatedTitle,
+        updatedAt: Date.now(),
+        activeFileName: activeFile?.name ?? targetThread.activeFileName,
+        messages: [...targetThread.messages, userMsg, assistantPlaceholder],
+      };
+
+      const nextThreads = threadsRef.current.map((t) =>
+        t.id === threadId ? seededThread : t
+      );
+      threadsRef.current = nextThreads;
+      setThreads(nextThreads);
+      await idbStore.saveThread(seededThread);
+      if (!isCppOrC || !activeFile) {
+        streamAbortRef.current = null;
+        streamingThreadIdRef.current = null;
+        return;
+      }
+      if (!mountedRef.current || controller.signal.aborted) return;
+
+      const baseHash = await computeSha256(activeFile.content);
+      if (!mountedRef.current || controller.signal.aborted) return;
+
+      setIsStreaming(true);
+      setRateLimitRetrySeconds(null);
+
+      try {
+        const backendOnline =
+          capabilities !== null && capabilities.hostingMode !== 'browser-only';
+        if (!backendOnline) {
+          throw new Error(
+            'Auto-Fix Agent requires the backend GCC + Sandbox server. Configure a Backend Server URL in Settings → AI & Connection.'
+          );
+        }
+
+        const serverHasEnvKey = Boolean(
+          capabilities?.aiServerKeysConfigured?.[settings.provider]
+        );
+        const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
+        const apiKey = useServerEnvKey
+          ? null
+          : await cryptoVault.getActiveApiKey(settings.provider);
+        if (!mountedRef.current || controller.signal.aborted) return;
+
+        const repairReq: AgentRepairRequest = {
+          fileName: activeFile.name,
+          code: activeFile.content,
+          language: activeFile.language as 'cpp' | 'c',
+          stdin: options.stdin,
+          expectedOutput: options.expectedOutput,
+          userGoal: trimmedGoal || undefined,
+          maxIterations: options.maxIterations ?? 4,
+          provider: settings.provider,
+          model: settings.model,
+          thinkingLevel: settings.thinkingLevel,
+          customEndpoint: settings.customEndpoint,
+        };
+
+        const upsertTraceStep = (
+          existing: AgentTraceStep[] | undefined,
+          step: AgentTraceStep
+        ): AgentTraceStep[] => {
+          const list = existing ?? [];
+          const idx = list.findIndex((s) => s.id === step.id);
+          if (idx === -1) return [...list, step];
+          const copy = list.slice();
+          copy[idx] = step;
+          return copy;
+        };
+
+        for await (const event of apiClient.streamAgentRepair(
+          repairReq,
+          apiKey,
+          controller.signal
+        )) {
+          if (controller.signal.aborted) break;
+
+          switch (event.type) {
+            case 'trace_step':
+              mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
+                ...msg,
+                agentTrace: upsertTraceStep(msg.agentTrace, event.step),
+              }));
+              break;
+            case 'text':
+              mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
+                ...msg,
+                content: msg.content + event.delta,
+              }));
+              break;
+            case 'verified_patch': {
+              const incomingPatch: ProposedPatch = {
+                ...event.patch,
+                baseHash: event.patch.baseHash || baseHash,
+                fileName: event.patch.fileName || activeFile.name,
+                status: event.patch.status || 'pending',
+              };
+              mutateThreadMessage(
+                threadId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  patches: [...(msg.patches ?? []), incomingPatch],
+                  verifiedRepair: {
+                    iterationsUsed: event.iterationsUsed,
+                    compilePassed: event.compilePassed,
+                    runtimePassed: event.runtimePassed,
+                  },
+                }),
+                true
+              );
+              break;
+            }
+            case 'error':
+              if (event.code === 'RATE_LIMIT') {
+                setRateLimitRetrySeconds(15);
+              }
+              if (event.code === 'ADMIN_KEY_LOCKED') {
+                markAdminKeyLocked();
+              }
+              mutateThreadMessage(
+                threadId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  isStreaming: false,
+                  error: event.message,
+                }),
+                true
+              );
+              break;
+            case 'done':
+              mutateThreadMessage(
+                threadId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  isStreaming: false,
+                  verifiedRepair:
+                    msg.verifiedRepair ??
+                    (event.verified
+                      ? {
+                          iterationsUsed: event.iterationsUsed,
+                          compilePassed: true,
+                          runtimePassed: true,
+                        }
+                      : undefined),
+                }),
+                true
+              );
+              break;
+          }
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          if (err instanceof ApiHttpError && err.status === 429) {
+            setRateLimitRetrySeconds(err.retryAfterSeconds ?? 15);
+          }
+          if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
+            markAdminKeyLocked();
+          }
+          const errMessage = err instanceof Error ? err.message : String(err);
+          mutateThreadMessage(
+            threadId,
+            assistantMsgId,
+            (msg) => ({
+              ...msg,
+              isStreaming: false,
+              error: errMessage,
+            }),
+            true
+          );
+        } else {
+          mutateThreadMessage(
+            threadId,
+            assistantMsgId,
+            (msg) => ({
+              ...msg,
+              isStreaming: false,
+              agentTrace: msg.agentTrace?.map((s) =>
+                s.status === 'running'
+                  ? { ...s, status: 'failed', summary: `${s.summary} (aborted)` }
+                  : s
+              ),
+            }),
+            true
+          );
+        }
+      } finally {
+        if (streamAbortRef.current === controller) {
+          streamAbortRef.current = null;
+          streamingThreadIdRef.current = null;
+        }
+        if (mountedRef.current && streamAbortRef.current === null) {
+          setIsStreaming(false);
+        }
+        if (!deletedThreadIdsRef.current.has(threadId)) {
+          const finalThread = threadsRef.current.find((t) => t.id === threadId);
+          if (
+            finalThread?.messages.some((m) => m.id === assistantMsgId && m.isStreaming)
+          ) {
+            const cleaned: ChatThread = {
+              ...finalThread,
+              messages: finalThread.messages.map((m) =>
+                m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
+              ),
+            };
+            void idbStore.saveThread(cleaned);
+          }
+        }
+      }
+    },
+    [
+      activeFile,
+      capabilities,
+      createThread,
+      markAdminKeyLocked,
+      mutateThreadMessage,
+      settings.customEndpoint,
+      settings.keySource,
+      settings.model,
+      settings.provider,
+      settings.thinkingLevel,
+      stopStream,
     ]
   );
 
@@ -983,6 +1293,7 @@ export function useAiAssistant({
     renameThread,
     deleteThread,
     sendMessage,
+    runAgentRepair,
     stopStream,
     triggerConvertWithAi,
     triggerFixWithAi,

@@ -7,21 +7,27 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  GraduationCap,
   History,
   KeyRound,
   Lock,
+  MessageSquare,
   Paperclip,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Square,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { GEMINI_MODELS } from '@shared/geminiModels';
 import type {
   AIAttachment,
+  AgentMode,
   CapabilitiesResponse,
   EditorSelectionRange,
+  ExplanationLanguage,
   LLMProvider,
   ProposedPatch,
   ThinkingLevel,
@@ -30,6 +36,7 @@ import type {
 import { isClearSlashCommand, matchSlashCommands } from '@/hooks/useAiAssistant';
 import * as cryptoVault from '@/storage/cryptoVault';
 import type { UseAiAssistantResult } from '@/types/workbench';
+import { AgentTraceTimeline } from './AgentTraceTimeline';
 import { DiffProposalCard } from './DiffProposalCard';
 import { ThreadDrawer } from './ThreadDrawer';
 
@@ -256,6 +263,9 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [hasVaultKey, setHasVaultKey] = useState(false);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
+  const [agentConfigOpen, setAgentConfigOpen] = useState(false);
+  const [agentStdin, setAgentStdin] = useState('');
+  const [agentExpectedOutput, setAgentExpectedOutput] = useState('');
   const clearNoticeTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -385,15 +395,32 @@ export const AiRail: React.FC<AiRailProps> = ({
     }
   }, [ai, showClearNotice]);
 
+  const agentMode: AgentMode = ai.settings.agentMode ?? 'chat';
+  const explanationLanguage: ExplanationLanguage = ai.settings.explanationLanguage ?? 'en';
+  const isCppOrCFile =
+    activeFile !== null && (activeFile.language === 'cpp' || activeFile.language === 'c');
+
   const handleSend = async () => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
     // Allow /clear even while an AI response is streaming
-    if (isClearSlashCommand(trimmed)) {
+    if (trimmed && isClearSlashCommand(trimmed)) {
       await handleClearChat();
       return;
     }
     if (ai.isStreaming) return;
+
+    if (agentMode === 'agent_repair') {
+      if (!isCppOrCFile) return;
+      setPrompt('');
+      await ai.runAgentRepair({
+        userGoal: trimmed || undefined,
+        stdin: agentStdin.length > 0 ? agentStdin : undefined,
+        expectedOutput: agentExpectedOutput.length > 0 ? agentExpectedOutput : undefined,
+      });
+      return;
+    }
+
+    if (!trimmed) return;
     const currentAttachments = attachments;
     setPrompt('');
     setAttachments([]);
@@ -781,6 +808,77 @@ export const AiRail: React.FC<AiRailProps> = ({
             })}
           </div>
         </div>
+
+        {/* Row 3: Agent Mode Segmented Selector + Socratic Language Pill */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div
+            role="group"
+            aria-label="AI Assistant Mode"
+            data-testid="ai-mode-selector"
+            className="inline-flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
+          >
+            {(
+              [
+                { id: 'chat', label: 'Chat', Icon: MessageSquare },
+                { id: 'agent_repair', label: 'Auto-Fix Agent', Icon: Wrench },
+                { id: 'socratic_tutor', label: 'Socratic Tutor', Icon: GraduationCap },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = agentMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`agent-mode-${id}`}
+                  aria-pressed={active}
+                  onClick={() => ai.updateSettings({ agentMode: id })}
+                  className={`inline-flex min-h-[44px] md:min-h-0 md:h-[24px] flex-1 items-center justify-center gap-1 rounded-md border px-1.5 font-medium transition-all ${
+                    active
+                      ? 'v3-active-pill text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {agentMode === 'socratic_tutor' && (
+            <div
+              role="group"
+              aria-label="Tutor Explanation Language"
+              data-testid="socratic-language-toggle"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
+            >
+              {(
+                [
+                  { id: 'en', label: 'EN' },
+                  { id: 'km', label: 'ខ្មែរ' },
+                ] as const
+              ).map(({ id, label }) => {
+                const active = explanationLanguage === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`socratic-lang-${id}`}
+                    aria-pressed={active}
+                    onClick={() => ai.updateSettings({ explanationLanguage: id })}
+                    className={`min-h-[44px] md:min-h-0 md:h-[24px] rounded-md border px-2 font-medium transition-all ${
+                      active
+                        ? 'v3-active-pill text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Paid-tier billing notice for Gemini 4 Carbon / Neon */}
@@ -969,17 +1067,29 @@ export const AiRail: React.FC<AiRailProps> = ({
                 </div>
               )}
 
+              {/* Collapsible Agent Repair Trace Timeline */}
+              {!isUser && msg.agentTrace && msg.agentTrace.length > 0 && (
+                <AgentTraceTimeline
+                  steps={msg.agentTrace}
+                  verifiedRepair={msg.verifiedRepair}
+                  isStreaming={msg.isStreaming}
+                />
+              )}
+
               <MarkdownMessageBody
                 content={msg.content}
                 onJumpToLine={onJumpToLine}
                 onInsertSnippet={onInsertSnippet}
               />
 
-              {msg.isStreaming && !msg.content && !msg.thought && (
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Streaming response...
-                </div>
-              )}
+              {msg.isStreaming &&
+                !msg.content &&
+                !msg.thought &&
+                !(msg.agentTrace && msg.agentTrace.length > 0) && (
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Streaming response...
+                  </div>
+                )}
 
               {msg.error && (
                 <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--status-error)_45%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1.5 text-xs text-[var(--status-error)]">
@@ -1126,6 +1236,77 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
+        {/* Auto-Fix Agent Optional Test Stdin / Expected Output Row */}
+        {agentMode === 'agent_repair' && (
+          <div className="mb-2">
+            {isCppOrCFile ? (
+              <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] dark:bg-[#121215]">
+                <button
+                  type="button"
+                  data-testid="agent-io-toggle"
+                  aria-expanded={agentConfigOpen}
+                  onClick={() => setAgentConfigOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px]">
+                    <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span>Test Stdin / Expected Output (optional)</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {(agentStdin.length > 0 || agentExpectedOutput.length > 0) && (
+                      <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.65)] px-1 py-0.5 font-mono text-[9px] leading-none text-[var(--accent)] dark:bg-[#09090b]">
+                        Configured
+                      </span>
+                    )}
+                    {agentConfigOpen ? (
+                      <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    )}
+                  </div>
+                </button>
+                {agentConfigOpen && (
+                  <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] p-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        Test Stdin
+                      </span>
+                      <textarea
+                        rows={2}
+                        data-testid="agent-stdin-input"
+                        value={agentStdin}
+                        onChange={(e) => setAgentStdin(e.target.value)}
+                        placeholder="Optional stdin..."
+                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        Expected Output
+                      </span>
+                      <textarea
+                        rows={2}
+                        data-testid="agent-expected-output-input"
+                        value={agentExpectedOutput}
+                        onChange={(e) => setAgentExpectedOutput(e.target.value)}
+                        placeholder="Optional expected stdout..."
+                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                data-testid="agent-cpp-only-notice"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] dark:bg-[#121215]"
+              >
+                Auto-Fix Agent requires an active C or C++ file (.cpp / .c).
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Composer Input Box */}
         <div className="v3-composer-box relative flex flex-col gap-1.5 rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] p-2.5 shadow-[var(--glass-specular)]">
           {slashSuggestions.length > 0 && (
@@ -1177,7 +1358,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                 void handleSend();
               }
             }}
-            placeholder="Ask AI, describe an edit, or type /clear... (Enter to send)"
+            placeholder={
+              agentMode === 'agent_repair'
+                ? 'Optional repair goal (or press Enter to auto-fix & verify)...'
+                : agentMode === 'socratic_tutor'
+                  ? explanationLanguage === 'km'
+                    ? 'សួរសំណួរអំពីកូដរបស់អ្នក (Socratic Tutor)...'
+                    : 'Ask for a hint or conceptual walkthrough (Socratic Tutor)...'
+                  : 'Ask AI, describe an edit, or type /clear... (Enter to send)'
+            }
             className="max-h-32 w-full resize-none bg-transparent text-[16px] md:text-[13px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
@@ -1216,12 +1405,16 @@ export const AiRail: React.FC<AiRailProps> = ({
               <button
                 type="button"
                 data-testid="ai-send-btn"
-                disabled={!prompt.trim()}
+                disabled={agentMode === 'agent_repair' ? !isCppOrCFile : !prompt.trim()}
                 onClick={() => void handleSend()}
                 className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.26)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Send className="h-3 w-3" strokeWidth={1.75} />
-                <span>Send</span>
+                {agentMode === 'agent_repair' ? (
+                  <Wrench className="h-3 w-3" strokeWidth={1.75} />
+                ) : (
+                  <Send className="h-3 w-3" strokeWidth={1.75} />
+                )}
+                <span>{agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}</span>
               </button>
             )}
           </div>

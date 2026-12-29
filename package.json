@@ -1,6 +1,6 @@
 {
   "name": "cpp-ai-ide",
-  "version": "3.0.0",
+  "version": "3.3.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -24,7 +24,8 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "eval": "tsx evals/run_eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

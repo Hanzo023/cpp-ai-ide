@@ -445,6 +445,48 @@ export interface AdminUnlockStatusResponse {
 
 export type ThinkingLevel = 'low' | 'medium' | 'high';
 
+export type AgentMode = 'chat' | 'agent_repair' | 'socratic_tutor';
+export type ExplanationLanguage = 'en' | 'km';
+export type AgentStepType = 'compile' | 'run' | 'diagnose' | 'patch' | 'verify';
+
+export interface AgentTraceStep {
+  id: string;
+  iteration: number;
+  type: AgentStepType;
+  status: 'running' | 'passed' | 'failed';
+  summary: string;
+  details?: string;
+  durationMs?: number;
+}
+
+export interface AgentRepairRequest {
+  fileName: string;
+  code: string;
+  language: 'cpp' | 'c';
+  stdin?: string;
+  expectedOutput?: string;
+  userGoal?: string;
+  maxIterations?: number;
+  provider?: LLMProvider;
+  model?: string;
+  thinkingLevel?: ThinkingLevel;
+  customEndpoint?: string;
+}
+
+export type AgentRepairEvent =
+  | { type: 'trace_step'; step: AgentTraceStep }
+  | { type: 'text'; delta: string }
+  | {
+      type: 'verified_patch';
+      patch: ProposedPatch;
+      verifiedCode: string;
+      iterationsUsed: number;
+      compilePassed: boolean;
+      runtimePassed: boolean;
+    }
+  | { type: 'error'; message: string; code?: string }
+  | { type: 'done'; model: string; iterationsUsed: number; verified: boolean };
+
 export interface ProposedPatch {
   id: string;
   fileName: string;
@@ -521,6 +563,8 @@ export interface AIStreamRequest {
   messages: AIConversationTurn[];
   context: AIContextEnvelope;
   customEndpoint?: string;
+  agentMode?: AgentMode;
+  explanationLanguage?: ExplanationLanguage;
 }
 
 export interface WatchdogRequest {
@@ -582,6 +626,12 @@ export interface ChatMessage {
   isStreaming?: boolean;
   error?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
+  agentTrace?: AgentTraceStep[];
+  verifiedRepair?: {
+    iterationsUsed: number;
+    compilePassed: boolean;
+    runtimePassed: boolean;
+  };
 }
 
 export interface ChatThread {

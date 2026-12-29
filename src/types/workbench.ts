@@ -1,6 +1,7 @@
 import type {
   AIAttachment,
   AdminUnlockStatusResponse,
+  AgentMode,
   AssemblyResult,
   BuildMode,
   CapabilitiesResponse,
@@ -8,6 +9,7 @@ import type {
   CompilerDiagnostic,
   CppStandard,
   EditorSelectionRange,
+  ExplanationLanguage,
   ExportOptions,
   ForeignSyntaxDiagnostic,
   LLMProvider,
@@ -159,11 +161,20 @@ export interface AISettings {
   provider: LLMProvider;
   model: string;
   thinkingLevel: ThinkingLevel;
+  agentMode: AgentMode;
+  explanationLanguage: ExplanationLanguage;
   keySource?: 'env' | 'vault';
   modelCustomized?: boolean;
   customEndpoint?: string;
   backendUrl?: string;
   watchdogEnabled: boolean;
+}
+
+export interface RunAgentRepairOptions {
+  userGoal?: string;
+  stdin?: string;
+  expectedOutput?: string;
+  maxIterations?: number;
 }
 
 export interface SendMessageOptions {
@@ -198,6 +209,7 @@ export interface UseAiAssistantResult {
   renameThread: (id: string, title: string) => Promise<void>;
   deleteThread: (id: string) => Promise<void>;
   sendMessage: (text: string, options?: SendMessageOptions) => Promise<void>;
+  runAgentRepair: (options?: RunAgentRepairOptions) => Promise<void>;
   stopStream: () => void;
   triggerConvertWithAi: (
     fromLang: SupportedLanguageId,

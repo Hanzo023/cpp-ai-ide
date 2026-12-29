@@ -9,6 +9,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { encodeSseEvent } from '../shared/sseParser';
 import type {
   AdminUnlockStatusResponse,
+  AgentRepairEvent,
+  AgentRepairRequest,
   AIStreamRequest,
   AssemblyResult,
   CompilerDiagnostic,
@@ -39,6 +41,7 @@ import {
   streamAiResponse,
   type AiRequestAuthHeaders,
 } from './ai/aiService';
+import { runCompilerVerifiedRepairAgent } from './ai/repairAgent';
 import {
   ADMIN_UNLOCK_COOKIE_NAME,
   ADMIN_UNLOCK_TTL_MS,
@@ -805,6 +808,84 @@ export function createApp(overrides?: Partial<ServerConfig>): Express {
         (event) => {
           if (!abortController.signal.aborted && !res.writableEnded) {
             res.write(encodeSseEvent(event));
+          }
+        }
+      );
+    } finally {
+      streamFinished = true;
+      clearInterval(keepaliveTimer);
+      req.off('aborted', handleDisconnect);
+      res.off('close', handleDisconnect);
+      res.off('error', handleDisconnect);
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  app.post('/api/ai/agent-repair', async (req, res) => {
+    const body = req.body as Partial<AgentRepairRequest> | undefined;
+    if (
+      !body ||
+      typeof body.fileName !== 'string' ||
+      !body.fileName.trim() ||
+      typeof body.code !== 'string' ||
+      (body.language !== 'cpp' && body.language !== 'c')
+    ) {
+      res.status(400).json({
+        error: 'Invalid agent repair request payload: fileName, code, and language (cpp|c) required.',
+      });
+      return;
+    }
+
+    const authHeaders = authorizeAiRequest(
+      req,
+      res,
+      (body.provider ?? 'gemini') as LLMProvider,
+      extractAiAuthHeaders(req)
+    );
+    if (!authHeaders) {
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const abortController = new AbortController();
+    let streamFinished = false;
+
+    const handleDisconnect = () => {
+      if (!streamFinished) {
+        abortController.abort();
+      }
+    };
+
+    req.on('aborted', handleDisconnect);
+    res.on('close', handleDisconnect);
+    res.on('error', handleDisconnect);
+
+    const keepaliveTimer = setInterval(() => {
+      if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, SSE_KEEPALIVE_MS);
+    keepaliveTimer.unref();
+
+    const encodeAgentRepairSse = (event: AgentRepairEvent): string =>
+      `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+
+    try {
+      await runCompilerVerifiedRepairAgent(
+        body as AgentRepairRequest,
+        authHeaders,
+        abortController.signal,
+        (event) => {
+          if (!abortController.signal.aborted && !res.writableEnded) {
+            res.write(encodeAgentRepairSse(event));
           }
         }
       );
