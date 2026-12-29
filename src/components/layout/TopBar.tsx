@@ -722,6 +722,26 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </button>
 
+        {/* Owner-only Announce shortcut (lg+; tablet/mobile keep the menu entries) */}
+        {authUser && canAnnounce && onOpenAnnounce && (
+          <button
+            type="button"
+            data-testid="top-announce-btn"
+            title="Send announcement"
+            aria-label="Send announcement"
+            onClick={onOpenAnnounce}
+            className="vesper-icon-well relative hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center"
+          >
+            <Megaphone className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {hasActiveAnnouncement && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
+              />
+            )}
+          </button>
+        )}
+
         {/* Settings */}
         <button
           type="button"

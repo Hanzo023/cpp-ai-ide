@@ -618,6 +618,15 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     }
     const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
     const canAnnounce = verified.ok && isConfiguredOwner(verified, config);
+    if (!canAnnounce) {
+      // Operator-only diagnostic (server logs): generic reason, never the token, email, or UID.
+      const ownerConfigured = Boolean(config.ownerGoogleEmail || config.ownerFirebaseUid);
+      console.warn(
+        `[announcements] capabilities denied: ${
+          verified.ok ? 'signed-in identity is not the configured owner' : `token rejected (${verified.reason})`
+        }; ownerConfigured=${ownerConfigured}; projectIdConfigured=${Boolean(config.firebaseProjectId)}`
+      );
+    }
     res.json({ canAnnounce });
   });
 
