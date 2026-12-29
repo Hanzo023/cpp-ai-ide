@@ -30,13 +30,15 @@ jobs:
           node-version: 22
           cache: 'npm'
 
-      - name: Install Native Toolchains (g++, gdb, python3)
+      - name: Install Native Toolchains (g++, gdb, python3, cppcheck, ccache)
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends g++ gdb python3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends g++ gdb python3 cppcheck ccache
           g++ --version | head -n 1
           gdb --version | head -n 1
           python3 --version
+          cppcheck --version
+          ccache --version | head -n 1
 
       - name: Install Dependencies
         run: npm ci
