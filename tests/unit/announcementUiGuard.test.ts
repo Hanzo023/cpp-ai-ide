@@ -17,8 +17,8 @@ import {
 import {
   DISMISSED_ANNOUNCEMENT_STORAGE_KEY,
   isEligibleOwnerCandidate,
-  readDismissedAnnouncementId,
-  writeDismissedAnnouncementId,
+  readDismissedAnnouncementIds,
+  writeDismissedAnnouncementIds,
 } from '@/hooks/useAnnouncements';
 import { formatRemainingTime } from '@/components/layout/AnnouncementBanner';
 
@@ -103,12 +103,14 @@ describe('Announcement runtime guard & UI safety', () => {
   });
 
   it('persists and clears dismissed announcement IDs via localStorage', () => {
-    expect(readDismissedAnnouncementId()).toBeNull();
-    writeDismissedAnnouncementId('ann-123');
-    expect(readDismissedAnnouncementId()).toBe('ann-123');
-    expect(globalThis.localStorage.getItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY)).toBe('ann-123');
-    writeDismissedAnnouncementId('   ');
-    expect(readDismissedAnnouncementId()).toBeNull();
+    expect(readDismissedAnnouncementIds()).toEqual([]);
+    writeDismissedAnnouncementIds(['ann-1', 'ann-2', 'ann-1']);
+    expect(readDismissedAnnouncementIds()).toEqual(['ann-1', 'ann-2']);
+    expect(
+      JSON.parse(globalThis.localStorage.getItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY) ?? '[]')
+    ).toEqual(['ann-1', 'ann-2']);
+    writeDismissedAnnouncementIds([]);
+    expect(readDismissedAnnouncementIds()).toEqual([]);
   });
 
   it('gates owner capability probes to verified Google sign-in accounts', () => {
@@ -181,58 +183,59 @@ describe('Announcement runtime guard & UI safety', () => {
     expect(bannerSource).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
-  it('parses raw SSE announcement payloads, null clears, and rejects malformed frames', () => {
+  it('parses raw SSE announcement arrays, empty clears, drops expired/invalid items, and caps at 3', () => {
     const now = Date.now();
-    const valid: AnnouncementPayload = {
-      id: 'sse-1',
-      message: 'Maintenance starting soon',
+    const makeItem = (id: string, expiresAt: number | null = now + 60_000): AnnouncementPayload => ({
+      id,
+      message: `Notice ${id}`,
       severity: 'maintenance',
       dismissible: true,
       createdAt: now - 10_000,
-      expiresAt: now + 60_000,
-    };
-
-    expect(parseAnnouncementSseData(JSON.stringify(valid))).toEqual({
-      valid: true,
-      announcement: valid,
-    });
-    expect(parseAnnouncementSseData('null')).toEqual({
-      valid: true,
-      announcement: null,
-    });
-    expect(
-      parseAnnouncementSseData(
-        JSON.stringify({ ...valid, expiresAt: now - 1000 })
-      )
-    ).toEqual({
-      valid: true,
-      announcement: null,
+      expiresAt,
     });
 
-    // Reject malformed JSON, envelope shape, and invalid payloads
-    expect(parseAnnouncementSseData('{bad json')).toEqual({
-      valid: false,
-      announcement: null,
-    });
-    expect(parseAnnouncementSseData(JSON.stringify({ announcement: valid }))).toEqual({
-      valid: false,
-      announcement: null,
-    });
-    expect(parseAnnouncementSseData(JSON.stringify({ announcement: null }))).toEqual({
-      valid: false,
-      announcement: null,
+    const a1 = makeItem('sse-1');
+    const a2 = makeItem('sse-2');
+    const a3 = makeItem('sse-3');
+    const a4 = makeItem('sse-4');
+    const expired = makeItem('sse-exp', now - 1000);
+
+    expect(parseAnnouncementSseData(JSON.stringify([a1, a2]))).toEqual({
+      valid: true,
+      announcements: [a1, a2],
     });
     expect(parseAnnouncementSseData('[]')).toEqual({
-      valid: false,
-      announcement: null,
+      valid: true,
+      announcements: [],
     });
-    expect(parseAnnouncementSseData('"hello"')).toEqual({
+    // Drops expired & invalid items, caps at 3
+    expect(
+      parseAnnouncementSseData(JSON.stringify([expired, { bad: true }, a1, a2, a3, a4]))
+    ).toEqual({
+      valid: true,
+      announcements: [a1, a2, a3],
+    });
+
+    // Reject malformed JSON and non-array frames
+    expect(parseAnnouncementSseData('{bad json')).toEqual({
       valid: false,
-      announcement: null,
+      announcements: [],
+    });
+    expect(parseAnnouncementSseData(JSON.stringify(a1))).toEqual({
+      valid: false,
+      announcements: [],
+    });
+    expect(parseAnnouncementSseData(JSON.stringify({ announcements: [a1] }))).toEqual({
+      valid: false,
+      announcements: [],
+    });
+    expect(parseAnnouncementSseData('null')).toEqual({
+      valid: false,
+      announcements: [],
     });
   });
 
-  it('delivers valid raw SSE updates and ignores invalid frames in subscribeAnnouncements', () => {
+  it('delivers valid raw SSE arrays and ignores invalid frames in subscribeAnnouncements', () => {
     (globalThis as Record<string, unknown>).__ENABLE_ANNOUNCEMENTS__ = true;
     nativeState.isNative = false;
 
@@ -257,7 +260,7 @@ describe('Announcement runtime guard & UI safety', () => {
     };
 
     try {
-      const received: Array<AnnouncementPayload | null> = [];
+      const received: AnnouncementPayload[][] = [];
       const unsubscribe = subscribeAnnouncements((payload) => {
         received.push(payload);
       });
@@ -277,12 +280,12 @@ describe('Announcement runtime guard & UI safety', () => {
         expiresAt: now + 60_000,
       };
 
-      emit(JSON.stringify(valid));
+      emit(JSON.stringify([valid]));
       emit('{malformed');
       emit(JSON.stringify({ id: 'missing-fields' }));
-      emit('null');
+      emit('[]');
 
-      expect(received).toEqual([valid, null]);
+      expect(received).toEqual([[valid], []]);
 
       unsubscribe();
       expect(closed).toBe(true);

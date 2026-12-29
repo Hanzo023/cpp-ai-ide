@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { AnnouncementDraft, AnnouncementPayload } from '../../shared/announcements';
-import { isAnnouncementExpired } from '../../shared/announcements';
+import { ANNOUNCEMENT_MAX_ACTIVE, isAnnouncementExpired } from '../../shared/announcements';
 
 // =============================================================================
 // Render-Only Live Announcements — Token Verification & SSE Hub
@@ -336,15 +336,21 @@ export interface SseClientResponse {
   destroyed?: boolean;
 }
 
+export type PublishAnnouncementResult =
+  | { ok: true; announcement: AnnouncementPayload; announcements: AnnouncementPayload[] }
+  | { ok: false; error: string };
+
 export interface AnnouncementHubOptions {
   maxClientsPerIp?: number;
   maxClientsGlobal?: number;
+  maxActive?: number;
   now?: () => number;
 }
 
 export interface AnnouncementHub {
-  getActive: (nowMs?: number) => AnnouncementPayload | null;
-  publish: (draft: AnnouncementDraft, nowMs?: number) => AnnouncementPayload;
+  getActive: (nowMs?: number) => AnnouncementPayload[];
+  publish: (draft: AnnouncementDraft, nowMs?: number) => PublishAnnouncementResult;
+  remove: (id: string) => boolean;
   clear: () => void;
   addClient: (ip: string, res: SseClientResponse) => boolean;
   broadcastKeepalive: () => void;
@@ -359,26 +365,36 @@ interface ConnectedClient {
   cleanup: () => void;
 }
 
-function encodeAnnouncementEvent(payload: AnnouncementPayload | null): string {
+function encodeAnnouncementEvent(payload: AnnouncementPayload[]): string {
   return `event: announcement\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 
 export function createAnnouncementHub(options?: AnnouncementHubOptions): AnnouncementHub {
   const maxClientsPerIp = options?.maxClientsPerIp ?? MAX_SSE_CLIENTS_PER_IP;
   const maxClientsGlobal = options?.maxClientsGlobal ?? MAX_SSE_CLIENTS_GLOBAL;
+  const maxActive = options?.maxActive ?? ANNOUNCEMENT_MAX_ACTIVE;
   const now = options?.now ?? Date.now;
 
-  let active: AnnouncementPayload | null = null;
-  let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  // Ordered oldest-first, capped at `maxActive`.
+  let activeList: AnnouncementPayload[] = [];
+  const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const clients = new Set<ConnectedClient>();
   const ipCounts = new Map<string, number>();
 
-  function clearExpiryTimer(): void {
-    if (expiryTimer !== null) {
-      clearTimeout(expiryTimer);
-      expiryTimer = null;
+  function clearExpiryTimer(id: string): void {
+    const timer = expiryTimers.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      expiryTimers.delete(id);
     }
+  }
+
+  function clearAllExpiryTimers(): void {
+    for (const timer of expiryTimers.values()) {
+      clearTimeout(timer);
+    }
+    expiryTimers.clear();
   }
 
   function removeClient(client: ConnectedClient): void {
@@ -408,38 +424,74 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     }
   }
 
-  function clearInternal(): void {
-    clearExpiryTimer();
-    active = null;
-    broadcastRaw(encodeAnnouncementEvent(null));
+  function snapshot(): AnnouncementPayload[] {
+    return activeList.map((item) => ({ ...item }));
   }
 
-  function scheduleExpiry(expiresAt: number, currentMs: number): void {
-    clearExpiryTimer();
+  function broadcastActive(): void {
+    broadcastRaw(encodeAnnouncementEvent(snapshot()));
+  }
+
+  function pruneExpired(nowMs: number): boolean {
+    let removed = false;
+    const kept: AnnouncementPayload[] = [];
+    for (const item of activeList) {
+      if (isAnnouncementExpired(item, nowMs)) {
+        clearExpiryTimer(item.id);
+        removed = true;
+      } else {
+        kept.push(item);
+      }
+    }
+    if (removed) {
+      activeList = kept;
+    }
+    return removed;
+  }
+
+  function clearInternal(): void {
+    clearAllExpiryTimers();
+    activeList = [];
+    broadcastActive();
+  }
+
+  function scheduleExpiry(id: string, expiresAt: number, currentMs: number): void {
+    clearExpiryTimer(id);
     const delayMs = Math.max(0, expiresAt - currentMs);
-    expiryTimer = setTimeout(() => {
-      expiryTimer = null;
-      if (active && isAnnouncementExpired(active, now())) {
-        clearInternal();
-      } else if (active && active.expiresAt !== null) {
-        scheduleExpiry(active.expiresAt, now());
+    const timer = setTimeout(() => {
+      expiryTimers.delete(id);
+      const currentNow = now();
+      if (pruneExpired(currentNow)) {
+        broadcastActive();
+        return;
+      }
+      const stillActive = activeList.find((item) => item.id === id);
+      if (stillActive && stillActive.expiresAt !== null) {
+        scheduleExpiry(id, stillActive.expiresAt, currentNow);
       }
     }, Math.min(delayMs, MAX_TIMEOUT_MS));
-    expiryTimer.unref?.();
+    timer.unref?.();
+    expiryTimers.set(id, timer);
   }
 
-  function getActive(nowMs: number = now()): AnnouncementPayload | null {
-    if (!active) {
-      return null;
+  function getActive(nowMs: number = now()): AnnouncementPayload[] {
+    if (pruneExpired(nowMs)) {
+      broadcastActive();
     }
-    if (isAnnouncementExpired(active, nowMs)) {
-      clearInternal();
-      return null;
-    }
-    return { ...active };
+    return snapshot();
   }
 
-  function publish(draft: AnnouncementDraft, nowMs: number = now()): AnnouncementPayload {
+  function publish(draft: AnnouncementDraft, nowMs: number = now()): PublishAnnouncementResult {
+    if (pruneExpired(nowMs)) {
+      broadcastActive();
+    }
+    if (activeList.length >= maxActive) {
+      return {
+        ok: false,
+        error: `Maximum of ${maxActive} active announcements. Remove one first.`,
+      };
+    }
+
     const expiresAt = draft.ttlMinutes === null ? null : nowMs + draft.ttlMinutes * 60_000;
     const payload: AnnouncementPayload = {
       id: crypto.randomUUID(),
@@ -450,15 +502,29 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
       expiresAt,
     };
 
-    active = payload;
+    activeList = [...activeList, payload];
     if (expiresAt !== null) {
-      scheduleExpiry(expiresAt, nowMs);
-    } else {
-      clearExpiryTimer();
+      scheduleExpiry(payload.id, expiresAt, nowMs);
     }
 
-    broadcastRaw(encodeAnnouncementEvent(payload));
-    return { ...payload };
+    const currentSnapshot = snapshot();
+    broadcastRaw(encodeAnnouncementEvent(currentSnapshot));
+    return {
+      ok: true,
+      announcement: { ...payload },
+      announcements: currentSnapshot,
+    };
+  }
+
+  function remove(id: string): boolean {
+    const index = activeList.findIndex((item) => item.id === id);
+    if (index === -1) {
+      return false;
+    }
+    clearExpiryTimer(id);
+    activeList = activeList.filter((item) => item.id !== id);
+    broadcastActive();
+    return true;
   }
 
   function addClient(ip: string, res: SseClientResponse): boolean {
@@ -503,8 +569,8 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   }
 
   function dispose(): void {
-    clearExpiryTimer();
-    active = null;
+    clearAllExpiryTimers();
+    activeList = [];
     for (const client of Array.from(clients)) {
       removeClient(client);
       if (!client.res.writableEnded && !client.res.destroyed) {
@@ -520,6 +586,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   return {
     getActive,
     publish,
+    remove,
     clear: clearInternal,
     addClient,
     broadcastKeepalive,

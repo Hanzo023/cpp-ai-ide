@@ -485,7 +485,7 @@ describe('isConfiguredOwner', () => {
 });
 
 describe('announcement hub', () => {
-  it('publishes without personal fields, expires automatically, and broadcasts clear events', () => {
+  it('stacks up to 3 active announcements, rejects the 4th, removes by id, expires individually, and broadcasts arrays', () => {
     vi.useFakeTimers();
     const startMs = 1_760_000_000_000;
     vi.setSystemTime(startMs);
@@ -493,19 +493,21 @@ describe('announcement hub', () => {
     const hub = createAnnouncementHub();
     const client = createMockSseResponse();
     expect(hub.addClient('127.0.0.1', client.res)).toBe(true);
-    expect(client.chunks[0]).toBe('event: announcement\ndata: null\n\n');
+    expect(client.chunks[0]).toBe('event: announcement\ndata: []\n\n');
 
-    const published = hub.publish(
+    const first = hub.publish(
       {
-        message: 'Hotfix deployed.',
+        message: 'First hotfix notice.',
         severity: 'update',
         dismissible: true,
         ttlMinutes: 1,
       },
       startMs
     );
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
 
-    expect(Object.keys(published).sort()).toEqual([
+    expect(Object.keys(first.announcement).sort()).toEqual([
       'createdAt',
       'dismissible',
       'expiresAt',
@@ -513,29 +515,72 @@ describe('announcement hub', () => {
       'message',
       'severity',
     ]);
-    expect(published).not.toHaveProperty('email');
-    expect(published).not.toHaveProperty('uid');
-    expect(published).not.toHaveProperty('author');
-    expect(published).not.toHaveProperty('photoURL');
-    expect(isValidAnnouncementPayload(published)).toBe(true);
-    expect(client.chunks[1]).toBe(`event: announcement\ndata: ${JSON.stringify(published)}\n\n`);
+    expect(first.announcement).not.toHaveProperty('email');
+    expect(first.announcement).not.toHaveProperty('uid');
+    expect(first.announcement).not.toHaveProperty('author');
+    expect(first.announcement).not.toHaveProperty('photoURL');
+    expect(isValidAnnouncementPayload(first.announcement)).toBe(true);
+    expect(client.chunks[1]).toBe(
+      `event: announcement\ndata: ${JSON.stringify([first.announcement])}\n\n`
+    );
 
-    // Auto-expiry fires and broadcasts null
+    const second = hub.publish(
+      {
+        message: 'Second notice.',
+        severity: 'info',
+        dismissible: true,
+        ttlMinutes: null,
+      },
+      startMs
+    );
+    const third = hub.publish(
+      {
+        message: 'Third urgent notice.',
+        severity: 'urgent',
+        dismissible: false,
+        ttlMinutes: null,
+      },
+      startMs
+    );
+    expect(second.ok && third.ok).toBe(true);
+    if (!second.ok || !third.ok) return;
+    expect(hub.getActive()).toHaveLength(3);
+
+    // 4th active announcement is rejected cleanly
+    const fourth = hub.publish(
+      {
+        message: 'Should be rejected.',
+        severity: 'info',
+        dismissible: true,
+        ttlMinutes: null,
+      },
+      startMs
+    );
+    expect(fourth.ok).toBe(false);
+    if (!fourth.ok) {
+      expect(fourth.error).toContain('3');
+    }
+    expect(hub.getActive()).toHaveLength(3);
+
+    // Only the 1st announcement expires after 60s; 2nd and 3rd stay live
     vi.advanceTimersByTime(60_000);
-    expect(hub.getActive()).toBeNull();
-    expect(client.chunks[2]).toBe('event: announcement\ndata: null\n\n');
+    expect(hub.getActive().map((a) => a.id)).toEqual([
+      second.announcement.id,
+      third.announcement.id,
+    ]);
+    expect(client.chunks[client.chunks.length - 1]).toBe(
+      `event: announcement\ndata: ${JSON.stringify([second.announcement, third.announcement])}\n\n`
+    );
 
-    // Manual clear also broadcasts null
-    hub.publish({
-      message: 'Second notice.',
-      severity: 'info',
-      dismissible: true,
-      ttlMinutes: null,
-    });
-    expect(hub.getActive()).not.toBeNull();
+    // Per-ID remove removes only the targeted item
+    expect(hub.remove('missing-id')).toBe(false);
+    expect(hub.remove(second.announcement.id)).toBe(true);
+    expect(hub.getActive().map((a) => a.id)).toEqual([third.announcement.id]);
+
+    // Clear all broadcasts []
     hub.clear();
-    expect(hub.getActive()).toBeNull();
-    expect(client.chunks[client.chunks.length - 1]).toBe('event: announcement\ndata: null\n\n');
+    expect(hub.getActive()).toEqual([]);
+    expect(client.chunks[client.chunks.length - 1]).toBe('event: announcement\ndata: []\n\n');
 
     hub.dispose();
     expect(client.ended()).toBe(true);

@@ -25,6 +25,7 @@ export interface AnnouncementDraft {
 export const ANNOUNCEMENT_MAX_LENGTH = 400;
 export const ANNOUNCEMENT_MAX_TTL_MINUTES = 1440;
 export const ANNOUNCEMENT_DEFAULT_TTL_MINUTES = 60;
+export const ANNOUNCEMENT_MAX_ACTIVE = 3;
 
 export const ANNOUNCEMENT_SEVERITIES: readonly AnnouncementSeverity[] = [
   'info',

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Info, Loader2, Megaphone, Trash2, Wrench, X } from 'lucide-react';
 import {
   ANNOUNCEMENT_DEFAULT_TTL_MINUTES,
+  ANNOUNCEMENT_MAX_ACTIVE,
   ANNOUNCEMENT_MAX_LENGTH,
   type AnnouncementDraft,
   type AnnouncementPayload,
@@ -13,12 +14,13 @@ import { formatRemainingTime } from '@/components/layout/AnnouncementBanner';
 export interface AnnouncementComposerModalProps {
   open: boolean;
   onClose: () => void;
-  activeAnnouncement: AnnouncementPayload | null;
+  activeAnnouncements: AnnouncementPayload[];
   busy: boolean;
   error: string | null;
   onClearError: () => void;
   onSend: (draft: AnnouncementDraft) => Promise<void>;
-  onClearActive: () => Promise<void>;
+  onRemoveActive: (id: string) => Promise<void>;
+  onClearAll: () => Promise<void>;
 }
 
 const SEVERITY_OPTIONS: Array<{
@@ -44,12 +46,13 @@ const TTL_OPTIONS: Array<{ label: string; value: number | null }> = [
 export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps> = ({
   open,
   onClose,
-  activeAnnouncement,
+  activeAnnouncements,
   busy,
   error,
   onClearError,
   onSend,
-  onClearActive,
+  onRemoveActive,
+  onClearAll,
 }) => {
   const [message, setMessage] = useState('');
   const [severity, setSeverity] = useState<AnnouncementSeverity>('update');
@@ -77,17 +80,18 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
   if (!open) return null;
 
   const trimmed = message.trim();
+  const isFull = activeAnnouncements.length >= ANNOUNCEMENT_MAX_ACTIVE;
   const displayError = localError ?? error;
-  const activeMeta = activeAnnouncement
-    ? SEVERITY_OPTIONS.find((opt) => opt.id === activeAnnouncement.severity) ?? SEVERITY_OPTIONS[2]
-    : null;
-  const activeRemaining = activeAnnouncement
-    ? formatRemainingTime(activeAnnouncement.expiresAt)
-    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    if (isFull) {
+      setLocalError(
+        `Maximum of ${ANNOUNCEMENT_MAX_ACTIVE} active announcements. Remove one first.`
+      );
+      return;
+    }
     if (!trimmed) {
       setLocalError('Enter an announcement message before sending.');
       return;
@@ -110,10 +114,19 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
     }
   };
 
-  const handleClear = async () => {
+  const handleRemoveOne = async (id: string) => {
     setLocalError(null);
     try {
-      await onClearActive();
+      await onRemoveActive(id);
+    } catch {
+      // Error surfaced via parent error prop
+    }
+  };
+
+  const handleClearAll = async () => {
+    setLocalError(null);
+    try {
+      await onClearAll();
     } catch {
       // Error surfaced via parent error prop
     }
@@ -170,43 +183,94 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
         {/* Form Body */}
         <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 text-xs">
-            {activeAnnouncement && activeMeta && (
+            {activeAnnouncements.length > 0 && (
               <div
-                data-testid="active-announcement-preview"
-                style={{
-                  backgroundColor: `color-mix(in srgb, ${activeMeta.tokenVar} 8%, var(--bg-surface))`,
-                  borderColor: `color-mix(in srgb, ${activeMeta.tokenVar} 42%, var(--border-subtle))`,
-                }}
-                className="space-y-2 rounded-lg border p-3"
+                data-testid="active-announcement-list"
+                className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      style={{ color: activeMeta.tokenVar }}
-                      className="text-[10px] font-semibold uppercase tracking-wider"
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider tabular-nums text-[var(--text-secondary)]">
+                    Active ({activeAnnouncements.length}/{ANNOUNCEMENT_MAX_ACTIVE})
+                  </span>
+                  {activeAnnouncements.length > 1 && (
+                    <button
+                      type="button"
+                      data-testid="announcement-clear-active-btn"
+                      disabled={busy}
+                      onClick={() => void handleClearAll()}
+                      className="v3-interactive inline-flex min-h-[44px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px]"
                     >
-                      Active · {activeMeta.label}
-                    </span>
-                    {activeRemaining && (
-                      <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
-                        {activeRemaining}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="announcement-clear-active-btn"
-                    disabled={busy}
-                    onClick={() => void handleClear()}
-                    className="v3-interactive inline-flex min-h-[44px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px]"
-                  >
-                    <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                    <span>Clear Active</span>
-                  </button>
+                      <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Clear all</span>
+                    </button>
+                  )}
                 </div>
-                <p className="break-words whitespace-pre-wrap text-xs leading-4 text-[var(--text-primary)]">
-                  {activeAnnouncement.message}
-                </p>
+
+                <div className="space-y-2">
+                  {activeAnnouncements
+                    .slice()
+                    .reverse()
+                    .map((item) => {
+                      const meta =
+                        SEVERITY_OPTIONS.find((opt) => opt.id === item.severity) ??
+                        SEVERITY_OPTIONS[2];
+                      const remaining = formatRemainingTime(item.expiresAt);
+                      return (
+                        <div
+                          key={item.id}
+                          data-testid="active-announcement-preview"
+                          style={{
+                            backgroundColor: `color-mix(in srgb, ${meta.tokenVar} 8%, var(--bg-surface))`,
+                            borderColor: `color-mix(in srgb, ${meta.tokenVar} 42%, var(--border-subtle))`,
+                          }}
+                          className="space-y-1.5 rounded-lg border p-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                style={{ color: meta.tokenVar }}
+                                className="text-[10px] font-semibold uppercase tracking-wider"
+                              >
+                                {meta.label}
+                              </span>
+                              {remaining && (
+                                <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                                  {remaining}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="announcement-remove-one-btn"
+                              disabled={busy}
+                              onClick={() => void handleRemoveOne(item.id)}
+                              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[26px]"
+                            >
+                              <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                          <p className="break-words whitespace-pre-wrap text-xs leading-4 text-[var(--text-primary)]">
+                            {item.message}
+                          </p>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {isFull && (
+              <div
+                data-testid="announcement-full-hint"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, var(--bg-surface))',
+                  borderColor: 'color-mix(in srgb, var(--status-warning) 45%, var(--border-subtle))',
+                }}
+                className="rounded-lg border px-3 py-2 text-[11px] text-[var(--text-primary)]"
+              >
+                Maximum of {ANNOUNCEMENT_MAX_ACTIVE} active announcements reached. Remove one above
+                before sending another.
               </div>
             )}
 
@@ -359,7 +423,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             <button
               type="submit"
               data-testid="announcement-send-btn"
-              disabled={busy || trimmed.length === 0}
+              disabled={busy || isFull || trimmed.length === 0}
               className="v3-run-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
             >
               {busy ? (

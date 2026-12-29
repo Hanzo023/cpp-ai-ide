@@ -580,7 +580,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   app.get('/api/announcements/active', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!checkAnnouncementOrigin(req, res, config)) return;
-    res.json({ announcement: announcementHub.getActive() });
+    res.json({ announcements: announcementHub.getActive() });
   });
 
   app.get('/api/announcements/stream', announcementStreamLimiter.handler, (req, res) => {
@@ -639,8 +639,32 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       res.status(400).json({ error: validated.error });
       return;
     }
-    const announcement = announcementHub.publish(validated.draft);
-    res.status(200).json({ announcement });
+    const result = announcementHub.publish(validated.draft);
+    if (!result.ok) {
+      res.status(409).json({ error: result.error });
+      return;
+    }
+    res.status(200).json({
+      announcement: result.announcement,
+      announcements: result.announcements,
+    });
+  });
+
+  app.delete('/api/announcements/:id', announcementWriteLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    if (!(await requireOwnerGoogleAuth(req, res))) return;
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid announcement id.' });
+      return;
+    }
+    const removed = announcementHub.remove(id);
+    if (!removed) {
+      res.status(404).json({ error: 'Announcement not found.' });
+      return;
+    }
+    res.status(200).json({ ok: true, announcements: announcementHub.getActive() });
   });
 
   app.delete('/api/announcements', announcementWriteLimiter.handler, async (req, res) => {
@@ -648,7 +672,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     if (!checkAnnouncementOrigin(req, res, config)) return;
     if (!(await requireOwnerGoogleAuth(req, res))) return;
     announcementHub.clear();
-    res.status(200).json({ ok: true });
+    res.status(200).json({ ok: true, announcements: [] });
   });
 
   app.get('/api/capabilities', async (req, res, next) => {

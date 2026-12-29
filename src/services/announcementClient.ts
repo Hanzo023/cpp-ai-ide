@@ -1,4 +1,5 @@
 import {
+  ANNOUNCEMENT_MAX_ACTIVE,
   isAnnouncementExpired,
   isValidAnnouncementPayload,
   type AnnouncementDraft,
@@ -39,73 +40,76 @@ async function extractErrorMessage(response: Response): Promise<string> {
   return fallback;
 }
 
+function sanitizeAnnouncementArray(value: unknown): AnnouncementPayload[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const result: AnnouncementPayload[] = [];
+  for (const item of value) {
+    if (!isValidAnnouncementPayload(item)) continue;
+    if (isAnnouncementExpired(item)) continue;
+    result.push(item);
+    if (result.length >= ANNOUNCEMENT_MAX_ACTIVE) break;
+  }
+  return result;
+}
+
 export function parseAnnouncementSseData(raw: string): {
   valid: boolean;
-  announcement: AnnouncementPayload | null;
+  announcements: AnnouncementPayload[];
 } {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed === null) {
-      return { valid: true, announcement: null };
+    const list = sanitizeAnnouncementArray(parsed);
+    if (list === null) {
+      return { valid: false, announcements: [] };
     }
-    if (!isValidAnnouncementPayload(parsed)) {
-      return { valid: false, announcement: null };
-    }
-    if (isAnnouncementExpired(parsed)) {
-      return { valid: true, announcement: null };
-    }
-    return { valid: true, announcement: parsed };
+    return { valid: true, announcements: list };
   } catch {
-    return { valid: false, announcement: null };
+    return { valid: false, announcements: [] };
   }
 }
 
 function parseAnnouncementEnvelope(raw: string): {
   valid: boolean;
-  announcement: AnnouncementPayload | null;
+  announcements: AnnouncementPayload[];
 } {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { valid: false, announcement: null };
+      return { valid: false, announcements: [] };
     }
-    const value = (parsed as { announcement?: unknown }).announcement;
-    if (value === null || value === undefined) {
-      return { valid: true, announcement: null };
+    const list = sanitizeAnnouncementArray((parsed as { announcements?: unknown }).announcements);
+    if (list === null) {
+      return { valid: false, announcements: [] };
     }
-    if (!isValidAnnouncementPayload(value)) {
-      return { valid: false, announcement: null };
-    }
-    if (isAnnouncementExpired(value)) {
-      return { valid: true, announcement: null };
-    }
-    return { valid: true, announcement: value };
+    return { valid: true, announcements: list };
   } catch {
-    return { valid: false, announcement: null };
+    return { valid: false, announcements: [] };
   }
 }
 
-export async function fetchActiveAnnouncement(
+export async function fetchActiveAnnouncements(
   signal?: AbortSignal
-): Promise<AnnouncementPayload | null> {
-  if (!isAnnouncementsRuntimeEnabled()) return null;
+): Promise<AnnouncementPayload[]> {
+  if (!isAnnouncementsRuntimeEnabled()) return [];
   try {
     const response = await fetch(resolveApiUrl('/api/announcements/active'), {
       method: 'GET',
       cache: 'no-store',
       signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) return [];
     const text = await response.text();
     const parsed = parseAnnouncementEnvelope(text);
-    return parsed.valid ? parsed.announcement : null;
+    return parsed.valid ? parsed.announcements : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
 export function subscribeAnnouncements(
-  onUpdate: (announcement: AnnouncementPayload | null) => void,
+  onUpdate: (announcements: AnnouncementPayload[]) => void,
   onError?: () => void
 ): () => void {
   if (!isAnnouncementsRuntimeEnabled() || typeof EventSource === 'undefined') {
@@ -133,7 +137,7 @@ export function subscribeAnnouncements(
     errorCount = 0;
     const parsed = parseAnnouncementSseData(event.data);
     if (!parsed.valid) return;
-    onUpdate(parsed.announcement);
+    onUpdate(parsed.announcements);
   };
 
   try {
@@ -183,7 +187,7 @@ export async function checkCanAnnounce(
 export async function publishAnnouncement(
   idToken: string,
   draft: AnnouncementDraft
-): Promise<AnnouncementPayload> {
+): Promise<{ announcement: AnnouncementPayload; announcements: AnnouncementPayload[] }> {
   if (!isAnnouncementsRuntimeEnabled()) {
     throw new Error('Announcements are disabled in this build.');
   }
@@ -199,11 +203,33 @@ export async function publishAnnouncement(
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
   }
-  const data = (await response.json()) as { announcement?: unknown };
+  const data = (await response.json()) as { announcement?: unknown; announcements?: unknown };
   if (!isValidAnnouncementPayload(data.announcement)) {
     throw new Error('Server returned an invalid announcement payload.');
   }
-  return data.announcement;
+  const list = sanitizeAnnouncementArray(data.announcements) ?? [data.announcement];
+  return { announcement: data.announcement, announcements: list };
+}
+
+export async function deleteAnnouncementById(
+  idToken: string,
+  id: string
+): Promise<AnnouncementPayload[]> {
+  if (!isAnnouncementsRuntimeEnabled()) {
+    throw new Error('Announcements are disabled in this build.');
+  }
+  const response = await fetch(resolveApiUrl(`/api/announcements/${encodeURIComponent(id)}`), {
+    method: 'DELETE',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  const data = (await response.json()) as { announcements?: unknown };
+  return sanitizeAnnouncementArray(data.announcements) ?? [];
 }
 
 export async function clearAnnouncement(idToken: string): Promise<void> {

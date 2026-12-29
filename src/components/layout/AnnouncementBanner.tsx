@@ -134,3 +134,32 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
     </div>
   );
 };
+
+export interface AnnouncementBannerStackProps {
+  announcements: AnnouncementPayload[];
+  onDismiss?: (id: string) => void;
+  compact?: boolean;
+}
+
+export const AnnouncementBannerStack: React.FC<AnnouncementBannerStackProps> = ({
+  announcements,
+  onDismiss,
+  compact = false,
+}) => {
+  if (announcements.length === 0) return null;
+  return (
+    <div
+      data-testid={compact ? 'auth-announcement-stack' : 'announcement-stack'}
+      className={`flex w-full shrink-0 flex-col ${compact ? 'gap-1.5' : 'gap-0 lg:gap-1'}`}
+    >
+      {announcements.map((item) => (
+        <AnnouncementBanner
+          key={item.id}
+          announcement={item}
+          compact={compact}
+          onDismiss={onDismiss ? () => onDismiss(item.id) : undefined}
+        />
+      ))}
+    </div>
+  );
+};

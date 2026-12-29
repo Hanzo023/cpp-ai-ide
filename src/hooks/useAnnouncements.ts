@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ANNOUNCEMENT_MAX_ACTIVE,
   isAnnouncementExpired,
   type AnnouncementDraft,
   type AnnouncementPayload,
@@ -7,7 +8,8 @@ import {
 import {
   checkCanAnnounce,
   clearAnnouncement,
-  fetchActiveAnnouncement,
+  deleteAnnouncementById,
+  fetchActiveAnnouncements,
   isAnnouncementsRuntimeEnabled,
   publishAnnouncement,
   subscribeAnnouncements,
@@ -15,24 +17,34 @@ import {
 import { getFirebaseIdToken, type AuthUser } from '@/services/authService';
 import { playUiSound } from '@/services/uiAudio';
 
-export const DISMISSED_ANNOUNCEMENT_STORAGE_KEY = 'cpp_studio_dismissed_announcement_id';
+export const DISMISSED_ANNOUNCEMENT_STORAGE_KEY = 'cpp_studio_dismissed_announcement_ids';
+const MAX_DISMISSED_IDS = 20;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-export function readDismissedAnnouncementId(): string | null {
+export function readDismissedAnnouncementIds(): string[] {
   try {
-    if (typeof localStorage === 'undefined') return null;
+    if (typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY);
-    return raw?.trim() ? raw.trim() : null;
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim())
+      .slice(-MAX_DISMISSED_IDS);
   } catch {
-    return null;
+    return [];
   }
 }
 
-export function writeDismissedAnnouncementId(id: string): void {
+export function writeDismissedAnnouncementIds(ids: string[]): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    if (id.trim()) {
-      localStorage.setItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY, id.trim());
+    const unique = Array.from(
+      new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0))
+    ).slice(-MAX_DISMISSED_IDS);
+    if (unique.length > 0) {
+      localStorage.setItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY, JSON.stringify(unique));
     } else {
       localStorage.removeItem(DISMISSED_ANNOUNCEMENT_STORAGE_KEY);
     }
@@ -55,14 +67,17 @@ export interface UseAnnouncementsOptions {
 
 export interface UseAnnouncementsResult {
   enabled: boolean;
-  announcement: AnnouncementPayload | null;
-  visibleAnnouncement: AnnouncementPayload | null;
+  announcements: AnnouncementPayload[];
+  visibleAnnouncements: AnnouncementPayload[];
+  count: number;
+  isFull: boolean;
   canAnnounce: boolean;
   busy: boolean;
   error: string | null;
-  dismissAnnouncement: () => void;
+  dismissAnnouncement: (id: string) => void;
   sendAnnouncement: (draft: AnnouncementDraft) => Promise<AnnouncementPayload>;
-  removeAnnouncement: () => Promise<void>;
+  removeAnnouncement: (id: string) => Promise<void>;
+  clearAllAnnouncements: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -73,23 +88,23 @@ export function useAnnouncements(
   const enabled = useMemo(() => isAnnouncementsRuntimeEnabled(), []);
   const audioEnabled = Boolean(options?.audioEnabled);
 
-  const [announcement, setAnnouncement] = useState<AnnouncementPayload | null>(null);
-  const [dismissedId, setDismissedId] = useState<string | null>(() =>
-    enabled ? readDismissedAnnouncementId() : null
+  const [announcements, setAnnouncements] = useState<AnnouncementPayload[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<string[]>(() =>
+    enabled ? readDismissedAnnouncementIds() : []
   );
   const [canAnnounce, setCanAnnounce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const initialLoadDoneRef = useRef(false);
-  const lastSeenIdRef = useRef<string | null>(null);
-  const dismissedIdRef = useRef<string | null>(dismissedId);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const dismissedIdsRef = useRef<string[]>(dismissedIds);
   const audioEnabledRef = useRef(audioEnabled);
   const capabilityReqIdRef = useRef(0);
 
   useEffect(() => {
-    dismissedIdRef.current = dismissedId;
-  }, [dismissedId]);
+    dismissedIdsRef.current = dismissedIds;
+  }, [dismissedIds]);
 
   useEffect(() => {
     audioEnabledRef.current = audioEnabled;
@@ -102,33 +117,31 @@ export function useAnnouncements(
     const controller = new AbortController();
     let active = true;
 
-    const applyIncoming = (next: AnnouncementPayload | null, fromInitialFetch: boolean) => {
+    const applyIncoming = (nextList: AnnouncementPayload[], fromInitialFetch: boolean) => {
       if (!active) return;
-      const sanitized = next && !isAnnouncementExpired(next) ? next : null;
-      const prevId = lastSeenIdRef.current;
-      lastSeenIdRef.current = sanitized?.id ?? null;
+      const sanitized = nextList.filter((item) => !isAnnouncementExpired(item)).slice(0, ANNOUNCEMENT_MAX_ACTIVE);
+      const prevSeen = seenIdsRef.current;
+      const dismissedSet = new Set(dismissedIdsRef.current);
 
-      setAnnouncement(sanitized);
-
-      if (fromInitialFetch) {
-        initialLoadDoneRef.current = true;
-        return;
-      }
-
-      if (
+      const hasBrandNew =
+        !fromInitialFetch &&
         initialLoadDoneRef.current &&
-        sanitized &&
-        sanitized.id !== prevId &&
-        (!sanitized.dismissible || sanitized.id !== dismissedIdRef.current)
-      ) {
+        sanitized.some(
+          (item) => !prevSeen.has(item.id) && (!item.dismissible || !dismissedSet.has(item.id))
+        );
+
+      seenIdsRef.current = new Set(sanitized.map((item) => item.id));
+      setAnnouncements(sanitized);
+
+      if (hasBrandNew) {
         playUiSound('sync', audioEnabledRef.current);
       }
       initialLoadDoneRef.current = true;
     };
 
-    void fetchActiveAnnouncement(controller.signal).then((initial) => {
+    void fetchActiveAnnouncements(controller.signal).then((initial) => {
       if (controller.signal.aborted || !active) return;
-      // Do not overwrite a newer SSE announcement that arrived before GET resolved
+      // Do not overwrite a newer SSE snapshot that arrived before GET resolved
       if (initialLoadDoneRef.current) return;
       applyIncoming(initial, true);
     });
@@ -144,21 +157,29 @@ export function useAnnouncements(
     };
   }, [enabled]);
 
-  // Client-side expiry timer so banners vanish promptly without waiting for a push
+  // Per-item client-side expiry timers so expired rows disappear promptly
   useEffect(() => {
-    if (!enabled || !announcement || announcement.expiresAt === null) return;
-    const remainingMs = announcement.expiresAt - Date.now();
-    if (remainingMs <= 0) {
-      setAnnouncement(null);
-      return;
+    if (!enabled || announcements.length === 0) return;
+    const timers: number[] = [];
+    const now = Date.now();
+    for (const item of announcements) {
+      if (item.expiresAt === null) continue;
+      const remainingMs = item.expiresAt - now;
+      if (remainingMs <= 0) {
+        setAnnouncements((curr) => curr.filter((a) => !isAnnouncementExpired(a)));
+        continue;
+      }
+      const timer = window.setTimeout(() => {
+        setAnnouncements((curr) => curr.filter((a) => a.id !== item.id || !isAnnouncementExpired(a)));
+      }, Math.min(remainingMs + 50, MAX_TIMEOUT_MS));
+      timers.push(timer);
     }
-    const timer = window.setTimeout(() => {
-      setAnnouncement((curr) =>
-        curr && curr.id === announcement.id && isAnnouncementExpired(curr) ? null : curr
-      );
-    }, Math.min(remainingMs + 50, MAX_TIMEOUT_MS));
-    return () => window.clearTimeout(timer);
-  }, [enabled, announcement]);
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [enabled, announcements]);
 
   // Server-authoritative capability check (race-guarded against sign-out / account switch)
   const authUid = authUser?.uid ?? null;
@@ -195,11 +216,18 @@ export function useAnnouncements(
     };
   }, [enabled, authUid, authEmailVerified, authHasGoogle]);
 
-  const dismissAnnouncement = useCallback(() => {
-    if (!announcement?.dismissible) return;
-    writeDismissedAnnouncementId(announcement.id);
-    setDismissedId(announcement.id);
-  }, [announcement]);
+  const dismissAnnouncement = useCallback(
+    (id: string) => {
+      const target = announcements.find((item) => item.id === id);
+      if (!target?.dismissible) return;
+      setDismissedIds((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id].slice(-MAX_DISMISSED_IDS);
+        writeDismissedAnnouncementIds(next);
+        return next;
+      });
+    },
+    [announcements]
+  );
 
   const sendAnnouncement = useCallback(
     async (draft: AnnouncementDraft): Promise<AnnouncementPayload> => {
@@ -210,12 +238,18 @@ export function useAnnouncements(
         if (!idToken) {
           throw new Error('Sign in with your verified Google owner account to send announcements.');
         }
-        const created = await publishAnnouncement(idToken, draft);
-        lastSeenIdRef.current = created.id;
-        setAnnouncement(created);
+        const { announcement: created, announcements: updated } = await publishAnnouncement(
+          idToken,
+          draft
+        );
+        seenIdsRef.current = new Set(updated.map((item) => item.id));
+        setAnnouncements(updated);
         return created;
       } catch (err) {
-        const msg = err instanceof Error && err.message.trim() ? err.message.trim() : 'Failed to send announcement.';
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Failed to send announcement.';
         setError(msg);
         throw err instanceof Error ? err : new Error(msg);
       } finally {
@@ -225,7 +259,30 @@ export function useAnnouncements(
     []
   );
 
-  const removeAnnouncement = useCallback(async (): Promise<void> => {
+  const removeAnnouncement = useCallback(async (id: string): Promise<void> => {
+    setError(null);
+    setBusy(true);
+    try {
+      const idToken = await getFirebaseIdToken(false);
+      if (!idToken) {
+        throw new Error('Sign in with your verified Google owner account to remove announcements.');
+      }
+      const updated = await deleteAnnouncementById(idToken, id);
+      seenIdsRef.current = new Set(updated.map((item) => item.id));
+      setAnnouncements(updated);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Failed to remove announcement.';
+      setError(msg);
+      throw err instanceof Error ? err : new Error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const clearAllAnnouncements = useCallback(async (): Promise<void> => {
     setError(null);
     setBusy(true);
     try {
@@ -234,10 +291,13 @@ export function useAnnouncements(
         throw new Error('Sign in with your verified Google owner account to clear announcements.');
       }
       await clearAnnouncement(idToken);
-      lastSeenIdRef.current = null;
-      setAnnouncement(null);
+      seenIdsRef.current = new Set();
+      setAnnouncements([]);
     } catch (err) {
-      const msg = err instanceof Error && err.message.trim() ? err.message.trim() : 'Failed to clear announcement.';
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Failed to clear announcements.';
       setError(msg);
       throw err instanceof Error ? err : new Error(msg);
     } finally {
@@ -247,23 +307,32 @@ export function useAnnouncements(
 
   const clearError = useCallback(() => setError(null), []);
 
-  const visibleAnnouncement = useMemo(() => {
-    if (!enabled || !announcement) return null;
-    if (isAnnouncementExpired(announcement)) return null;
-    if (announcement.dismissible && dismissedId === announcement.id) return null;
-    return announcement;
-  }, [enabled, announcement, dismissedId]);
+  // Newest first for display; non-dismissible items can never be hidden.
+  const visibleAnnouncements = useMemo(() => {
+    if (!enabled || announcements.length === 0) return [];
+    const dismissedSet = new Set(dismissedIds);
+    return announcements
+      .filter(
+        (item) =>
+          !isAnnouncementExpired(item) && (!item.dismissible || !dismissedSet.has(item.id))
+      )
+      .slice()
+      .reverse();
+  }, [enabled, announcements, dismissedIds]);
 
   return {
     enabled,
-    announcement,
-    visibleAnnouncement,
+    announcements,
+    visibleAnnouncements,
+    count: announcements.length,
+    isFull: announcements.length >= ANNOUNCEMENT_MAX_ACTIVE,
     canAnnounce: enabled && canAnnounce,
     busy,
     error,
     dismissAnnouncement,
     sendAnnouncement,
     removeAnnouncement,
+    clearAllAnnouncements,
     clearError,
   };
 }

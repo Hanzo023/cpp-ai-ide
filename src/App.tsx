@@ -16,7 +16,7 @@ import type {
 import { AiRail } from '@/components/ai/AiRail';
 import { BottomDock } from '@/components/dock/BottomDock';
 import { CodeEditor, type CodeEditorHandle, type DiffPreviewState } from '@/components/editor/CodeEditor';
-import { AnnouncementBanner } from '@/components/layout/AnnouncementBanner';
+import { AnnouncementBannerStack } from '@/components/layout/AnnouncementBanner';
 import { FileRail } from '@/components/layout/FileRail';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { ResizableSplitter } from '@/components/layout/ResizableSplitter';
@@ -1165,7 +1165,7 @@ export const App: React.FC = () => {
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
         onSignOut={auth.configured ? () => void auth.signOut() : undefined}
         canAnnounce={announcements.enabled && announcements.canAnnounce}
-        hasActiveAnnouncement={Boolean(announcements.announcement)}
+        hasActiveAnnouncement={announcements.count > 0}
         onOpenAnnounce={() => setAnnounceModalOpen(true)}
         audioEnabled={uiPrefs.audioEnabled}
         onToggleAudio={() => {
@@ -1180,9 +1180,9 @@ export const App: React.FC = () => {
         }}
         lastRunPulse={lastRunPulse}
       />
-      {announcements.enabled && announcements.visibleAnnouncement && (
-        <AnnouncementBanner
-          announcement={announcements.visibleAnnouncement}
+      {announcements.enabled && announcements.visibleAnnouncements.length > 0 && (
+        <AnnouncementBannerStack
+          announcements={announcements.visibleAnnouncements}
           onDismiss={announcements.dismissAnnouncement}
         />
       )}
@@ -1408,10 +1408,10 @@ export const App: React.FC = () => {
         onResetPassword={auth.resetPassword}
         onClearError={auth.clearError}
         announcementBanner={
-          authGateActive && announcements.enabled && announcements.visibleAnnouncement ? (
-            <AnnouncementBanner
+          authGateActive && announcements.enabled && announcements.visibleAnnouncements.length > 0 ? (
+            <AnnouncementBannerStack
               compact
-              announcement={announcements.visibleAnnouncement}
+              announcements={announcements.visibleAnnouncements}
               onDismiss={announcements.dismissAnnouncement}
             />
           ) : undefined
@@ -1425,7 +1425,7 @@ export const App: React.FC = () => {
           <AnnouncementComposerModal
             open={announceModalOpen}
             onClose={() => setAnnounceModalOpen(false)}
-            activeAnnouncement={announcements.announcement}
+            activeAnnouncements={announcements.announcements}
             busy={announcements.busy}
             error={announcements.error}
             onClearError={announcements.clearError}
@@ -1438,12 +1438,21 @@ export const App: React.FC = () => {
                 throw err;
               }
             }}
-            onClearActive={async () => {
+            onRemoveActive={async (id) => {
               try {
-                await announcements.removeAnnouncement();
-                toast.success('Active announcement cleared.');
+                await announcements.removeAnnouncement(id);
+                toast.success('Announcement removed.');
               } catch (err) {
-                toast.error(err instanceof Error ? err.message : 'Failed to clear announcement.');
+                toast.error(err instanceof Error ? err.message : 'Failed to remove announcement.');
+                throw err;
+              }
+            }}
+            onClearAll={async () => {
+              try {
+                await announcements.clearAllAnnouncements();
+                toast.success('All announcements cleared.');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed to clear announcements.');
                 throw err;
               }
             }}
