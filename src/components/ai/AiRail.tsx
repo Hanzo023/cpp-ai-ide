@@ -261,6 +261,8 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [adminPassword, setAdminPassword] = useState('');
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [adminLockExpanded, setAdminLockExpanded] = useState(!isMobile);
+  const [keyGuideExpanded, setKeyGuideExpanded] = useState(false);
   const [hasVaultKey, setHasVaultKey] = useState(false);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
   const [agentConfigOpen, setAgentConfigOpen] = useState(false);
@@ -462,50 +464,67 @@ export const AiRail: React.FC<AiRailProps> = ({
   const renderApiKeyGuideCard = () => (
     <div
       data-testid="api-key-guide-card"
-      className="space-y-2 rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] p-3 text-[11px] leading-4 text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]"
+      className="overflow-hidden rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] text-[11px] leading-4 text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]"
     >
-      <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-        <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-        <span>How to get a free Gemini API key (30s)</span>
-      </div>
-      <ol className="list-decimal space-y-1.5 pl-4">
-        <li>
-          Open{' '}
-          <a
-            href="https://aistudio.google.com/apikey"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 font-mono font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-90"
-          >
-            <span>aistudio.google.com/apikey</span>
-            <ExternalLink className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
-          </a>
-          , sign in with Google, and click{' '}
-          <strong className="font-semibold text-[var(--text-primary)]">Create API key</strong>{' '}
-          (free for Flash 3.5 / 3.8 / Helium — no credit card required).
-        </li>
-        <li>
-          Click{' '}
-          <button
-            type="button"
-            data-testid="api-key-guide-open-vault-btn"
-            onClick={openKeyVaultSettings}
-            className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] min-w-[44px] items-center rounded-md px-2.5 py-0.5 font-medium text-[var(--text-primary)] md:min-h-0 md:min-w-0 md:px-2"
-          >
-            Open Key Vault
-          </button>{' '}
-          → paste it into{' '}
-          <strong className="font-semibold text-[var(--text-primary)]">Browser Key Vault</strong>{' '}
-          → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
-        </li>
-      </ol>
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[11px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
-        <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
-        Treat your API key like a password — anyone with it can spend your quota. Your key is
-        encrypted locally on this device with rotating{' '}
-        <strong className="font-semibold text-[var(--text-primary)]">AES-256-GCM</strong> and is
-        never synced to the cloud.
-      </div>
+      <button
+        type="button"
+        data-testid="api-key-guide-toggle"
+        aria-expanded={keyGuideExpanded}
+        onClick={() => setKeyGuideExpanded((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+          <span className="truncate">How to get a free Gemini API key (30s)</span>
+        </span>
+        {keyGuideExpanded ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+        )}
+      </button>
+      {keyGuideExpanded && (
+        <div className="space-y-2 border-t border-[var(--border-subtle)] px-3 py-2.5">
+          <ol className="list-decimal space-y-1.5 pl-4">
+            <li>
+              Open{' '}
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 font-mono font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-90"
+              >
+                <span>aistudio.google.com/apikey</span>
+                <ExternalLink className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
+              </a>
+              , sign in with Google, and click{' '}
+              <strong className="font-semibold text-[var(--text-primary)]">Create API key</strong>{' '}
+              (free for Flash 3.5 / 3.8 / Helium — no credit card required).
+            </li>
+            <li>
+              Click{' '}
+              <button
+                type="button"
+                data-testid="api-key-guide-open-vault-btn"
+                onClick={openKeyVaultSettings}
+                className="vesper-top-pill vesper-top-pill-btn inline-flex h-7 items-center rounded-md px-2 py-0.5 font-medium text-[var(--text-primary)] md:h-auto"
+              >
+                Open Key Vault
+              </button>{' '}
+              → paste it into{' '}
+              <strong className="font-semibold text-[var(--text-primary)]">Browser Key Vault</strong>{' '}
+              → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
+            </li>
+          </ol>
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[11px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
+            <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
+            Treat your API key like a password — anyone with it can spend your quota. Your key is
+            encrypted locally on this device with rotating{' '}
+            <strong className="font-semibold text-[var(--text-primary)]">AES-256-GCM</strong> and is
+            never synced to the cloud.
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -554,7 +573,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       {/* Non-Blocking Watchdog Status Strip */}
       <div
         data-testid="watchdog-strip"
-        className={`flex min-h-[34px] shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] px-3 py-1.5 text-[11px] ${
+        className={`flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1 text-[11px] md:min-h-[34px] md:px-3 md:py-1.5 ${
           ai.watchdogStatus === 'alert' && ai.watchdogAlert
             ? 'bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] text-[var(--status-warning)]'
             : 'bg-transparent text-[var(--text-muted)]'
@@ -590,7 +609,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 onJumpToLine(ai.watchdogAlert!.line);
                 setWatchdogExpanded((prev) => !prev);
               }}
-              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2 md:px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]"
+              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] md:px-1.5"
             >
               View
             </button>
@@ -600,7 +619,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 setWatchdogExpanded(false);
                 ai.dismissWatchdog();
               }}
-              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2 md:px-1.5 py-0.5 text-[10px]"
+              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[10px] md:px-1.5"
             >
               Dismiss
             </button>
@@ -613,7 +632,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="ai-lock-admin-btn"
                 onClick={() => void ai.lockAdminKey()}
                 title="Lock server admin API key"
-                className="inline-flex min-h-[44px] md:min-h-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 md:px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)]"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
               >
                 <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
                 <span>Lock</span>
@@ -623,7 +642,9 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ai-key-source-pill"
               onClick={() => {
-                if (usingEnvKey && !adminKeyLocked && onRefreshCapabilities) {
+                if (adminKeyLocked) {
+                  setAdminLockExpanded((prev) => !prev);
+                } else if (usingEnvKey && onRefreshCapabilities) {
                   onRefreshCapabilities();
                 } else {
                   onOpenAiSettings?.();
@@ -631,14 +652,14 @@ export const AiRail: React.FC<AiRailProps> = ({
               }}
               title={
                 adminKeyLocked
-                  ? 'Admin key locked — unlock or switch to Browser Vault'
+                  ? 'Admin key locked — tap to unlock or switch to Browser Vault'
                   : usingEnvKey
                     ? 'Synced with server .env key (click to refresh .env)'
                     : ai.settings.keySource === 'vault'
                       ? 'Using Browser Vault key (click to configure)'
                       : 'Configure API key in .env or Settings'
               }
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.60)] px-2 py-0.5 font-mono text-[10px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(255,255,255,0.04)] md:min-h-0 md:min-w-0 md:px-1.5"
+              className="inline-flex h-6 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.60)] px-2 py-0.5 font-mono text-[10px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
             >
               {adminKeyLocked ? (
                 <span className="text-[var(--status-warning)]">Locked</span>
@@ -663,8 +684,8 @@ export const AiRail: React.FC<AiRailProps> = ({
         </div>
       )}
 
-      {/* Spacious 2-Row Header (Zero Wrapping/Overflow in 340px Rail) */}
-      <div className="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.52)] px-3 py-2.5 dark:bg-[rgba(14,24,42,0.36)]">
+      {/* Compact Responsive Header (Zero Wrapping/Overflow on Mobile & 340px Rail) */}
+      <div className="shrink-0 space-y-1.5 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.52)] px-2.5 py-2 dark:bg-[rgba(14,24,42,0.36)] md:space-y-2 md:px-3 md:py-2.5">
         {/* Row 1: Threads + Clear on left, Close pinned right */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -672,7 +693,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ai-threads-btn"
               onClick={() => setDrawerOpen(true)}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px] font-medium text-[var(--text-primary)]"
+              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px] font-medium text-[var(--text-primary)] md:h-7"
             >
               <History className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               <span>Threads ({ai.threads.length})</span>
@@ -685,7 +706,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               aria-label="Clear active chat"
               disabled={messages.length === 0 && !ai.isStreaming}
               onClick={() => void handleClearChat()}
-              className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:px-2 items-center justify-center gap-1 whitespace-nowrap text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
+              className="vesper-icon-ghost inline-flex h-8 min-w-[32px] items-center justify-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:min-w-0"
             >
               <Trash2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span className="hidden md:inline">Clear</span>
@@ -706,7 +727,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         </div>
 
         {/* Row 2: Single-line Model Dropdown Pill (flex-1) + Low|Med|High Segmented Pill */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2">
           <div ref={modelMenuRef} className="relative min-w-0 flex-1">
             <button
               type="button"
@@ -715,7 +736,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               aria-expanded={modelMenuOpen}
               data-testid="ai-model-trigger"
               onClick={() => setModelMenuOpen((prev) => !prev)}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 w-full min-w-0 items-center justify-between gap-1.5 px-2.5"
+              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 w-full min-w-0 items-center justify-between gap-1.5 px-2.5 md:h-7"
             >
               <span className="truncate text-[11px] font-medium leading-none text-[var(--text-primary)]">
                 {activeModelShortLabel}
@@ -796,7 +817,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid={`thinking-level-${lvl}`}
                   aria-pressed={active}
                   onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
-                  className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2 md:px-1.5 font-medium capitalize transition-all ${
+                  className={`h-7 rounded-md border px-2 font-medium capitalize transition-all md:h-[22px] md:px-1.5 ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -819,11 +840,11 @@ export const AiRail: React.FC<AiRailProps> = ({
           >
             {(
               [
-                { id: 'chat', label: 'Chat', Icon: MessageSquare },
-                { id: 'agent_repair', label: 'Auto-Fix Agent', Icon: Wrench },
-                { id: 'socratic_tutor', label: 'Socratic Tutor', Icon: GraduationCap },
+                { id: 'chat', label: 'Chat', shortLabel: 'Chat', Icon: MessageSquare },
+                { id: 'agent_repair', label: 'Auto-Fix Agent', shortLabel: 'Auto-Fix', Icon: Wrench },
+                { id: 'socratic_tutor', label: 'Socratic Tutor', shortLabel: 'Tutor', Icon: GraduationCap },
               ] as const
-            ).map(({ id, label, Icon }) => {
+            ).map(({ id, label, shortLabel, Icon }) => {
               const active = agentMode === id;
               return (
                 <button
@@ -832,14 +853,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid={`agent-mode-${id}`}
                   aria-pressed={active}
                   onClick={() => ai.updateSettings({ agentMode: id })}
-                  className={`inline-flex min-h-[44px] md:min-h-0 md:h-[24px] flex-1 items-center justify-center gap-1 rounded-md border px-1.5 font-medium transition-all ${
+                  className={`inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md border px-1.5 font-medium transition-all md:h-[24px] ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                  <span className="truncate">{label}</span>
+                  <span className="truncate sm:hidden">{shortLabel}</span>
+                  <span className="hidden truncate sm:inline">{label}</span>
                 </button>
               );
             })}
@@ -866,7 +888,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     data-testid={`socratic-lang-${id}`}
                     aria-pressed={active}
                     onClick={() => ai.updateSettings({ explanationLanguage: id })}
-                    className={`min-h-[44px] md:min-h-0 md:h-[24px] rounded-md border px-2 font-medium transition-all ${
+                    className={`h-7 rounded-md border px-2 font-medium transition-all md:h-[24px] ${
                       active
                         ? 'v3-active-pill text-[var(--text-primary)]'
                         : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -898,71 +920,80 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-      {/* Compact Admin Key Locked Card */}
+      {/* Compact Collapsible Admin Key Locked Bar (Never Blocks Chat Stream on Mobile) */}
       {adminKeyLocked && (
         <div
           data-testid="admin-key-lock-bar"
-          className="shrink-0 space-y-2.5 border-b border-[var(--border-subtle)] p-3"
+          className="shrink-0 border-b border-[var(--border-subtle)] px-2.5 py-2 md:px-3"
         >
-          <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--status-warning)_28%,var(--glass-border))] bg-[rgba(224,231,241,0.72)] p-3 shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]">
+          <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--status-warning)_28%,var(--glass-border))] bg-[rgba(224,231,241,0.72)] px-2.5 py-2 shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--status-warning)]">
+              <button
+                type="button"
+                data-testid="admin-lock-expand-btn"
+                aria-expanded={adminLockExpanded}
+                onClick={() => setAdminLockExpanded((prev) => !prev)}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-semibold text-[var(--status-warning)]"
+              >
                 <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">Admin Key Locked</span>
-              </div>
+                {adminLockExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
+                )}
+              </button>
               <button
                 type="button"
                 data-testid="admin-use-own-key-btn"
                 onClick={openKeyVaultSettings}
-                className="vesper-top-pill vesper-top-pill-btn min-h-[44px] md:min-h-0 md:h-6 shrink-0 rounded-md px-2.5 md:px-2 text-[11px] font-medium text-[var(--text-primary)]"
+                className="vesper-top-pill vesper-top-pill-btn h-7 shrink-0 rounded-md px-2 text-[11px] font-medium text-[var(--text-primary)] md:h-6"
               >
                 Use My Own Key
               </button>
             </div>
-            <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
-              <input
-                type="password"
-                data-testid="admin-unlock-password-input"
-                value={adminPassword}
-                onChange={(e) => {
-                  setAdminPassword(e.target.value);
-                  if (unlockError) setUnlockError(null);
-                }}
-                placeholder="Admin unlock password..."
-                autoComplete="current-password"
-                className="v3-vesper-field min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-              />
-              <button
-                type="submit"
-                data-testid="admin-unlock-submit-btn"
-                disabled={unlockBusy || !adminPassword}
-                className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {unlockBusy ? 'Unlocking...' : 'Unlock'}
-              </button>
-            </form>
-            {unlockError && (
-              <div role="alert" className="text-[11px] text-[var(--status-error)]">
-                {unlockError}
-              </div>
+            {adminLockExpanded && (
+              <>
+                <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
+                  <input
+                    type="password"
+                    data-testid="admin-unlock-password-input"
+                    value={adminPassword}
+                    onChange={(e) => {
+                      setAdminPassword(e.target.value);
+                      if (unlockError) setUnlockError(null);
+                    }}
+                    placeholder="Admin unlock password..."
+                    autoComplete="current-password"
+                    className="v3-vesper-field min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-xs"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="admin-unlock-submit-btn"
+                    disabled={unlockBusy || !adminPassword}
+                    className="v3-run-btn inline-flex h-9 shrink-0 items-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] disabled:cursor-not-allowed disabled:opacity-45 md:h-[30px]"
+                  >
+                    {unlockBusy ? 'Unlocking...' : 'Unlock'}
+                  </button>
+                </form>
+                {unlockError && (
+                  <div role="alert" className="text-[11px] text-[var(--status-error)]">
+                    {unlockError}
+                  </div>
+                )}
+              </>
             )}
           </div>
-          {needsApiKey && renderApiKeyGuideCard()}
-        </div>
-      )}
-
-      {/* Beginner API Key Guide when no unlocked server key and no saved Vault key */}
-      {!adminKeyLocked && needsApiKey && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] p-3">
-          {renderApiKeyGuideCard()}
         </div>
       )}
 
       {/* Streaming Chat Stream */}
       <div
         data-testid="ai-message-stream"
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
+        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5 md:space-y-3 md:p-3"
       >
+        {/* Collapsible Gemini API Key Guide lives INSIDE the scroll stream so it never blocks AI replies */}
+        {needsApiKey && renderApiKeyGuideCard()}
         {messages.length === 0 && (
           <div className="rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] p-3.5 text-xs text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.52)]">
             <div className="mb-1.5 flex items-center gap-2">
@@ -1140,15 +1171,15 @@ export const AiRail: React.FC<AiRailProps> = ({
       </div>
 
       {/* Pinned Composer */}
-      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.42)] px-3 py-2.5 dark:bg-[rgba(14,24,42,0.30)]">
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.42)] px-2.5 py-2 dark:bg-[rgba(14,24,42,0.30)] md:px-3 md:py-2.5">
         {/* Context Pills */}
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <div className="mb-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:mb-2 md:flex-wrap">
           {activeFile && (
             <button
               type="button"
               data-testid="ctx-pill-file"
               onClick={() => setIncludeFile((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium transition-all ${
+              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-all md:h-auto ${
                 includeFile
                   ? 'v3-active-pill text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
@@ -1162,7 +1193,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-selection"
               onClick={() => setIncludeSelection((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all ${
+              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all md:h-auto ${
                 includeSelection
                   ? 'v3-active-pill text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
@@ -1175,7 +1206,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             type="button"
             data-testid="ctx-pill-errors"
             onClick={() => setIncludeDiagnostics((p) => !p)}
-            className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all ${
+            className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all md:h-auto ${
               includeDiagnostics
                 ? 'v3-active-pill text-[var(--accent)]'
                 : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
@@ -1188,7 +1219,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-terminal"
               onClick={() => setIncludeTerminal((p) => !p)}
-              className={`min-h-[44px] md:min-h-0 rounded-md border px-2.5 md:px-2 py-0.5 font-mono text-[10px] font-medium transition-all ${
+              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-all md:h-auto ${
                 includeTerminal
                   ? 'v3-active-pill text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
