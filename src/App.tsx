@@ -28,6 +28,7 @@ import { ExportModal } from '@/components/modals/ExportModal';
 import { ImportFileModal, type SyntaxCheckPreviewResult } from '@/components/modals/ImportFileModal';
 import { SettingsModal, type SettingsTab } from '@/components/modals/SettingsModal';
 import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
+import { SyncSidePanel } from '@/components/modals/SyncSidePanel';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import { useAnnouncements } from '@/hooks/useAnnouncements';
@@ -225,6 +226,7 @@ export const App: React.FC = () => {
   const [diffPreview, setDiffPreview] = useState<DiffPreviewState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [whatsNewForcedOpen, setWhatsNewForcedOpen] = useState(false);
   const [lastSeenUpdateId, setLastSeenUpdateId] = useState<string | null>(() => {
     try {
@@ -448,6 +450,13 @@ export const App: React.FC = () => {
       // Ignore malformed URLs in restricted environments
     }
   }, []);
+  const handleCapabilitiesRecovered = useCallback((fresh: CapabilitiesResponse) => {
+    lastCapSyncRef.current = Date.now();
+    capabilitiesResolvedRef.current = true;
+    setCapabilities(fresh);
+    setCapabilitiesResolved(true);
+  }, []);
+
   const dbg = useDebugger({
     activeFile: workspace.activeFile,
     files: workspace.files,
@@ -456,6 +465,7 @@ export const App: React.FC = () => {
     pseudocodeDialect: compiler.pseudocodeDialect,
     capabilities,
     capabilitiesResolved,
+    onCapabilitiesRecovered: handleCapabilitiesRecovered,
   });
 
   const openSettingsOnTab = useCallback((targetTab?: SettingsTab) => {
@@ -875,6 +885,7 @@ export const App: React.FC = () => {
         e.key === 'Escape' &&
         paletteQuery === null &&
         !settingsOpen &&
+        !syncPanelOpen &&
         !exportOpen &&
         !importOpen &&
         !authModalOpen &&
@@ -905,6 +916,7 @@ export const App: React.FC = () => {
     paletteQuery,
     settingsOpen,
     syncMergeModalOpen,
+    syncPanelOpen,
     toggleAiRail,
     toggleBottomDock,
     toggleFocusMode,
@@ -1231,6 +1243,24 @@ export const App: React.FC = () => {
           playUiSound('tap', uiPrefs.audioEnabled);
         }}
         lastRunPulse={lastRunPulse}
+        syncPanelOpen={syncPanelOpen}
+        onToggleSyncPanel={() => setSyncPanelOpen((v) => !v)}
+        syncStatus={
+          !cloudSync.configured || !auth.user
+            ? 'offline'
+            : cloudSync.syncError
+              ? 'error'
+              : cloudSync.syncing
+                ? 'syncing'
+                : cloudSync.lastSyncedAt
+                  ? 'synced'
+                  : 'idle'
+        }
+        syncModifiedCount={
+          (cloudSync.fileOverview ?? []).filter(
+            (item) => item.status === 'modified' || item.status === 'local-only'
+          ).length
+        }
       />
       {deviceSecurity.preferences.inAppLoginAlerts && deviceSecurity.pendingAlerts.length > 0 && (
         <SecurityAlertBanner
@@ -1458,6 +1488,21 @@ export const App: React.FC = () => {
         onPreviewLogin={() => {
           setSettingsOpen(false);
           setLoginPreviewOpen(true);
+        }}
+        onOpenSyncPanel={() => {
+          setSettingsOpen(false);
+          setSyncPanelOpen(true);
+        }}
+      />
+      <SyncSidePanel
+        open={syncPanelOpen}
+        onClose={() => setSyncPanelOpen(false)}
+        cloudSync={cloudSync}
+        localFiles={workspace.files}
+        authUserEmail={auth.user?.email ?? null}
+        onOpenFullSettings={() => {
+          setSyncPanelOpen(false);
+          openSettingsOnTab('sync');
         }}
       />
       <ExportModal

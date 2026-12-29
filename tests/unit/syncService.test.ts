@@ -1,19 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  addCloudExcludedPaths,
   applyMergePlanToFiles,
   buildConflictSafeName,
+  createSyncSnapshot,
+  filterExcludedWorkspaceFiles,
+  getCloudExcludedPaths,
   getLocalMergePromptDismissed,
   getOrCreateLocalDeviceId,
+  isFileExcludedFromCloud,
   isSyncConfigured,
   listDevices,
   listSharedFiles,
+  matchesSyncFileSelector,
   mergeSelectedFiles,
   mirrorLastSeenUpdateId,
+  normalizeSyncFilePath,
   planFileMerge,
   pushWorkspaceFiles,
   registerOrLoadDevice,
+  removeCloudExcludedPaths,
   restoreFilesFromSnapshot,
   setLocalMergePromptDismissed,
+  softDeleteCloudFiles,
   unmergeFromSnapshot,
   type MergeSnapshot,
   type SyncFileRecord,
@@ -309,6 +318,64 @@ describe('src/services/syncService', () => {
         deleted: false,
       });
     });
+
+    it('restores deleted files recorded in a pre-delete snapshot losslessly', () => {
+      const preDeleteSnapshot: MergeSnapshot = {
+        id: 'snap-del',
+        createdAt: 1200,
+        label: 'Pre-delete backup',
+        sourceDeviceId: 'dev-win',
+        targetScope: 'shared',
+        entries: [
+          {
+            fileId: 'f-del',
+            name: 'deleted.cpp',
+            path: 'src/deleted.cpp',
+            language: 'cpp',
+            previousContent: 'int recovered() { return 7; }',
+            previousUpdatedAt: 950,
+            previousOriginDeviceId: 'dev-win',
+            previousOriginDeviceLabel: 'Windows PC',
+            action: 'deleted',
+            nextContent: '',
+          },
+        ],
+      };
+
+      const remaining = [
+        makeFile({ id: 'f-keep', name: 'keep.cpp', path: 'keep.cpp', content: 'still here' }),
+      ];
+
+      const restored = restoreFilesFromSnapshot(preDeleteSnapshot, remaining);
+      expect(restored).toHaveLength(2);
+      expect(restored.find((f) => f.id === 'f-keep')?.content).toBe('still here');
+      expect(restored.find((f) => f.id === 'f-del')).toMatchObject({
+        name: 'deleted.cpp',
+        path: 'src/deleted.cpp',
+        content: 'int recovered() { return 7; }',
+        updatedAt: 950,
+        originDeviceLabel: 'Windows PC',
+        deleted: false,
+      });
+    });
+  });
+
+  describe('normalizeSyncFilePath & matchesSyncFileSelector', () => {
+    it('normalizes slashes, leading prefixes, and casing consistently', () => {
+      expect(normalizeSyncFilePath('  .\\src\\Utils/Main.cpp  ')).toBe('src/utils/main.cpp');
+      expect(normalizeSyncFilePath('/main.cpp')).toBe('main.cpp');
+    });
+
+    it('matches by exact id, normalized path, or root basename without cross-directory collisions', () => {
+      const fileA = makeFile({ id: 'disk:a/main.cpp', name: 'main.cpp', path: 'a/main.cpp' });
+      const fileB = makeFile({ id: 'disk:b/main.cpp', name: 'main.cpp', path: 'b/main.cpp' });
+
+      expect(matchesSyncFileSelector(fileA, ['disk:a/main.cpp'])).toBe(true);
+      expect(matchesSyncFileSelector(fileB, ['disk:a/main.cpp'])).toBe(false);
+      expect(matchesSyncFileSelector(fileA, ['A\\main.cpp'])).toBe(true);
+      expect(matchesSyncFileSelector(fileB, ['A\\main.cpp'])).toBe(false);
+      expect(matchesSyncFileSelector(fileA, ['main.cpp'])).toBe(true);
+    });
   });
 
   describe('local persistence helpers', () => {
@@ -321,6 +388,37 @@ describe('src/services/syncService', () => {
 
       setLocalMergePromptDismissed('u1', 'd1', false);
       expect(getLocalMergePromptDismissed('u1', 'd1')).toBe(false);
+    });
+
+    it('persists cloudExcludedPaths per uid and deviceId and filters local workspace files', () => {
+      expect(getCloudExcludedPaths('u1', 'd1')).toEqual([]);
+
+      addCloudExcludedPaths('u1', 'd1', ['\\src\\Secret.cpp', 'notes.cpp']);
+      expect(getCloudExcludedPaths('u1', 'd1')).toEqual(['notes.cpp', 'src/secret.cpp']);
+      expect(getCloudExcludedPaths('u1', 'd2')).toEqual([]);
+      expect(getCloudExcludedPaths('u2', 'd1')).toEqual([]);
+
+      const excluded = getCloudExcludedPaths('u1', 'd1');
+      expect(isFileExcludedFromCloud({ name: 'Secret.cpp', path: 'src/Secret.cpp' }, excluded)).toBe(
+        true
+      );
+      expect(isFileExcludedFromCloud({ name: 'main.cpp', path: 'main.cpp' }, excluded)).toBe(false);
+
+      const filtered = filterExcludedWorkspaceFiles(
+        [
+          { id: '1', name: 'main.cpp', path: 'main.cpp', content: '', language: 'cpp', updatedAt: 1, isDirty: false },
+          { id: '2', name: 'Secret.cpp', path: 'src/Secret.cpp', content: '', language: 'cpp', updatedAt: 1, isDirty: false },
+          { id: '3', name: 'notes.cpp', path: 'notes.cpp', content: '', language: 'cpp', updatedAt: 1, isDirty: false },
+        ],
+        excluded
+      );
+      expect(filtered.map((f) => f.path)).toEqual(['main.cpp']);
+
+      removeCloudExcludedPaths('u1', 'd1', ['src/secret.cpp']);
+      expect(getCloudExcludedPaths('u1', 'd1')).toEqual(['notes.cpp']);
+
+      removeCloudExcludedPaths('u1', 'd1', ['notes.cpp']);
+      expect(getCloudExcludedPaths('u1', 'd1')).toEqual([]);
     });
 
     it('creates and reuses a stable local device ID', () => {
@@ -356,6 +454,32 @@ describe('src/services/syncService', () => {
         snapshot: null,
         restoredFiles: [],
       });
+      expect(
+        await createSyncSnapshot('u1', {
+          sourceDeviceId: 'dev-a',
+          targetScope: 'shared',
+          label: 'Backup',
+          entries: [
+            {
+              fileId: 'f1',
+              name: 'main.cpp',
+              path: 'main.cpp',
+              language: 'cpp',
+              previousContent: 'a',
+              previousUpdatedAt: 1,
+              action: 'deleted',
+              nextContent: '',
+            },
+          ],
+        })
+      ).toBeNull();
+      expect(
+        await softDeleteCloudFiles('u1', {
+          targetScope: 'shared',
+          filePathsOrIds: ['main.cpp'],
+          actingDeviceId: 'dev-a',
+        })
+      ).toEqual({ snapshot: null, deletedFiles: [], remainingFiles: [] });
       expect(await mirrorLastSeenUpdateId('u1', 'd1', 'upd-1')).toBe(false);
     });
   });

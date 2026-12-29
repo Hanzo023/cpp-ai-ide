@@ -169,4 +169,161 @@ describe('detectCppToolchain & capabilities resilience', () => {
       'GCC gcc available (GDB unavailable: ENOENT (binary not found) — step debug disabled)'
     );
   });
+
+  it('probes g++ -> gcc -> gdb sequentially, retries g++ on timeout, and never downgrades verified g++ on a subsequent timeout re-probe', async () => {
+    const callOrder: string[] = [];
+    let gppAttempts = 0;
+    let simulateContentionTimeout = false;
+
+    spawnMock.mockImplementation((cmd: string, args: string[]) => {
+      if (args[0] === '--version') {
+        callOrder.push(`${cmd} --version`);
+      }
+      if (cmd === 'g++' && args[0] === '--version') {
+        gppAttempts += 1;
+        if (gppAttempts === 1 || simulateContentionTimeout) {
+          return makeMockChild({ code: 124, stderr: 'Command timed out.' });
+        }
+        return makeMockChild({ code: 0, stdout: 'g++ (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gcc' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'gcc (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gdb' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'GNU gdb (Debian 13.1-3) 13.1\n' });
+      }
+      return makeMockChild({ code: 0, stdout: '' });
+    });
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { detectCppToolchain } = await import('../../server/cpp/gccRunner');
+
+    // Initial cold-start probe: first g++ attempt times out, single retry succeeds
+    const initial = await detectCppToolchain();
+    expect(initial.gppAvailable).toBe(true);
+    expect(initial.gppVersion).toBe('12.2.0');
+    expect(initial.gccAvailable).toBe(true);
+    expect(initial.gdbAvailable).toBe(true);
+    expect(gppAttempts).toBe(2);
+
+    // Strictly sequential order: g++ -> gcc -> gdb
+    const lastInitGpp = callOrder.lastIndexOf('g++ --version');
+    const firstGcc = callOrder.indexOf('gcc --version');
+    const firstGdb = callOrder.indexOf('gdb --version');
+    expect(firstGcc).toBeGreaterThan(lastInitGpp);
+    expect(firstGdb).toBeGreaterThan(firstGcc);
+
+    // Simulate a later forceRefresh during heavy CPU saturation (e.g. PCH build or compile burst)
+    simulateContentionTimeout = true;
+    const afterContention = await detectCppToolchain(true);
+    expect(afterContention.gppAvailable).toBe(true);
+    expect(afterContention.gppVersion).toBe('12.2.0');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('preserving previously verified g++'));
+  });
+
+  it('skips redundant public-cloud forceRefresh probe storms once g++/gcc/gdb are healthy, and uses 5s negative TTL when g++ fails', async () => {
+    const prevPublicCloud = process.env.PUBLIC_CLOUD_MODE;
+    process.env.PUBLIC_CLOUD_MODE = 'true';
+
+    let gppCalls = 0;
+    let gppShouldFail = true;
+
+    spawnMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === 'g++' && args[0] === '--version') {
+        gppCalls += 1;
+        if (gppShouldFail) {
+          return makeMockChild({ code: 124, stderr: 'Command timed out.' });
+        }
+        return makeMockChild({ code: 0, stdout: 'g++ (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gcc' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'gcc (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gdb' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'GNU gdb (Debian 13.1-3) 13.1\n' });
+      }
+      return makeMockChild({ code: 0, stdout: '' });
+    });
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(5_000_000);
+
+    try {
+      const { probeCapabilities } = await import('../../server/runners/registry');
+
+      // 1. Cold-start failure surfaces exact probe error detail
+      const failedCaps = await probeCapabilities(false);
+      const failedCpp = failedCaps.languages.find((l) => l.id === 'cpp');
+      expect(failedCpp?.available).toBe(false);
+      expect(failedCpp?.note).toContain('Server g++ unavailable');
+      expect(failedCpp?.note).toContain('timeout (15s)');
+      expect(gppCalls).toBe(2); // initial + 1 retry
+
+      // 2. Non-refresh probeCapabilities(false) after 5s negative TTL force-refreshes toolchain and recovers
+      // (does not stay stuck on gccRunner's 30s negative TTL)
+      gppShouldFail = false;
+      nowSpy.mockReturnValue(5_006_000);
+      const recoveredCaps = await probeCapabilities(false);
+      const recoveredCpp = recoveredCaps.languages.find((l) => l.id === 'cpp');
+      expect(recoveredCpp?.available).toBe(true);
+      expect(recoveredCpp?.supportsDebug).toBe(true);
+      expect(gppCalls).toBe(3);
+
+      // 3. Subsequent window-focus forceRefresh in publicCloudMode reuses healthy cache (no probe storm)
+      nowSpy.mockReturnValue(5_010_000);
+      const focusCaps = await probeCapabilities(true);
+      expect(focusCaps.languages.find((l) => l.id === 'cpp')?.available).toBe(true);
+      expect(gppCalls).toBe(3);
+    } finally {
+      if (prevPublicCloud === undefined) {
+        delete process.env.PUBLIC_CLOUD_MODE;
+      } else {
+        process.env.PUBLIC_CLOUD_MODE = prevPublicCloud;
+      }
+    }
+  });
+
+  it('compileCpp force-refreshes a stale negative gppAvailable cache instead of failing immediately', async () => {
+    let gppFail = true;
+    let gppVersionProbes = 0;
+
+    spawnMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === 'g++' && args[0] === '--version') {
+        gppVersionProbes += 1;
+        if (gppFail) {
+          return makeMockChild({ code: 124, stderr: 'Command timed out.' });
+        }
+        return makeMockChild({ code: 0, stdout: 'g++ (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gcc' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'gcc (Debian 12.2.0-14) 12.2.0\n' });
+      }
+      if (cmd === 'gdb' && args[0] === '--version') {
+        return makeMockChild({ code: 0, stdout: 'GNU gdb (Debian 13.1-3) 13.1\n' });
+      }
+      return makeMockChild({ code: 0, stdout: '' });
+    });
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(9_000_000);
+    const { detectCppToolchain, checkGccSyntax } = await import('../../server/cpp/gccRunner');
+
+    // Seed stale negative cache (within 30s TTL)
+    const initial = await detectCppToolchain();
+    expect(initial.gppAvailable).toBe(false);
+    expect(gppVersionProbes).toBe(2);
+
+    // g++ is now healthy; checkGccSyntax should force-refresh even within 30s TTL
+    gppFail = false;
+    nowSpy.mockReturnValue(9_005_000);
+    const syntaxRes = await checkGccSyntax({
+      files: [{ name: 'main.cpp', content: 'int main() { return 0; }\n' }],
+      entryFile: 'main.cpp',
+      standard: 'c++23',
+    });
+
+    expect(gppVersionProbes).toBe(3);
+    expect(syntaxRes.success).toBe(true);
+    expect(syntaxRes.rawStderr).not.toContain('not available');
+  });
 });

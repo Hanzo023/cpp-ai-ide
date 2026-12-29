@@ -218,15 +218,12 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
           : 'No key detected in .env for this provider; using Browser Vault.';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Provider & Model */}
-      <SettingsSection
-        title="Model & Provider"
-        description="Select the AI provider and model used for chat, inline fixes, and background watchdog hints."
-      >
-        <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
-          <label className="block min-w-0 space-y-1.5">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">AI Provider</span>
+      <SettingsSection title="Model & Provider">
+        <div className="grid grid-cols-1 gap-3 py-3 sm:grid-cols-2">
+          <label className="block min-w-0 space-y-1">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">AI Provider</span>
             <select
               data-testid="settings-provider-select"
               value={aiSettings.provider}
@@ -245,7 +242,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   modelCustomized: false,
                 });
               }}
-              className="min-h-[44px] w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] md:min-h-[34px]"
+              className="v3-glass-field min-h-[44px] w-full rounded-md px-2.5 py-1.5 text-xs md:min-h-[32px]"
             >
               {PROVIDERS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -255,9 +252,9 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             </select>
           </label>
 
-          <label className="block min-w-0 space-y-1.5">
+          <label className="block min-w-0 space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Model ID</span>
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">Model ID</span>
               {aiSettings.provider === 'gemini' &&
                 capabilities?.aiDefaults?.geminiModel &&
                 (aiSettings.modelCustomized ||
@@ -282,22 +279,22 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
               onChange={(e) =>
                 onUpdateAiSettings({ model: e.target.value, modelCustomized: true })
               }
-              className="min-h-[44px] w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] w-full rounded-md px-2.5 py-1.5 font-mono text-[16px] md:min-h-[32px] md:text-xs"
             />
           </label>
         </div>
 
         {aiSettings.provider === 'ollama' && (
-          <div className="p-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
+          <div className="py-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
                 Ollama Base Endpoint (Local PC Only)
               </span>
               <input
                 type="url"
                 value={aiSettings.customEndpoint ?? 'http://127.0.0.1:11434/v1'}
                 onChange={(e) => onUpdateAiSettings({ customEndpoint: e.target.value })}
-                className="min-h-[44px] w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] md:min-h-[34px] md:text-xs"
+                className="v3-glass-field min-h-[44px] w-full rounded-md px-2.5 py-1.5 font-mono text-[16px] md:min-h-[32px] md:text-xs"
               />
             </label>
           </div>
@@ -315,7 +312,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 data-testid="settings-lock-admin-btn"
                 onClick={() => void onLockAdminKey()}
                 title="Lock server admin key"
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium md:min-h-[26px]"
               >
                 <Lock className="h-3 w-3" />
                 <span>Lock</span>
@@ -327,7 +324,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 data-testid="sync-env-btn"
                 onClick={onRefreshCapabilities}
                 title="Re-read .env from server"
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium md:min-h-[26px]"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Sync .env</span>
@@ -352,7 +349,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
         />
 
         {isAdminKeyLocked && activeKeySource !== 'vault' && onUnlockAdminKey && (
-          <div data-testid="settings-admin-lock-box" className="space-y-2.5 p-4">
+          <div data-testid="settings-admin-lock-box" className="space-y-2 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--status-warning)]">
                 <Lock className="h-3.5 w-3.5 shrink-0" />
@@ -365,7 +362,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   onUpdateAiSettings({ keySource: 'vault' });
                   vaultKeyInputRef.current?.focus();
                 }}
-                className="inline-flex min-h-[40px] items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[40px] items-center rounded-md px-2.5 py-1 text-xs font-medium md:min-h-[26px]"
               >
                 Use My Own Key
               </button>
@@ -381,13 +378,13 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 }}
                 placeholder="Enter admin unlock password..."
                 autoComplete="current-password"
-                className="min-h-[44px] min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] md:min-h-[34px] md:text-xs"
+                className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
               />
               <button
                 type="submit"
                 data-testid="settings-admin-unlock-btn"
                 disabled={adminUnlockBusy || !adminPasswordInput}
-                className="inline-flex min-h-[44px] shrink-0 items-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-95 disabled:opacity-45 md:min-h-[34px]"
+                className="v3-run-btn v3-glass-primary-btn inline-flex min-h-[44px] shrink-0 items-center rounded-md px-3 py-1.5 text-xs font-semibold hover:opacity-95 disabled:opacity-45 md:min-h-[32px]"
               >
                 {adminUnlockBusy ? 'Unlocking...' : 'Unlock'}
               </button>
@@ -401,35 +398,19 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
         )}
       </SettingsSection>
 
-      {/* Web Crypto Non-Extractable Vault (21st.dev @laziekiki/api-key-manager inspired) */}
-      <SettingsSection
-        title="Encrypted Key Vault (AES-GCM-256)"
-        description="Keys are encrypted in IndexedDB with a non-extractable Web Crypto master key and never leave this browser."
-        action={
-          serverKeyConfigured ? (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--status-success)]/40 px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--status-success)]"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--status-success) 10%, transparent)',
-              }}
-            >
-              <Shield className="h-3 w-3" />
-              <span>Server .env key active</span>
-            </span>
-          ) : undefined
-        }
-      >
+      {/* Web Crypto Non-Extractable Vault */}
+      <SettingsSection title="Encrypted Key Vault (AES-256-GCM)">
         {/* Master Key Rotation Strip */}
         <div
           data-testid="vault-master-key-rotation"
-          className="flex flex-wrap items-center justify-between gap-2.5 bg-[var(--bg-canvas)]/45 px-4 py-3 text-xs"
+          className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
         >
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-primary)]">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
               <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span>
-                AES-256-GCM (non-extractable) &middot; Rotated {formatShortDate(masterKeyCreatedAt)}{' '}
-                &middot; Auto-rotates every 7d
+                Non-extractable master key &middot; Rotated {formatShortDate(masterKeyCreatedAt)}{' '}
+                &middot; 7d auto-rotate
               </span>
             </div>
             {masterRotateFeedback && (
@@ -446,26 +427,26 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             disabled={masterRotateBusy}
             data-testid="vault-rotate-master-key-btn"
             onClick={() => void handleRotateMasterKey()}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 md:min-h-[28px]"
+            className="v3-glass-btn inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-50 md:min-h-[26px]"
           >
             {masterRotateBusy ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : (
               <RefreshCw className="h-3 w-3" />
             )}
-            <span>Rotate Encryption Key</span>
+            <span>Rotate Master Key</span>
           </button>
         </div>
 
         {/* Add Key Form */}
-        <div className="space-y-2.5 p-4">
+        <div className="space-y-2 py-3">
           <form onSubmit={handleSaveKey} className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={keyLabel}
               onChange={(e) => setKeyLabel(e.target.value)}
               placeholder="Label (e.g. Primary)"
-              className="min-h-[44px] w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] sm:w-32 md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] w-full rounded-md px-2.5 py-1.5 text-[16px] placeholder:text-[var(--text-muted)] sm:w-32 md:min-h-[32px] md:text-xs"
             />
             <input
               ref={vaultKeyInputRef}
@@ -474,12 +455,12 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
               placeholder={`Paste ${aiSettings.provider} API key...`}
-              className="min-h-[44px] min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
             />
             <button
               type="submit"
               data-testid="vault-save-key-btn"
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-95 md:min-h-[34px]"
+              className="v3-run-btn v3-glass-primary-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold hover:opacity-95 md:min-h-[32px]"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Encrypt</span>
@@ -489,12 +470,12 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
           {vaultError && <div className="text-xs text-[var(--status-error)]">{vaultError}</div>}
         </div>
 
-        {/* Stored Keys List */}
+        {/* Stored Keys List (Flattened inside Vault section) */}
         {vaultKeys.length > 0 ? (
-          <div className="space-y-2 p-4">
-            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-              <span>Stored keys for {aiSettings.provider}</span>
-              {vaultKeys.length > 1 && (
+          <div className="divide-y divide-[var(--glass-modal-divider)]">
+            {vaultKeys.length > 1 && (
+              <div className="flex items-center justify-between py-2 text-[11px] text-[var(--text-muted)]">
+                <span>Stored {aiSettings.provider} keys</span>
                 <button
                   type="button"
                   onClick={async () => {
@@ -506,79 +487,76 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   <RefreshCw className="h-3 w-3" />
                   <span>Rotate active</span>
                 </button>
-              )}
-            </div>
-            <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45">
-              {vaultKeys.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors ${
-                    entry.active ? 'bg-[var(--bg-active-row)]/60' : ''
-                  }`}
+              </div>
+            )}
+            {vaultKeys.map((entry) => (
+              <div
+                key={entry.id}
+                className={`flex items-center justify-between gap-2 py-2.5 text-xs transition-colors ${
+                  entry.active ? 'bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] -mx-2 px-2 rounded-md' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await setActiveProviderKey(aiSettings.provider, entry.id);
+                    await refreshKeys(aiSettings.provider);
+                  }}
+                  className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left md:min-h-[28px]"
                 >
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await setActiveProviderKey(aiSettings.provider, entry.id);
-                      await refreshKeys(aiSettings.provider);
-                    }}
-                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left md:min-h-[30px]"
-                  >
-                    <KeyRound
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        entry.active ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'
-                      }`}
-                    />
-                    <span className="truncate font-medium text-[var(--text-primary)]">
-                      {entry.label}
+                  <KeyRound
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      entry.active ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {entry.label}
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {entry.maskedPreview}
+                  </span>
+                  {entry.active && (
+                    <span className="font-mono text-[10px] font-medium text-[var(--accent)]">
+                      Active
                     </span>
-                    <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]">
-                      {entry.maskedPreview}
-                    </span>
-                    {entry.active && (
-                      <span className="rounded border border-[var(--accent)]/40 bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
-                        Active
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Delete key"
-                    onClick={async () => {
-                      await deleteProviderKey(entry.id);
-                      await refreshKeys(aiSettings.provider);
-                    }}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete key"
+                  onClick={async () => {
+                    await deleteProviderKey(entry.id);
+                    await refreshKeys(aiSettings.provider);
+                  }}
+                  className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-error)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         ) : (
-          <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
-            No browser-encrypted key stored for {aiSettings.provider}. Keys never touch localStorage
-            or logs.
+          <div className="py-3 text-xs text-[var(--text-muted)]">
+            No local key stored for {aiSettings.provider}. Keys stay encrypted in IndexedDB only.
           </div>
         )}
       </SettingsSection>
 
-      {/* Collapsible Free Gemini API Key Guide */}
+      {/* Collapsible Free Gemini API Key Guide (Flat Hairline) */}
       <div
         data-testid="gemini-api-key-guide"
-        className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85"
+        className="border-y border-[var(--glass-modal-divider)]"
       >
         <button
           type="button"
           aria-expanded={keyGuideOpen}
           data-testid="gemini-api-key-guide-toggle"
           onClick={() => setKeyGuideOpen((prev) => !prev)}
-          className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60 md:min-h-[40px]"
+          className="flex min-h-[44px] w-full items-center justify-between gap-2 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--accent)] md:min-h-[38px]"
         >
           <span className="inline-flex items-center gap-2">
             <HelpCircle className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>Need a free Gemini API key?</span>
+            <span>How to get a free Gemini API key</span>
           </span>
           {keyGuideOpen ? (
             <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
@@ -587,8 +565,8 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
           )}
         </button>
         {keyGuideOpen && (
-          <div className="space-y-3 border-t border-[var(--border-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
-            <ol className="list-decimal space-y-1.5 pl-4 leading-5">
+          <div className="space-y-2.5 border-t border-[var(--glass-modal-divider)] py-3 text-xs text-[var(--text-secondary)]">
+            <ol className="list-decimal space-y-1 pl-4 leading-5">
               <li>
                 Open{' '}
                 <a
@@ -600,29 +578,18 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   <span>aistudio.google.com/apikey</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>{' '}
-                and sign in with your Google account.
+                and create an API key.
               </li>
               <li>
-                Click <span className="font-medium text-[var(--text-primary)]">Create API key</span>{' '}
-                and copy the generated key string.
-              </li>
-              <li>
-                Switch{' '}
-                <span className="font-medium text-[var(--text-primary)]">API Key Source</span> to{' '}
+                Set <span className="font-medium text-[var(--text-primary)]">API Key Source</span> to{' '}
                 <span className="font-medium text-[var(--text-primary)]">Browser Vault</span>, paste
-                the key above, and click{' '}
-                <span className="font-medium text-[var(--text-primary)]">Encrypt</span>.
+                above, and click <span className="font-medium text-[var(--text-primary)]">Encrypt</span>.
               </li>
             </ol>
-            <div className="flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px] leading-4">
+            <div className="flex items-start gap-2 text-[11px] leading-4 text-[var(--text-muted)]">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span>
-                API keys control your quota and billing tier. Keys stay strictly local inside this
-                browser&apos;s non-extractable AES-256-GCM Vault and are{' '}
-                <span className="font-medium text-[var(--text-primary)]">
-                  never synced to Firestore
-                </span>{' '}
-                or sent to third parties.
+                Stored only in this browser&apos;s AES-256-GCM Vault — never synced to Firestore.
               </span>
             </div>
           </div>

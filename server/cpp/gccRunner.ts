@@ -21,7 +21,7 @@ import type {
   SyntaxCheckOptions,
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
-import { loadServerConfig } from '../config';
+import { compileSemaphore, loadServerConfig } from '../config';
 import {
   getMinimalRunnerEnv,
   killProcessTree,
@@ -49,6 +49,7 @@ interface CacheEntry {
 }
 
 const TOOLCHAIN_NEGATIVE_TTL_MS = 30_000;
+const COMPILER_PROBE_TIMEOUT_MS = 15_000;
 const GDB_PROBE_TIMEOUT_MS = 15_000;
 
 const binaryCache = new Map<string, CacheEntry>();
@@ -56,10 +57,23 @@ const pendingCompiles = new Map<string, Promise<{ ok: boolean; binaryPath?: stri
 let cachedToolchainInfo: CppToolchainInfo | null = null;
 let cachedToolchainTimestamp = 0;
 let detectingToolchainPromise: Promise<CppToolchainInfo> | null = null;
+let cachedToolchainFlagsKey: string | null = null;
 let cachedStdcppExpSupported: boolean | null = null;
 let cachedSarifStderrSupported: boolean | null = null;
 let cachedCpp26Supported: boolean | null = null;
 let cachedC23Flag: string | null = null;
+let lastGppProbeError: string | undefined;
+let lastGccProbeError: string | undefined;
+
+export function getLastToolchainProbeErrors(): {
+  gppProbeError?: string;
+  gccProbeError?: string;
+} {
+  return {
+    gppProbeError: lastGppProbeError,
+    gccProbeError: lastGccProbeError,
+  };
+}
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(MODULE_DIR, '../..');
@@ -220,7 +234,13 @@ function formatProbeFailure(res: CommandProbeResult, timeoutMs: number): string 
 async function probeBinaryVersion(
   binary: string,
   options: { timeoutMs?: number; retriesOnTimeout?: number } = {}
-): Promise<{ available: boolean; version?: string; resolvedPath?: string; error?: string }> {
+): Promise<{
+  available: boolean;
+  version?: string;
+  resolvedPath?: string;
+  error?: string;
+  timedOut?: boolean;
+}> {
   const timeoutMs = options.timeoutMs ?? 4000;
   const maxAttempts = 1 + (options.retriesOnTimeout ?? 0);
   // On Linux/Unix, spawn the binary directly to avoid `which` adding 3s overhead under contention;
@@ -249,6 +269,7 @@ async function probeBinaryVersion(
   return {
     available: false,
     error: formatProbeFailure(lastRes, timeoutMs),
+    timedOut: lastRes.code === 124,
   };
 }
 
@@ -302,49 +323,119 @@ export async function detectCppToolchain(forceRefresh = false): Promise<CppToolc
       return cachedToolchainInfo;
     }
   }
-  if (detectingToolchainPromise && !forceRefresh) {
+  // Join any in-flight probe even when forceRefresh is true to avoid overlapping fork storms on 0.1 vCPU hosts.
+  if (detectingToolchainPromise) {
     return detectingToolchainPromise;
   }
 
+  const prevToolchain = cachedToolchainInfo;
+
   detectingToolchainPromise = (async () => {
     try {
-      // Probe GCC compilers first, then GDB sequentially to avoid CPU starvation on 0.1 vCPU hosts.
-      const [gpp, gcc] = await Promise.all([
-        probeBinaryVersion('g++'),
-        probeBinaryVersion('gcc'),
-      ]);
-      const gdb = await probeBinaryVersion('gdb', {
+      // Probe g++, gcc, and gdb sequentially with generous timeouts + retry to prevent
+      // CPU starvation on 0.1 vCPU containers (e.g., Render free tier cold start or compile bursts).
+      const gppRaw = await probeBinaryVersion('g++', {
+        timeoutMs: COMPILER_PROBE_TIMEOUT_MS,
+        retriesOnTimeout: 1,
+      });
+      const gccRaw = await probeBinaryVersion('gcc', {
+        timeoutMs: COMPILER_PROBE_TIMEOUT_MS,
+        retriesOnTimeout: 1,
+      });
+      const gdbRaw = await probeBinaryVersion('gdb', {
         timeoutMs: GDB_PROBE_TIMEOUT_MS,
         retriesOnTimeout: 1,
       });
-      if (!gdb.available) {
-        console.warn(`[cpp-toolchain] gdb probe failed: ${gdb.error ?? 'unknown error'}`);
+
+      // Never downgrade a previously verified binary to unavailable due to a transient timeout
+      // during CPU contention (genuine ENOENT or non-timeout errors still report unavailable).
+      const gpp =
+        !gppRaw.available && gppRaw.timedOut && prevToolchain?.gppAvailable
+          ? {
+              available: true,
+              version: prevToolchain.gppVersion,
+              resolvedPath: undefined,
+              error: undefined,
+              timedOut: false,
+            }
+          : gppRaw;
+      const gcc =
+        !gccRaw.available && gccRaw.timedOut && prevToolchain?.gccAvailable
+          ? {
+              available: true,
+              version: prevToolchain.gccVersion,
+              resolvedPath: undefined,
+              error: undefined,
+              timedOut: false,
+            }
+          : gccRaw;
+      const gdb =
+        !gdbRaw.available && gdbRaw.timedOut && prevToolchain?.gdbAvailable
+          ? {
+              available: true,
+              version: prevToolchain.gdbVersion,
+              resolvedPath: undefined,
+              error: undefined,
+              timedOut: false,
+            }
+          : gdbRaw;
+
+      if (!gppRaw.available) {
+        console.warn(
+          `[cpp-toolchain] g++ probe failed: ${gppRaw.error ?? 'unknown error'}${
+            gpp.available ? ` (preserving previously verified g++ ${gpp.version ?? ''})` : ''
+          }`
+        );
       }
+      if (!gccRaw.available) {
+        console.warn(
+          `[cpp-toolchain] gcc probe failed: ${gccRaw.error ?? 'unknown error'}${
+            gcc.available ? ` (preserving previously verified gcc ${gcc.version ?? ''})` : ''
+          }`
+        );
+      }
+      if (!gdbRaw.available) {
+        console.warn(
+          `[cpp-toolchain] gdb probe failed: ${gdbRaw.error ?? 'unknown error'}${
+            gdb.available ? ` (preserving previously verified gdb ${gdb.version ?? ''})` : ''
+          }`
+        );
+      }
+
+      lastGppProbeError = gpp.available ? undefined : gpp.error;
+      lastGccProbeError = gcc.available ? undefined : gcc.error;
 
       const gppCmd = gpp.resolvedPath ?? 'g++';
       const gccCmd = gcc.resolvedPath ?? 'gcc';
+      const flagsKey = `${gpp.available ? gpp.version ?? '1' : '0'}|${gcc.available ? gcc.version ?? '1' : '0'}`;
 
-      const [stdcppExp, sarifGpp, sarifGcc, cpp26Ok, c23Ok, c2xOk] = await Promise.all([
-        gpp.available ? probeStdcppExpSupport(gppCmd) : Promise.resolve(false),
-        gpp.available
-          ? probeGccFlagSupport(gppCmd, '-fdiagnostics-format=sarif-stderr', 'c++')
-          : Promise.resolve(false),
-        !gpp.available && gcc.available
-          ? probeGccFlagSupport(gccCmd, '-fdiagnostics-format=sarif-stderr', 'c')
-          : Promise.resolve(false),
-        gpp.available
-          ? probeGccFlagSupport(gppCmd, '-std=c++26', 'c++')
-          : Promise.resolve(false),
-        gcc.available ? probeGccFlagSupport(gccCmd, '-std=c23', 'c') : Promise.resolve(false),
-        gcc.available ? probeGccFlagSupport(gccCmd, '-std=c2x', 'c') : Promise.resolve(false),
-      ]);
+      if (cachedToolchainFlagsKey !== flagsKey || cachedStdcppExpSupported === null) {
+        // Run flag probes sequentially so we don't spawn 5 concurrent cc1plus processes on 0.1 vCPU hosts.
+        const stdcppExp = gpp.available ? await probeStdcppExpSupport(gppCmd) : false;
+        const sarifGpp = gpp.available
+          ? await probeGccFlagSupport(gppCmd, '-fdiagnostics-format=sarif-stderr', 'c++')
+          : false;
+        const sarifGcc =
+          !gpp.available && gcc.available
+            ? await probeGccFlagSupport(gccCmd, '-fdiagnostics-format=sarif-stderr', 'c')
+            : false;
+        const cpp26Ok = gpp.available
+          ? await probeGccFlagSupport(gppCmd, '-std=c++26', 'c++')
+          : false;
+        const c23Ok = gcc.available ? await probeGccFlagSupport(gccCmd, '-std=c23', 'c') : false;
+        const c2xOk =
+          gcc.available && !c23Ok ? await probeGccFlagSupport(gccCmd, '-std=c2x', 'c') : false;
 
-      cachedStdcppExpSupported = stdcppExp;
-      cachedSarifStderrSupported = gpp.available ? sarifGpp : sarifGcc;
-      cachedCpp26Supported = cpp26Ok;
-      cachedC23Flag = c23Ok ? 'c23' : c2xOk ? 'c2x' : 'c17';
+        cachedStdcppExpSupported = stdcppExp;
+        cachedSarifStderrSupported = gpp.available ? sarifGpp : sarifGcc;
+        cachedCpp26Supported = cpp26Ok;
+        cachedC23Flag = c23Ok ? 'c23' : c2xOk ? 'c2x' : 'c17';
+        cachedToolchainFlagsKey = flagsKey;
+      }
 
-      const mingwBinDir = detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath);
+      const mingwBinDir =
+        detectMingwBinDir(gpp.resolvedPath, gcc.resolvedPath, gdb.resolvedPath) ??
+        prevToolchain?.mingwBinDir;
       const sandboxDir = path.join(REPO_ROOT, 'sandbox');
       const winSandboxExe = path.join(sandboxDir, 'win32_sandbox.exe');
       const winSandboxCpp = path.join(sandboxDir, 'win32_sandbox.cpp');
@@ -675,19 +766,36 @@ async function ensureIostreamPchArgs(params: {
 
 /**
  * Pre-warms toolchain detection and the default `c++23` `<iostream>` precompiled header on server boot.
+ * On constrained public cloud containers (0.1 vCPU / 512 MB), defer PCH compilation slightly and run it
+ * inside `compileSemaphore` so initial boot requests and `/api/capabilities` probes are not starved.
  */
 export async function warmCppToolchain(): Promise<void> {
   const toolchain = await detectCppToolchain();
   if (!toolchain.gppAvailable) return;
-  await ensureIostreamPchArgs({
-    compilerBin: 'g++',
-    compilerVersion: toolchain.gppVersion ?? 'unknown',
-    standard: 'c++23',
-    debugSymbols: false,
-    extraFlags: [],
-    files: [],
-    mingwBinDir: toolchain.mingwBinDir,
-  });
+
+  const buildPch = async () => {
+    await compileSemaphore.run(() =>
+      ensureIostreamPchArgs({
+        compilerBin: 'g++',
+        compilerVersion: toolchain.gppVersion ?? 'unknown',
+        standard: 'c++23',
+        debugSymbols: false,
+        extraFlags: [],
+        files: [],
+        mingwBinDir: toolchain.mingwBinDir,
+      })
+    );
+  };
+
+  if (loadServerConfig().publicCloudMode) {
+    const timer = setTimeout(() => {
+      void buildPch().catch(() => {});
+    }, 5_000);
+    timer.unref();
+    return;
+  }
+
+  await buildPch();
 }
 
 function formatDiagnosticsAsStderr(diagnostics: CompilerDiagnostic[]): string {
@@ -763,9 +871,13 @@ export async function clearCompileCache(): Promise<void> {
  */
 export async function compileCpp(options: CompileOptions): Promise<CompileOutput> {
   const startedAt = Date.now();
-  const toolchain = await detectCppToolchain();
+  let toolchain = await detectCppToolchain();
   const isC = Boolean(options.isC);
   const compilerBin = isC ? 'gcc' : 'g++';
+
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    toolchain = await detectCppToolchain(true);
+  }
   const compilerVersion = (isC ? toolchain.gccVersion : toolchain.gppVersion) ?? 'unknown';
 
   const workDir = await createEphemeralWorkDir('cpp-studio-run-');
@@ -774,19 +886,22 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
   };
 
   if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    const probeErr = isC ? lastGccProbeError : lastGppProbeError;
+    const detail = probeErr ? ` (${probeErr})` : '';
+    const msg = `${compilerBin} compiler is not available on this host${detail}.`;
     return {
       success: false,
       workDir,
       diagnostics: [
         {
           severity: 'error',
-          message: `${compilerBin} compiler is not available on this host.`,
+          message: msg,
           line: 1,
           column: 1,
           source: 'gcc',
         },
       ],
-      rawStderr: `${compilerBin} compiler is not available on this host.`,
+      rawStderr: msg,
       compileTimeMs: Date.now() - startedAt,
       cached: false,
       cleanup: cleanupWorkDirOnly,
@@ -1052,23 +1167,30 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
  */
 export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<SyntaxCheckOutput> {
   const startedAt = Date.now();
-  const toolchain = await detectCppToolchain();
+  let toolchain = await detectCppToolchain();
   const isC = Boolean(options.isC);
   const compilerBin = isC ? 'gcc' : 'g++';
 
   if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    toolchain = await detectCppToolchain(true);
+  }
+
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    const probeErr = isC ? lastGccProbeError : lastGppProbeError;
+    const detail = probeErr ? ` (${probeErr})` : '';
+    const msg = `${compilerBin} compiler is not available on this host${detail}.`;
     return {
       success: false,
       diagnostics: [
         {
           severity: 'error',
-          message: `${compilerBin} compiler is not available on this host.`,
+          message: msg,
           line: 1,
           column: 1,
           source: 'gcc',
         },
       ],
-      rawStderr: `${compilerBin} compiler is not available on this host.`,
+      rawStderr: msg,
       checkTimeMs: Date.now() - startedAt,
     };
   }
@@ -1250,19 +1372,24 @@ function parseIntelAsmWithLoc(
  */
 export async function generateAssembly(options: AssemblyOptions): Promise<AssemblyResult> {
   const isC = Boolean(options.isC);
-  const toolchain = await detectCppToolchain();
+  let toolchain = await detectCppToolchain();
+  if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    toolchain = await detectCppToolchain(true);
+  }
   const standard = resolveStandard(options.standard, isC) as CppStandard | CStandard;
   const optimization: 'O0' | 'O2' = options.optimization === 'O2' ? 'O2' : 'O0';
   const compilerBin = isC ? 'gcc' : 'g++';
 
   if ((isC && !toolchain.gccAvailable) || (!isC && !toolchain.gppAvailable)) {
+    const probeErr = isC ? lastGccProbeError : lastGppProbeError;
+    const detail = probeErr ? ` (${probeErr})` : '';
     return {
       success: false,
       asmLines: [],
       rawAsm: '',
       standard,
       optimization,
-      error: `${compilerBin} compiler is not available on this host.`,
+      error: `${compilerBin} compiler is not available on this host${detail}.`,
     };
   }
 

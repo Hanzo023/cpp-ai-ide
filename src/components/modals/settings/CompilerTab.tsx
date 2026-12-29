@@ -11,6 +11,7 @@ import type {
 import {
   SettingsRow,
   SettingsSection,
+  SettingsSegmented,
   SettingsSwitchRow,
 } from './SettingsPrimitives';
 
@@ -68,55 +69,47 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
   const gppLabel = cppCap?.available && cppCap.version ? `g++ ${cppCap.version}` : 'g++';
 
   return (
-    <div className="space-y-5">
-      <SettingsSection
-        title="Compilation & Language Defaults"
-        description="Configure native C/C++ build flags and pseudocode stepper dialect."
-      >
+    <div className="space-y-6">
+      <SettingsSection title="Compilation & Language">
         <SettingsRow
           label="Default C++ Standard"
-          description={`Passed as -std=flag to ${gppLabel}`}
+          description={`Flag passed to ${gppLabel}`}
           control={
-            <select
-              aria-label="Default C++ Standard"
+            <SettingsSegmented<CppStandard>
               value={cppStandard}
-              onChange={(e) => onSetCppStandard(e.target.value as CppStandard)}
-              className="min-h-[44px] rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] md:min-h-[32px]"
-            >
-              {CPP_STANDARDS.map((std) => (
-                <option key={std.id} value={std.id}>
-                  {std.label} ({std.flag})
-                </option>
-              ))}
-            </select>
+              onChange={onSetCppStandard}
+              options={CPP_STANDARDS.map((std) => ({
+                id: std.id,
+                label: std.label,
+              }))}
+            />
           }
         />
 
         <SettingsRow
           label="C/C++ Build Scope"
-          description="Single compiles active entry; Multi links all workspace .cpp/.c units"
+          description="Compile active entry file or link all .cpp/.c units"
           control={
-            <select
-              aria-label="C/C++ Build Scope"
+            <SettingsSegmented<BuildMode>
               value={buildMode}
-              onChange={(e) => onSetBuildMode(e.target.value as BuildMode)}
-              className="min-h-[44px] rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] md:min-h-[32px]"
-            >
-              <option value="single">Single Entry File</option>
-              <option value="multi">Multi-File Project</option>
-            </select>
+              onChange={onSetBuildMode}
+              options={[
+                { id: 'single', label: 'Single File' },
+                { id: 'multi', label: 'Multi-File' },
+              ]}
+            />
           }
         />
 
         <SettingsRow
           label="Pseudocode Dialect"
-          description="Syntax rules & stepper preset for .pseudo / .algo files"
+          description="Preset for .pseudo and .algo files"
           control={
             <select
               aria-label="Pseudocode Dialect"
               value={pseudocodeDialect}
               onChange={(e) => onSetPseudocodeDialect(e.target.value as PseudocodeDialectId)}
-              className="min-h-[44px] rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] md:min-h-[32px]"
+              className="v3-glass-field min-h-[44px] rounded-md px-2.5 py-1.5 text-xs md:min-h-[30px]"
             >
               {PSEUDOCODE_DIALECTS.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -129,14 +122,13 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
       </SettingsSection>
 
       <SettingsSection
-        title="Polyglot Diagnostics"
-        description="Auto-routes per language: Cppcheck / Python AST / tsc + Biome / SQL dry-run / HTML / Pseudocode."
+        title="Diagnostics & Analyzers"
         action={
           onRefreshCapabilities ? (
             <button
               type="button"
               onClick={onRefreshCapabilities}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium md:min-h-[26px]"
             >
               <RefreshCw className="h-3 w-3 shrink-0" />
               <span>Re-probe</span>
@@ -146,7 +138,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
       >
         <SettingsSwitchRow
           label="Deep Static Checks"
-          description="Runs language-appropriate deep analyzers alongside compiler syntax checks"
+          description="Run Cppcheck, Ruff, Biome, tsc, and SQL/HTML analyzers"
           checked={deepCheck}
           testId="settings-deep-check-toggle"
           onToggle={() => onSetDeepCheck?.(!deepCheck)}
@@ -154,15 +146,15 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
 
         <SettingsSwitchRow
           label="Strict Mode"
-          description="Enables strict C/C++ warnings (-Wpedantic -Wconversion -Wshadow) and TS strict mode"
+          description="Enable -Wpedantic -Wconversion -Wshadow and TS strict"
           checked={strictMode}
           testId="settings-strict-mode-toggle"
           onToggle={() => onSetStrictMode?.(!strictMode)}
         />
 
-        <div className="space-y-2 p-4">
+        <div className="space-y-2 py-3">
           <div className="text-xs font-medium text-[var(--text-secondary)]">
-            Detected Checkers &amp; Sanitizers
+            Toolchain Checkers &amp; Sanitizers
           </div>
           <div data-testid="settings-checker-pills" className="flex flex-wrap gap-1.5">
             {CHECKER_CAPABILITY_LIST.map(({ id, label }) => {
@@ -184,16 +176,16 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                       ? {
                           color: 'var(--status-success)',
                           borderColor:
-                            'color-mix(in srgb, var(--status-success) 45%, var(--border-subtle))',
+                            'color-mix(in srgb, var(--status-success) 42%, var(--glass-border))',
                           backgroundColor:
                             'color-mix(in srgb, var(--status-success) 10%, transparent)',
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] leading-tight ${
+                  className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] leading-tight ${
                     available
                       ? ''
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                      : 'v3-glass-badge text-[var(--text-muted)]'
                   }`}
                 >
                   <span

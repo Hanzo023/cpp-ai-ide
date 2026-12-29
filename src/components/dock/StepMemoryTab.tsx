@@ -18,7 +18,10 @@ import type {
   DebugVariable,
   SupportedLanguageId,
 } from '@shared/types';
-import { getStepDebugAvailability } from '@/hooks/useDebugger';
+import {
+  getStepDebugAvailability,
+  isTransientStepDebugState,
+} from '@/hooks/useDebugger';
 import type { UseDebuggerResult } from '@/types/workbench';
 
 interface StepMemoryTabProps {
@@ -67,7 +70,20 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
     capabilitiesResolved
   );
   const startBlocked =
-    Boolean(activeLanguage) && !availability.available && availability.state !== 'loading';
+    Boolean(activeLanguage) &&
+    !availability.available &&
+    !isTransientStepDebugState(availability.state);
+  const isRetryableUnavailable =
+    Boolean(activeLanguage) &&
+    !availability.available &&
+    availability.state !== 'loading' &&
+    isTransientStepDebugState(availability.state);
+  const startBtnTitle = availability.available
+    ? 'Start Step Debugger'
+    : isRetryableUnavailable
+      ? `${availability.reason ?? 'Step debugging unavailable'} — Click to re-check backend and retry`
+      : availability.reason;
+  const startBtnLabel = isRetryableUnavailable ? 'Retry Step Debugger' : 'Start Step Debugger';
 
   const isLiveSession =
     status === 'starting' ||
@@ -218,12 +234,12 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           type="button"
           data-testid="step-memory-start-btn"
           disabled={startBlocked}
-          title={availability.available ? 'Start Step Debugger' : availability.reason}
+          title={startBtnTitle}
           onClick={onStartDebug}
           className="v3-run-btn mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3.5 py-1.5 font-sans text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:opacity-45 md:h-8 md:min-h-0"
         >
           <StepForward className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Start Step Debugger</span>
+          <span>{startBtnLabel}</span>
         </button>
       </div>
     );
@@ -386,12 +402,12 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               type="button"
               data-testid="step-memory-start-btn"
               disabled={startBlocked}
-              title={availability.available ? 'Start Step Debugger' : availability.reason}
+              title={startBtnTitle}
               onClick={onStartDebug}
               className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:opacity-45 md:h-6 md:min-h-0 md:px-2"
             >
               <StepForward className="h-3 w-3" strokeWidth={1.75} />
-              <span>Start Step Debugger</span>
+              <span>{startBtnLabel}</span>
             </button>
           )
         )}

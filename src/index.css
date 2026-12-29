@@ -46,6 +46,23 @@
   --glass-pill-border: rgba(210, 232, 255, 0.22);
   --glass-pill-glow: 0 0 0 1px rgba(14, 165, 233, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --glass-hover-bg: rgba(210, 232, 255, 0.08);
+  /* V3 Soft Glass Modal Surface Tokens (Obsidian Dark) */
+  --glass-modal-scrim: rgba(4, 8, 16, 0.56);
+  --glass-modal-bg: rgba(11, 18, 32, 0.68);
+  --glass-modal-rail-bg: rgba(6, 11, 22, 0.44);
+  --glass-modal-header-bg: rgba(14, 22, 38, 0.38);
+  --glass-modal-card-bg: rgba(10, 17, 30, 0.48);
+  --glass-modal-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --glass-modal-subpanel-bg: rgba(6, 11, 22, 0.50);
+  --glass-modal-field-bg: rgba(7, 11, 20, 0.58);
+  --glass-modal-btn-bg: rgba(210, 232, 255, 0.08);
+  --glass-modal-btn-hover-bg: rgba(210, 232, 255, 0.14);
+  --glass-modal-btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --glass-modal-seg-bg: rgba(6, 11, 22, 0.56);
+  --glass-modal-seg-active-bg: rgba(210, 232, 255, 0.13);
+  --glass-modal-switch-off-bg: rgba(210, 232, 255, 0.11);
+  --glass-modal-badge-bg: rgba(210, 232, 255, 0.08);
+  --glass-modal-divider: rgba(210, 232, 255, 0.10);
   --aurora-color-1: rgba(14, 165, 233, 0.34);
   --aurora-color-2: rgba(20, 184, 166, 0.26);
   --aurora-color-3: rgba(59, 130, 246, 0.28);
@@ -127,6 +144,23 @@ html:not(.dark) {
   --glass-pill-border: rgba(3, 105, 161, 0.24);
   --glass-pill-glow: 0 1px 6px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.38);
   --glass-hover-bg: rgba(15, 23, 42, 0.06);
+  /* V3 Soft Glass Modal Surface Tokens (Soft Slate Paper Daylight) */
+  --glass-modal-scrim: rgba(15, 23, 42, 0.24);
+  --glass-modal-bg: rgba(220, 228, 240, 0.84);
+  --glass-modal-rail-bg: rgba(206, 216, 230, 0.54);
+  --glass-modal-header-bg: rgba(232, 238, 246, 0.56);
+  --glass-modal-card-bg: rgba(238, 243, 250, 0.64);
+  --glass-modal-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  --glass-modal-subpanel-bg: rgba(225, 233, 244, 0.62);
+  --glass-modal-field-bg: rgba(244, 248, 252, 0.82);
+  --glass-modal-btn-bg: rgba(244, 248, 252, 0.72);
+  --glass-modal-btn-hover-bg: rgba(248, 251, 255, 0.92);
+  --glass-modal-btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.50);
+  --glass-modal-seg-bg: rgba(202, 212, 226, 0.62);
+  --glass-modal-seg-active-bg: rgba(248, 251, 255, 0.88);
+  --glass-modal-switch-off-bg: rgba(15, 23, 42, 0.14);
+  --glass-modal-badge-bg: rgba(232, 239, 248, 0.72);
+  --glass-modal-divider: rgba(15, 23, 42, 0.09);
   --aurora-color-1: rgba(56, 130, 178, 0.21);
   --aurora-color-2: rgba(45, 138, 132, 0.18);
   --aurora-color-3: rgba(71, 114, 176, 0.18);
@@ -1644,4 +1678,320 @@ html.solid-mode :where(button, a, summary, [tabindex], input, textarea, select):
 html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
   transition: none !important;
   animation: none !important;
+}
+
+/* =============================================================================
+ * V3 Soft Glass Modal & Floating Side Panel Surfaces (Single-Blur GPU-Safe)
+ * Rule: backdrop-filter is applied ONLY ONCE on the outer modal/panel shell.
+ * Never nest backdrop-filter on inner headers, rails, groups, or scrims.
+ * ============================================================================= */
+
+.v3-modal-backdrop {
+  background-color: var(--glass-modal-scrim);
+}
+
+.v3-glass-modal {
+  background-color: var(--glass-modal-bg);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+}
+
+.v3-floating-side-panel {
+  background-color: var(--glass-modal-bg);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+}
+
+.v3-scroll-contain {
+  contain: layout style paint;
+}
+
+.v3-glass-modal-rail {
+  background-color: var(--glass-modal-rail-bg);
+  border-color: var(--glass-modal-divider);
+}
+
+.v3-glass-modal-header {
+  background-color: var(--glass-modal-header-bg);
+  border-color: var(--glass-modal-divider);
+}
+
+.v3-glass-card {
+  background-color: var(--glass-modal-card-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-modal-card-sheen);
+}
+
+.v3-glass-subpanel {
+  background-color: var(--glass-modal-subpanel-bg);
+  border: 1px solid var(--glass-modal-divider);
+}
+
+.v3-glass-field {
+  background-color: var(--glass-modal-field-bg);
+  border: 1px solid var(--vesper-field-border);
+  color: var(--text-primary);
+  transition:
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.v3-glass-field:hover:not(:disabled) {
+  border-color: var(--glass-border-highlight);
+}
+
+.v3-glass-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.v3-glass-field option,
+.v3-glass-field optgroup {
+  background-color: #dce4ee;
+  color: var(--text-primary);
+}
+
+.dark .v3-glass-field option,
+.dark .v3-glass-field optgroup,
+[data-theme='dark'] .v3-glass-field option,
+[data-theme='dark'] .v3-glass-field optgroup {
+  background-color: #0b1220;
+  color: var(--text-primary);
+}
+
+.v3-glass-btn {
+  background-color: var(--glass-modal-btn-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-modal-btn-sheen);
+  color: var(--text-primary);
+  transition:
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.v3-glass-btn:hover:not(:disabled) {
+  background-color: var(--glass-modal-btn-hover-bg);
+  border-color: var(--glass-border-highlight);
+}
+
+.v3-glass-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.v3-glass-primary-btn {
+  background-color: var(--accent);
+  border: 1px solid color-mix(in srgb, white 22%, var(--accent));
+  color: var(--accent-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.v3-glass-success-btn {
+  background-color: var(--status-success);
+  border: 1px solid color-mix(in srgb, white 22%, var(--status-success));
+  color: var(--accent-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.v3-glass-segmented {
+  background-color: var(--glass-modal-seg-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.v3-glass-segmented-active {
+  background-color: var(--glass-modal-seg-active-bg);
+  border-color: var(--glass-pill-border);
+  box-shadow: var(--glass-pill-glow);
+}
+
+.v3-glass-switch {
+  background-color: var(--glass-modal-switch-off-bg);
+  border: 1px solid var(--glass-border);
+  transition:
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.v3-glass-switch[aria-checked='true'] {
+  background-color: var(--accent);
+  border-color: color-mix(in srgb, white 22%, var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+.v3-glass-badge {
+  background-color: var(--glass-modal-badge-bg);
+  border: 1px solid var(--glass-modal-divider);
+}
+
+/* 21st.dev Side Panel Slide animation & floating sync status pill */
+@keyframes v3-side-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.v3-sync-side-panel {
+  animation: v3-side-panel-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (max-width: 767px) {
+  .v3-sync-side-panel {
+    animation-name: v3-panel-enter-fade;
+    animation-duration: 180ms;
+    transform: none;
+  }
+}
+
+.v3-sync-status-pill {
+  background-color: var(--glass-modal-card-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-modal-card-sheen);
+}
+
+/* Solid / Performance Mode overrides for Soft Glass Modal Surfaces */
+html.solid-mode {
+  --glass-modal-divider: var(--border-subtle);
+}
+
+html.solid-mode .v3-modal-backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: rgba(15, 23, 42, 0.48) !important;
+}
+
+html.dark.solid-mode .v3-modal-backdrop,
+html[data-theme='dark'].solid-mode .v3-modal-backdrop {
+  background-color: rgba(4, 8, 16, 0.76) !important;
+}
+
+html.solid-mode .v3-glass-modal,
+html.solid-mode .v3-floating-side-panel {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: var(--shadow-overlay) !important;
+}
+
+html.solid-mode .v3-glass-modal-rail {
+  background-color: var(--bg-canvas) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.solid-mode .v3-glass-modal-header {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.solid-mode .v3-glass-card {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-subtle) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-subpanel {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.solid-mode .v3-glass-field {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-field option,
+html.solid-mode .v3-glass-field optgroup {
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+}
+
+html.solid-mode .v3-glass-btn {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover) !important;
+  transform: none !important;
+}
+
+html.solid-mode .v3-glass-primary-btn {
+  border-color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-success-btn {
+  border-color: var(--status-success) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-sync-status-pill {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-subtle) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-segmented {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.solid-mode .v3-glass-segmented-active {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-switch {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-switch[aria-checked='true'] {
+  background-color: var(--accent) !important;
+  border-color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+html.solid-mode .v3-glass-badge {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+/* Reduced Motion overrides for Soft Glass Modal Controls */
+html.reduced-motion .v3-glass-field,
+html.reduced-motion .v3-glass-btn,
+html.reduced-motion .v3-glass-btn:active:not(:disabled),
+html.reduced-motion .v3-glass-switch,
+html.reduced-motion .v3-sync-side-panel {
+  transition: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3-glass-field,
+  .v3-glass-btn,
+  .v3-glass-btn:active:not(:disabled),
+  .v3-glass-switch,
+  .v3-sync-side-panel {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
 }

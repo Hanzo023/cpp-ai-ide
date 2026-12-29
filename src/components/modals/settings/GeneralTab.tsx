@@ -75,11 +75,11 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SettingsSection title="Appearance & Editor">
         <SettingsRow
           label="Color Theme"
-          description="Synced across workbench chrome and Monaco Editor"
+          description="Applies to workbench chrome and Monaco Editor"
           control={
             <SettingsSegmented<ThemeMode>
               value={theme}
@@ -104,13 +104,13 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
 
         <SettingsRow
           label="Editor Font Size"
-          description={`Monaco monospace font size (${fontSize}px)`}
+          description={`Monospace code font (${fontSize}px)`}
           control={
             <select
               aria-label="Editor font size"
               value={fontSize}
               onChange={(e) => onSetFontSize(Number(e.target.value))}
-              className="min-h-[44px] rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] md:min-h-[32px]"
+              className="v3-glass-field min-h-[44px] rounded-md px-2.5 py-1.5 font-mono text-xs md:min-h-[30px]"
             >
               {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
                 <option key={sz} value={sz}>
@@ -125,20 +125,19 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           label="Workspace Storage"
           description={
             diskAvailable
-              ? 'Save directly to local workspace/ or isolate in browser IndexedDB'
+              ? 'Save to local workspace/ or isolate in browser IndexedDB'
               : 'Local disk disabled; edits stay isolated in browser IndexedDB'
           }
           control={
-            <select
-              aria-label="Storage Mode"
-              disabled={!diskAvailable}
+            <SettingsSegmented<StorageMode>
               value={storageMode}
-              onChange={(e) => onSetStorageMode(e.target.value as StorageMode)}
-              className="min-h-[44px] rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-50 md:min-h-[32px]"
-            >
-              <option value="disk">Local Disk (workspace/)</option>
-              <option value="indexeddb">Browser IndexedDB</option>
-            </select>
+              disabled={!diskAvailable}
+              onChange={onSetStorageMode}
+              options={[
+                { id: 'disk', label: 'Local Disk' },
+                { id: 'indexeddb', label: 'IndexedDB' },
+              ]}
+            />
           }
         />
       </SettingsSection>
@@ -146,21 +145,21 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
       <SettingsSection title="Performance & Feedback">
         <SettingsSwitchRow
           label="Solid / Performance Mode"
-          description="Swaps translucent glass blur for opaque slate surfaces"
+          description="Disable translucent blur for opaque slate surfaces"
           checked={solidMode}
           testId="settings-solid-mode-toggle"
           onToggle={() => onSetSolidMode?.(!solidMode)}
         />
         <SettingsSwitchRow
           label="Reduced Motion"
-          description="Disables slide, aurora, and shimmer transitions"
+          description="Disable panel, shimmer, and slide transitions"
           checked={reducedMotion}
           testId="settings-reduced-motion-toggle"
           onToggle={() => onSetReducedMotion?.(!reducedMotion)}
         />
         <SettingsSwitchRow
           label="UI Audio Cues"
-          description="Subtle Web Audio tones for run, pass, error, and panel transitions"
+          description="Subtle Web Audio tones for run, pass, and error"
           checked={audioEnabled}
           testId="settings-audio-toggle"
           onToggle={() => onSetAudioEnabled?.(!audioEnabled)}
@@ -170,17 +169,17 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 type="button"
                 data-testid="settings-preview-chime-btn"
                 onClick={() => playUiSound('pass', true)}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 text-[11px] font-medium md:min-h-[28px]"
               >
                 <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" />
-                <span>Preview Chime</span>
+                <span>Chime</span>
               </button>
               {onPreviewLogin && (
                 <button
                   type="button"
                   data-testid="preview-login-btn"
                   onClick={onPreviewLogin}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[28px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 text-[11px] font-medium md:min-h-[28px]"
                 >
                   <span>Preview Login</span>
                 </button>
@@ -190,21 +189,18 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
         />
         <SettingsSwitchRow
           label="AI Background Watchdog"
-          description="Non-blocking logic and runtime trap hints after editing pauses"
+          description="Non-blocking logic hints after editing pauses"
           checked={aiSettings.watchdogEnabled}
           testId="settings-watchdog-toggle"
           onToggle={() => onUpdateAiSettings({ watchdogEnabled: !aiSettings.watchdogEnabled })}
         />
       </SettingsSection>
 
-      <SettingsSection
-        title="Remote Runner Connection"
-        description="Optional HTTPS runner URL for standalone mobile APK or remote C/C++ compilation."
-      >
-        <div className="space-y-2 p-4">
+      <SettingsSection title="Remote Runner">
+        <div className="space-y-2 py-3">
           <label
             htmlFor="settings-backend-url-input"
-            className="block text-xs font-medium text-[var(--text-primary)]"
+            className="block text-[13px] font-medium text-[var(--text-primary)]"
           >
             Backend Server URL Override
           </label>
@@ -215,12 +211,12 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               value={backendUrlInput}
               onChange={(e) => setBackendUrlInput(e.target.value)}
               placeholder="https://your-docker-runner.example.com"
-              className="min-h-[44px] min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
             />
             <button
               type="button"
               onClick={handleSaveBackendUrl}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[34px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium md:min-h-[32px]"
             >
               {backendSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
               <span>Save</span>

@@ -711,4 +711,92 @@ describe('Live WS /ws/exec & Real GDB/MI WS /ws/debug Integration', () => {
     expect(norm(dbgStderr)).toBe(norm(execStderr));
     expect(dbgStderr).not.toMatch(/index cache directory/i);
   });
+
+  it('steps through multi-cin interactive program (module8_1_4.cpp pattern) with clean per-prompt waiting_stdin and accurate locals', async () => {
+    const module8Code = [
+      '#include <iostream>',
+      'using namespace std;',
+      'int main() {',
+      '    int A, B, C;',
+      '    cout << "Input value of A: ";',
+      '    cin >> A;',
+      '    cout << "Input value of B: ";',
+      '    cin >> B;',
+      '    cout << "Input value of C: ";',
+      '    cin >> C;',
+      '    int smallest = A;',
+      '    if (B < smallest) {',
+      '        smallest = B;',
+      '    }',
+      '    if (C < smallest) {',
+      '        smallest = C;',
+      '    }',
+      '    cout << "Smallest = " << smallest << "\\n";',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n');
+
+    const ws = await connectWs('/ws/debug');
+    const mq = createMessageQueue<DebugWsServerMessage>(ws);
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          files: [{ name: 'module8_1_4.cpp', content: module8Code }],
+          entryFile: 'module8_1_4.cpp',
+          standard: 'c++23',
+        })
+      );
+
+      await mq.waitFor((m) => m.type === 'started');
+      const s0 = await mq.waitFor((m) => m.type === 'snapshot');
+      expect(s0.type).toBe('snapshot');
+
+      // Continue through all 3 interactive cin prompts
+      ws.send(JSON.stringify({ type: 'continue' }));
+
+      const waitA = await mq.waitFor((m) => m.type === 'waiting_stdin', 10_000);
+      expect(waitA.type).toBe('waiting_stdin');
+      if (waitA.type === 'waiting_stdin') {
+        expect(waitA.prompt).toContain('Input value of A: ');
+      }
+      ws.send(JSON.stringify({ type: 'stdin', data: '15\n' }));
+
+      const waitB = await mq.waitFor((m) => m.type === 'waiting_stdin', 10_000);
+      expect(waitB.type).toBe('waiting_stdin');
+      if (waitB.type === 'waiting_stdin') {
+        expect(waitB.prompt).toContain('Input value of B: ');
+        // Ensure prior prompt did not remain glued to the new prompt
+        expect(waitB.prompt).not.toContain('Input value of A:');
+      }
+      ws.send(JSON.stringify({ type: 'stdin', data: '4\n' }));
+
+      const waitC = await mq.waitFor((m) => m.type === 'waiting_stdin', 10_000);
+      expect(waitC.type).toBe('waiting_stdin');
+      if (waitC.type === 'waiting_stdin') {
+        expect(waitC.prompt).toContain('Input value of C: ');
+        expect(waitC.prompt).not.toContain('Input value of B:');
+      }
+      ws.send(JSON.stringify({ type: 'stdin', data: '9\n' }));
+
+      let out = '';
+      let exitCode = -1;
+      while (true) {
+        const msg = await mq.waitFor((m) => m.type === 'stdout' || m.type === 'exited');
+        if (msg.type === 'stdout') {
+          out += msg.data;
+        } else if (msg.type === 'exited') {
+          exitCode = msg.exitCode;
+          break;
+        }
+      }
+
+      expect(exitCode).toBe(0);
+      expect(out).toContain('Smallest = 4');
+    } finally {
+      ws.close();
+    }
+  });
 });

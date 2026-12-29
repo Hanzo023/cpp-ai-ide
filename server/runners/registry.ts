@@ -22,7 +22,7 @@ import type {
   SyntaxCheckOutput,
 } from '../../shared/serverContracts';
 import { compileSemaphore, createSemaphore, getServerApiKeys, hasDockerEnvFile, loadServerConfig } from '../config';
-import { cppEngine, detectCppToolchain, parseSarifOutput, sanitizeCompilerStderr, withToolchainPath } from '../cpp/index';
+import { cppEngine, detectCppToolchain, getLastToolchainProbeErrors, parseSarifOutput, sanitizeCompilerStderr, withToolchainPath } from '../cpp/index';
 import {
   getStrictCppFlags,
   probeCppCheckers,
@@ -57,8 +57,10 @@ interface BinaryProbeResult {
 }
 
 const CAPABILITY_TTL_MS = 30_000;
+const CAPABILITY_NEGATIVE_TTL_MS = 5_000;
 const runnerSemaphore = createSemaphore(4);
 let cachedCapabilities: { value: CapabilitiesResponse; expiresAt: number } | null = null;
+let probingCapabilitiesPromise: Promise<CapabilitiesResponse> | null = null;
 let cachedPythonProbe: PythonProbeInfo | null = null;
 let cachedShellcheckProbe: { available: boolean; binary?: string; version?: string; expiresAt: number } | null = null;
 
@@ -1609,176 +1611,216 @@ export async function probeCapabilities(forceRefresh = false): Promise<Capabilit
     geminiWatchdogModel: config.watchdogGeminiModel,
   };
 
-  if (!forceRefresh && cachedCapabilities && Date.now() < cachedCapabilities.expiresAt) {
+  const hasHealthyCoreCpp = (caps: CapabilitiesResponse): boolean => {
+    const cpp = caps.languages.find((l) => l.id === 'cpp');
+    const c = caps.languages.find((l) => l.id === 'c');
+    return Boolean(cpp?.available && cpp.supportsDebug && c?.available && c.supportsDebug);
+  };
+
+  const now = Date.now();
+  if (cachedCapabilities && now < cachedCapabilities.expiresAt) {
+    // In immutable public cloud containers, once g++/gcc/gdb are confirmed healthy,
+    // avoid re-running 15+ compiler/sanitizer link probes on every browser tab focus (?refresh=true).
+    // Always return fresh AI key and model configuration.
+    if (!forceRefresh || (config.publicCloudMode && hasHealthyCoreCpp(cachedCapabilities.value))) {
+      return {
+        ...cachedCapabilities.value,
+        aiServerKeysConfigured: freshAiServerKeysConfigured,
+        aiDefaults: freshAiDefaults,
+      };
+    }
+  }
+
+  if (probingCapabilitiesPromise) {
+    const inFlight = await probingCapabilitiesPromise;
     return {
-      ...cachedCapabilities.value,
+      ...inFlight,
       aiServerKeysConfigured: freshAiServerKeysConfigured,
       aiDefaults: freshAiDefaults,
     };
   }
 
-  // Probe C/C++ toolchain sequentially first so GDB isn't starved by an 11-way Promise.all on 0.1 vCPU hosts.
-  const cppInfo = await detectCppToolchain(forceRefresh);
-  const [pyCap, jsCap, tsCap, sqlCap, htmlCap, pseudoCap, javaCap, goCap, rustCap, csCap] =
-    await Promise.all([
-      pythonRunner.detectCapability(),
-      jsRunner.detectCapability(),
-      tsRunner.detectCapability(),
-      sqlRunner.detectCapability(),
-      htmlRunner.detectCapability(),
-      pseudocodeRunner.detectCapability(),
-      javaRunner.detectCapability(),
-      goRunner.detectCapability(),
-      rustRunner.detectCapability(),
-      csharpRunner.detectCapability(),
+  const previousUnhealthy = Boolean(
+    cachedCapabilities && !hasHealthyCoreCpp(cachedCapabilities.value)
+  );
+  const shouldForceCppProbe = forceRefresh || previousUnhealthy;
+
+  const runProbe = async (): Promise<CapabilitiesResponse> => {
+    // Probe C/C++ toolchain sequentially first so GDB isn't starved by an 11-way Promise.all on 0.1 vCPU hosts.
+    // Force-refresh C/C++ toolchain when recovering from an expired unhealthy capability snapshot.
+    const cppInfo = await detectCppToolchain(shouldForceCppProbe);
+    const compilerErrors = getLastToolchainProbeErrors();
+    const [pyCap, jsCap, tsCap, sqlCap, htmlCap, pseudoCap, javaCap, goCap, rustCap, csCap] =
+      await Promise.all([
+        pythonRunner.detectCapability(),
+        jsRunner.detectCapability(),
+        tsRunner.detectCapability(),
+        sqlRunner.detectCapability(),
+        htmlRunner.detectCapability(),
+        pseudocodeRunner.detectCapability(),
+        javaRunner.detectCapability(),
+        goRunner.detectCapability(),
+        rustRunner.detectCapability(),
+        csharpRunner.detectCapability(),
+      ]);
+
+    const pyProbe = await probePythonEnvironment();
+    const [cppCheckers, pyCheckers, jsTsCheckers, shellcheckProbe] = await Promise.all([
+      probeCppCheckers(forceRefresh, cppInfo),
+      probePythonCheckers(pyProbe, forceRefresh),
+      probeJsTsCheckers(forceRefresh),
+      probeShellcheck(forceRefresh),
     ]);
 
-  const pyProbe = await probePythonEnvironment();
-  const [cppCheckers, pyCheckers, jsTsCheckers, shellcheckProbe] = await Promise.all([
-    probeCppCheckers(forceRefresh, cppInfo),
-    probePythonCheckers(pyProbe, forceRefresh),
-    probeJsTsCheckers(forceRefresh),
-    probeShellcheck(forceRefresh),
-  ]);
-
-  const checkers = {
-    cppcheck: cppCheckers.cppcheck,
-    fanalyzer: cppCheckers.fanalyzer,
-    ccache: cppCheckers.ccache,
-    asan: cppCheckers.asan,
-    ubsan: cppCheckers.ubsan,
-    tsan: cppCheckers.tsan,
-    pythonAst: pyCheckers.pythonAst,
-    ruff: pyCheckers.ruff,
-    tsc: jsTsCheckers.tsc,
-    biome: jsTsCheckers.biome,
-    html: { available: true, binary: 'in-process', note: 'Structural HTML + inline script syntax validator' },
-    sqlite: {
-      available: sqlCap.available,
-      version: sqlCap.version,
-      binary: sqlCap.binary,
-      note: sqlCap.note,
-    },
-    pseudocode: {
-      available: true,
-      version: 'omni-5-dialects',
-      binary: 'in-process',
-      note: 'Offline AST static analyzer (uninitialized, unused, duplicate labels, type mismatch)',
-    },
-    dotnet: {
-      available: csCap.available,
-      version: csCap.version,
-      binary: csCap.binary,
-      note: csCap.note,
-    },
-    java: {
-      available: javaCap.available,
-      version: javaCap.version,
-      binary: javaCap.binary,
-      note: javaCap.note,
-    },
-    go: {
-      available: goCap.available,
-      version: goCap.version,
-      binary: goCap.binary,
-      note: goCap.note,
-    },
-    rust: {
-      available: rustCap.available,
-      version: rustCap.version,
-      binary: rustCap.binary,
-      note: rustCap.note,
-    },
-    shellcheck: {
-      available: shellcheckProbe.available,
-      version: shellcheckProbe.version,
-      binary: shellcheckProbe.binary,
-      note: shellcheckProbe.available ? 'ShellCheck static analyzer' : 'shellcheck not installed',
-    },
-  };
-
-  const missingGdbNote = (compiler: 'g++' | 'gcc'): string =>
-    cppInfo.gdbProbeError
-      ? `GCC ${compiler} available (GDB unavailable: ${cppInfo.gdbProbeError} — step debug disabled)`
-      : `GCC ${compiler} available (GDB missing/unavailable — step debug disabled)`;
-
-  const cppCap: ToolchainCapability = {
-    id: 'cpp',
-    available: cppInfo.gppAvailable,
-    version: cppInfo.gppVersion,
-    binary: 'g++',
-    executionMode: cppInfo.gppAvailable ? 'native' : 'worker',
-    supportsDebug: cppInfo.gppAvailable && cppInfo.gdbAvailable,
-    supportsAssembly: cppInfo.gppAvailable,
-    note: !cppInfo.gppAvailable
-      ? 'Server g++ unavailable'
-      : cppInfo.gdbAvailable
-        ? 'GCC g++ + GDB/MI'
-        : missingGdbNote('g++'),
-  };
-
-  const cCap: ToolchainCapability = {
-    id: 'c',
-    available: cppInfo.gccAvailable,
-    version: cppInfo.gccVersion,
-    binary: 'gcc',
-    executionMode: cppInfo.gccAvailable ? 'native' : 'worker',
-    supportsDebug: cppInfo.gccAvailable && cppInfo.gdbAvailable,
-    supportsAssembly: cppInfo.gccAvailable,
-    note: !cppInfo.gccAvailable
-      ? 'Server gcc unavailable'
-      : cppInfo.gdbAvailable
-        ? 'GCC gcc + GDB/MI'
-        : missingGdbNote('gcc'),
-  };
-
-  const primaryCaps = new Map<SupportedLanguageId, ToolchainCapability>([
-    ['cpp', cppCap],
-    ['c', cCap],
-    ['python', pyCap],
-    ['javascript', jsCap],
-    ['typescript', tsCap],
-    ['sql', sqlCap],
-    ['html', htmlCap],
-    ['pseudocode', pseudoCap],
-    ['java', javaCap],
-    ['go', goCap],
-    ['rust', rustCap],
-    ['csharp', csCap],
-  ]);
-
-  const languages: ToolchainCapability[] = SUPPORTED_LANGUAGES.map((lang) => {
-    const probed = primaryCaps.get(lang.id);
-    if (probed) return probed;
-    return {
-      id: lang.id,
-      available: false,
-      executionMode: 'highlight-only',
-      note: 'Highlight-Only (No Runtime)',
+    const checkers = {
+      cppcheck: cppCheckers.cppcheck,
+      fanalyzer: cppCheckers.fanalyzer,
+      ccache: cppCheckers.ccache,
+      asan: cppCheckers.asan,
+      ubsan: cppCheckers.ubsan,
+      tsan: cppCheckers.tsan,
+      pythonAst: pyCheckers.pythonAst,
+      ruff: pyCheckers.ruff,
+      tsc: jsTsCheckers.tsc,
+      biome: jsTsCheckers.biome,
+      html: { available: true, binary: 'in-process', note: 'Structural HTML + inline script syntax validator' },
+      sqlite: {
+        available: sqlCap.available,
+        version: sqlCap.version,
+        binary: sqlCap.binary,
+        note: sqlCap.note,
+      },
+      pseudocode: {
+        available: true,
+        version: 'omni-5-dialects',
+        binary: 'in-process',
+        note: 'Offline AST static analyzer (uninitialized, unused, duplicate labels, type mismatch)',
+      },
+      dotnet: {
+        available: csCap.available,
+        version: csCap.version,
+        binary: csCap.binary,
+        note: csCap.note,
+      },
+      java: {
+        available: javaCap.available,
+        version: javaCap.version,
+        binary: javaCap.binary,
+        note: javaCap.note,
+      },
+      go: {
+        available: goCap.available,
+        version: goCap.version,
+        binary: goCap.binary,
+        note: goCap.note,
+      },
+      rust: {
+        available: rustCap.available,
+        version: rustCap.version,
+        binary: rustCap.binary,
+        note: rustCap.note,
+      },
+      shellcheck: {
+        available: shellcheckProbe.available,
+        version: shellcheckProbe.version,
+        binary: shellcheckProbe.binary,
+        note: shellcheckProbe.available ? 'ShellCheck static analyzer' : 'shellcheck not installed',
+      },
     };
+
+    const missingGdbNote = (compiler: 'g++' | 'gcc'): string =>
+      cppInfo.gdbProbeError
+        ? `GCC ${compiler} available (GDB unavailable: ${cppInfo.gdbProbeError} — step debug disabled)`
+        : `GCC ${compiler} available (GDB missing/unavailable — step debug disabled)`;
+
+    const missingCompilerNote = (compiler: 'g++' | 'gcc', err?: string): string =>
+      err ? `Server ${compiler} unavailable (${err})` : `Server ${compiler} unavailable`;
+
+    const cppCap: ToolchainCapability = {
+      id: 'cpp',
+      available: cppInfo.gppAvailable,
+      version: cppInfo.gppVersion,
+      binary: 'g++',
+      executionMode: cppInfo.gppAvailable ? 'native' : 'worker',
+      supportsDebug: cppInfo.gppAvailable && cppInfo.gdbAvailable,
+      supportsAssembly: cppInfo.gppAvailable,
+      note: !cppInfo.gppAvailable
+        ? missingCompilerNote('g++', compilerErrors.gppProbeError)
+        : cppInfo.gdbAvailable
+          ? 'GCC g++ + GDB/MI'
+          : missingGdbNote('g++'),
+    };
+
+    const cCap: ToolchainCapability = {
+      id: 'c',
+      available: cppInfo.gccAvailable,
+      version: cppInfo.gccVersion,
+      binary: 'gcc',
+      executionMode: cppInfo.gccAvailable ? 'native' : 'worker',
+      supportsDebug: cppInfo.gccAvailable && cppInfo.gdbAvailable,
+      supportsAssembly: cppInfo.gccAvailable,
+      note: !cppInfo.gccAvailable
+        ? missingCompilerNote('gcc', compilerErrors.gccProbeError)
+        : cppInfo.gdbAvailable
+          ? 'GCC gcc + GDB/MI'
+          : missingGdbNote('gcc'),
+    };
+
+    const primaryCaps = new Map<SupportedLanguageId, ToolchainCapability>([
+      ['cpp', cppCap],
+      ['c', cCap],
+      ['python', pyCap],
+      ['javascript', jsCap],
+      ['typescript', tsCap],
+      ['sql', sqlCap],
+      ['html', htmlCap],
+      ['pseudocode', pseudoCap],
+      ['java', javaCap],
+      ['go', goCap],
+      ['rust', rustCap],
+      ['csharp', csCap],
+    ]);
+
+    const languages: ToolchainCapability[] = SUPPORTED_LANGUAGES.map((lang) => {
+      const probed = primaryCaps.get(lang.id);
+      if (probed) return probed;
+      return {
+        id: lang.id,
+        available: false,
+        executionMode: 'highlight-only',
+        note: 'Highlight-Only (No Runtime)',
+      };
+    });
+
+    const response: CapabilitiesResponse = {
+      hostingMode: config.hostingMode,
+      publicCloudMode: config.publicCloudMode,
+      dockerEnvDetected: hasDockerEnvFile(),
+      diskWorkspaceAvailable: !config.publicCloudMode && fs.existsSync(config.workspaceRoot),
+      sandboxAvailable: cppInfo.sandboxAvailable,
+      platform: process.platform,
+      cppStandards: ['c++17', 'c++20', 'c++23', 'c++26'],
+      defaultCppStandard: 'c++23',
+      languages,
+      checkers,
+      aiServerKeysConfigured: freshAiServerKeysConfigured,
+      aiDefaults: freshAiDefaults,
+    };
+
+    const coreHealthy = cppInfo.gppAvailable && cppInfo.gccAvailable && cppInfo.gdbAvailable;
+    cachedCapabilities = {
+      value: response,
+      expiresAt: Date.now() + (coreHealthy ? CAPABILITY_TTL_MS : CAPABILITY_NEGATIVE_TTL_MS),
+    };
+
+    return response;
+  };
+
+  probingCapabilitiesPromise = runProbe().finally(() => {
+    probingCapabilitiesPromise = null;
   });
 
-  const response: CapabilitiesResponse = {
-    hostingMode: config.hostingMode,
-    publicCloudMode: config.publicCloudMode,
-    dockerEnvDetected: hasDockerEnvFile(),
-    diskWorkspaceAvailable: !config.publicCloudMode && fs.existsSync(config.workspaceRoot),
-    sandboxAvailable: cppInfo.sandboxAvailable,
-    platform: process.platform,
-    cppStandards: ['c++17', 'c++20', 'c++23', 'c++26'],
-    defaultCppStandard: 'c++23',
-    languages,
-    checkers,
-    aiServerKeysConfigured: freshAiServerKeysConfigured,
-    aiDefaults: freshAiDefaults,
-  };
-
-  cachedCapabilities = {
-    value: response,
-    expiresAt: Date.now() + CAPABILITY_TTL_MS,
-  };
-
-  return response;
+  return probingCapabilitiesPromise;
 }
 
 export async function runLanguageBatch(request: RunRequest): Promise<ExecutionResult> {

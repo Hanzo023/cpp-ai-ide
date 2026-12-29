@@ -7,7 +7,6 @@ import {
   KeyRound,
   LogIn,
   LogOut,
-  Mail,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -58,34 +57,31 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
   if (!authUser) {
     return (
-      <div className="space-y-4" data-testid="settings-account-panel">
-        <SettingsSection
-          title="Account & Security"
-          description="Sign in to sync files across devices, receive Gmail login alerts, and remotely sign out other sessions."
-        >
-          <div className="space-y-3 p-4 text-xs">
+      <div className="space-y-6" data-testid="settings-account-panel">
+        <SettingsSection title="Account & Security">
+          <div className="space-y-2.5 py-3 text-xs">
             <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
               <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
               <span>
                 {authConfigured
-                  ? 'You are not signed in on this device'
-                  : 'Firebase Authentication is not configured in this environment'}
+                  ? 'Not signed in on this device'
+                  : 'Firebase Authentication is not configured'}
               </span>
             </div>
-            <p className="leading-5 text-[var(--text-secondary)]">
+            <p className="leading-4 text-[var(--text-secondary)]">
               {authConfigured
-                ? 'Sign in with Google or Email & Password to manage your active devices, get alerted when another device logs in, and sync your workspace.'
-                : 'Configure VITE_FIREBASE_* environment variables to enable Google/Email accounts, active session management, and Gmail login alerts.'}
+                ? 'Sign in with Google or Email & Password to sync files, enable login alerts, and manage sessions.'
+                : 'Configure VITE_FIREBASE_* environment variables to enable accounts and session alerts.'}
             </p>
             {authConfigured && onOpenAuth && (
               <button
                 type="button"
                 data-testid="account-signin-btn"
                 onClick={onOpenAuth}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] md:min-h-[34px]"
+                className="v3-run-btn v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold md:min-h-[32px]"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                <span>Sign In to Your Account</span>
+                <span>Sign In</span>
               </button>
             )}
           </div>
@@ -153,12 +149,20 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     );
   };
 
+  const providerSummary = [
+    hasGoogleProvider ? 'Google' : null,
+    hasPasswordProvider ? 'Password' : null,
+    authUser.emailVerified ? 'Verified' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <div className="space-y-5" data-testid="settings-account-panel">
+    <div className="space-y-6" data-testid="settings-account-panel">
       {actionMessage && (
         <div
           data-testid="account-action-feedback"
-          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--status-success)] px-3 py-2 text-xs text-[var(--status-success)]"
+          className="flex items-center justify-between gap-2 rounded-md border border-[var(--status-success)] px-3 py-2 text-xs text-[var(--status-success)]"
           style={{ backgroundColor: 'color-mix(in srgb, var(--status-success) 10%, transparent)' }}
         >
           <span className="inline-flex items-center gap-1.5">
@@ -179,109 +183,88 @@ export const AccountTab: React.FC<AccountTabProps> = ({
       {pendingAlerts.length > 0 && (
         <section
           data-testid="account-pending-alerts"
-          className="space-y-2.5 rounded-xl border border-[var(--status-warning)] p-3.5"
+          className="divide-y divide-[var(--glass-modal-divider)] overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--status-warning)_50%,var(--glass-border))]"
           style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 9%, transparent)' }}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--status-warning)]">
-            <ShieldAlert className="h-4 w-4 shrink-0" />
+          <div className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[var(--status-warning)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
             <span>
               {pendingAlerts.length} New Device Sign-In {pendingAlerts.length === 1 ? 'Alert' : 'Alerts'}
             </span>
           </div>
-          <div className="space-y-2">
-            {pendingAlerts.map((alert) => (
-              <div
-                key={alert.id}
-                data-testid={`pending-alert-card-${alert.id}`}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <DevicePlatformTile platform={alert.platform} />
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-[var(--text-primary)]">
-                      {alert.deviceLabel} ({alert.platform})
-                    </div>
-                    <div className="truncate text-[11px] text-[var(--text-secondary)]">
-                      {alert.userAgentSummary}
-                      {alert.ipMasked ? ` · ${alert.ipMasked}` : ''} &middot;{' '}
-                      {formatRelativeTime(alert.createdAt)}
-                    </div>
+          {pendingAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              data-testid={`pending-alert-card-${alert.id}`}
+              className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <DevicePlatformTile platform={alert.platform} />
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[var(--text-primary)]">
+                    {alert.deviceLabel} ({alert.platform})
+                  </div>
+                  <div className="truncate text-[11px] text-[var(--text-secondary)]">
+                    {alert.userAgentSummary}
+                    {alert.ipMasked ? ` · ${alert.ipMasked}` : ''} &middot;{' '}
+                    {formatRelativeTime(alert.createdAt)}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={deviceSecurity?.busy}
-                    data-testid={`alert-revoke-btn-${alert.id}`}
-                    onClick={() =>
-                      void handleRevokeOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
-                    }
-                    className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--status-error)] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 md:min-h-[30px]"
-                  >
-                    <LogOut className="h-3 w-3" />
-                    <span>Log Device Out</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deviceSecurity?.busy}
-                    data-testid={`alert-approve-btn-${alert.id}`}
-                    onClick={() =>
-                      void handleApproveOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
-                    }
-                    className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 md:min-h-[30px]"
-                  >
-                    <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
-                    <span>Keep Signed In</span>
-                  </button>
-                </div>
               </div>
-            ))}
-          </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={deviceSecurity?.busy}
+                  data-testid={`alert-revoke-btn-${alert.id}`}
+                  onClick={() =>
+                    void handleRevokeOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
+                  }
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-90 disabled:opacity-50 md:min-h-[28px]"
+                >
+                  <LogOut className="h-3 w-3" />
+                  <span>Log Device Out</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={deviceSecurity?.busy}
+                  data-testid={`alert-approve-btn-${alert.id}`}
+                  onClick={() =>
+                    void handleApproveOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
+                  }
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+                >
+                  <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
+                  <span>Keep Signed In</span>
+                </button>
+              </div>
+            </div>
+          ))}
         </section>
       )}
 
       {/* Profile Identity */}
-      <SettingsSection title="Profile & Identity">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex min-w-0 items-center gap-3">
+      <SettingsSection title="Profile">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             {authUser.photoURL ? (
               <img
                 src={authUser.photoURL}
                 alt={authUser.displayName || authUser.email || 'Account avatar'}
                 referrerPolicy="no-referrer"
-                className="h-11 w-11 shrink-0 rounded-full border border-[var(--border-strong)] object-cover"
+                className="h-9 w-9 shrink-0 rounded-full border border-[var(--glass-border-highlight)] object-cover"
               />
             ) : (
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] font-mono text-sm font-semibold text-[var(--accent)]">
+              <span className="v3-glass-badge inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold text-[var(--accent)]">
                 {initials}
               </span>
             )}
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+              <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                 {authUser.displayName || authUser.email?.split('@')[0] || 'Signed-In User'}
               </div>
-              <div className="truncate font-mono text-xs text-[var(--text-secondary)]">
+              <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
                 {authUser.email || authUser.uid}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                {hasGoogleProvider && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
-                    <Mail className="h-2.5 w-2.5 text-[var(--accent)]" />
-                    <span>Google Account</span>
-                  </span>
-                )}
-                {hasPasswordProvider && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                    <KeyRound className="h-2.5 w-2.5" />
-                    <span>Email &amp; Password</span>
-                  </span>
-                )}
-                {authUser.emailVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-success)]/40 px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-success)]">
-                    <ShieldCheck className="h-2.5 w-2.5" />
-                    <span>Verified</span>
-                  </span>
-                )}
+                {providerSummary ? ` · ${providerSummary}` : ''}
               </div>
             </div>
           </div>
@@ -291,7 +274,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               type="button"
               data-testid="account-signout-btn"
               onClick={onSignOut}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:min-h-[32px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:min-h-[30px]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
@@ -300,9 +283,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
         </div>
 
         {onUpdateDisplayName && (
-          <div className="px-4 py-3">
+          <div className="py-3">
             <form onSubmit={(e) => void handleSaveDisplayName(e)} className="flex flex-wrap items-center gap-2">
-              <label htmlFor="account-display-name" className="w-full text-xs font-medium text-[var(--text-secondary)] sm:w-auto sm:min-w-[110px]">
+              <label htmlFor="account-display-name" className="w-full text-xs font-medium text-[var(--text-secondary)] sm:w-auto sm:min-w-[96px]">
                 Display Name
               </label>
               <input
@@ -312,13 +295,13 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Your display name"
-                className="min-h-[44px] min-w-0 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] md:min-h-[32px] md:text-xs"
+                className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
               />
               <button
                 type="submit"
                 disabled={savingName}
                 data-testid="account-display-name-save-btn"
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 md:min-h-[32px]"
+                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[30px]"
               >
                 {nameSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
                 <span>{savingName ? 'Saving...' : 'Save'}</span>
@@ -328,14 +311,11 @@ export const AccountTab: React.FC<AccountTabProps> = ({
         )}
       </SettingsSection>
 
-      {/* Gmail Login Alert & Notification Controls */}
-      <SettingsSection
-        title="Sign-In Alerts & Gmail Protection"
-        description="Get alerted whenever another device signs into your account, with 1-click remote logout."
-      >
+      {/* Sign-In Alerts */}
+      <SettingsSection title="Sign-In Alerts">
         <SettingsSwitchRow
-          label="Gmail Alert on New Device Sign-In"
-          description={`Emails ${authUser.email ?? 'your account'} with Log Out and Keep Signed In links when a new device logs in`}
+          label="Email Alert on New Device"
+          description={`Send login alerts with remote logout to ${authUser.email ?? 'your email'}`}
           checked={deviceSecurity?.preferences.emailLoginAlerts ?? true}
           testId="account-email-alerts-toggle"
           onToggle={() =>
@@ -345,8 +325,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           }
         />
         <SettingsSwitchRow
-          label="In-App Real-Time Security Banner"
-          description="Immediately notifies already signed-in devices when a second device accesses your account"
+          label="In-App Security Banner"
+          description="Notify active sessions immediately on new sign-in"
           checked={deviceSecurity?.preferences.inAppLoginAlerts ?? true}
           testId="account-inapp-alerts-toggle"
           onToggle={() =>
@@ -355,35 +335,34 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             })
           }
         />
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[11px]">
-          <span className="text-[var(--text-secondary)]">Server Outbound Mail Transport</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+          <span className="text-[var(--text-secondary)]">Mail Transport</span>
           {deviceSecurity?.serverStatus.emailConfigured ? (
             <span
               data-testid="account-mail-status-ready"
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--status-success)]/40 px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--status-success)]"
+              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium text-[var(--status-success)]"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-success)]" />
               <span>
-                Active ({deviceSecurity.serverStatus.emailProvider === 'smtp' ? 'Gmail SMTP' : 'Resend API'})
+                {deviceSecurity.serverStatus.emailProvider === 'smtp' ? 'Gmail SMTP' : 'Resend API'}
               </span>
             </span>
           ) : (
             <span
               data-testid="account-mail-status-unconfigured"
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--status-warning)]/50 px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--status-warning)]"
+              className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[var(--status-warning)]"
               title="Set SMTP_USER + SMTP_PASS (Google App Password) or RESEND_API_KEY in server .env / Render"
             >
               <AlertTriangle className="h-3 w-3" />
-              <span>In-App Active · Add SMTP_USER/SMTP_PASS for Gmail</span>
+              <span>In-App only · SMTP_USER/PASS not set</span>
             </span>
           )}
         </div>
       </SettingsSection>
 
-      {/* Active Devices & Sessions (21st.dev @f0rextasy/session-list inspired) */}
+      {/* Active Devices & Sessions */}
       <SettingsSection
-        title={`Active Devices & Sessions (${allDevices.length})`}
-        description="Remotely sign out any unrecognized phone, tablet, or computer."
+        title={`Active Sessions (${allDevices.length})`}
         action={
           activeOtherDevices.length > 0 ? (
             <button
@@ -394,17 +373,17 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2.5 py-1 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
             >
               <LogOut className="h-3 w-3" />
-              <span>Sign Out All Others</span>
+              <span>Sign Out Others</span>
             </button>
           ) : undefined
         }
       >
         {allDevices.length === 0 ? (
-          <div className="p-4 text-xs text-[var(--text-muted)]">
-            No registered device sessions found yet.
+          <div className="py-3 text-xs text-[var(--text-muted)]">
+            No registered device sessions yet.
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)]">
+          <div className="divide-y divide-[var(--glass-modal-divider)]">
             {allDevices.map((dev) => {
               const isCurrent = dev.id === localDeviceId;
               const isRevoked = dev.status === 'revoked';
@@ -412,44 +391,44 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <div
                   key={dev.id}
                   data-testid={`session-device-row-${dev.id}`}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors ${
-                    isCurrent ? 'bg-[var(--bg-active-row)]/50' : ''
+                  className={`flex flex-wrap items-center justify-between gap-2.5 py-3 transition-colors ${
+                    isCurrent ? 'bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] -mx-2 px-2 rounded-md' : ''
                   }`}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <DevicePlatformTile platform={dev.platform} active={isCurrent} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                        <span className="truncate text-[12.5px] font-medium text-[var(--text-primary)]">
                           {dev.label}
                         </span>
                         {isCurrent && (
-                          <span className="rounded border border-[var(--accent)]/50 bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--accent)]">
-                            This Device
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--accent)]">
+                            This device
                           </span>
                         )}
                         {isRevoked ? (
-                          <span className="rounded border border-[var(--status-error)]/50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-error)]">
-                            Signed Out
+                          <span className="font-mono text-[10px] font-medium text-[var(--status-error)]">
+                            Signed out
                           </span>
                         ) : dev.trusted ? (
-                          <span className="rounded border border-[var(--status-success)]/40 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-success)]">
+                          <span className="font-mono text-[10px] text-[var(--status-success)]">
                             Trusted
                           </span>
                         ) : !isCurrent ? (
-                          <span className="rounded border border-[var(--status-warning)]/40 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-warning)]">
+                          <span className="font-mono text-[10px] text-[var(--status-warning)]">
                             Unverified
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--text-muted)]">
                         <span>{dev.userAgentSummary || dev.platform}</span>
                         <span>&middot;</span>
                         <span className="font-mono tabular-nums">
                           {dev.fileCount} {dev.fileCount === 1 ? 'file' : 'files'} ({dev.syncMode})
                         </span>
                         <span>&middot;</span>
-                        <span>Active {formatRelativeTime(dev.lastSeenAt)}</span>
+                        <span>{formatRelativeTime(dev.lastSeenAt)}</span>
                       </div>
                     </div>
                   </div>
@@ -462,7 +441,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           disabled={deviceSecurity?.busy}
                           data-testid={`session-trust-btn-${dev.id}`}
                           onClick={() => void handleApproveOne(dev.id, dev.label, dev.sessionId)}
-                          className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 md:min-h-[28px]"
+                          className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium disabled:opacity-50 md:min-h-[26px]"
                         >
                           <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
                           <span>Trust</span>
@@ -473,7 +452,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                         disabled={deviceSecurity?.busy}
                         data-testid={`session-revoke-btn-${dev.id}`}
                         onClick={() => void handleRevokeOne(dev.id, dev.label, dev.sessionId)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-dashed border-[var(--status-error)]/60 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[28px]"
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
                       >
                         <LogOut className="h-3 w-3" />
                         <span>Revoke</span>
@@ -487,35 +466,35 @@ export const AccountTab: React.FC<AccountTabProps> = ({
         )}
       </SettingsSection>
 
-      {/* Account Management & Workspace Links */}
-      <SettingsSection title="Account Management">
+      {/* Account Management */}
+      <SettingsSection title="Management">
         <SettingsRow
-          label="Cross-Device Sync & Backup"
-          description="Transfer files cleanly between Windows, Android, and your Shared Workspace"
+          label="Sync & File Transfer"
+          description="Manage workspace sync mode and cross-device backups"
           control={
             <button
               type="button"
               onClick={onNavigateToSync}
-              className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[30px]"
+              className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium md:min-h-[28px]"
             >
-              <span>Open Sync &amp; Devices</span>
+              <span>Sync &amp; Devices</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           }
         />
         {hasPasswordProvider && authUser.email && onResetPassword && (
           <SettingsRow
-            label="Account Password"
-            description="Send a Firebase password reset link to your email address"
+            label="Password Reset"
+            description="Send a reset link to your account email"
             control={
               <button
                 type="button"
                 disabled={resetSent}
                 onClick={() => void handleSendPasswordReset()}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 md:min-h-[30px]"
+                className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                <span>{resetSent ? 'Reset Email Sent' : 'Send Reset Link'}</span>
+                <span>{resetSent ? 'Sent' : 'Reset Link'}</span>
               </button>
             }
           />

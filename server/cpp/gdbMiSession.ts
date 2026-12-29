@@ -19,6 +19,7 @@ import {
 import {
   compileCpp,
   detectCppToolchain,
+  getLastToolchainProbeErrors,
   withToolchainPath,
 } from './gccRunner';
 import { sanitizeDiagnosticPath } from './sarifParser';
@@ -978,9 +979,21 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
     let toolchain = await detectCppToolchain();
     if (closed) return null;
-    if (!toolchain.gdbAvailable) {
+    const compilerAvailable = (tc: typeof toolchain) => (isC ? tc.gccAvailable : tc.gppAvailable);
+    if (!toolchain.gdbAvailable || !compilerAvailable(toolchain)) {
       toolchain = await detectCppToolchain(true);
       if (closed) return null;
+    }
+    if (!compilerAvailable(toolchain)) {
+      const compilerBin = isC ? 'gcc' : 'g++';
+      const probeErrors = getLastToolchainProbeErrors();
+      const probeErr = isC ? probeErrors.gccProbeError : probeErrors.gppProbeError;
+      const detail = probeErr ? ` (${probeErr})` : '';
+      const msg =
+        `${compilerBin} compiler is missing or unavailable on this backend host${detail}. On Render, ensure the service runs with runtime: docker (Dockerfile installs g++) rather than runtime: node.`;
+      emit({ type: 'error', message: msg });
+      await stop();
+      return null;
     }
     if (!toolchain.gdbAvailable) {
       const detail = toolchain.gdbProbeError ? ` (${toolchain.gdbProbeError})` : '';
@@ -1191,6 +1204,9 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     sendStdin: (data: string) => {
       if (closed) return;
       resetIdleTtl();
+      if (data.includes('\n')) {
+        lastUnnewlinedStdout = '';
+      }
       if (inferiorRunning && gdbProcess?.stdin && !gdbProcess.stdin.destroyed) {
         gdbProcess.stdin.write(data);
         armStdinWatcher();

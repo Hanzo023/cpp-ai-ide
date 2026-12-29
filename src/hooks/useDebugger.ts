@@ -36,6 +36,62 @@ export interface StepDebugAvailability {
   reason?: string;
 }
 
+export function isTransientStepDebugState(state: StepDebugAvailability['state']): boolean {
+  return (
+    state === 'loading' ||
+    state === 'unreachable' ||
+    state === 'missing_compiler' ||
+    state === 'missing_gdb'
+  );
+}
+
+export interface StepDebugCapabilityCheckResult {
+  availability: StepDebugAvailability;
+  capabilities: CapabilitiesResponse | null;
+  refreshed: boolean;
+}
+
+/**
+ * Evaluates step-debug availability and re-probes `/api/capabilities?refresh=true`
+ * when a potentially stale or transient backend error (`missing_compiler`, `missing_gdb`,
+ * `loading`, or `unreachable`) would otherwise block starting a debug session.
+ */
+export async function resolveStepDebugCapabilities(
+  language: SupportedLanguageId | undefined,
+  capabilities: CapabilitiesResponse | null,
+  capabilitiesResolved: boolean,
+  fetchFreshCapabilities: () => Promise<CapabilitiesResponse> = () =>
+    apiClient.fetchCapabilities(true)
+): Promise<StepDebugCapabilityCheckResult> {
+  const initial = getStepDebugAvailability(language, capabilities, capabilitiesResolved);
+  if (initial.available || !isTransientStepDebugState(initial.state)) {
+    return { availability: initial, capabilities, refreshed: false };
+  }
+
+  try {
+    const fresh = await fetchFreshCapabilities();
+    const freshAvailability = getStepDebugAvailability(language, fresh, true);
+    return {
+      availability: freshAvailability,
+      capabilities: fresh,
+      refreshed: true,
+    };
+  } catch {
+    const fallback = getStepDebugAvailability(language, null, true);
+    return {
+      availability:
+        initial.state === 'loading'
+          ? fallback
+          : {
+              ...initial,
+              reason: initial.reason ?? fallback.reason,
+            },
+      capabilities,
+      refreshed: true,
+    };
+  }
+}
+
 export function getStepDebugAvailability(
   language: SupportedLanguageId | undefined,
   capabilities: CapabilitiesResponse | null,
@@ -104,6 +160,7 @@ export interface UseDebuggerOptions {
   pseudocodeDialect: PseudocodeDialectId;
   capabilities?: CapabilitiesResponse | null;
   capabilitiesResolved?: boolean;
+  onCapabilitiesRecovered?: (capabilities: CapabilitiesResponse) => void;
 }
 
 function collectFrameVariables(frames: DebugFrame[]): Map<string, string> {
@@ -164,6 +221,7 @@ export function useDebugger({
   pseudocodeDialect,
   capabilities = null,
   capabilitiesResolved = true,
+  onCapabilitiesRecovered,
 }: UseDebuggerOptions): UseDebuggerResult {
   const [status, setStatus] = useState<DebugStatus>('idle');
   const [snapshots, setSnapshots] = useState<StepSnapshot[]>([]);
@@ -184,6 +242,7 @@ export function useDebugger({
   breakpointsRef.current = breakpoints;
   const mountedRef = useRef(true);
   const debugSeqRef = useRef(0);
+  const precheckErrorRef = useRef(false);
 
   const isPseudocodeMode = activeFile?.language === 'pseudocode';
 
@@ -213,6 +272,7 @@ export function useDebugger({
 
   const resetDebug = useCallback(() => {
     closeSocket();
+    precheckErrorRef.current = false;
     setIsPlaying(false);
     setStatus('idle');
     setSnapshots([]);
@@ -230,10 +290,26 @@ export function useDebugger({
     setStatus((prev) => (prev === 'idle' ? 'idle' : 'ended'));
   }, [closeSocket]);
 
+  // Clear stale capability pre-check errors automatically once capabilities recover.
+  useEffect(() => {
+    if (!precheckErrorRef.current || status !== 'error' || snapshots.length > 0) return;
+    const currentAvailability = getStepDebugAvailability(
+      activeFile?.language,
+      capabilities,
+      capabilitiesResolved
+    );
+    if (currentAvailability.available) {
+      precheckErrorRef.current = false;
+      setError(null);
+      setStatus('idle');
+    }
+  }, [activeFile?.language, capabilities, capabilitiesResolved, snapshots.length, status]);
+
   const startDebug = useCallback(
     async (stdin?: string) => {
       if (!activeFile) return;
       closeSocket();
+      precheckErrorRef.current = false;
       setIsPlaying(false);
       setError(null);
       setDiagnostics([]);
@@ -272,15 +348,43 @@ export function useDebugger({
         return;
       }
 
-      const availability = getStepDebugAvailability(
+      let effectiveCapabilities = capabilities;
+      let availability = getStepDebugAvailability(
         activeFile.language,
-        capabilities,
+        effectiveCapabilities,
         capabilitiesResolved
       );
+
       if (!availability.available) {
-        setError(availability.reason ?? 'Step debugging is unavailable.');
-        setStatus('error');
-        return;
+        if (!isTransientStepDebugState(availability.state)) {
+          precheckErrorRef.current = true;
+          setError(availability.reason ?? 'Step debugging is unavailable.');
+          setStatus('error');
+          return;
+        }
+
+        // Never lock out Step Debug based on a stale cold-start/focus capability snapshot.
+        // Force-refresh /api/capabilities?refresh=true before deciding whether the host lacks g++/gdb.
+        const checkSeq = ++debugSeqRef.current;
+        setStatus('starting');
+        const resolved = await resolveStepDebugCapabilities(
+          activeFile.language,
+          effectiveCapabilities,
+          capabilitiesResolved
+        );
+        if (!mountedRef.current || debugSeqRef.current !== checkSeq) return;
+        effectiveCapabilities = resolved.capabilities;
+        availability = resolved.availability;
+        if (resolved.refreshed && resolved.capabilities && resolved.capabilities !== capabilities) {
+          onCapabilitiesRecovered?.(resolved.capabilities);
+        }
+
+        if (!availability.available) {
+          precheckErrorRef.current = true;
+          setError(availability.reason ?? 'Step debugging is unavailable.');
+          setStatus('error');
+          return;
+        }
       }
 
       setStatus('starting');
@@ -295,7 +399,7 @@ export function useDebugger({
       }
 
       const connectSeq = debugSeqRef.current;
-      const isCloudBackend = capabilities?.hostingMode === 'docker';
+      const isCloudBackend = effectiveCapabilities?.hostingMode === 'docker';
       const maxConnectAttempts = isCloudBackend ? 2 : 1;
 
       const connectAttempt = (attempt: number) => {
@@ -428,6 +532,7 @@ export function useDebugger({
       closeSocket,
       cppStandard,
       files,
+      onCapabilitiesRecovered,
       pseudocodeDialect,
     ]
   );

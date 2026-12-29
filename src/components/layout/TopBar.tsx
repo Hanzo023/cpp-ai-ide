@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Cloud,
   Command,
   Download,
   LogIn,
@@ -94,6 +95,10 @@ interface TopBarProps {
   solidMode?: boolean;
   onToggleSolidMode?: () => void;
   lastRunPulse?: 'pass' | 'fail' | null;
+  syncPanelOpen?: boolean;
+  onToggleSyncPanel?: () => void;
+  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
+  syncModifiedCount?: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -143,6 +148,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   solidMode = false,
   onToggleSolidMode,
   lastRunPulse = null,
+  syncPanelOpen = false,
+  onToggleSyncPanel,
+  syncStatus = 'idle',
+  syncModifiedCount = 0,
 }) => {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [langSearch, setLangSearch] = useState('');
@@ -747,6 +756,52 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
+        {/* Cloud Sync Floating Side Panel Trigger */}
+        {onToggleSyncPanel && (
+          <button
+            type="button"
+            data-testid="top-sync-btn"
+            title={
+              syncStatus === 'syncing'
+                ? 'Cloud Sync (Syncing...)'
+                : syncStatus === 'error'
+                  ? 'Cloud Sync (Needs attention)'
+                  : syncModifiedCount > 0
+                    ? `Cloud Sync (${syncModifiedCount} pending)`
+                    : 'Cloud Sync'
+            }
+            aria-label="Open Cloud Sync panel"
+            aria-pressed={syncPanelOpen}
+            onClick={onToggleSyncPanel}
+            className="vesper-top-pill vesper-top-pill-btn relative hidden sm:inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 xl:px-2.5 text-xs font-medium"
+          >
+            <span className="relative inline-flex shrink-0 items-center justify-center">
+              <Cloud
+                className={`h-3.5 w-3.5 ${
+                  syncPanelOpen ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+                }`}
+                strokeWidth={1.75}
+              />
+              <span
+                aria-hidden="true"
+                data-testid="top-sync-status-dot"
+                className={`absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full ${
+                  syncStatus === 'error'
+                    ? 'bg-[var(--status-error)]'
+                    : syncStatus === 'syncing'
+                      ? 'bg-[var(--accent)]'
+                      : syncStatus === 'synced'
+                        ? 'bg-[var(--status-success)]'
+                        : syncModifiedCount > 0
+                          ? 'bg-[var(--status-warning)]'
+                          : 'bg-[var(--text-muted)]'
+                }`}
+              />
+            </span>
+            <span className="hidden xl:inline text-[11px]">Sync</span>
+          </button>
+        )}
+
         {/* Settings */}
         <button
           type="button"
@@ -1171,6 +1226,28 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Command className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
                 <span>Command Palette</span>
               </button>
+
+              {onToggleSyncPanel && (
+                <button
+                  type="button"
+                  data-testid="mobile-sync-panel-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onToggleSyncPanel();
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Cloud className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                    <span>Cloud Sync Panel</span>
+                  </span>
+                  {syncModifiedCount > 0 && (
+                    <span className="font-mono text-[10px] tabular-nums text-[var(--status-warning)]">
+                      {syncModifiedCount} pending
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"

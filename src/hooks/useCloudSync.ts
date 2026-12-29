@@ -6,23 +6,33 @@ import {
   normalizeSyncedWorkspaceFiles,
 } from '@/hooks/useWorkspace';
 import {
+  addCloudExcludedPaths,
+  createSyncSnapshot,
   dismissMergePrompt,
+  getCloudExcludedPaths,
+  getDefaultDeviceLabel,
   getLocalMergePromptDismissed,
   getLocalSyncThreadsEnabled,
   getOrCreateLocalDeviceId,
+  getUtf8ByteLength,
   isSyncConfigured,
   listDeviceFiles,
   listDevices,
   listSharedFiles,
   listSnapshots,
+  matchesSyncFileSelector,
   mergeSelectedFiles,
   mirrorLastSeenUpdateId,
+  normalizeSyncFilePath,
+  planFileMerge,
   pushWorkspaceFiles,
   registerOrLoadDevice,
+  removeCloudExcludedPaths,
   resolveDeviceFileScope,
   setDeviceSyncMode,
   setLocalMergePromptDismissed,
   setLocalSyncThreadsEnabled,
+  softDeleteCloudFiles,
   splitFileToDevice,
   subscribeDevicesList,
   subscribeScopeFiles,
@@ -61,6 +71,31 @@ export interface RemoteSyncNotice {
   at: number;
 }
 
+export type SyncFileStatus = 'synced' | 'modified' | 'local-only' | 'cloud-only';
+
+export interface SyncFileOverviewItem {
+  id: string;
+  name: string;
+  path: string;
+  language: string;
+  status: SyncFileStatus;
+  localFile: WorkspaceFile | null;
+  cloudFile: SyncFileRecord | null;
+  localSize: number;
+  cloudSize: number;
+  cloudUpdatedAt: number | null;
+  cloudUpdatedBy: string | null;
+}
+
+export type DeleteSyncScope = 'cloud-only' | 'local-and-cloud';
+
+export interface SyncActionSummary {
+  ok: boolean;
+  count: number;
+  snapshotId?: string | null;
+  message: string;
+}
+
 export interface UseCloudSyncResult {
   configured: boolean;
   localDeviceId: string;
@@ -84,6 +119,20 @@ export interface UseCloudSyncResult {
   unmergeSnapshot: (snapshotId: string) => Promise<boolean>;
   splitFile: (file: SyncFileRecord, targetDeviceId: string) => Promise<boolean>;
   mirrorSeenUpdateId: (updateId: string) => Promise<void>;
+  cloudFiles: SyncFileRecord[];
+  fileOverview: SyncFileOverviewItem[];
+  refreshCloudFiles: () => Promise<void>;
+  saveFilesToCloud: (filePathsOrIds: string[]) => Promise<SyncActionSummary>;
+  sendFilesToDevice: (targetDeviceId: string, filePathsOrIds: string[]) => Promise<SyncActionSummary>;
+  pullFilesFromCloud: (
+    filePathsOrIds: string[],
+    sourceDeviceId?: string | 'shared'
+  ) => Promise<SyncActionSummary>;
+  deleteSyncedFiles: (
+    filePathsOrIds: string[],
+    scope: DeleteSyncScope,
+    targetDeviceId?: string | 'shared'
+  ) => Promise<SyncActionSummary>;
 }
 
 const PUSH_DEBOUNCE_MS = 1500;
@@ -143,6 +192,680 @@ function toErrorMessage(err: unknown): string {
   return 'Cloud sync failed. Check your connection and try again.';
 }
 
+/**
+ * Pure helper that compares local workspace files against active `'shared'` cloud files,
+ * matching by normalized `path`, exact `id`, or unique root `name`, and returns a
+ * deterministically sorted overview list.
+ */
+export function buildSyncFileOverview(
+  localFiles: WorkspaceFile[],
+  cloudFiles: SyncFileRecord[]
+): SyncFileOverviewItem[] {
+  const activeCloud = cloudFiles.filter((cf) => !cf.deleted);
+  const cloudByPath = new Map<string, SyncFileRecord>();
+  const cloudById = new Map<string, SyncFileRecord>();
+  const cloudByName = new Map<string, SyncFileRecord[]>();
+
+  for (const cf of activeCloud) {
+    const normPath = normalizeSyncFilePath(cf.path || cf.name);
+    if (normPath && !cloudByPath.has(normPath)) {
+      cloudByPath.set(normPath, cf);
+    }
+    if (cf.id && !cloudById.has(cf.id)) {
+      cloudById.set(cf.id, cf);
+    }
+    const normName = normalizeSyncFilePath(cf.name);
+    if (normName) {
+      const bucket = cloudByName.get(normName);
+      if (bucket) {
+        bucket.push(cf);
+      } else {
+        cloudByName.set(normName, [cf]);
+      }
+    }
+  }
+
+  const matchedCloudIds = new Set<string>();
+  const pairedLocal = new Map<WorkspaceFile, SyncFileRecord | null>();
+
+  // Pass 1: exact normalized path or exact ID match
+  for (const lf of localFiles) {
+    const normPath = normalizeSyncFilePath(lf.path || lf.name);
+    const byPath = normPath ? cloudByPath.get(normPath) : undefined;
+    if (byPath && !matchedCloudIds.has(byPath.id)) {
+      matchedCloudIds.add(byPath.id);
+      pairedLocal.set(lf, byPath);
+      continue;
+    }
+    const byId = lf.id ? cloudById.get(lf.id) : undefined;
+    if (byId && !matchedCloudIds.has(byId.id)) {
+      matchedCloudIds.add(byId.id);
+      pairedLocal.set(lf, byId);
+      continue;
+    }
+    pairedLocal.set(lf, null);
+  }
+
+  // Pass 2: fallback unique name match when neither file lives in conflicting subdirectories
+  for (const lf of localFiles) {
+    if (pairedLocal.get(lf)) continue;
+    const localNormPath = normalizeSyncFilePath(lf.path || lf.name);
+    const normName = normalizeSyncFilePath(lf.name);
+    if (!normName) continue;
+    const candidates = (cloudByName.get(normName) ?? []).filter(
+      (cf) => !matchedCloudIds.has(cf.id)
+    );
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0];
+    const cloudNormPath = normalizeSyncFilePath(candidate.path || candidate.name);
+    if (!localNormPath.includes('/') || !cloudNormPath.includes('/')) {
+      matchedCloudIds.add(candidate.id);
+      pairedLocal.set(lf, candidate);
+    }
+  }
+
+  const items: SyncFileOverviewItem[] = [];
+
+  for (const lf of localFiles) {
+    const cf = pairedLocal.get(lf) ?? null;
+    let status: SyncFileStatus;
+    if (!cf) {
+      status = 'local-only';
+    } else if (lf.content === cf.content && lf.language === cf.language) {
+      status = 'synced';
+    } else {
+      status = 'modified';
+    }
+    items.push({
+      id: lf.id,
+      name: lf.name,
+      path: lf.path || lf.name,
+      language: lf.language,
+      status,
+      localFile: lf,
+      cloudFile: cf,
+      localSize: getUtf8ByteLength(lf.content),
+      cloudSize: cf ? getUtf8ByteLength(cf.content) : 0,
+      cloudUpdatedAt: cf ? cf.updatedAt : null,
+      cloudUpdatedBy: cf ? (cf.originDeviceLabel || cf.updatedByDeviceId || null) : null,
+    });
+  }
+
+  for (const cf of activeCloud) {
+    if (matchedCloudIds.has(cf.id)) continue;
+    items.push({
+      id: cf.id,
+      name: cf.name,
+      path: cf.path || cf.name,
+      language: cf.language,
+      status: 'cloud-only',
+      localFile: null,
+      cloudFile: cf,
+      localSize: 0,
+      cloudSize: getUtf8ByteLength(cf.content),
+      cloudUpdatedAt: cf.updatedAt,
+      cloudUpdatedBy: cf.originDeviceLabel || cf.updatedByDeviceId || null,
+    });
+  }
+
+  return items.sort(
+    (a, b) =>
+      normalizeSyncFilePath(a.path).localeCompare(normalizeSyncFilePath(b.path)) ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id)
+  );
+}
+
+function resolveTargetScope(targetDeviceId?: string | 'shared'): 'shared' | `device:${string}` {
+  if (!targetDeviceId || targetDeviceId === 'shared') return 'shared';
+  return targetDeviceId.startsWith('device:')
+    ? (targetDeviceId as `device:${string}`)
+    : (`device:${targetDeviceId}` as `device:${string}`);
+}
+
+export interface SaveFilesToCloudContext {
+  uid: string | null;
+  enabled: boolean;
+  configured: boolean;
+  localDeviceId: string;
+  deviceLabel?: string;
+  localFiles: WorkspaceFile[];
+}
+
+export interface SaveFilesToCloudExecution {
+  summary: SyncActionSummary;
+  snapshot: MergeSnapshot | null;
+  nextSharedFiles: SyncFileRecord[] | null;
+}
+
+export async function executeSaveFilesToCloud(
+  ctx: SaveFilesToCloudContext,
+  filePathsOrIds: string[]
+): Promise<SaveFilesToCloudExecution> {
+  if (!ctx.uid || !ctx.enabled || !ctx.configured) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Sign in and enable Cloud Sync to save files to the cloud.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+  if (!filePathsOrIds || filePathsOrIds.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Select at least one file to save to the cloud.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+
+  const matchedLocal = ctx.localFiles.filter((lf) =>
+    matchesSyncFileSelector(lf, filePathsOrIds)
+  );
+  if (matchedLocal.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'None of the selected files exist in the local workspace.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+
+  const senderLabel = ctx.deviceLabel || getDefaultDeviceLabel();
+  const currentShared = await listSharedFiles(ctx.uid, false);
+  const sourceRecords = matchedLocal.map((lf) =>
+    workspaceFileToSyncRecord(lf, ctx.localDeviceId, senderLabel)
+  );
+  const selections: Record<string, MergeResolution> = {};
+  for (const rec of sourceRecords) {
+    selections[rec.id] = 'use_source';
+  }
+
+  const result = await mergeSelectedFiles(ctx.uid, {
+    sourceDeviceId: ctx.localDeviceId,
+    sourceDeviceLabel: senderLabel,
+    targetScope: 'shared',
+    sourceFiles: sourceRecords,
+    targetFiles: currentShared,
+    selections,
+    actingDeviceId: ctx.localDeviceId,
+    label: `Save ${matchedLocal.length} file${matchedLocal.length === 1 ? '' : 's'} to Cloud (${senderLabel})`,
+  });
+
+  // Clear local cloud-exclusion guard so these files participate in cloud sync again.
+  removeCloudExcludedPaths(
+    ctx.uid,
+    ctx.localDeviceId,
+    matchedLocal.map((lf) => lf.path || lf.name)
+  );
+
+  const uploadedCount = result.plan.createdCount + result.plan.updatedCount;
+  return {
+    summary: {
+      ok: true,
+      count: uploadedCount,
+      snapshotId: result.snapshot?.id ?? null,
+      message:
+        uploadedCount > 0
+          ? `Saved ${uploadedCount} file${uploadedCount === 1 ? '' : 's'} to Cloud.`
+          : 'Selected files are already up to date in the cloud.',
+    },
+    snapshot: result.snapshot,
+    nextSharedFiles: result.appliedFiles.filter((f) => !f.deleted),
+  };
+}
+
+export interface SendFilesToDeviceContext extends SaveFilesToCloudContext {
+  allDevices: DeviceRecord[];
+}
+
+export interface SendFilesToDeviceExecution {
+  summary: SyncActionSummary;
+  snapshot: MergeSnapshot | null;
+  nextSharedFiles: SyncFileRecord[] | null;
+}
+
+export async function executeSendFilesToDevice(
+  ctx: SendFilesToDeviceContext,
+  targetDeviceId: string,
+  filePathsOrIds: string[]
+): Promise<SendFilesToDeviceExecution> {
+  if (!ctx.uid || !ctx.enabled || !ctx.configured) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Sign in and enable Cloud Sync to send files to another device.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+  const trimmedTarget = targetDeviceId?.trim();
+  if (!trimmedTarget) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Select a target device first.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+  if (!filePathsOrIds || filePathsOrIds.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Select at least one file to send.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+
+  const matchedLocal = ctx.localFiles.filter((lf) =>
+    matchesSyncFileSelector(lf, filePathsOrIds)
+  );
+  if (matchedLocal.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'None of the selected files exist in the local workspace.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+    };
+  }
+
+  const targetScope = resolveTargetScope(trimmedTarget);
+  const rawTargetDeviceId = targetScope.startsWith('device:')
+    ? targetScope.slice('device:'.length)
+    : null;
+  const senderLabel = ctx.deviceLabel || getDefaultDeviceLabel();
+  const targetDevice = rawTargetDeviceId
+    ? ctx.allDevices.find((d) => d.id === rawTargetDeviceId)
+    : null;
+  const targetLabel =
+    targetScope === 'shared'
+      ? 'Shared Cloud'
+      : (targetDevice?.label ?? rawTargetDeviceId ?? 'Device');
+
+  const targetFiles =
+    targetScope === 'shared'
+      ? await listSharedFiles(ctx.uid, false)
+      : await listDeviceFiles(ctx.uid, rawTargetDeviceId!, false);
+
+  const sourceRecords = matchedLocal.map((lf) =>
+    workspaceFileToSyncRecord(lf, ctx.localDeviceId, senderLabel)
+  );
+  const selections: Record<string, MergeResolution> = {};
+  for (const rec of sourceRecords) {
+    selections[rec.id] = 'use_source';
+  }
+
+  const result = await mergeSelectedFiles(ctx.uid, {
+    sourceDeviceId: ctx.localDeviceId,
+    sourceDeviceLabel: senderLabel,
+    targetScope,
+    sourceFiles: sourceRecords,
+    targetFiles,
+    selections,
+    actingDeviceId: ctx.localDeviceId,
+    label: `Send ${matchedLocal.length} file${matchedLocal.length === 1 ? '' : 's'} from ${senderLabel} to ${targetLabel}`,
+  });
+
+  let nextSharedFiles: SyncFileRecord[] | null = null;
+  if (targetScope === 'shared') {
+    removeCloudExcludedPaths(
+      ctx.uid,
+      ctx.localDeviceId,
+      matchedLocal.map((lf) => lf.path || lf.name)
+    );
+    nextSharedFiles = result.appliedFiles.filter((f) => !f.deleted);
+  }
+
+  const sentCount = result.plan.createdCount + result.plan.updatedCount;
+  return {
+    summary: {
+      ok: true,
+      count: sentCount,
+      snapshotId: result.snapshot?.id ?? null,
+      message:
+        sentCount > 0
+          ? `Sent ${sentCount} file${sentCount === 1 ? '' : 's'} to ${targetLabel}.`
+          : `Selected files are already up to date on ${targetLabel}.`,
+    },
+    snapshot: result.snapshot,
+    nextSharedFiles,
+  };
+}
+
+export interface PullFilesFromCloudContext extends SendFilesToDeviceContext {
+  device: DeviceRecord | null;
+  applyRecords: (records: SyncFileRecord[]) => Promise<void>;
+}
+
+export interface PullFilesFromCloudExecution {
+  summary: SyncActionSummary;
+  snapshot: MergeSnapshot | null;
+}
+
+export async function executePullFilesFromCloud(
+  ctx: PullFilesFromCloudContext,
+  filePathsOrIds: string[],
+  sourceDeviceId: string | 'shared' = 'shared'
+): Promise<PullFilesFromCloudExecution> {
+  if (!ctx.uid || !ctx.enabled || !ctx.configured) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Sign in and enable Cloud Sync to pull files from the cloud.',
+      },
+      snapshot: null,
+    };
+  }
+  if (!filePathsOrIds || filePathsOrIds.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Select at least one file to pull.',
+      },
+      snapshot: null,
+    };
+  }
+
+  const resolvedScope = resolveTargetScope(sourceDeviceId);
+  const rawSourceDeviceId = resolvedScope.startsWith('device:')
+    ? resolvedScope.slice('device:'.length)
+    : null;
+  const sourceDevice = rawSourceDeviceId
+    ? ctx.allDevices.find((d) => d.id === rawSourceDeviceId)
+    : null;
+  const sourceLabel =
+    resolvedScope === 'shared'
+      ? 'Shared Cloud'
+      : (sourceDevice?.label ?? rawSourceDeviceId ?? 'Remote Device');
+
+  let remoteCandidates: SyncFileRecord[];
+  if (resolvedScope === 'shared') {
+    remoteCandidates = await listSharedFiles(ctx.uid, false);
+  } else {
+    remoteCandidates = await listDeviceFiles(ctx.uid, rawSourceDeviceId!, false);
+    if (
+      sourceDevice?.syncMode === 'merged' &&
+      !remoteCandidates.some((rf) => matchesSyncFileSelector(rf, filePathsOrIds))
+    ) {
+      remoteCandidates = await listSharedFiles(ctx.uid, false);
+    }
+  }
+
+  const matchedRemote = remoteCandidates.filter(
+    (rf) => !rf.deleted && matchesSyncFileSelector(rf, filePathsOrIds)
+  );
+  if (matchedRemote.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: `Selected files were not found in ${sourceLabel}.`,
+      },
+      snapshot: null,
+    };
+  }
+
+  const localLabel = ctx.deviceLabel || ctx.device?.label || getDefaultDeviceLabel();
+  const localAsSync = ctx.localFiles.map((lf) =>
+    workspaceFileToSyncRecord(lf, ctx.localDeviceId, localLabel)
+  );
+  const selections: Record<string, MergeResolution> = {};
+  for (const rf of matchedRemote) {
+    selections[rf.id] = 'use_source';
+  }
+
+  const plan = planFileMerge(matchedRemote, localAsSync, selections, sourceLabel);
+  const ownScope: 'shared' | `device:${string}` = ctx.device
+    ? resolveDeviceFileScope(ctx.device)
+    : `device:${ctx.localDeviceId}`;
+
+  // 1. Write pre-merge snapshot FIRST before modifying local files.
+  let snapshot: MergeSnapshot | null = null;
+  if (plan.snapshotEntries.length > 0) {
+    snapshot = await createSyncSnapshot(ctx.uid, {
+      sourceDeviceId: rawSourceDeviceId ?? 'shared',
+      targetScope: ownScope,
+      label: `Pull ${matchedRemote.length} file${matchedRemote.length === 1 ? '' : 's'} from ${sourceLabel}`,
+      entries: plan.snapshotEntries,
+    });
+  }
+
+  // 2. Apply ONLY selected remote files while preserving all other local files untouched.
+  const mergedByPath = new Map<string, SyncFileRecord>();
+  for (const localRec of localAsSync) {
+    mergedByPath.set(normalizeSyncFilePath(localRec.path || localRec.name), localRec);
+  }
+  const now = Date.now();
+  let appliedCount = 0;
+  for (const entry of plan.entries) {
+    if (entry.action === 'skip') continue;
+    const key = normalizeSyncFilePath(entry.path || entry.name);
+    mergedByPath.set(key, {
+      id: entry.fileId,
+      name: entry.name,
+      path: entry.path,
+      content: entry.content,
+      language: entry.language,
+      updatedAt: now,
+      updatedByDeviceId: rawSourceDeviceId ?? 'shared',
+      originDeviceId: entry.originDeviceId,
+      originDeviceLabel: entry.originDeviceLabel ?? sourceLabel,
+      deleted: false,
+    });
+    appliedCount += 1;
+  }
+
+  if (appliedCount > 0) {
+    await ctx.applyRecords(Array.from(mergedByPath.values()));
+  }
+
+  if (resolvedScope === 'shared') {
+    removeCloudExcludedPaths(
+      ctx.uid,
+      ctx.localDeviceId,
+      matchedRemote.map((rf) => rf.path || rf.name)
+    );
+  }
+
+  return {
+    summary: {
+      ok: true,
+      count: appliedCount,
+      snapshotId: snapshot?.id ?? null,
+      message:
+        appliedCount > 0
+          ? `Pulled ${appliedCount} file${appliedCount === 1 ? '' : 's'} from ${sourceLabel}.`
+          : 'Selected files already match your local workspace.',
+    },
+    snapshot,
+  };
+}
+
+export interface DeleteSyncedFilesContext extends SaveFilesToCloudContext {
+  getLatestLocalFiles?: () => WorkspaceFile[];
+  applyRecords: (records: SyncFileRecord[]) => Promise<void>;
+}
+
+export interface DeleteSyncedFilesExecution {
+  summary: SyncActionSummary;
+  snapshot: MergeSnapshot | null;
+  nextSharedFiles: SyncFileRecord[] | null;
+  clearedLastLocalFile: boolean;
+}
+
+export async function executeDeleteSyncedFiles(
+  ctx: DeleteSyncedFilesContext,
+  filePathsOrIds: string[],
+  scope: DeleteSyncScope,
+  targetDeviceId: string | 'shared' = 'shared'
+): Promise<DeleteSyncedFilesExecution> {
+  if (!ctx.uid || !ctx.enabled || !ctx.configured) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Sign in and enable Cloud Sync to delete synced files.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+      clearedLastLocalFile: false,
+    };
+  }
+  if (!filePathsOrIds || filePathsOrIds.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'Select at least one file to delete.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+      clearedLastLocalFile: false,
+    };
+  }
+
+  const targetScope = resolveTargetScope(targetDeviceId);
+  const matchedLocal = ctx.localFiles.filter((lf) =>
+    matchesSyncFileSelector(lf, filePathsOrIds)
+  );
+
+  const deleteResult = await softDeleteCloudFiles(ctx.uid, {
+    targetScope,
+    filePathsOrIds,
+    actingDeviceId: ctx.localDeviceId,
+    label:
+      scope === 'cloud-only'
+        ? `Remove ${filePathsOrIds.length} file${filePathsOrIds.length === 1 ? '' : 's'} from Cloud`
+        : `Delete ${filePathsOrIds.length} file${filePathsOrIds.length === 1 ? '' : 's'} (Local & Cloud)`,
+    extraSnapshotLocalFiles: scope === 'local-and-cloud' ? matchedLocal : undefined,
+  });
+
+  if (scope === 'cloud-only') {
+    if (deleteResult.deletedFiles.length === 0) {
+      return {
+        summary: {
+          ok: false,
+          count: 0,
+          snapshotId: null,
+          message: 'Selected files were not found in cloud storage.',
+        },
+        snapshot: null,
+        nextSharedFiles: null,
+        clearedLastLocalFile: false,
+      };
+    }
+
+    // Record paths in per-user/per-device localStorage so Merged auto-sync will NOT re-upload them.
+    addCloudExcludedPaths(ctx.uid, ctx.localDeviceId, [
+      ...deleteResult.deletedFiles.map((rf) => rf.path || rf.name),
+      ...matchedLocal.map((lf) => lf.path || lf.name),
+    ]);
+
+    return {
+      summary: {
+        ok: true,
+        count: deleteResult.deletedFiles.length,
+        snapshotId: deleteResult.snapshot?.id ?? null,
+        message: `Removed ${deleteResult.deletedFiles.length} file${deleteResult.deletedFiles.length === 1 ? '' : 's'} from Cloud. Local copies were kept safe.`,
+      },
+      snapshot: deleteResult.snapshot,
+      nextSharedFiles:
+        targetScope === 'shared'
+          ? deleteResult.remainingFiles.filter((f) => !f.deleted)
+          : null,
+      clearedLastLocalFile: false,
+    };
+  }
+
+  // scope === 'local-and-cloud'
+  if (deleteResult.deletedFiles.length === 0 && matchedLocal.length === 0) {
+    return {
+      summary: {
+        ok: false,
+        count: 0,
+        snapshotId: null,
+        message: 'No matching local or cloud files were found to delete.',
+      },
+      snapshot: null,
+      nextSharedFiles: null,
+      clearedLastLocalFile: false,
+    };
+  }
+
+  let clearedLastLocalFile = false;
+  if (matchedLocal.length > 0) {
+    const removedLocalIds = new Set(matchedLocal.map((lf) => lf.id));
+    const latestLocal = ctx.getLatestLocalFiles ? ctx.getLatestLocalFiles() : ctx.localFiles;
+    const remainingLocal = latestLocal.filter((lf) => !removedLocalIds.has(lf.id));
+    const localLabel = ctx.deviceLabel || getDefaultDeviceLabel();
+    const remainingRecords = remainingLocal.map((lf) =>
+      workspaceFileToSyncRecord(lf, ctx.localDeviceId, localLabel)
+    );
+    await ctx.applyRecords(remainingRecords);
+    clearedLastLocalFile = remainingLocal.length === 0;
+  }
+
+  removeCloudExcludedPaths(ctx.uid, ctx.localDeviceId, [
+    ...deleteResult.deletedFiles.map((rf) => rf.path || rf.name),
+    ...matchedLocal.map((lf) => lf.path || lf.name),
+  ]);
+
+  const uniquePaths = new Set<string>([
+    ...deleteResult.deletedFiles.map((rf) => normalizeSyncFilePath(rf.path || rf.name)),
+    ...matchedLocal.map((lf) => normalizeSyncFilePath(lf.path || lf.name)),
+  ]);
+  const deletedCount = uniquePaths.size;
+
+  return {
+    summary: {
+      ok: true,
+      count: deletedCount,
+      snapshotId: deleteResult.snapshot?.id ?? null,
+      message: `Deleted ${deletedCount} file${deletedCount === 1 ? '' : 's'} from this device and Cloud.`,
+    },
+    snapshot: deleteResult.snapshot,
+    nextSharedFiles:
+      targetScope === 'shared'
+        ? deleteResult.remainingFiles.filter((f) => !f.deleted)
+        : null,
+    clearedLastLocalFile,
+  };
+}
+
 export function useCloudSync({
   uid,
   files,
@@ -155,6 +878,7 @@ export function useCloudSync({
 
   const [device, setDevice] = useState<DeviceRecord | null>(null);
   const [allDevices, setAllDevices] = useState<DeviceRecord[]>([]);
+  const [cloudFiles, setCloudFiles] = useState<SyncFileRecord[]>([]);
   const [shouldPromptMerge, setShouldPromptMerge] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
@@ -254,6 +978,11 @@ export function useCloudSync({
     [allDevices, localDeviceId]
   );
 
+  const fileOverview = useMemo(
+    () => buildSyncFileOverview(files, cloudFiles),
+    [files, cloudFiles]
+  );
+
   const setSyncThreads = useCallback(
     (next: boolean) => {
       setSyncThreadsState(next);
@@ -314,6 +1043,7 @@ export function useCloudSync({
     if (!uid || !enabled || !configured) {
       setDevice(null);
       setAllDevices([]);
+      setCloudFiles([]);
       setSnapshots([]);
       setShouldPromptMerge(false);
       setSyncing(false);
@@ -331,6 +1061,7 @@ export function useCloudSync({
 
     setDevice(null);
     setAllDevices([]);
+    setCloudFiles([]);
     setSnapshots([]);
     setShouldPromptMerge(false);
     setSyncing(false);
@@ -348,9 +1079,10 @@ export function useCloudSync({
         });
         if (stale() || !registered) return;
 
-        const [devices, loadedSnapshots] = await Promise.all([
+        const [devices, loadedSnapshots, initialSharedFiles] = await Promise.all([
           listDevices(capturedUid),
           listSnapshots(capturedUid),
+          listSharedFiles(capturedUid, false),
         ]);
         if (stale()) return;
 
@@ -391,7 +1123,7 @@ export function useCloudSync({
         if (!promptMerge) {
           const remoteFiles =
             effectiveDevice.syncMode === 'merged'
-              ? await listSharedFiles(capturedUid, false)
+              ? initialSharedFiles
               : await listDeviceFiles(capturedUid, localDeviceId, false);
           if (stale()) return;
 
@@ -414,6 +1146,7 @@ export function useCloudSync({
           setDevice(effectiveDevice);
           deviceRef.current = effectiveDevice;
           setAllDevices(devices.map((d) => (d.id === localDeviceId ? effectiveDevice : d)));
+          setCloudFiles(initialSharedFiles.filter((f) => !f.deleted));
           setSnapshots(loadedSnapshots);
         }
       } catch (err) {
@@ -429,6 +1162,17 @@ export function useCloudSync({
       cancelled = true;
     };
   }, [uid, enabled, configured, localDeviceId, isContextStale, applyRemoteSafely]);
+
+  // Keep shared cloudFiles live across both Merged and Separate sync modes
+  useEffect(() => {
+    if (!uid || !enabled || !configured) return;
+    const capturedUid = uid;
+    const gen = uidGenRef.current;
+    return subscribeScopeFiles(capturedUid, 'shared', (shared) => {
+      if (isContextStale(gen, capturedUid)) return;
+      setCloudFiles(shared.filter((f) => !f.deleted));
+    });
+  }, [uid, enabled, configured, isContextStale]);
 
   // Subscribe in real time to devices list so active devices, revocations, and counts stay fresh
   useEffect(() => {
@@ -454,7 +1198,7 @@ export function useCloudSync({
     const capturedUid = uid;
     const gen = uidGenRef.current;
 
-    return subscribeScopeFiles(capturedUid, activeScopeForListener, (remoteFiles) => {
+    const handleIncomingScopeFiles = (remoteFiles: SyncFileRecord[]) => {
       if (isContextStale(gen, capturedUid) || applyingRemoteRef.current) return;
       const activeRemote = remoteFiles.filter((r) => !r.deleted);
       if (activeRemote.length === 0) return;
@@ -462,7 +1206,7 @@ export function useCloudSync({
       const localList = filesRef.current;
       const localByPath = new Map<string, WorkspaceFile>();
       for (const lf of localList) {
-        localByPath.set((lf.path || lf.name).trim().replace(/\\/g, '/').toLowerCase(), lf);
+        localByPath.set(normalizeSyncFilePath(lf.path || lf.name), lf);
       }
 
       // Only pull automatically when another device wrote new/newer content.
@@ -472,7 +1216,7 @@ export function useCloudSync({
 
       for (const rf of activeRemote) {
         if (rf.updatedByDeviceId === localDeviceId) continue;
-        const key = (rf.path || rf.name).trim().replace(/\\/g, '/').toLowerCase();
+        const key = normalizeSyncFilePath(rf.path || rf.name);
         const existing = localByPath.get(key);
         if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
           mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
@@ -496,7 +1240,29 @@ export function useCloudSync({
           at: now,
         });
       });
-    });
+    };
+
+    const unsubActive = subscribeScopeFiles(
+      capturedUid,
+      activeScopeForListener,
+      handleIncomingScopeFiles
+    );
+
+    // When in merged mode, also watch this device's direct inbox (`device:${localDeviceId}`)
+    // so direct `sendFilesToDevice` pushes from another device arrive immediately.
+    const unsubDirectInbox =
+      activeScopeForListener === 'shared'
+        ? subscribeScopeFiles(
+            capturedUid,
+            `device:${localDeviceId}`,
+            handleIncomingScopeFiles
+          )
+        : null;
+
+    return () => {
+      unsubActive();
+      unsubDirectInbox?.();
+    };
   }, [
     uid,
     enabled,
@@ -558,6 +1324,9 @@ export function useCloudSync({
       await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, effectiveFiles, {
         deviceLabel: activeDevice.label,
         allowDeletes: hasBaselineRef.current,
+        ...(activeDevice.syncMode === 'merged'
+          ? { excludedPaths: getCloudExcludedPaths(capturedUid, activeDevice.id) }
+          : {}),
       });
       if (isContextStale(gen, capturedUid)) return;
       lastSyncedSignatureRef.current = computeFilesSignature(effectiveFiles);
@@ -566,9 +1335,17 @@ export function useCloudSync({
       setDevice((prev) =>
         prev ? { ...prev, fileCount: effectiveFiles.length, lastSeenAt: now } : prev
       );
-      const refreshedDevices = await listDevices(capturedUid);
+      const [refreshedDevices, refreshedShared] = await Promise.all([
+        listDevices(capturedUid),
+        activeDevice.syncMode === 'merged'
+          ? listSharedFiles(capturedUid, false)
+          : Promise.resolve(null),
+      ]);
       if (isContextStale(gen, capturedUid)) return;
       setAllDevices(refreshedDevices);
+      if (refreshedShared !== null) {
+        setCloudFiles(refreshedShared.filter((f) => !f.deleted));
+      }
     } catch (err) {
       if (!isContextStale(gen, capturedUid)) {
         setSyncError(toErrorMessage(err));
@@ -661,6 +1438,9 @@ export function useCloudSync({
           await pushWorkspaceFiles(capturedUid, localDeviceId, nextMode, filesRef.current, {
             deviceLabel: updatedDevice.label,
             allowDeletes: false,
+            ...(nextMode === 'merged'
+              ? { excludedPaths: getCloudExcludedPaths(capturedUid, localDeviceId) }
+              : {}),
           });
           if (isContextStale(gen, capturedUid)) return;
           lastSyncedSignatureRef.current = computeFilesSignature(filesRef.current);
@@ -668,9 +1448,13 @@ export function useCloudSync({
         }
         if (isContextStale(gen, capturedUid)) return;
 
-        const refreshed = await listDevices(capturedUid);
+        const [refreshed, refreshedShared] = await Promise.all([
+          listDevices(capturedUid),
+          listSharedFiles(capturedUid, false),
+        ]);
         if (isContextStale(gen, capturedUid)) return;
         setAllDevices(refreshed);
+        setCloudFiles(refreshedShared.filter((f) => !f.deleted));
         setLastSyncedAt(Date.now());
       } catch (err) {
         if (!isContextStale(gen, capturedUid)) {
@@ -754,12 +1538,21 @@ export function useCloudSync({
           await pushWorkspaceFiles(capturedUid, localDeviceId, mode, filesRef.current, {
             deviceLabel: nextDevice.label,
             allowDeletes: false,
+            ...(mode === 'merged'
+              ? { excludedPaths: getCloudExcludedPaths(capturedUid, localDeviceId) }
+              : {}),
           });
           if (isContextStale(gen, capturedUid)) return;
           lastSyncedSignatureRef.current = computeFilesSignature(filesRef.current);
           hasBaselineRef.current = decision.action === 'baseline_empty_remote';
         }
         if (isContextStale(gen, capturedUid)) return;
+        if (mode === 'merged') {
+          const refreshedShared = await listSharedFiles(capturedUid, false);
+          if (!isContextStale(gen, capturedUid)) {
+            setCloudFiles(refreshedShared.filter((f) => !f.deleted));
+          }
+        }
         setLastSyncedAt(Date.now());
       } catch (err) {
         if (!isContextStale(gen, capturedUid)) {
@@ -852,6 +1645,9 @@ export function useCloudSync({
 
         if (result.snapshot) {
           setSnapshots((prev) => [result.snapshot!, ...prev]);
+          if (targetScope === 'shared') {
+            setCloudFiles(result.appliedFiles.filter((f) => !f.deleted));
+          }
           if (targetScope === ownScope) {
             await applyRemoteSafely(result.appliedFiles, gen, capturedUid, true);
             if (isContextStale(gen, capturedUid)) return null;
@@ -898,6 +1694,12 @@ export function useCloudSync({
               ? `device:${currentDevice.id}`
               : null;
 
+        if (snapshot.targetScope === 'shared') {
+          setCloudFiles(restoredFiles.filter((f) => !f.deleted));
+          const restoredPaths = snapshot.entries.map((e) => e.path || e.name);
+          removeCloudExcludedPaths(capturedUid, localDeviceId, restoredPaths);
+        }
+
         if (currentScope && snapshot.targetScope === currentScope) {
           await applyRemoteSafely(restoredFiles, gen, capturedUid, true);
           if (isContextStale(gen, capturedUid)) return false;
@@ -931,11 +1733,14 @@ export function useCloudSync({
       try {
         const ok = await splitFileToDevice(capturedUid, file, targetDeviceId);
         if (isContextStale(gen, capturedUid)) return false;
-        if (ok && deviceRef.current?.syncMode === 'merged') {
+        if (ok) {
           const remaining = await listSharedFiles(capturedUid, false);
           if (isContextStale(gen, capturedUid)) return false;
-          await applyRemoteSafely(remaining, gen, capturedUid, true);
-          if (isContextStale(gen, capturedUid)) return false;
+          setCloudFiles(remaining.filter((f) => !f.deleted));
+          if (deviceRef.current?.syncMode === 'merged') {
+            await applyRemoteSafely(remaining, gen, capturedUid, true);
+            if (isContextStale(gen, capturedUid)) return false;
+          }
         }
         return ok;
       } catch (err) {
@@ -969,6 +1774,319 @@ export function useCloudSync({
     [uid, configured, localDeviceId, isContextStale]
   );
 
+  const refreshCloudFiles = useCallback(async () => {
+    if (!uid || !enabled || !configured) return;
+    const capturedUid = uid;
+    const gen = uidGenRef.current;
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      const [shared, devices, loadedSnapshots] = await Promise.all([
+        listSharedFiles(capturedUid, false),
+        listDevices(capturedUid),
+        listSnapshots(capturedUid),
+      ]);
+      if (isContextStale(gen, capturedUid)) return;
+      setCloudFiles(shared.filter((f) => !f.deleted));
+      setAllDevices(devices);
+      setSnapshots(loadedSnapshots);
+      const mine = devices.find((d) => d.id === localDeviceId);
+      if (mine) {
+        setDevice((prev) => (prev ? { ...prev, ...mine } : mine));
+      }
+    } catch (err) {
+      if (!isContextStale(gen, capturedUid)) {
+        setSyncError(toErrorMessage(err));
+      }
+    } finally {
+      if (!isContextStale(gen, capturedUid)) {
+        setSyncing(false);
+      }
+    }
+  }, [uid, enabled, configured, localDeviceId, isContextStale]);
+
+  const saveFilesToCloud = useCallback(
+    async (filePathsOrIds: string[]): Promise<SyncActionSummary> => {
+      if (!uid || !enabled || !configured) {
+        return (
+          await executeSaveFilesToCloud(
+            {
+              uid,
+              enabled,
+              configured,
+              localDeviceId,
+              deviceLabel: deviceRef.current?.label,
+              localFiles: filesRef.current,
+            },
+            filePathsOrIds
+          )
+        ).summary;
+      }
+
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await executeSaveFilesToCloud(
+          {
+            uid: capturedUid,
+            enabled,
+            configured,
+            localDeviceId,
+            deviceLabel: deviceRef.current?.label,
+            localFiles: filesRef.current,
+          },
+          filePathsOrIds
+        );
+        if (isContextStale(gen, capturedUid)) {
+          return { ok: false, count: 0, snapshotId: null, message: 'Sync session changed.' };
+        }
+        if (res.snapshot) {
+          setSnapshots((prev) => [res.snapshot!, ...prev]);
+        }
+        if (res.nextSharedFiles) {
+          setCloudFiles(res.nextSharedFiles);
+        }
+        if (res.summary.ok) {
+          setLastSyncedAt(Date.now());
+          const refreshedDevices = await listDevices(capturedUid);
+          if (!isContextStale(gen, capturedUid)) {
+            setAllDevices(refreshedDevices);
+          }
+        }
+        return res.summary;
+      } catch (err) {
+        const message = toErrorMessage(err);
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncError(message);
+        }
+        return { ok: false, count: 0, snapshotId: null, message };
+      } finally {
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncing(false);
+        }
+      }
+    },
+    [uid, enabled, configured, localDeviceId, isContextStale]
+  );
+
+  const sendFilesToDevice = useCallback(
+    async (targetDeviceId: string, filePathsOrIds: string[]): Promise<SyncActionSummary> => {
+      if (!uid || !enabled || !configured) {
+        return (
+          await executeSendFilesToDevice(
+            {
+              uid,
+              enabled,
+              configured,
+              localDeviceId,
+              deviceLabel: deviceRef.current?.label,
+              allDevices: allDevicesRef.current,
+              localFiles: filesRef.current,
+            },
+            targetDeviceId,
+            filePathsOrIds
+          )
+        ).summary;
+      }
+
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await executeSendFilesToDevice(
+          {
+            uid: capturedUid,
+            enabled,
+            configured,
+            localDeviceId,
+            deviceLabel: deviceRef.current?.label,
+            allDevices: allDevicesRef.current,
+            localFiles: filesRef.current,
+          },
+          targetDeviceId,
+          filePathsOrIds
+        );
+        if (isContextStale(gen, capturedUid)) {
+          return { ok: false, count: 0, snapshotId: null, message: 'Sync session changed.' };
+        }
+        if (res.nextSharedFiles) {
+          setCloudFiles(res.nextSharedFiles);
+        }
+        if (res.snapshot) {
+          setSnapshots((prev) => [res.snapshot!, ...prev]);
+        }
+        if (res.summary.ok) {
+          setLastSyncedAt(Date.now());
+          const refreshedDevices = await listDevices(capturedUid);
+          if (!isContextStale(gen, capturedUid)) {
+            setAllDevices(refreshedDevices);
+          }
+        }
+        return res.summary;
+      } catch (err) {
+        const message = toErrorMessage(err);
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncError(message);
+        }
+        return { ok: false, count: 0, snapshotId: null, message };
+      } finally {
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncing(false);
+        }
+      }
+    },
+    [uid, enabled, configured, localDeviceId, isContextStale]
+  );
+
+  const pullFilesFromCloud = useCallback(
+    async (
+      filePathsOrIds: string[],
+      sourceDeviceId: string | 'shared' = 'shared'
+    ): Promise<SyncActionSummary> => {
+      if (!uid || !enabled || !configured) {
+        return (
+          await executePullFilesFromCloud(
+            {
+              uid,
+              enabled,
+              configured,
+              localDeviceId,
+              device: deviceRef.current,
+              deviceLabel: deviceRef.current?.label,
+              allDevices: allDevicesRef.current,
+              localFiles: filesRef.current,
+              applyRecords: async () => {},
+            },
+            filePathsOrIds,
+            sourceDeviceId
+          )
+        ).summary;
+      }
+
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await executePullFilesFromCloud(
+          {
+            uid: capturedUid,
+            enabled,
+            configured,
+            localDeviceId,
+            device: deviceRef.current,
+            deviceLabel: deviceRef.current?.label,
+            allDevices: allDevicesRef.current,
+            localFiles: filesRef.current,
+            applyRecords: (records) => applyRemoteSafely(records, gen, capturedUid, false),
+          },
+          filePathsOrIds,
+          sourceDeviceId
+        );
+        if (isContextStale(gen, capturedUid)) {
+          return { ok: false, count: 0, snapshotId: null, message: 'Sync session changed.' };
+        }
+        if (res.snapshot) {
+          setSnapshots((prev) => [res.snapshot!, ...prev]);
+        }
+        if (res.summary.ok) {
+          setLastSyncedAt(Date.now());
+        }
+        return res.summary;
+      } catch (err) {
+        const message = toErrorMessage(err);
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncError(message);
+        }
+        return { ok: false, count: 0, snapshotId: null, message };
+      } finally {
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncing(false);
+        }
+      }
+    },
+    [uid, enabled, configured, localDeviceId, isContextStale, applyRemoteSafely]
+  );
+
+  const deleteSyncedFiles = useCallback(
+    async (
+      filePathsOrIds: string[],
+      scope: DeleteSyncScope,
+      targetDeviceId: string | 'shared' = 'shared'
+    ): Promise<SyncActionSummary> => {
+      if (!uid || !enabled || !configured) {
+        return (
+          await executeDeleteSyncedFiles(
+            {
+              uid,
+              enabled,
+              configured,
+              localDeviceId,
+              deviceLabel: deviceRef.current?.label,
+              localFiles: filesRef.current,
+              applyRecords: async () => {},
+            },
+            filePathsOrIds,
+            scope,
+            targetDeviceId
+          )
+        ).summary;
+      }
+
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await executeDeleteSyncedFiles(
+          {
+            uid: capturedUid,
+            enabled,
+            configured,
+            localDeviceId,
+            deviceLabel: deviceRef.current?.label,
+            localFiles: filesRef.current,
+            getLatestLocalFiles: () => filesRef.current,
+            applyRecords: (records) => applyRemoteSafely(records, gen, capturedUid, false),
+          },
+          filePathsOrIds,
+          scope,
+          targetDeviceId
+        );
+        if (isContextStale(gen, capturedUid)) {
+          return { ok: false, count: 0, snapshotId: null, message: 'Sync session changed.' };
+        }
+        if (res.clearedLastLocalFile) {
+          hasBaselineRef.current = false;
+        }
+        if (res.nextSharedFiles) {
+          setCloudFiles(res.nextSharedFiles);
+        }
+        if (res.snapshot) {
+          setSnapshots((prev) => [res.snapshot!, ...prev]);
+        }
+        if (res.summary.ok) {
+          setLastSyncedAt(Date.now());
+        }
+        return res.summary;
+      } catch (err) {
+        const message = toErrorMessage(err);
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncError(message);
+        }
+        return { ok: false, count: 0, snapshotId: null, message };
+      } finally {
+        if (!isContextStale(gen, capturedUid)) {
+          setSyncing(false);
+        }
+      }
+    },
+    [uid, enabled, configured, localDeviceId, isContextStale, applyRemoteSafely]
+  );
+
   return useMemo(
     () => ({
       configured,
@@ -993,6 +2111,13 @@ export function useCloudSync({
       unmergeSnapshot,
       splitFile,
       mirrorSeenUpdateId,
+      cloudFiles,
+      fileOverview,
+      refreshCloudFiles,
+      saveFilesToCloud,
+      sendFilesToDevice,
+      pullFilesFromCloud,
+      deleteSyncedFiles,
     }),
     [
       configured,
@@ -1017,6 +2142,13 @@ export function useCloudSync({
       unmergeSnapshot,
       splitFile,
       mirrorSeenUpdateId,
+      cloudFiles,
+      fileOverview,
+      refreshCloudFiles,
+      saveFilesToCloud,
+      sendFilesToDevice,
+      pullFilesFromCloud,
+      deleteSyncedFiles,
     ]
   );
 }

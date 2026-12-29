@@ -66,7 +66,7 @@ export interface SnapshotEntry {
   previousUpdatedAt: number | null;
   previousOriginDeviceId?: string;
   previousOriginDeviceLabel?: string;
-  action: 'created' | 'updated';
+  action: 'created' | 'updated' | 'deleted';
   nextContent: string;
 }
 
@@ -119,6 +119,7 @@ export const MAX_SYNC_CONTENT_BYTES = 900_000;
 const LOCAL_DEVICE_ID_KEY = 'cpp-ide:sync:device-id';
 const LOCAL_SYNC_THREADS_PREFIX = 'cpp-ide:sync:threads:';
 const LOCAL_MERGE_DISMISSED_PREFIX = 'cpp-ide:sync:merge-dismissed:';
+const LOCAL_CLOUD_EXCLUDED_PREFIX = 'cpp-ide:sync:cloud-excluded:';
 const FIRESTORE_BATCH_LIMIT = 400; // Keep headroom below Firestore's 500-write ceiling.
 
 let cachedDb: Firestore | null = null;
@@ -192,6 +193,46 @@ function replacePathLeaf(filePath: string, newLeafName: string): string {
 
 function mergeDismissedKey(uid: string, deviceId: string): string {
   return `${LOCAL_MERGE_DISMISSED_PREFIX}${uid}:${deviceId}`;
+}
+
+function cloudExcludedKey(uid: string, deviceId: string): string {
+  return `${LOCAL_CLOUD_EXCLUDED_PREFIX}${uid}:${deviceId}`;
+}
+
+/**
+ * Normalizes a workspace or cloud file path/name for case-insensitive,
+ * separator-agnostic matching across Windows, macOS, Linux, and web sandboxes.
+ */
+export function normalizeSyncFilePath(rawPath: string): string {
+  return rawPath
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '')
+    .toLowerCase();
+}
+
+/**
+ * Returns true if a local or cloud file matches any selector in `selectors`
+ * (by exact ID, normalized path, or basename when the selector has no directory).
+ */
+export function matchesSyncFileSelector(
+  file: Pick<SyncFileRecord, 'id' | 'name' | 'path'>,
+  selectors: readonly string[]
+): boolean {
+  if (selectors.length === 0) return false;
+  const normPath = normalizeSyncFilePath(file.path || file.name);
+  const normName = normalizeSyncFilePath(file.name);
+  for (const raw of selectors) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (file.id === trimmed) return true;
+    const normSel = normalizeSyncFilePath(trimmed);
+    if (!normSel) continue;
+    if (normPath === normSel) return true;
+    if (!normSel.includes('/') && normName === normSel) return true;
+  }
+  return false;
 }
 
 // -----------------------------------------------------------------------------
@@ -355,6 +396,107 @@ export function setLocalSyncThreadsEnabled(uid: string, enabled: boolean): void 
   }
 }
 
+export function getCloudExcludedPaths(uid: string, deviceId: string): string[] {
+  if (!uid || !deviceId) return [];
+  const storage = safeLocalStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(cloudExcludedKey(uid, deviceId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const unique = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item === 'string') {
+        const norm = normalizeSyncFilePath(item);
+        if (norm) unique.add(norm);
+      }
+    }
+    return Array.from(unique).sort();
+  } catch {
+    return [];
+  }
+}
+
+export function setCloudExcludedPaths(
+  uid: string,
+  deviceId: string,
+  paths: Iterable<string>
+): string[] {
+  const unique = new Set<string>();
+  for (const p of paths) {
+    const norm = normalizeSyncFilePath(p);
+    if (norm) unique.add(norm);
+  }
+  const sorted = Array.from(unique).sort();
+  if (!uid || !deviceId) return sorted;
+  const storage = safeLocalStorage();
+  if (!storage) return sorted;
+  try {
+    const key = cloudExcludedKey(uid, deviceId);
+    if (sorted.length === 0) {
+      storage.removeItem(key);
+    } else {
+      storage.setItem(key, JSON.stringify(sorted));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return sorted;
+}
+
+export function addCloudExcludedPaths(
+  uid: string,
+  deviceId: string,
+  paths: Iterable<string>
+): string[] {
+  const existing = getCloudExcludedPaths(uid, deviceId);
+  return setCloudExcludedPaths(uid, deviceId, [...existing, ...paths]);
+}
+
+export function removeCloudExcludedPaths(
+  uid: string,
+  deviceId: string,
+  paths: Iterable<string>
+): string[] {
+  const toRemove = new Set<string>();
+  for (const p of paths) {
+    const norm = normalizeSyncFilePath(p);
+    if (norm) toRemove.add(norm);
+  }
+  const remaining = getCloudExcludedPaths(uid, deviceId).filter((p) => !toRemove.has(p));
+  return setCloudExcludedPaths(uid, deviceId, remaining);
+}
+
+export function isFileExcludedFromCloud(
+  file: Pick<WorkspaceFile, 'name' | 'path'>,
+  excludedPaths: Iterable<string>
+): boolean {
+  const excludedSet = new Set<string>();
+  for (const p of excludedPaths) {
+    const norm = normalizeSyncFilePath(p);
+    if (norm) excludedSet.add(norm);
+  }
+  if (excludedSet.size === 0) return false;
+  const normPath = normalizeSyncFilePath(file.path || file.name);
+  if (normPath && excludedSet.has(normPath)) return true;
+  const normName = normalizeSyncFilePath(file.name);
+  return Boolean(normName && !normPath.includes('/') && excludedSet.has(normName));
+}
+
+export function filterExcludedWorkspaceFiles(
+  files: WorkspaceFile[],
+  excludedPaths: Iterable<string>
+): WorkspaceFile[] {
+  const excludedSet = new Set<string>();
+  for (const p of excludedPaths) {
+    const norm = normalizeSyncFilePath(p);
+    if (norm) excludedSet.add(norm);
+  }
+  if (excludedSet.size === 0) return files;
+  return files.filter((file) => !isFileExcludedFromCloud(file, excludedSet));
+}
+
 // -----------------------------------------------------------------------------
 // Pure Merge, Conflict-Naming & Snapshot Rollback Helpers (No Firestore Needed)
 // -----------------------------------------------------------------------------
@@ -389,8 +531,7 @@ export function buildConflictSafeName(
 }
 
 function fileMatchKey(file: Pick<SyncFileRecord, 'name' | 'path'>): string {
-  const raw = (file.path || file.name).trim().replace(/\\/g, '/').replace(/^\/+/, '');
-  return raw.toLowerCase();
+  return normalizeSyncFilePath(file.path || file.name);
 }
 
 export function workspaceFileToSyncRecord(
@@ -1161,7 +1302,7 @@ export async function pushWorkspaceFiles(
   deviceId: string,
   syncMode: DeviceSyncMode,
   files: WorkspaceFile[],
-  options?: { deviceLabel?: string; allowDeletes?: boolean }
+  options?: { deviceLabel?: string; allowDeletes?: boolean; excludedPaths?: Iterable<string> }
 ): Promise<PushWorkspaceResult> {
   const db = getSyncFirestore();
   if (!db || !uid || !deviceId) {
@@ -1169,11 +1310,14 @@ export async function pushWorkspaceFiles(
   }
 
   const allowDeletes = options?.allowDeletes !== false;
+  const filesToPush = options?.excludedPaths
+    ? filterExcludedWorkspaceFiles(files, options.excludedPaths)
+    : files;
   const targetScope = syncMode === 'merged' ? 'shared' : `device:${deviceId}`;
   const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
 
   // Validate all payloads upfront so a single bad/oversized file cannot abort a 400-write batch.
-  for (const file of files) {
+  for (const file of filesToPush) {
     const payload = sanitizeSyncFilePayload(
       workspaceFileToSyncRecord(file, deviceId, options?.deviceLabel)
     );
@@ -1190,10 +1334,12 @@ export async function pushWorkspaceFiles(
       syncMode === 'merged'
         ? await listSharedFiles(uid, false)
         : await listDeviceFiles(uid, deviceId, false);
-    const activeIds = new Set(files.map((f) => f.id));
+    const activeIds = new Set(filesToPush.map((f) => f.id));
+    const activePaths = new Set(filesToPush.map((f) => normalizeSyncFilePath(f.path || f.name)));
     const now = Date.now();
     for (const remote of existing) {
-      if (!activeIds.has(remote.id)) {
+      const remoteNormPath = normalizeSyncFilePath(remote.path || remote.name);
+      if (!activeIds.has(remote.id) && !activePaths.has(remoteNormPath)) {
         deleted += 1;
         operations.push({
           ref: fileDocRefForScope(db, uid, targetScope, remote.id),
@@ -1208,11 +1354,11 @@ export async function pushWorkspaceFiles(
   await commitChunkedWrites(db, operations);
   await setDoc(
     deviceDocRef(db, uid, deviceId),
-    { fileCount: clampFileCount(files.length), lastSeenAt: now },
+    { fileCount: clampFileCount(filesToPush.length), lastSeenAt: now },
     { merge: true }
   );
 
-  return { pushed: files.length, deleted, skipped: false };
+  return { pushed: filesToPush.length, deleted, skipped: false };
 }
 
 export async function listSnapshots(uid: string, maxCount = 25): Promise<MergeSnapshot[]> {
@@ -1425,6 +1571,164 @@ export async function splitFileToDevice(
   await commitChunkedWrites(db, operations);
 
   return true;
+}
+
+export interface CreateSyncSnapshotParams {
+  sourceDeviceId: string;
+  targetScope: 'shared' | `device:${string}`;
+  label: string;
+  entries: SnapshotEntry[];
+  now?: number;
+}
+
+/**
+ * Persists a standalone pre-operation backup snapshot in `/users/{uid}/snapshots/{id}`.
+ * Strictly adheres to firestore.rules `isValidSnapshot`.
+ */
+export async function createSyncSnapshot(
+  uid: string,
+  params: CreateSyncSnapshotParams
+): Promise<MergeSnapshot | null> {
+  const db = getSyncFirestore();
+  if (!db || !uid || params.entries.length === 0) return null;
+
+  const now = params.now ?? Date.now();
+  const snapshot: MergeSnapshot = {
+    id: generateId('snap'),
+    createdAt: now,
+    label: (params.label || 'Workspace backup').trim().slice(0, 200),
+    sourceDeviceId: (params.sourceDeviceId || 'local').trim().slice(0, 128),
+    targetScope: (params.targetScope || 'shared').trim().slice(0, 128),
+    entries: params.entries.slice(0, 1000),
+  };
+
+  await setDoc(doc(db, 'users', uid, 'snapshots', snapshot.id), snapshot);
+  return snapshot;
+}
+
+export interface SoftDeleteCloudFilesParams {
+  targetScope: 'shared' | `device:${string}`;
+  filePathsOrIds: string[];
+  actingDeviceId: string;
+  label?: string;
+  extraSnapshotLocalFiles?: WorkspaceFile[];
+}
+
+export interface SoftDeleteCloudFilesResult {
+  snapshot: MergeSnapshot | null;
+  deletedFiles: SyncFileRecord[];
+  remainingFiles: SyncFileRecord[];
+}
+
+/**
+ * Soft-deletes (`deleted: true`) ONLY the selected existing files in `targetScope`.
+ * Invariant: ALWAYS writes and awaits a pre-delete backup snapshot BEFORE committing
+ * any tombstone writes.
+ */
+export async function softDeleteCloudFiles(
+  uid: string,
+  params: SoftDeleteCloudFilesParams
+): Promise<SoftDeleteCloudFilesResult> {
+  const db = getSyncFirestore();
+  if (!db || !uid || params.filePathsOrIds.length === 0) {
+    return { snapshot: null, deletedFiles: [], remainingFiles: [] };
+  }
+
+  const targetDeviceId = params.targetScope.startsWith('device:')
+    ? params.targetScope.slice('device:'.length)
+    : null;
+  const existing =
+    params.targetScope === 'shared'
+      ? await listSharedFiles(uid, false)
+      : await listDeviceFiles(uid, targetDeviceId ?? params.targetScope, false);
+
+  const matchedCloud: SyncFileRecord[] = [];
+  const remainingFiles: SyncFileRecord[] = [];
+  for (const remote of existing) {
+    if (matchesSyncFileSelector(remote, params.filePathsOrIds)) {
+      matchedCloud.push(remote);
+    } else {
+      remainingFiles.push(remote);
+    }
+  }
+
+  const coveredPaths = new Set<string>();
+  const snapshotEntries: SnapshotEntry[] = [];
+  for (const rf of matchedCloud) {
+    coveredPaths.add(normalizeSyncFilePath(rf.path || rf.name));
+    snapshotEntries.push({
+      fileId: rf.id,
+      name: rf.name,
+      path: rf.path || rf.name,
+      language: rf.language,
+      previousContent: rf.content,
+      previousUpdatedAt: rf.updatedAt,
+      previousOriginDeviceId: rf.originDeviceId ?? rf.updatedByDeviceId,
+      previousOriginDeviceLabel: rf.originDeviceLabel,
+      action: 'deleted',
+      nextContent: '',
+    });
+  }
+
+  for (const lf of params.extraSnapshotLocalFiles ?? []) {
+    const norm = normalizeSyncFilePath(lf.path || lf.name);
+    if (coveredPaths.has(norm)) continue;
+    coveredPaths.add(norm);
+    snapshotEntries.push({
+      fileId: lf.id,
+      name: lf.name,
+      path: lf.path || lf.name,
+      language: lf.language,
+      previousContent: lf.content,
+      previousUpdatedAt: lf.updatedAt,
+      previousOriginDeviceId: params.actingDeviceId,
+      action: 'deleted',
+      nextContent: '',
+    });
+  }
+
+  if (snapshotEntries.length === 0) {
+    return { snapshot: null, deletedFiles: [], remainingFiles };
+  }
+
+  const now = Date.now();
+  const safeActor = (params.actingDeviceId || 'local').trim().slice(0, 128);
+  const defaultLabel = `Pre-delete backup (${snapshotEntries.length} file${snapshotEntries.length === 1 ? '' : 's'})`;
+
+  // 1. Write pre-delete snapshot FIRST so deletion is always recoverable.
+  const snapshot = await createSyncSnapshot(uid, {
+    sourceDeviceId: safeActor,
+    targetScope: params.targetScope,
+    label: params.label || defaultLabel,
+    entries: snapshotEntries,
+    now,
+  });
+
+  // 2. Soft-delete ONLY matched existing cloud docs (safe merge update per firestore.rules).
+  if (matchedCloud.length > 0) {
+    const operations = matchedCloud.map((rf) => ({
+      ref: fileDocRefForScope(db, uid, params.targetScope, rf.id),
+      data: {
+        deleted: true,
+        updatedAt: now,
+        updatedByDeviceId: safeActor,
+      },
+      merge: true,
+    }));
+    await commitChunkedWrites(db, operations);
+
+    if (targetDeviceId) {
+      await setDoc(
+        deviceDocRef(db, uid, targetDeviceId),
+        { fileCount: clampFileCount(remainingFiles.length), lastSeenAt: now },
+        { merge: true }
+      ).catch(() => {
+        // Non-fatal metadata update
+      });
+    }
+  }
+
+  return { snapshot, deletedFiles: matchedCloud, remainingFiles };
 }
 
 export async function mirrorLastSeenUpdateId(

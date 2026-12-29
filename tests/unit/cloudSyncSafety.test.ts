@@ -97,13 +97,16 @@ vi.mock('firebase/firestore', () => ({
 import {
   MAX_SYNC_CONTENT_BYTES,
   MAX_SYNC_CONTENT_CHARS,
+  addCloudExcludedPaths,
   dismissMergePrompt,
+  getCloudExcludedPaths,
   getLocalMergePromptDismissed,
   getUtf8ByteLength,
   isSafeSyncRelativePath,
   mergeSelectedFiles,
   pushWorkspaceFiles,
   resolveDeviceFileScope,
+  softDeleteCloudFiles,
   splitFileToDevice,
   unmergeFromSnapshot,
   validateSyncFilePayload,
@@ -115,7 +118,15 @@ import {
   normalizeSyncedWorkspaceFiles,
   type ApplySyncedFilesAdapters,
 } from '@/hooks/useWorkspace';
-import { computeFilesSignature, reconcileMergedBootstrap } from '@/hooks/useCloudSync';
+import {
+  buildSyncFileOverview,
+  computeFilesSignature,
+  executeDeleteSyncedFiles,
+  executePullFilesFromCloud,
+  executeSaveFilesToCloud,
+  executeSendFilesToDevice,
+  reconcileMergedBootstrap,
+} from '@/hooks/useCloudSync';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -685,6 +696,660 @@ describe('cloud sync safety & regression guards', () => {
         'android-main:// Android original main',
         'android-notes:// Android local notes',
       ]);
+    });
+  });
+
+  describe('buildSyncFileOverview diffing & offline fallback', () => {
+    it('classifies synced, modified (content & language), local-only, and cloud-only files accurately', () => {
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'disk:main.cpp',
+          name: 'main.cpp',
+          path: 'main.cpp',
+          content: 'int main() { return 0; }',
+          language: 'cpp',
+        }),
+        makeWorkspaceFile({
+          id: 'disk:algo.cpp',
+          name: 'algo.cpp',
+          path: 'src\\algo.cpp',
+          content: 'int solve() { return 2; }',
+          language: 'cpp',
+        }),
+        makeWorkspaceFile({
+          id: 'disk:script.txt',
+          name: 'script.txt',
+          path: 'script.txt',
+          content: 'print(1)',
+          language: 'python',
+        }),
+        makeWorkspaceFile({
+          id: 'disk:draft.cpp',
+          name: 'draft.cpp',
+          path: 'draft.cpp',
+          content: '// local only draft',
+          language: 'cpp',
+        }),
+      ];
+
+      const cloudFiles = [
+        makeSyncRecord({
+          id: 'sandbox:main.cpp',
+          name: 'main.cpp',
+          path: '/main.cpp',
+          content: 'int main() { return 0; }',
+          language: 'cpp',
+          updatedAt: 2000,
+          originDeviceLabel: 'Windows PC',
+        }),
+        makeSyncRecord({
+          id: 'sandbox:algo.cpp',
+          name: 'algo.cpp',
+          path: 'src/algo.cpp',
+          content: 'int solve() { return 1; }',
+          language: 'cpp',
+          updatedAt: 2100,
+          originDeviceLabel: 'Pixel 9',
+        }),
+        makeSyncRecord({
+          id: 'sandbox:script.txt',
+          name: 'script.txt',
+          path: 'script.txt',
+          content: 'print(1)',
+          language: 'cpp',
+          updatedAt: 2200,
+          originDeviceLabel: 'Pixel 9',
+        }),
+        makeSyncRecord({
+          id: 'sandbox:phone.cpp',
+          name: 'phone.cpp',
+          path: 'phone.cpp',
+          content: '// from phone',
+          language: 'cpp',
+          updatedAt: 2300,
+          originDeviceLabel: 'Pixel 9',
+        }),
+        makeSyncRecord({
+          id: 'sandbox:deleted.cpp',
+          name: 'deleted.cpp',
+          path: 'deleted.cpp',
+          content: '// ignored deleted',
+          deleted: true,
+        }),
+      ];
+
+      const overview = buildSyncFileOverview(localFiles, cloudFiles);
+      expect(overview.map((item) => `${item.path}:${item.status}`)).toEqual([
+        'draft.cpp:local-only',
+        'main.cpp:synced',
+        'phone.cpp:cloud-only',
+        'script.txt:modified',
+        'src\\algo.cpp:modified',
+      ]);
+
+      const mainItem = overview.find((i) => i.name === 'main.cpp')!;
+      expect(mainItem.localSize).toBe(getUtf8ByteLength('int main() { return 0; }'));
+      expect(mainItem.cloudSize).toBe(getUtf8ByteLength('int main() { return 0; }'));
+      expect(mainItem.cloudUpdatedAt).toBe(2000);
+      expect(mainItem.cloudUpdatedBy).toBe('Windows PC');
+
+      const phoneItem = overview.find((i) => i.name === 'phone.cpp')!;
+      expect(phoneItem.localFile).toBeNull();
+      expect(phoneItem.cloudFile?.id).toBe('sandbox:phone.cpp');
+      expect(phoneItem.localSize).toBe(0);
+      expect(phoneItem.cloudSize).toBe(getUtf8ByteLength('// from phone'));
+    });
+
+    it('gracefully lists all local files as local-only when offline/signed out and rejects actions cleanly', async () => {
+      const localFiles = [
+        makeWorkspaceFile({ id: 'f1', name: 'a.cpp', path: 'a.cpp' }),
+        makeWorkspaceFile({ id: 'f2', name: 'b.cpp', path: 'b.cpp' }),
+      ];
+
+      const overview = buildSyncFileOverview(localFiles, []);
+      expect(overview.every((item) => item.status === 'local-only' && item.cloudFile === null)).toBe(
+        true
+      );
+
+      const baseCtx = {
+        uid: null,
+        enabled: false,
+        configured: false,
+        localDeviceId: 'dev-local',
+        localFiles,
+      };
+      expect((await executeSaveFilesToCloud(baseCtx, ['a.cpp'])).summary).toMatchObject({
+        ok: false,
+        count: 0,
+      });
+      expect(
+        (await executeSendFilesToDevice({ ...baseCtx, allDevices: [] }, 'dev-phone', ['a.cpp']))
+          .summary
+      ).toMatchObject({ ok: false, count: 0 });
+      expect(
+        (
+          await executePullFilesFromCloud(
+            { ...baseCtx, allDevices: [], device: null, applyRecords: async () => {} },
+            ['a.cpp']
+          )
+        ).summary
+      ).toMatchObject({ ok: false, count: 0 });
+      expect(
+        (
+          await executeDeleteSyncedFiles(
+            { ...baseCtx, applyRecords: async () => {} },
+            ['a.cpp'],
+            'cloud-only'
+          )
+        ).summary
+      ).toMatchObject({ ok: false, count: 0 });
+    });
+  });
+
+  describe('selective saveFilesToCloud, sendFilesToDevice, pullFilesFromCloud', () => {
+    it('saveFilesToCloud creates a pre-merge snapshot first, clears cloudExcludedPaths, and uploads ONLY selected local files', async () => {
+      addCloudExcludedPaths('u1', 'dev-win', ['main.cpp', 'keep-excluded.cpp']);
+
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/existing-cloud',
+        makeSyncRecord({
+          id: 'existing-cloud',
+          name: 'existing.cpp',
+          path: 'existing.cpp',
+          content: '// untouched cloud file',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'disk:main.cpp',
+          name: 'main.cpp',
+          path: 'main.cpp',
+          content: 'int main() { return 42; }',
+        }),
+        makeWorkspaceFile({
+          id: 'disk:private.cpp',
+          name: 'private.cpp',
+          path: 'private.cpp',
+          content: '// should NOT be uploaded',
+        }),
+      ];
+
+      const res = await executeSaveFilesToCloud(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          localFiles,
+        },
+        ['main.cpp']
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(res.summary.snapshotId).toBeTruthy();
+
+      // Snapshot must be created FIRST before writing files.
+      expect(firestoreState.setDocCalls[0]?.path).toBe(`users/u1/snapshots/${res.summary.snapshotId}`);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/disk:main.cpp')).toMatchObject({
+        name: 'main.cpp',
+        content: 'int main() { return 42; }',
+        originDeviceId: 'dev-win',
+        originDeviceLabel: 'Windows PC',
+        deleted: false,
+      });
+      // Unselected local file must NOT be uploaded; existing cloud file stays untouched.
+      expect(firestoreState.docs.has('users/u1/sharedFiles/disk:private.cpp')).toBe(false);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/existing-cloud')?.content).toBe(
+        '// untouched cloud file'
+      );
+      // Only main.cpp was cleared from cloudExcludedPaths; keep-excluded.cpp remains excluded.
+      expect(getCloudExcludedPaths('u1', 'dev-win')).toEqual(['keep-excluded.cpp']);
+    });
+
+    it('sendFilesToDevice snapshots target scope first and pushes ONLY selected files stamped with sender metadata', async () => {
+      firestoreState.docs.set('users/u1/devices/dev-phone', {
+        id: 'dev-phone',
+        label: 'Pixel 9',
+        platform: 'Android',
+        syncMode: 'separate',
+        mergePromptDismissed: true,
+        lastSeenAt: 1000,
+        fileCount: 1,
+      });
+      firestoreState.docs.set(
+        'users/u1/deviceFiles/dev-phone/files/phone-existing',
+        makeSyncRecord({
+          id: 'phone-existing',
+          name: 'phone_notes.cpp',
+          path: 'phone_notes.cpp',
+          content: '// phone existing',
+          updatedByDeviceId: 'dev-phone',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'win-algo',
+          name: 'algo.cpp',
+          path: 'algo.cpp',
+          content: 'int fast() { return 99; }',
+        }),
+        makeWorkspaceFile({
+          id: 'win-other',
+          name: 'other.cpp',
+          path: 'other.cpp',
+          content: '// do not send',
+        }),
+      ];
+
+      const res = await executeSendFilesToDevice(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          allDevices: [
+            {
+              id: 'dev-phone',
+              label: 'Pixel 9',
+              platform: 'Android',
+              syncMode: 'separate',
+              mergePromptDismissed: true,
+              lastSeenAt: 1000,
+              fileCount: 1,
+            },
+          ],
+          localFiles,
+        },
+        'dev-phone',
+        ['win-algo']
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(res.summary.snapshotId).toBeTruthy();
+
+      const snapDoc = firestoreState.docs.get(`users/u1/snapshots/${res.summary.snapshotId}`);
+      expect(snapDoc).toMatchObject({
+        sourceDeviceId: 'dev-win',
+        targetScope: 'device:dev-phone',
+      });
+      expect(firestoreState.docs.get('users/u1/deviceFiles/dev-phone/files/win-algo')).toMatchObject({
+        name: 'algo.cpp',
+        content: 'int fast() { return 99; }',
+        updatedByDeviceId: 'dev-win',
+        originDeviceId: 'dev-win',
+        originDeviceLabel: 'Windows PC',
+        deleted: false,
+      });
+      expect(firestoreState.docs.has('users/u1/deviceFiles/dev-phone/files/win-other')).toBe(false);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/win-algo')).toBe(false);
+      expect(firestoreState.docs.get('users/u1/devices/dev-phone')?.fileCount).toBe(2);
+    });
+
+    it('pullFilesFromCloud creates a pre-merge snapshot first and applies ONLY selected cloud files while preserving untouched local files', async () => {
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/cloud-main',
+        makeSyncRecord({
+          id: 'cloud-main',
+          name: 'main.cpp',
+          path: 'main.cpp',
+          content: '// updated from cloud',
+          originDeviceId: 'dev-phone',
+          originDeviceLabel: 'Pixel 9',
+        }) as unknown as StoredDoc
+      );
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/cloud-extra',
+        makeSyncRecord({
+          id: 'cloud-extra',
+          name: 'extra.cpp',
+          path: 'extra.cpp',
+          content: '// unselected cloud file',
+          originDeviceId: 'dev-phone',
+          originDeviceLabel: 'Pixel 9',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'local-main',
+          name: 'main.cpp',
+          path: 'main.cpp',
+          content: '// old local main',
+        }),
+        makeWorkspaceFile({
+          id: 'local-keep',
+          name: 'keep_local.cpp',
+          path: 'keep_local.cpp',
+          content: '// untouched local file',
+        }),
+      ];
+
+      let applied: SyncFileRecord[] = [];
+      const applyRecords = vi.fn(async (records: SyncFileRecord[]) => {
+        // Snapshot must ALREADY exist in Firestore before local workspace is mutated.
+        expect(firestoreState.setDocCalls.some((c) => c.path.startsWith('users/u1/snapshots/'))).toBe(
+          true
+        );
+        applied = records;
+      });
+
+      const res = await executePullFilesFromCloud(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          device: {
+            id: 'dev-win',
+            label: 'Windows PC',
+            platform: 'Windows',
+            syncMode: 'merged',
+            mergePromptDismissed: true,
+            lastSeenAt: 1000,
+            fileCount: 2,
+          },
+          allDevices: [],
+          localFiles,
+          applyRecords,
+        },
+        ['main.cpp'],
+        'shared'
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(res.summary.snapshotId).toBeTruthy();
+      expect(applyRecords).toHaveBeenCalledTimes(1);
+
+      expect(applied.find((f) => f.path === 'main.cpp')?.content).toBe('// updated from cloud');
+      expect(applied.find((f) => f.path === 'keep_local.cpp')?.content).toBe(
+        '// untouched local file'
+      );
+      expect(applied.find((f) => f.path === 'extra.cpp')).toBeUndefined();
+    });
+
+    it('pullFilesFromCloud supports pulling directly from a specific device bucket', async () => {
+      firestoreState.docs.set(
+        'users/u1/deviceFiles/dev-phone/files/phone-1',
+        makeSyncRecord({
+          id: 'phone-1',
+          name: 'mobile.cpp',
+          path: 'mobile.cpp',
+          content: '// written on phone',
+          updatedByDeviceId: 'dev-phone',
+          originDeviceId: 'dev-phone',
+          originDeviceLabel: 'Pixel 9',
+        }) as unknown as StoredDoc
+      );
+
+      let applied: SyncFileRecord[] = [];
+      const res = await executePullFilesFromCloud(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          device: null,
+          allDevices: [],
+          localFiles: [
+            makeWorkspaceFile({ id: 'local-1', name: 'local.cpp', path: 'local.cpp', content: 'x' }),
+          ],
+          applyRecords: async (records) => {
+            applied = records;
+          },
+        },
+        ['mobile.cpp'],
+        'dev-phone'
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(applied.map((f) => f.path).sort()).toEqual(['local.cpp', 'mobile.cpp']);
+    });
+  });
+
+  describe('explicit two-scope deleteSyncedFiles & cloudExcludedPaths guard', () => {
+    it('cloud-only delete snapshots first, soft-deletes cloud copy, keeps local intact, and blocks Merged auto-sync re-upload until saveFilesToCloud', async () => {
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/f-secret',
+        makeSyncRecord({
+          id: 'f-secret',
+          name: 'secret.cpp',
+          path: 'secret.cpp',
+          content: '// secret local copy',
+        }) as unknown as StoredDoc
+      );
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/f-shared',
+        makeSyncRecord({
+          id: 'f-shared',
+          name: 'shared.cpp',
+          path: 'shared.cpp',
+          content: '// stays synced',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'f-secret',
+          name: 'secret.cpp',
+          path: 'secret.cpp',
+          content: '// secret local copy',
+        }),
+        makeWorkspaceFile({
+          id: 'f-shared',
+          name: 'shared.cpp',
+          path: 'shared.cpp',
+          content: '// stays synced',
+        }),
+      ];
+
+      const applyRecords = vi.fn(async () => {});
+
+      const delRes = await executeDeleteSyncedFiles(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          localFiles,
+          applyRecords,
+        },
+        ['secret.cpp'],
+        'cloud-only',
+        'shared'
+      );
+
+      expect(delRes.summary.ok).toBe(true);
+      expect(delRes.summary.count).toBe(1);
+      expect(delRes.summary.snapshotId).toBeTruthy();
+
+      // Pre-delete snapshot written FIRST, local workspace NOT mutated.
+      expect(firestoreState.setDocCalls[0]?.path).toBe(
+        `users/u1/snapshots/${delRes.summary.snapshotId}`
+      );
+      expect(applyRecords).not.toHaveBeenCalled();
+
+      // Cloud file soft-deleted; other cloud file stays active.
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-secret')?.deleted).toBe(true);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-shared')?.deleted).toBe(false);
+
+      // Path recorded in cloudExcludedPaths so auto-sync in Merged mode does NOT re-upload it.
+      const excluded = getCloudExcludedPaths('u1', 'dev-win');
+      expect(excluded).toEqual(['secret.cpp']);
+
+      const autoPush = await pushWorkspaceFiles('u1', 'dev-win', 'merged', localFiles, {
+        deviceLabel: 'Windows PC',
+        allowDeletes: true,
+        excludedPaths: excluded,
+      });
+      expect(autoPush.pushed).toBe(1);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-secret')?.deleted).toBe(true);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-shared')?.deleted).toBe(false);
+
+      // Explicit saveFilesToCloud re-uploads secret.cpp and clears it from cloudExcludedPaths!
+      const reSave = await executeSaveFilesToCloud(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          localFiles,
+        },
+        ['secret.cpp']
+      );
+      expect(reSave.summary.ok).toBe(true);
+      expect(reSave.summary.count).toBe(1);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-secret')?.deleted).toBe(false);
+      expect(getCloudExcludedPaths('u1', 'dev-win')).toEqual([]);
+    });
+
+    it('aborts cloud soft-delete when pre-delete snapshot write fails', async () => {
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/f-1',
+        makeSyncRecord({ id: 'f-1', name: 'main.cpp', path: 'main.cpp' }) as unknown as StoredDoc
+      );
+      firestoreState.failNextSetDoc = new Error('snapshot write failed');
+
+      await expect(
+        softDeleteCloudFiles('u1', {
+          targetScope: 'shared',
+          filePathsOrIds: ['main.cpp'],
+          actingDeviceId: 'dev-win',
+        })
+      ).rejects.toThrow('snapshot write failed');
+
+      expect(firestoreState.batchCommits).toBe(0);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-1')?.deleted).toBe(false);
+    });
+
+    it('local-and-cloud delete snapshots first, soft-deletes in cloud, removes from local via applyRecords, and restores cleanly via unmergeFromSnapshot', async () => {
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/f-1',
+        makeSyncRecord({
+          id: 'f-1',
+          name: 'remove_me.cpp',
+          path: 'remove_me.cpp',
+          content: '// original content',
+        }) as unknown as StoredDoc
+      );
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/f-2',
+        makeSyncRecord({
+          id: 'f-2',
+          name: 'keep.cpp',
+          path: 'keep.cpp',
+          content: '// stay alive',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'f-1',
+          name: 'remove_me.cpp',
+          path: 'remove_me.cpp',
+          content: '// original content',
+        }),
+        makeWorkspaceFile({
+          id: 'f-2',
+          name: 'keep.cpp',
+          path: 'keep.cpp',
+          content: '// stay alive',
+        }),
+      ];
+
+      const captured: SyncFileRecord[][] = [];
+      const res = await executeDeleteSyncedFiles(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          localFiles,
+          applyRecords: async (records) => {
+            captured.push(records);
+          },
+        },
+        ['remove_me.cpp'],
+        'local-and-cloud',
+        'shared'
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(res.summary.snapshotId).toBeTruthy();
+      expect(res.clearedLastLocalFile).toBe(false);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-1')?.deleted).toBe(true);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-2')?.deleted).toBe(false);
+      expect(captured).toHaveLength(1);
+      expect(captured[0].map((f) => f.path)).toEqual(['keep.cpp']);
+
+      // Restore from the pre-delete snapshot brings f-1 right back in cloud.
+      const restored = await unmergeFromSnapshot('u1', res.summary.snapshotId!);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/f-1')).toMatchObject({
+        content: '// original content',
+        deleted: false,
+      });
+      expect(restored.restoredFiles.map((f) => f.path).sort()).toEqual([
+        'keep.cpp',
+        'remove_me.cpp',
+      ]);
+    });
+
+    it('local-and-cloud delete safely handles deleting the last remaining local file', async () => {
+      firestoreState.docs.set(
+        'users/u1/sharedFiles/only-file',
+        makeSyncRecord({
+          id: 'only-file',
+          name: 'solo.cpp',
+          path: 'solo.cpp',
+          content: 'int main(){}',
+        }) as unknown as StoredDoc
+      );
+
+      const localFiles = [
+        makeWorkspaceFile({
+          id: 'only-file',
+          name: 'solo.cpp',
+          path: 'solo.cpp',
+          content: 'int main(){}',
+        }),
+      ];
+
+      const captured: SyncFileRecord[][] = [];
+      const res = await executeDeleteSyncedFiles(
+        {
+          uid: 'u1',
+          enabled: true,
+          configured: true,
+          localDeviceId: 'dev-win',
+          deviceLabel: 'Windows PC',
+          localFiles,
+          applyRecords: async (records) => {
+            captured.push(records);
+          },
+        },
+        ['solo.cpp'],
+        'local-and-cloud',
+        'shared'
+      );
+
+      expect(res.summary.ok).toBe(true);
+      expect(res.summary.count).toBe(1);
+      expect(res.clearedLastLocalFile).toBe(true);
+      expect(captured).toEqual([[]]);
+      expect(firestoreState.docs.get('users/u1/sharedFiles/only-file')?.deleted).toBe(true);
     });
   });
 });
