@@ -33,6 +33,40 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-29-v3-3-7-security-settings-update',
+    version: '3.3.7',
+    date: '2026-12-29',
+    title: 'Security & Settings Update: Gmail Login Alerts, Account Tab & Directional Sync',
+    summary:
+      'Redesigned split-pane Settings workbench with a dedicated Account & Security tab, real-time new-device Gmail alerts with remote sign-out, and an intuitive directional From -> To Backup & Merge tool with live cross-device sync.',
+    items: [
+      {
+        kind: 'security',
+        text: 'New-device Gmail login alerts with Log Out & Keep Signed In controls',
+        detail:
+          'When another device signs into your account, active devices display an instant security alert banner and the server emails a signed confirmation link to log the new device out remotely or mark it trusted.',
+      },
+      {
+        kind: 'new',
+        text: 'Dedicated Account & Active Sessions tab in Settings',
+        detail:
+          'Manage your profile display name, connected Google/Email provider, security notification preferences, pending sign-in alerts, and revoke individual or all other active devices in one click.',
+      },
+      {
+        kind: 'improved',
+        text: 'Directional From -> To Backup & Merge workflow with live cross-device pull',
+        detail:
+          'Choose both Source and Destination (with a 1-click Swap button) to push files straight from Windows to Android or pull back with automatic pre-merge backups and real-time Firestore sync.',
+      },
+      {
+        kind: 'improved',
+        text: 'Refreshed split-pane Settings UI with zero-clipping mobile layout',
+        detail:
+          'Rebuilt Settings with a crisp left navigation rail on desktop, segmented mobile tabs, hairline grouped controls, and a modernized API Key Vault.',
+      },
+    ],
+  },
+  {
     id: '2026-12-29-v3-3-3-hotfix-announcements',
     version: '3.3.3',
     date: '2026-12-29',

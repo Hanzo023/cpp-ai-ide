@@ -5,6 +5,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -21,6 +22,7 @@ import { getFirebaseAuth } from '@/services/authService';
 // reads, writes, or syncs any API keys or secrets to Firestore.
 
 export type DeviceSyncMode = 'merged' | 'separate';
+export type DeviceSessionStatus = 'active' | 'revoked';
 export type MergeResolution = 'use_source' | 'use_target' | 'keep_both';
 
 export interface DeviceRecord {
@@ -32,6 +34,14 @@ export interface DeviceRecord {
   lastSeenAt: number;
   fileCount: number;
   lastSeenUpdateId?: string;
+  // Optional security & session fields
+  sessionId?: string;
+  status?: DeviceSessionStatus;
+  trusted?: boolean;
+  revokedAt?: number;
+  revokedBy?: string;
+  userAgentSummary?: string;
+  createdAt?: number;
 }
 
 export interface SyncFileRecord {
@@ -257,6 +267,34 @@ export function getDefaultDeviceLabel(): string {
     default:
       return 'Browser Device';
   }
+}
+
+export function getUserAgentSummary(): string {
+  const platform = detectDevicePlatform();
+  if (typeof navigator === 'undefined') return platform;
+  const ua = navigator.userAgent || '';
+  const lower = ua.toLowerCase();
+  let client = 'Browser';
+  if (lower.includes('wv)') || lower.includes('capacitor')) {
+    client = 'Android App';
+  } else if (lower.includes('edg/')) {
+    client = 'Edge';
+  } else if (lower.includes('opr/') || lower.includes('opera')) {
+    client = 'Opera';
+  } else if (lower.includes('firefox/')) {
+    client = 'Firefox';
+  } else if (lower.includes('chrome/') || lower.includes('crios/')) {
+    client = 'Chrome';
+  } else if (lower.includes('safari/')) {
+    client = 'Safari';
+  }
+  return `${client} · ${platform}`.slice(0, 256);
+}
+
+export function resolveDeviceFileScope(
+  device: Pick<DeviceRecord, 'id' | 'syncMode'>
+): 'shared' | `device:${string}` {
+  return device.syncMode === 'merged' ? 'shared' : `device:${device.id}`;
 }
 
 export function getLocalMergePromptDismissed(uid: string, deviceId: string): boolean {
@@ -859,6 +897,30 @@ async function commitChunkedWrites(
 // Firestore Operations (Graceful No-Op When Unconfigured)
 // -----------------------------------------------------------------------------
 
+function normalizeDeviceRecord(
+  raw: Partial<DeviceRecord>,
+  fallbackId: string
+): DeviceRecord {
+  const rec: DeviceRecord = {
+    id: raw.id || fallbackId,
+    label: raw.label || 'Device',
+    platform: raw.platform || 'Web',
+    syncMode: raw.syncMode === 'merged' ? 'merged' : 'separate',
+    mergePromptDismissed: Boolean(raw.mergePromptDismissed),
+    lastSeenAt: typeof raw.lastSeenAt === 'number' ? raw.lastSeenAt : 0,
+    fileCount: typeof raw.fileCount === 'number' ? raw.fileCount : 0,
+  };
+  if (raw.lastSeenUpdateId) rec.lastSeenUpdateId = raw.lastSeenUpdateId;
+  if (raw.sessionId) rec.sessionId = raw.sessionId;
+  if (raw.status === 'active' || raw.status === 'revoked') rec.status = raw.status;
+  if (typeof raw.trusted === 'boolean') rec.trusted = raw.trusted;
+  if (typeof raw.revokedAt === 'number') rec.revokedAt = raw.revokedAt;
+  if (raw.revokedBy) rec.revokedBy = raw.revokedBy;
+  if (raw.userAgentSummary) rec.userAgentSummary = raw.userAgentSummary;
+  if (typeof raw.createdAt === 'number') rec.createdAt = raw.createdAt;
+  return rec;
+}
+
 export async function registerOrLoadDevice(
   uid: string,
   options?: {
@@ -866,6 +928,8 @@ export async function registerOrLoadDevice(
     label?: string;
     platform?: string;
     fileCount?: number;
+    sessionId?: string;
+    userAgentSummary?: string;
   }
 ): Promise<DeviceRecord | null> {
   const db = getSyncFirestore();
@@ -875,20 +939,40 @@ export async function registerOrLoadDevice(
   const ref = deviceDocRef(db, uid, deviceId);
   const now = Date.now();
   const snapshot = await getDoc(ref);
+  const uaSummary = (options?.userAgentSummary || getUserAgentSummary()).trim().slice(0, 256);
 
   if (snapshot.exists()) {
     const existing = snapshot.data() as Partial<DeviceRecord>;
-    const merged: DeviceRecord = {
-      id: existing.id || deviceId,
-      label: existing.label || options?.label || getDefaultDeviceLabel(),
-      platform: existing.platform || options?.platform || detectDevicePlatform(),
-      syncMode: existing.syncMode === 'merged' ? 'merged' : 'separate',
-      mergePromptDismissed: Boolean(existing.mergePromptDismissed),
+    const sameSession = Boolean(options?.sessionId && existing.sessionId === options.sessionId);
+    const keepRevoked = existing.status === 'revoked' && sameSession;
+    const nextStatus: DeviceSessionStatus = keepRevoked ? 'revoked' : 'active';
+
+    const merged: DeviceRecord = normalizeDeviceRecord(
+      {
+        ...existing,
+        id: existing.id || deviceId,
+        label: existing.label || options?.label || getDefaultDeviceLabel(),
+        platform: existing.platform || options?.platform || detectDevicePlatform(),
+        syncMode: existing.syncMode === 'merged' ? 'merged' : 'separate',
+        mergePromptDismissed: Boolean(existing.mergePromptDismissed),
+        lastSeenAt: now,
+        fileCount: clampFileCount(options?.fileCount ?? existing.fileCount ?? 0),
+        ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+        status: nextStatus,
+        userAgentSummary: uaSummary,
+      },
+      deviceId
+    );
+    const updatePatch: Record<string, unknown> = {
       lastSeenAt: now,
-      fileCount: clampFileCount(options?.fileCount ?? existing.fileCount ?? 0),
-      ...(existing.lastSeenUpdateId ? { lastSeenUpdateId: existing.lastSeenUpdateId } : {}),
+      fileCount: merged.fileCount,
+      userAgentSummary: uaSummary,
+      status: nextStatus,
     };
-    await setDoc(ref, { lastSeenAt: now, fileCount: merged.fileCount }, { merge: true });
+    if (options?.sessionId) {
+      updatePatch.sessionId = options.sessionId;
+    }
+    await setDoc(ref, updatePatch, { merge: true });
     return merged;
   }
 
@@ -900,6 +984,11 @@ export async function registerOrLoadDevice(
     mergePromptDismissed: getLocalMergePromptDismissed(uid, deviceId),
     lastSeenAt: now,
     fileCount: clampFileCount(options?.fileCount ?? 0),
+    createdAt: now,
+    status: 'active',
+    trusted: false,
+    userAgentSummary: uaSummary,
+    ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
   };
   await setDoc(ref, created);
   return created;
@@ -954,19 +1043,84 @@ export async function listDevices(uid: string): Promise<DeviceRecord[]> {
   const snap = await getDocs(devicesColRef(db, uid));
   const devices: DeviceRecord[] = [];
   snap.forEach((docSnap) => {
-    const data = docSnap.data() as Partial<DeviceRecord>;
-    devices.push({
-      id: data.id || docSnap.id,
-      label: data.label || 'Device',
-      platform: data.platform || 'Web',
-      syncMode: data.syncMode === 'merged' ? 'merged' : 'separate',
-      mergePromptDismissed: Boolean(data.mergePromptDismissed),
-      lastSeenAt: typeof data.lastSeenAt === 'number' ? data.lastSeenAt : 0,
-      fileCount: typeof data.fileCount === 'number' ? data.fileCount : 0,
-      ...(data.lastSeenUpdateId ? { lastSeenUpdateId: data.lastSeenUpdateId } : {}),
-    });
+    devices.push(normalizeDeviceRecord(docSnap.data() as Partial<DeviceRecord>, docSnap.id));
   });
   return devices.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+}
+
+export function subscribeDeviceRecord(
+  uid: string,
+  deviceId: string,
+  onChange: (device: DeviceRecord | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const db = getSyncFirestore();
+  if (!db || !uid || !deviceId) return () => {};
+  return onSnapshot(
+    deviceDocRef(db, uid, deviceId),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      onChange(normalizeDeviceRecord(snap.data() as Partial<DeviceRecord>, snap.id));
+    },
+    (err) => {
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+}
+
+export function subscribeDevicesList(
+  uid: string,
+  onChange: (devices: DeviceRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const db = getSyncFirestore();
+  if (!db || !uid) return () => {};
+  return onSnapshot(
+    devicesColRef(db, uid),
+    (snap) => {
+      const list: DeviceRecord[] = [];
+      snap.forEach((docSnap) => {
+        list.push(normalizeDeviceRecord(docSnap.data() as Partial<DeviceRecord>, docSnap.id));
+      });
+      onChange(list.sort((a, b) => b.lastSeenAt - a.lastSeenAt));
+    },
+    (err) => {
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+}
+
+export function subscribeScopeFiles(
+  uid: string,
+  targetScope: 'shared' | `device:${string}`,
+  onChange: (files: SyncFileRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const db = getSyncFirestore();
+  if (!db || !uid) return () => {};
+  const colRef =
+    targetScope === 'shared'
+      ? sharedFilesColRef(db, uid)
+      : deviceFilesColRef(db, uid, targetScope.slice('device:'.length));
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const active: SyncFileRecord[] = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as SyncFileRecord;
+        if (!data.deleted) {
+          active.push(data);
+        }
+      });
+      onChange(active);
+    },
+    (err) => {
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
 }
 
 export async function listSharedFiles(
@@ -1148,6 +1302,21 @@ export async function mergeSelectedFiles(
   );
 
   await commitChunkedWrites(db, operations);
+
+  // If pushing directly into another device's separate bucket, update its fileCount metadata too.
+  if (params.targetScope.startsWith('device:')) {
+    const targetDeviceId = params.targetScope.slice('device:'.length);
+    if (targetDeviceId) {
+      await setDoc(
+        deviceDocRef(db, uid, targetDeviceId),
+        { fileCount: clampFileCount(appliedFiles.length), lastSeenAt: now },
+        { merge: true }
+      ).catch(() => {
+        // Non-fatal metadata update
+      });
+    }
+  }
+
   return { snapshot, plan, appliedFiles };
 }
 

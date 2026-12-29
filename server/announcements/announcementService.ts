@@ -40,8 +40,17 @@ export interface FirebaseTokenVerifierOptions {
   now?: () => number;
 }
 
+export interface FirebaseTokenVerifyOptions {
+  requireGoogleProvider?: boolean;
+  requireVerifiedEmail?: boolean;
+}
+
 export interface FirebaseTokenVerifier {
-  verify: (token: string, firebaseProjectId: string) => Promise<TokenVerificationResult>;
+  verify: (
+    token: string,
+    firebaseProjectId: string,
+    options?: FirebaseTokenVerifyOptions
+  ) => Promise<TokenVerificationResult>;
   clearCache: () => void;
 }
 
@@ -169,8 +178,11 @@ export function createFirebaseTokenVerifier(
 
   async function verify(
     token: string,
-    firebaseProjectId: string
+    firebaseProjectId: string,
+    options?: FirebaseTokenVerifyOptions
   ): Promise<TokenVerificationResult> {
+    const requireGoogleProvider = options?.requireGoogleProvider !== false;
+    const requireVerifiedEmail = options?.requireVerifiedEmail !== false;
     const projectId = (firebaseProjectId ?? '').trim();
     if (!projectId) {
       return { ok: false, reason: 'auth_not_configured' };
@@ -261,11 +273,11 @@ export function createFirebaseTokenVerifier(
       payload.firebase && typeof payload.firebase === 'object' && !Array.isArray(payload.firebase)
         ? (payload.firebase as Record<string, unknown>)
         : null;
-    if (firebaseClaim?.sign_in_provider !== 'google.com') {
+    if (requireGoogleProvider && firebaseClaim?.sign_in_provider !== 'google.com') {
       return { ok: false, reason: 'invalid_provider' };
     }
 
-    if (payload.email_verified !== true) {
+    if (requireVerifiedEmail && payload.email_verified !== true) {
       return { ok: false, reason: 'email_not_verified' };
     }
 

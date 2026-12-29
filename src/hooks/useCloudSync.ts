@@ -19,13 +19,17 @@ import {
   mirrorLastSeenUpdateId,
   pushWorkspaceFiles,
   registerOrLoadDevice,
+  resolveDeviceFileScope,
   setDeviceSyncMode,
   setLocalMergePromptDismissed,
   setLocalSyncThreadsEnabled,
   splitFileToDevice,
+  subscribeDevicesList,
+  subscribeScopeFiles,
   syncRecordToWorkspaceFile,
   unmergeFromSnapshot,
   updateDeviceLabel,
+  workspaceFileToSyncRecord,
   type DeviceRecord,
   type DeviceSyncMode,
   type MergeResolution,
@@ -38,23 +42,35 @@ export interface UseCloudSyncOptions {
   files: WorkspaceFile[];
   onApplyRemoteFiles?: (files: WorkspaceFile[]) => Promise<void | WorkspaceFile[]>;
   enabled?: boolean;
+  sessionId?: string | null;
 }
 
 export interface MergeFilesInput {
-  sourceDeviceId: string | 'shared';
+  sourceDeviceId: string | 'shared' | 'this_device';
   sourceDeviceLabel: string;
+  targetScope?: 'shared' | `device:${string}`;
+  targetLabel?: string;
   sourceFiles: SyncFileRecord[];
   selections: Record<string, MergeResolution>;
   label?: string;
 }
 
+export interface RemoteSyncNotice {
+  count: number;
+  fromLabel: string;
+  at: number;
+}
+
 export interface UseCloudSyncResult {
   configured: boolean;
+  localDeviceId: string;
   device: DeviceRecord | null;
+  allDevices: DeviceRecord[];
   otherDevices: DeviceRecord[];
   shouldPromptMerge: boolean;
   syncing: boolean;
   lastSyncedAt: number | null;
+  lastRemoteSyncNotice: RemoteSyncNotice | null;
   syncError: string | null;
   snapshots: MergeSnapshot[];
   syncThreads: boolean;
@@ -63,7 +79,7 @@ export interface UseCloudSyncResult {
   renameDevice: (label: string) => Promise<void>;
   setSyncMode: (mode: DeviceSyncMode) => Promise<void>;
   syncNow: () => Promise<void>;
-  loadSourceFiles: (sourceDeviceId: string | 'shared') => Promise<SyncFileRecord[]>;
+  loadSourceFiles: (sourceDeviceId: string | 'shared' | 'this_device') => Promise<SyncFileRecord[]>;
   mergeFiles: (params: MergeFilesInput) => Promise<MergeSnapshot | null>;
   unmergeSnapshot: (snapshotId: string) => Promise<boolean>;
   splitFile: (file: SyncFileRecord, targetDeviceId: string) => Promise<boolean>;
@@ -132,6 +148,7 @@ export function useCloudSync({
   files,
   onApplyRemoteFiles,
   enabled = true,
+  sessionId,
 }: UseCloudSyncOptions): UseCloudSyncResult {
   const configured = isSyncConfigured();
   const localDeviceId = useMemo(() => getOrCreateLocalDeviceId(), []);
@@ -141,6 +158,7 @@ export function useCloudSync({
   const [shouldPromptMerge, setShouldPromptMerge] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [lastRemoteSyncNotice, setLastRemoteSyncNotice] = useState<RemoteSyncNotice | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<MergeSnapshot[]>([]);
   const [syncThreads, setSyncThreadsState] = useState<boolean>(() =>
@@ -152,6 +170,12 @@ export function useCloudSync({
 
   const deviceRef = useRef<DeviceRecord | null>(device);
   deviceRef.current = device;
+
+  const allDevicesRef = useRef<DeviceRecord[]>(allDevices);
+  allDevicesRef.current = allDevices;
+
+  const sessionIdRef = useRef<string | null | undefined>(sessionId);
+  sessionIdRef.current = sessionId;
 
   const onApplyRemoteFilesRef = useRef(onApplyRemoteFiles);
   onApplyRemoteFilesRef.current = onApplyRemoteFiles;
@@ -320,6 +344,7 @@ export function useCloudSync({
         const registered = await registerOrLoadDevice(capturedUid, {
           deviceId: localDeviceId,
           fileCount: filesRef.current.length,
+          ...(sessionIdRef.current ? { sessionId: sessionIdRef.current } : {}),
         });
         if (stale() || !registered) return;
 
@@ -405,6 +430,84 @@ export function useCloudSync({
     };
   }, [uid, enabled, configured, localDeviceId, isContextStale, applyRemoteSafely]);
 
+  // Subscribe in real time to devices list so active devices, revocations, and counts stay fresh
+  useEffect(() => {
+    if (!uid || !enabled || !configured) return;
+    const capturedUid = uid;
+    const gen = uidGenRef.current;
+    return subscribeDevicesList(capturedUid, (devices) => {
+      if (isContextStale(gen, capturedUid)) return;
+      setAllDevices(devices);
+      const mine = devices.find((d) => d.id === localDeviceId);
+      if (mine) {
+        setDevice((prev) => (prev ? { ...prev, ...mine } : mine));
+      }
+    });
+  }, [uid, enabled, configured, localDeviceId, isContextStale]);
+
+  // Real-time Firestore listener on this device's active file scope so files pushed
+  // from another device (e.g. Windows -> Android) appear automatically without manual pull.
+  const activeScopeForListener = device ? resolveDeviceFileScope(device) : null;
+
+  useEffect(() => {
+    if (!uid || !enabled || !configured || !activeScopeForListener || shouldPromptMerge) return;
+    const capturedUid = uid;
+    const gen = uidGenRef.current;
+
+    return subscribeScopeFiles(capturedUid, activeScopeForListener, (remoteFiles) => {
+      if (isContextStale(gen, capturedUid) || applyingRemoteRef.current) return;
+      const activeRemote = remoteFiles.filter((r) => !r.deleted);
+      if (activeRemote.length === 0) return;
+
+      const localList = filesRef.current;
+      const localByPath = new Map<string, WorkspaceFile>();
+      for (const lf of localList) {
+        localByPath.set((lf.path || lf.name).trim().replace(/\\/g, '/').toLowerCase(), lf);
+      }
+
+      // Only pull automatically when another device wrote new/newer content.
+      let changedFromRemote = 0;
+      let latestOriginLabel = 'another device';
+      const mergedByPath = new Map<string, WorkspaceFile>(localByPath);
+
+      for (const rf of activeRemote) {
+        if (rf.updatedByDeviceId === localDeviceId) continue;
+        const key = (rf.path || rf.name).trim().replace(/\\/g, '/').toLowerCase();
+        const existing = localByPath.get(key);
+        if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
+          mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
+          changedFromRemote += 1;
+          if (rf.originDeviceLabel) latestOriginLabel = rf.originDeviceLabel;
+        }
+      }
+
+      if (changedFromRemote === 0) return;
+
+      const nextRecords = Array.from(mergedByPath.values()).map((wf) =>
+        workspaceFileToSyncRecord(wf, localDeviceId, deviceRef.current?.label)
+      );
+      void applyRemoteSafely(nextRecords, gen, capturedUid, true).then(() => {
+        if (isContextStale(gen, capturedUid)) return;
+        const now = Date.now();
+        setLastSyncedAt(now);
+        setLastRemoteSyncNotice({
+          count: changedFromRemote,
+          fromLabel: latestOriginLabel,
+          at: now,
+        });
+      });
+    });
+  }, [
+    uid,
+    enabled,
+    configured,
+    activeScopeForListener,
+    shouldPromptMerge,
+    localDeviceId,
+    isContextStale,
+    applyRemoteSafely,
+  ]);
+
   const syncNow = useCallback(async () => {
     const activeDevice = deviceRef.current;
     if (!uid || !enabled || !configured || !activeDevice) return;
@@ -415,17 +518,53 @@ export function useCloudSync({
     setSyncing(true);
     setSyncError(null);
     try {
-      const currentFiles = filesRef.current;
-      await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, currentFiles, {
+      // Smart two-way sync: pull any newer files pushed by another device before pushing local files
+      const remoteFiles =
+        activeDevice.syncMode === 'merged'
+          ? await listSharedFiles(capturedUid, false)
+          : await listDeviceFiles(capturedUid, activeDevice.id, false);
+      if (isContextStale(gen, capturedUid)) return;
+
+      let effectiveFiles = filesRef.current;
+      const localByPath = new Map<string, WorkspaceFile>();
+      for (const lf of effectiveFiles) {
+        localByPath.set((lf.path || lf.name).trim().replace(/\\/g, '/').toLowerCase(), lf);
+      }
+
+      let pulledCount = 0;
+      const mergedByPath = new Map<string, WorkspaceFile>(localByPath);
+      for (const rf of remoteFiles) {
+        if (rf.deleted || rf.updatedByDeviceId === activeDevice.id) continue;
+        const key = (rf.path || rf.name).trim().replace(/\\/g, '/').toLowerCase();
+        const existing = localByPath.get(key);
+        if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
+          mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
+          pulledCount += 1;
+        }
+      }
+
+      if (pulledCount > 0) {
+        const mergedList = Array.from(mergedByPath.values());
+        await applyRemoteSafely(
+          mergedList.map((wf) => workspaceFileToSyncRecord(wf, activeDevice.id, activeDevice.label)),
+          gen,
+          capturedUid,
+          true
+        );
+        if (isContextStale(gen, capturedUid)) return;
+        effectiveFiles = mergedList;
+      }
+
+      await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, effectiveFiles, {
         deviceLabel: activeDevice.label,
         allowDeletes: hasBaselineRef.current,
       });
       if (isContextStale(gen, capturedUid)) return;
-      lastSyncedSignatureRef.current = computeFilesSignature(currentFiles);
+      lastSyncedSignatureRef.current = computeFilesSignature(effectiveFiles);
       const now = Date.now();
       setLastSyncedAt(now);
       setDevice((prev) =>
-        prev ? { ...prev, fileCount: currentFiles.length, lastSeenAt: now } : prev
+        prev ? { ...prev, fileCount: effectiveFiles.length, lastSeenAt: now } : prev
       );
       const refreshedDevices = await listDevices(capturedUid);
       if (isContextStale(gen, capturedUid)) return;
@@ -439,7 +578,7 @@ export function useCloudSync({
         setSyncing(false);
       }
     }
-  }, [uid, enabled, configured, isContextStale]);
+  }, [uid, enabled, configured, isContextStale, applyRemoteSafely]);
 
   // Debounced local workspace push (1.5s) with echo-loop and mode-switch guards
   useEffect(() => {
@@ -636,7 +775,11 @@ export function useCloudSync({
   );
 
   const loadSourceFiles = useCallback(
-    async (sourceDeviceId: string | 'shared'): Promise<SyncFileRecord[]> => {
+    async (sourceDeviceId: string | 'shared' | 'this_device'): Promise<SyncFileRecord[]> => {
+      if (sourceDeviceId === 'this_device') {
+        const label = deviceRef.current?.label ?? 'This Device';
+        return filesRef.current.map((f) => workspaceFileToSyncRecord(f, localDeviceId, label));
+      }
       if (!uid || !configured) return [];
       const capturedUid = uid;
       const gen = uidGenRef.current;
@@ -644,6 +787,15 @@ export function useCloudSync({
       try {
         if (sourceDeviceId === 'shared') {
           return await listSharedFiles(capturedUid, false);
+        }
+        // Resolve the selected device's actual bucket (merged devices store files in sharedFiles!)
+        const matched = allDevicesRef.current.find((d) => d.id === sourceDeviceId);
+        if (matched?.syncMode === 'merged') {
+          const [shared, separate] = await Promise.all([
+            listSharedFiles(capturedUid, false),
+            listDeviceFiles(capturedUid, sourceDeviceId, false),
+          ]);
+          return shared.length > 0 ? shared : separate;
         }
         return await listDeviceFiles(capturedUid, sourceDeviceId, false);
       } catch (err) {
@@ -653,7 +805,7 @@ export function useCloudSync({
         return [];
       }
     },
-    [uid, configured, isContextStale]
+    [uid, configured, localDeviceId, isContextStale]
   );
 
   const mergeFiles = useCallback(
@@ -666,30 +818,48 @@ export function useCloudSync({
       setSyncing(true);
       setSyncError(null);
       try {
-        const targetScope: 'shared' | `device:${string}` =
+        const ownScope: 'shared' | `device:${string}` =
           activeDevice.syncMode === 'merged' ? 'shared' : `device:${activeDevice.id}`;
+        const targetScope: 'shared' | `device:${string}` = params.targetScope ?? ownScope;
         const targetFiles =
           targetScope === 'shared'
             ? await listSharedFiles(capturedUid, false)
-            : await listDeviceFiles(capturedUid, activeDevice.id, false);
+            : await listDeviceFiles(
+                capturedUid,
+                targetScope.startsWith('device:')
+                  ? targetScope.slice('device:'.length)
+                  : targetScope,
+                false
+              );
         if (isContextStale(gen, capturedUid)) return null;
 
+        const effectiveSourceId =
+          params.sourceDeviceId === 'this_device' ? activeDevice.id : params.sourceDeviceId;
+
         const result = await mergeSelectedFiles(capturedUid, {
-          sourceDeviceId: params.sourceDeviceId,
+          sourceDeviceId: effectiveSourceId,
           sourceDeviceLabel: params.sourceDeviceLabel,
           targetScope,
           sourceFiles: params.sourceFiles,
           targetFiles,
           selections: params.selections,
           actingDeviceId: activeDevice.id,
-          label: params.label,
+          label:
+            params.label ??
+            `${params.sourceDeviceLabel} -> ${params.targetLabel ?? (targetScope === 'shared' ? 'Shared Workspace' : activeDevice.label)}`,
         });
         if (isContextStale(gen, capturedUid)) return null;
 
         if (result.snapshot) {
           setSnapshots((prev) => [result.snapshot!, ...prev]);
-          await applyRemoteSafely(result.appliedFiles, gen, capturedUid, true);
-          if (isContextStale(gen, capturedUid)) return null;
+          if (targetScope === ownScope) {
+            await applyRemoteSafely(result.appliedFiles, gen, capturedUid, true);
+            if (isContextStale(gen, capturedUid)) return null;
+          }
+          const refreshedDevices = await listDevices(capturedUid);
+          if (!isContextStale(gen, capturedUid)) {
+            setAllDevices(refreshedDevices);
+          }
           setLastSyncedAt(Date.now());
         }
         return result.snapshot;
@@ -802,11 +972,14 @@ export function useCloudSync({
   return useMemo(
     () => ({
       configured,
+      localDeviceId,
       device,
+      allDevices,
       otherDevices,
       shouldPromptMerge,
       syncing,
       lastSyncedAt,
+      lastRemoteSyncNotice,
       syncError,
       snapshots,
       syncThreads,
@@ -823,11 +996,14 @@ export function useCloudSync({
     }),
     [
       configured,
+      localDeviceId,
       device,
+      allDevices,
       otherDevices,
       shouldPromptMerge,
       syncing,
       lastSyncedAt,
+      lastRemoteSyncNotice,
       syncError,
       snapshots,
       syncThreads,

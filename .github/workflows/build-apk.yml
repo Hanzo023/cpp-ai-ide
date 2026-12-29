@@ -77,10 +77,10 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.${{ github.run_number }}-apk
-          name: "C++ AI Studio v3.0.0 - Android APK (${{ github.run_number }})"
+          tag_name: v3.3.7-apk.${{ github.run_number }}
+          name: "C++ AI Studio v3.3.7 - Android APK (${{ github.run_number }})"
           body: |
-            ## C++ AI Studio v3.0.0 — Android APK
+            ## C++ AI Studio v3.3.7 — Android APK
 
             ### Included Capabilities
             - **In-App Offline Execution**: Runs **Pseudocode** (5 dialects with step-by-step memory inspector), **JavaScript**, **TypeScript**, **SQL (WebAssembly sql.js)**, and **HTML/CSS/JS live preview** directly on-device.
@@ -95,3 +95,22 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune Old Automated APK Releases
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          OLD_TAGS=$(gh release list --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test("-apk($|\\.)"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' 2>/dev/null)
+          if [ -z "$OLD_TAGS" ]; then
+            echo "No old automated APK releases to prune."
+            exit 0
+          fi
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            echo "Pruning old automated APK release and tag: $tag"
+            gh release delete "$tag" --yes --cleanup-tag || echo "Warning: failed to prune release $tag (continuing)"
+          done <<< "$OLD_TAGS"

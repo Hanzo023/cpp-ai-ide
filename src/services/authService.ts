@@ -11,6 +11,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -183,6 +184,15 @@ export async function signOutCurrentUser(): Promise<void> {
   const auth = getFirebaseAuth();
   if (!auth) return;
   await signOut(auth);
+}
+
+export async function updateUserDisplayName(displayName: string): Promise<AuthUser | null> {
+  const auth = requireAuth();
+  const current = auth.currentUser;
+  if (!current) return null;
+  const trimmed = displayName.trim().slice(0, 80);
+  await updateProfile(current, { displayName: trimmed || null });
+  return toAuthUser(current);
 }
 
 export async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {

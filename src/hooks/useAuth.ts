@@ -9,6 +9,7 @@ import {
   signOutCurrentUser,
   signUpWithEmail,
   subscribeAuthState,
+  updateUserDisplayName,
   type AuthUser,
 } from '@/services/authService';
 
@@ -22,6 +23,7 @@ export interface UseAuthResult {
   signUp: (email: string, password: string) => Promise<boolean>;
   signInGoogle: () => Promise<boolean>;
   resetPassword: (email: string) => Promise<boolean>;
+  updateDisplayName: (displayName: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
@@ -96,6 +98,18 @@ export function useAuth(): UseAuthResult {
     }
   }, []);
 
+  const updateDisplayName = useCallback(async (displayName: string): Promise<boolean> => {
+    setError(null);
+    try {
+      const updated = await updateUserDisplayName(displayName);
+      if (updated) setUser(updated);
+      return true;
+    } catch (err) {
+      setError(mapAuthError(err));
+      return false;
+    }
+  }, []);
+
   const signOut = useCallback(async (): Promise<void> => {
     setError(null);
     try {
@@ -116,6 +130,7 @@ export function useAuth(): UseAuthResult {
     signUp,
     signInGoogle,
     resetPassword,
+    updateDisplayName,
     signOut,
     clearError,
   };

@@ -19,6 +19,7 @@ import {
   ScanLine,
   Server,
   Settings,
+  Shield,
   MessageSquareCode,
   Square,
   StepForward,
@@ -83,6 +84,8 @@ interface TopBarProps {
   authUser?: { email: string | null; displayName: string | null; photoURL: string | null } | null;
   onOpenAuth?: () => void;
   onSignOut?: () => void;
+  onOpenAccountSettings?: () => void;
+  pendingSecurityAlertCount?: number;
   canAnnounce?: boolean;
   hasActiveAnnouncement?: boolean;
   onOpenAnnounce?: () => void;
@@ -130,6 +133,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   authUser,
   onOpenAuth,
   onSignOut,
+  onOpenAccountSettings,
+  pendingSecurityAlertCount = 0,
   canAnnounce = false,
   hasActiveAnnouncement = false,
   onOpenAnnounce,
@@ -762,20 +767,33 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <button
                   type="button"
                   data-testid="auth-user-btn"
-                  aria-label="Account menu"
+                  aria-label={
+                    pendingSecurityAlertCount > 0
+                      ? `Account menu (${pendingSecurityAlertCount} pending security alert${pendingSecurityAlertCount === 1 ? '' : 's'})`
+                      : 'Account menu'
+                  }
                   aria-expanded={accountMenuOpen}
                   onClick={() => setAccountMenuOpen((prev) => !prev)}
                   className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-xs text-[var(--text-primary)]"
                 >
-                  {authUser.photoURL ? (
-                    <img
-                      src={authUser.photoURL}
-                      alt=""
-                      className="h-4 w-4 rounded-full object-cover"
-                    />
-                  ) : (
-                    <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
-                  )}
+                  <span className="relative inline-flex shrink-0 items-center justify-center">
+                    {authUser.photoURL ? (
+                      <img
+                        src={authUser.photoURL}
+                        alt=""
+                        className="h-4 w-4 rounded-full object-cover"
+                      />
+                    ) : (
+                      <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                    )}
+                    {pendingSecurityAlertCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        data-testid="auth-security-alert-dot"
+                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--status-warning)] ring-1 ring-[var(--bg-surface)]"
+                      />
+                    )}
+                  </span>
                   <span className="hidden max-w-[96px] truncate xl:inline">
                     {authUser.displayName || authUser.email || 'Account'}
                   </span>
@@ -802,6 +820,36 @@ export const TopBar: React.FC<TopBarProps> = ({
                         </div>
                       )}
                     </div>
+                    {onOpenAccountSettings && (
+                      <button
+                        type="button"
+                        data-testid="auth-account-security-btn"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onOpenAccountSettings();
+                        }}
+                        className="mb-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                          <span className="truncate">Account &amp; Security</span>
+                        </span>
+                        {pendingSecurityAlertCount > 0 && (
+                          <span
+                            data-testid="auth-account-security-badge"
+                            style={{
+                              backgroundColor:
+                                'color-mix(in srgb, var(--status-warning) 16%, var(--bg-surface))',
+                              borderColor:
+                                'color-mix(in srgb, var(--status-warning) 50%, var(--border-subtle))',
+                            }}
+                            className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full border px-1 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-warning)]"
+                          >
+                            {pendingSecurityAlertCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
                     {canAnnounce && onOpenAnnounce && (
                       <button
                         type="button"
@@ -876,9 +924,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="mobile-overflow-btn"
           aria-label="More tools and settings"
           onClick={() => setMobileSheetOpen(true)}
-          className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:hidden"
+          className="vesper-icon-well relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:hidden"
         >
           <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
+          {pendingSecurityAlertCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--status-warning)] ring-1 ring-[var(--bg-surface)]"
+            />
+          )}
         </button>
       </div>
 
@@ -1129,6 +1183,37 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Settings className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
                 <span>Workbench Settings &amp; Vault</span>
               </button>
+
+              {authUser && onOpenAccountSettings && (
+                <button
+                  type="button"
+                  data-testid="mobile-account-security-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenAccountSettings();
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-lg border-t border-[var(--border-subtle)] px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Shield className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                    <span className="truncate">Account &amp; Security</span>
+                  </span>
+                  {pendingSecurityAlertCount > 0 && (
+                    <span
+                      data-testid="mobile-account-security-badge"
+                      style={{
+                        backgroundColor:
+                          'color-mix(in srgb, var(--status-warning) 16%, var(--bg-surface))',
+                        borderColor:
+                          'color-mix(in srgb, var(--status-warning) 50%, var(--border-subtle))',
+                      }}
+                      className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full border px-1.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-warning)]"
+                    >
+                      {pendingSecurityAlertCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               {authUser && canAnnounce && onOpenAnnounce && (
                 <button

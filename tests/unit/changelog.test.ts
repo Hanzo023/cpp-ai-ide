@@ -540,6 +540,7 @@ describe('scripts/generate-changelog', () => {
 
     // Every single card has a strictly unique version and strictly descending order
     expect(mergedGit.map((entry) => `${entry.date}::${entry.version}::${entry.id}`)).toEqual([
+      '2026-12-29::3.3.7::2026-12-29-v3-3-7-security-settings-update',
       '2026-12-29::3.3.3::2026-12-29-v3-3-3-hotfix-announcements',
       '2026-12-27::3.1.0::git-a78f746',
       '2026-12-27::3.0.0::2026-12-27-v3-0-0-release',

@@ -20,6 +20,7 @@ import { AnnouncementBannerStack } from '@/components/layout/AnnouncementBanner'
 import { FileRail } from '@/components/layout/FileRail';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { ResizableSplitter } from '@/components/layout/ResizableSplitter';
+import { SecurityAlertBanner } from '@/components/layout/SecurityAlertBanner';
 import { TopBar } from '@/components/layout/TopBar';
 import { AuthModal } from '@/components/modals/AuthModal';
 import { CommandPalette } from '@/components/modals/CommandPalette';
@@ -34,10 +35,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
 import { useDebugger } from '@/hooks/useDebugger';
+import { useDeviceSecurity } from '@/hooks/useDeviceSecurity';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { checkSyntax, fetchCapabilities } from '@/services/apiClient';
+import { clearLocalSessionId, getOrCreateLocalSessionId } from '@/services/securityService';
 import { playUiSound } from '@/services/uiAudio';
 import type {
   AdminKeyLockState,
@@ -260,6 +263,7 @@ export const App: React.FC = () => {
     ready: false,
     ts: null,
   });
+  const lastRemoteSyncAtRef = useRef<number | null>(null);
 
   const authGateActive = auth.configured && !auth.user;
 
@@ -329,12 +333,32 @@ export const App: React.FC = () => {
     Boolean(capabilities?.diskWorkspaceAvailable),
     capabilitiesResolved
   );
+  const authUid = auth.user?.uid ?? null;
+  const localSessionId = useMemo(
+    () => (authUid ? getOrCreateLocalSessionId(authUid) : null),
+    [authUid]
+  );
   const cloudSync = useCloudSync({
-    uid: auth.user?.uid ?? null,
+    uid: authUid,
     files: workspace.files,
     onApplyRemoteFiles: workspace.applySyncedFiles,
     enabled: auth.configured && Boolean(auth.user),
+    sessionId: localSessionId,
   });
+  const deviceSecurity = useDeviceSecurity({
+    uid: authUid,
+    email: auth.user?.email ?? null,
+    enabled: auth.configured && Boolean(auth.user),
+    currentDevice: cloudSync.device,
+    otherDevices: cloudSync.otherDevices,
+    onForceSignOut: auth.signOut,
+  });
+  const handleSignOut = useCallback(() => {
+    if (authUid) {
+      clearLocalSessionId(authUid);
+    }
+    void auth.signOut();
+  }, [auth, authUid]);
   const compiler = useCompiler({
     activeFile: workspace.activeFile,
     files: workspace.files,
@@ -398,6 +422,32 @@ export const App: React.FC = () => {
       prevSyncedAtRef.current = { ready: true, ts };
     }
   }, [cloudSync.lastSyncedAt, uiPrefs.audioEnabled]);
+
+  // Notify when another signed-in device syncs updated files into this workspace
+  useEffect(() => {
+    const notice = cloudSync.lastRemoteSyncNotice;
+    if (!notice || notice.at === lastRemoteSyncAtRef.current) return;
+    lastRemoteSyncAtRef.current = notice.at;
+    const fileLabel = notice.count === 1 ? 'file' : 'files';
+    toast.info(`Synced ${notice.count} updated ${fileLabel} from ${notice.fromLabel}`);
+  }, [cloudSync.lastRemoteSyncNotice]);
+
+  // Support deep link ?openSettings=account (e.g. from Gmail login alert action)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('openSettings') === 'account') {
+        setSettingsInitialTab('account');
+        setSettingsOpen(true);
+        url.searchParams.delete('openSettings');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    } catch {
+      // Ignore malformed URLs in restricted environments
+    }
+  }, []);
   const dbg = useDebugger({
     activeFile: workspace.activeFile,
     files: workspace.files,
@@ -1163,7 +1213,9 @@ export const App: React.FC = () => {
         onOpenCommandPalette={() => setPaletteQuery('')}
         authUser={auth.user}
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
-        onSignOut={auth.configured ? () => void auth.signOut() : undefined}
+        onSignOut={auth.configured ? handleSignOut : undefined}
+        onOpenAccountSettings={() => openSettingsOnTab('account')}
+        pendingSecurityAlertCount={deviceSecurity.pendingAlerts.length}
         canAnnounce={announcements.enabled && announcements.canAnnounce}
         hasActiveAnnouncement={announcements.count > 0}
         onOpenAnnounce={() => setAnnounceModalOpen(true)}
@@ -1180,6 +1232,29 @@ export const App: React.FC = () => {
         }}
         lastRunPulse={lastRunPulse}
       />
+      {deviceSecurity.preferences.inAppLoginAlerts && deviceSecurity.pendingAlerts.length > 0 && (
+        <SecurityAlertBanner
+          alerts={deviceSecurity.pendingAlerts}
+          busy={deviceSecurity.busy}
+          onRevoke={async (alert) => {
+            try {
+              await deviceSecurity.revokeDevice(alert.deviceId, alert.sessionId, alert.id);
+              toast.success(`Signed out ${alert.deviceLabel}`);
+            } catch {
+              toast.error(`Failed to sign out ${alert.deviceLabel}`);
+            }
+          }}
+          onApprove={async (alert) => {
+            try {
+              await deviceSecurity.approveDevice(alert.deviceId, alert.sessionId, alert.id);
+              toast.success(`Marked ${alert.deviceLabel} as trusted`);
+            } catch {
+              toast.error(`Failed to trust ${alert.deviceLabel}`);
+            }
+          }}
+          onOpenAccountSettings={() => openSettingsOnTab('account')}
+        />
+      )}
       {announcements.enabled && announcements.visibleAnnouncements.length > 0 && (
         <AnnouncementBannerStack
           announcements={announcements.visibleAnnouncements}
@@ -1352,6 +1427,20 @@ export const App: React.FC = () => {
         onLockAdminKey={ai.lockAdminKey}
         cloudSync={cloudSync}
         authUserEmail={auth.user?.email ?? null}
+        authUser={auth.user}
+        authConfigured={auth.configured}
+        onOpenAuth={
+          auth.configured
+            ? () => {
+                setSettingsOpen(false);
+                setAuthModalOpen(true);
+              }
+            : undefined
+        }
+        onSignOut={auth.configured ? handleSignOut : undefined}
+        onUpdateDisplayName={auth.updateDisplayName}
+        onResetPassword={auth.resetPassword}
+        deviceSecurity={deviceSecurity}
         localFiles={workspace.files}
         hasUnreadUpdates={hasUnreadUpdates}
         onMarkUpdatesSeen={markUpdatesSeen}
@@ -1407,6 +1496,8 @@ export const App: React.FC = () => {
         onSignInGoogle={auth.signInGoogle}
         onResetPassword={auth.resetPassword}
         onClearError={auth.clearError}
+        notice={deviceSecurity.revokedNotice}
+        onDismissNotice={deviceSecurity.clearRevokedNotice}
         announcementBanner={
           authGateActive && announcements.enabled && announcements.visibleAnnouncements.length > 0 ? (
             <AnnouncementBannerStack

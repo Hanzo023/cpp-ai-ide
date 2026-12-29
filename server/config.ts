@@ -16,6 +16,8 @@ export interface AnnouncementOwnerConfig {
   ownerGoogleEmail: string;
   ownerFirebaseUid: string;
   firebaseProjectId: string;
+  securityActionSecret: string;
+  publicAppUrl: string;
 }
 
 export type FullServerConfig = ServerConfig & AnnouncementOwnerConfig;
@@ -260,6 +262,15 @@ export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullSer
     process.env.VITE_FIREBASE_PROJECT_ID ||
     ''
   ).trim();
+  const securityActionSecret =
+    process.env.SECURITY_ACTION_SECRET?.trim() || adminSessionSecret;
+  const publicAppUrl = (
+    process.env.PUBLIC_APP_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
   return {
     port,
@@ -282,6 +293,8 @@ export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullSer
     ownerGoogleEmail,
     ownerFirebaseUid,
     firebaseProjectId,
+    securityActionSecret,
+    publicAppUrl,
     ...overrides,
   };
 }

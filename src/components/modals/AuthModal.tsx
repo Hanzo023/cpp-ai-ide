@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 
@@ -28,6 +29,8 @@ export interface AuthModalProps {
   onResetPassword: (email: string) => Promise<boolean>;
   onClearError: () => void;
   announcementBanner?: React.ReactNode;
+  notice?: string | null;
+  onDismissNotice?: () => void;
 }
 
 const GoogleGlyph: React.FC = () => (
@@ -53,6 +56,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onResetPassword,
   onClearError,
   announcementBanner,
+  notice,
+  onDismissNotice,
 }) => {
   const [mode, setMode] = useState<AuthModalMode>('signin');
   const [email, setEmail] = useState('');
@@ -405,6 +410,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             sign-in.
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {notice && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        data-testid="auth-revoked-notice"
+                        style={{
+                          backgroundColor:
+                            'color-mix(in srgb, var(--status-warning) 10%, var(--bg-canvas))',
+                          borderColor:
+                            'color-mix(in srgb, var(--status-warning) 52%, var(--border-subtle))',
+                        }}
+                        className="flex items-start gap-2 rounded-md border p-2.5 text-[var(--text-primary)]"
+                      >
+                        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium text-[var(--text-primary)]">
+                            Session ended remotely
+                          </div>
+                          <div className="mt-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                            {notice}
+                          </div>
+                        </div>
+                        {onDismissNotice && (
+                          <button
+                            type="button"
+                            aria-label="Dismiss security notice"
+                            data-testid="auth-revoked-notice-dismiss-btn"
+                            onClick={onDismissNotice}
+                            className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
 

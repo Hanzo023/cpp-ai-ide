@@ -51,6 +51,18 @@ import {
   MAX_SSE_CLIENTS_PER_IP,
 } from './announcements/announcementService';
 import {
+  getEmailTransportStatus,
+  sendNewDeviceAlertEmail,
+} from './security/emailTransport';
+import {
+  createSecurityActionToken,
+  createSecurityAlertRegistry,
+  maskClientIp,
+  renderActionConfirmHtml,
+  renderActionResultHtml,
+  verifySecurityActionToken,
+} from './security/securityAlertService';
+import {
   ADMIN_UNLOCK_COOKIE_NAME,
   ADMIN_UNLOCK_TTL_MS,
   compileSemaphore,
@@ -114,7 +126,9 @@ function createRateLimiter(config: ServerConfig): {
       req.path === '/health' ||
       req.path === '/api/health' ||
       req.path === '/announcements/stream' ||
-      req.path === '/api/announcements/stream'
+      req.path === '/api/announcements/stream' ||
+      req.path === '/security/events' ||
+      req.path === '/api/security/events'
     ) {
       next();
       return;
@@ -516,14 +530,19 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   );
 
   app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   const rateLimiter = createRateLimiter(config);
   const unlockRateLimiter = createUnlockRateLimiter();
   const announcementStreamLimiter = createSimpleRateLimiter(60, 60_000);
   const announcementWriteLimiter = createSimpleRateLimiter(20, 60_000);
+  const securityAlertLimiter = createSimpleRateLimiter(15, 60_000);
+  const securityActionLimiter = createSimpleRateLimiter(30, 60_000);
   const announcementHub = createAnnouncementHub();
+  const securityRegistry = createSecurityAlertRegistry();
   const firebaseTokenVerifier = createFirebaseTokenVerifier();
   const announcementKeepaliveTimer = setInterval(() => {
     announcementHub.broadcastKeepalive();
+    securityRegistry.broadcastKeepalive();
   }, SSE_KEEPALIVE_MS);
   announcementKeepaliveTimer.unref();
 
@@ -534,7 +553,10 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     unlockRateLimiter.dispose();
     announcementStreamLimiter.dispose();
     announcementWriteLimiter.dispose();
+    securityAlertLimiter.dispose();
+    securityActionLimiter.dispose();
     announcementHub.dispose();
+    securityRegistry.dispose();
   });
 
   // ---------------------------------------------------------------------------
@@ -673,6 +695,329 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     if (!(await requireOwnerGoogleAuth(req, res))) return;
     announcementHub.clear();
     res.status(200).json({ ok: true, announcements: [] });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Device Security Alerts (Gmail Login Alerts & Remote Session Revocation)
+  // ---------------------------------------------------------------------------
+
+  const requireVerifiedFirebaseUser = async (
+    req: Request,
+    res: Response
+  ): Promise<{ uid: string; email: string } | null> => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return null;
+    }
+    const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId, {
+      requireGoogleProvider: false,
+      requireVerifiedEmail: false,
+    });
+    if (!verified.ok) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return null;
+    }
+    return { uid: verified.uid, email: verified.email };
+  };
+
+  const resolvePublicBaseUrl = (req: Request): string => {
+    if (config.publicAppUrl) return config.publicAppUrl;
+    const proto = isSecureRequest(req) ? 'https' : 'http';
+    const rawForwarded = Array.isArray(req.headers['x-forwarded-host'])
+      ? req.headers['x-forwarded-host'][0]
+      : req.headers['x-forwarded-host'];
+    const host = (trustProxy && rawForwarded ? rawForwarded.split(',')[0].trim() : req.headers.host) || `localhost:${config.port}`;
+    return `${proto}://${host}`.replace(/\/+$/, '');
+  };
+
+  app.get('/api/security/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const mail = getEmailTransportStatus();
+    res.json({
+      emailConfigured: mail.configured,
+      emailProvider: mail.provider,
+      firebaseProjectConfigured: Boolean(config.firebaseProjectId),
+    });
+  });
+
+  app.post('/api/security/login-alert', securityAlertLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await requireVerifiedFirebaseUser(req, res);
+    if (!user) return;
+
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
+    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : crypto.randomUUID();
+    const deviceLabel =
+      typeof req.body?.deviceLabel === 'string' && req.body.deviceLabel.trim()
+        ? req.body.deviceLabel.trim().slice(0, 128)
+        : 'New Device';
+    const platform =
+      typeof req.body?.platform === 'string' && req.body.platform.trim()
+        ? req.body.platform.trim().slice(0, 64)
+        : 'Web';
+    const userAgentSummary =
+      typeof req.body?.userAgentSummary === 'string' && req.body.userAgentSummary.trim()
+        ? req.body.userAgentSummary.trim().slice(0, 256)
+        : platform;
+
+    if (!deviceId || !sessionId) {
+      res.status(400).json({ error: 'deviceId and sessionId are required.' });
+      return;
+    }
+
+    const ipMasked = maskClientIp(req.ip || req.socket.remoteAddress);
+
+    if (securityRegistry.hasSentAlertForSession(user.uid, deviceId, sessionId)) {
+      res.json({
+        ok: true,
+        emailSent: false,
+        deduplicated: true,
+        provider: getEmailTransportStatus().provider,
+        ipMasked,
+      });
+      return;
+    }
+
+    const baseUrl = resolvePublicBaseUrl(req);
+    const revokeToken = createSecurityActionToken(
+      {
+        uid: user.uid,
+        deviceId,
+        sessionId,
+        alertId,
+        deviceLabel,
+        platform,
+        action: 'revoke',
+      },
+      config.securityActionSecret
+    );
+    const approveToken = createSecurityActionToken(
+      {
+        uid: user.uid,
+        deviceId,
+        sessionId,
+        alertId,
+        deviceLabel,
+        platform,
+        action: 'approve',
+      },
+      config.securityActionSecret
+    );
+
+    const revokeUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(revokeToken)}`;
+    const approveUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(approveToken)}`;
+    const accountUrl = `${baseUrl}/?openSettings=account`;
+
+    const mailResult = await sendNewDeviceAlertEmail({
+      toEmail: user.email,
+      deviceLabel,
+      platform,
+      userAgentSummary,
+      ipMasked,
+      signedInAtMs: Date.now(),
+      revokeUrl,
+      approveUrl,
+      accountUrl,
+    });
+
+    if (mailResult.sent) {
+      securityRegistry.markAlertSentForSession(user.uid, deviceId, sessionId);
+    }
+
+    res.json({
+      ok: true,
+      emailSent: mailResult.sent,
+      provider: mailResult.provider,
+      ...(mailResult.reason ? { reason: mailResult.reason } : {}),
+      ipMasked,
+    });
+  });
+
+  app.get('/api/security/action', securityActionLimiter.handler, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const appUrl = resolvePublicBaseUrl(req);
+    const verified = verifySecurityActionToken(token, config.securityActionSecret);
+    if (!verified.ok) {
+      const msg =
+        verified.reason === 'expired'
+          ? 'This security link has expired (links are valid for 24 hours). Open Settings -> Account to manage your active devices.'
+          : 'This security link is invalid or malformed. Open Settings -> Account to manage your active devices.';
+      res
+        .status(400)
+        .type('html')
+        .send(renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl }));
+      return;
+    }
+
+    if (securityRegistry.isNonceConsumed(verified.payload.nonce)) {
+      res.status(200).type('html').send(
+        renderActionResultHtml({
+          ok: true,
+          title: 'Action Already Completed',
+          message: 'This security action has already been processed.',
+          appUrl,
+        })
+      );
+      return;
+    }
+
+    res
+      .status(200)
+      .type('html')
+      .send(renderActionConfirmHtml({ token, payload: verified.payload, appUrl }));
+  });
+
+  app.post('/api/security/action', securityActionLimiter.handler, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const appUrl = resolvePublicBaseUrl(req);
+    const wantsJson = Boolean(req.headers.accept?.includes('application/json'));
+    const verified = verifySecurityActionToken(token, config.securityActionSecret);
+    if (!verified.ok) {
+      const msg =
+        verified.reason === 'expired'
+          ? 'This security link has expired.'
+          : 'This security link is invalid.';
+      if (wantsJson) {
+        res.status(400).json({ ok: false, error: msg });
+        return;
+      }
+      res
+        .status(400)
+        .type('html')
+        .send(renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl }));
+      return;
+    }
+
+    const { payload } = verified;
+    if (securityRegistry.isNonceConsumed(payload.nonce)) {
+      const msg = 'This security action has already been completed.';
+      if (wantsJson) {
+        res.status(200).json({ ok: true, alreadyCompleted: true, action: payload.action });
+        return;
+      }
+      res.status(200).type('html').send(
+        renderActionResultHtml({ ok: true, title: 'Already Completed', message: msg, appUrl })
+      );
+      return;
+    }
+
+    securityRegistry.consumeNonce(payload.nonce, payload.exp);
+    securityRegistry.recordDecision({
+      uid: payload.uid,
+      deviceId: payload.deviceId,
+      sessionId: payload.sessionId,
+      alertId: payload.alertId,
+      action: payload.action,
+      decidedAt: Date.now(),
+      decidedBy: 'email_action',
+    });
+
+    const isRevoke = payload.action === 'revoke';
+    const title = isRevoke ? 'Device Logged Out' : 'Device Kept Signed In';
+    const message = isRevoke
+      ? `${payload.deviceLabel} (${payload.platform}) has been revoked and signed out immediately.`
+      : `${payload.deviceLabel} (${payload.platform}) has been marked as trusted and will stay signed in.`;
+
+    if (wantsJson) {
+      res.status(200).json({ ok: true, action: payload.action, deviceId: payload.deviceId });
+      return;
+    }
+    res.status(200).type('html').send(
+      renderActionResultHtml({ ok: true, title, message, appUrl })
+    );
+  });
+
+  app.post('/api/security/revoke-device', securityActionLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await requireVerifiedFirebaseUser(req, res);
+    if (!user) return;
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
+    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : '';
+    if (!deviceId) {
+      res.status(400).json({ error: 'deviceId is required.' });
+      return;
+    }
+    securityRegistry.recordDecision({
+      uid: user.uid,
+      deviceId,
+      sessionId: sessionId || '*',
+      alertId,
+      action: 'revoke',
+      decidedAt: Date.now(),
+      decidedBy: 'device_action',
+    });
+    res.json({ ok: true, deviceId });
+  });
+
+  app.post('/api/security/approve-device', securityActionLimiter.handler, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await requireVerifiedFirebaseUser(req, res);
+    if (!user) return;
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
+    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : '';
+    if (!deviceId) {
+      res.status(400).json({ error: 'deviceId is required.' });
+      return;
+    }
+    securityRegistry.recordDecision({
+      uid: user.uid,
+      deviceId,
+      sessionId: sessionId || '*',
+      alertId,
+      action: 'approve',
+      decidedAt: Date.now(),
+      decidedBy: 'device_action',
+    });
+    res.json({ ok: true, deviceId });
+  });
+
+  app.get('/api/security/session-status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await requireVerifiedFirebaseUser(req, res);
+    if (!user) return;
+    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
+    const exact = deviceId && sessionId ? securityRegistry.getDecision(user.uid, deviceId, sessionId) : null;
+    const wildcard = deviceId ? securityRegistry.getDecision(user.uid, deviceId, '*') : null;
+    const allDecisions = securityRegistry.listDecisionsForUid(user.uid);
+    res.json({
+      decision: exact ?? wildcard,
+      allDecisions,
+    });
+  });
+
+  app.get('/api/security/events', announcementStreamLimiter.handler, async (req, res) => {
+    const user = await requireVerifiedFirebaseUser(req, res);
+    if (!user) return;
+    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
+    if (!deviceId || !sessionId) {
+      res.status(400).json({ error: 'deviceId and sessionId query params are required.' });
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const accepted = securityRegistry.addSseClient({
+      uid: user.uid,
+      deviceId,
+      sessionId,
+      res,
+    });
+    if (!accepted && !res.writableEnded) {
+      res.status(429).end();
+    }
   });
 
   app.get('/api/capabilities', async (req, res, next) => {

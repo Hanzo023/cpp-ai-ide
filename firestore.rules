@@ -32,6 +32,13 @@ rules_version = '2';
 //   - lastSeenAt: number (required, epoch ms in [0, 99999999999999])
 //   - fileCount: int (required, [0, 100000])
 //   - lastSeenUpdateId: string (optional, 0..128 chars)
+//   - sessionId: string (optional, 1..128 chars)
+//   - status: string (optional, 'active' | 'revoked')
+//   - trusted: bool (optional)
+//   - revokedAt: number (optional, epoch ms in [0, 99999999999999])
+//   - revokedBy: string (optional, 1..128 chars)
+//   - userAgentSummary: string (optional, 1..256 chars)
+//   - createdAt: number (optional, epoch ms in [0, 99999999999999], immutable if set)
 //
 // Collection: /users/{uid}/sharedFiles/{fileKey}
 // Document ID: fileKey (1..512 chars; sanitized/hashed key derived from path/id)
@@ -81,6 +88,31 @@ rules_version = '2';
 //   - messages: list (optional, max 500 items)
 //   - deleted: bool (optional)
 //   - updatedByDeviceId: string (optional, 1..128 chars)
+//
+// Collection: /users/{uid}/securitySettings/{settingId}
+// Document ID: settingId (strictly 'preferences')
+// Purpose: User-scoped security and login alert preferences
+// Fields:
+//   - emailLoginAlerts: bool (required)
+//   - inAppLoginAlerts: bool (required)
+//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
+//
+// Collection: /users/{uid}/loginAlerts/{alertId}
+// Document ID: alertId (1..128 chars; must match data.id)
+// Purpose: Login alert audit trail and remote session approval/revocation
+// Fields:
+//   - id: string (required, 1..128 chars, == alertId, immutable on update)
+//   - deviceId: string (required, 1..128 chars, immutable on update)
+//   - sessionId: string (required, 1..128 chars, immutable on update)
+//   - deviceLabel: string (required, 1..128 chars)
+//   - platform: string (required, 1..64 chars)
+//   - userAgentSummary: string (required, 1..256 chars)
+//   - ipMasked: string (optional, 0..64 chars)
+//   - createdAt: number (required, epoch ms in [0, 99999999999999], immutable on update)
+//   - status: string (required, 'pending' | 'approved' | 'revoked')
+//   - resolvedAt: number (optional, epoch ms in [0, 99999999999999])
+//   - resolvedBy: string (optional, 1..128 chars)
+//   - emailSent: bool (required)
 //
 // =============================================================================
 
@@ -166,7 +198,14 @@ service cloud.firestore {
         'mergePromptDismissed',
         'lastSeenAt',
         'fileCount',
-        'lastSeenUpdateId'
+        'lastSeenUpdateId',
+        'sessionId',
+        'status',
+        'trusted',
+        'revokedAt',
+        'revokedBy',
+        'userAgentSummary',
+        'createdAt'
       ];
       let required = [
         'id',
@@ -190,7 +229,14 @@ service cloud.firestore {
         data.fileCount is int &&
         data.fileCount >= 0 &&
         data.fileCount <= 100000 &&
-        isValidOptionalString(data, 'lastSeenUpdateId', 0, 128);
+        isValidOptionalString(data, 'lastSeenUpdateId', 0, 128) &&
+        isValidOptionalString(data, 'sessionId', 1, 128) &&
+        (!('status' in data) || (data.status is string && data.status in ['active', 'revoked'])) &&
+        isValidOptionalBool(data, 'trusted') &&
+        isValidOptionalEpochMs(data, 'revokedAt') &&
+        isValidOptionalString(data, 'revokedBy', 1, 128) &&
+        isValidOptionalString(data, 'userAgentSummary', 1, 256) &&
+        isValidOptionalEpochMs(data, 'createdAt');
     }
 
     function isValidSyncedFile(data, fileKey) {
@@ -289,6 +335,69 @@ service cloud.firestore {
         isValidOptionalString(data, 'updatedByDeviceId', 1, 128);
     }
 
+    function isValidSecurityPreferences(data) {
+      let allowed = [
+        'emailLoginAlerts',
+        'inAppLoginAlerts',
+        'updatedAt'
+      ];
+      let required = [
+        'emailLoginAlerts',
+        'inAppLoginAlerts',
+        'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        data.emailLoginAlerts is bool &&
+        data.inAppLoginAlerts is bool &&
+        isValidEpochMs(data.updatedAt);
+    }
+
+    function isValidLoginAlert(data, alertId) {
+      let allowed = [
+        'id',
+        'deviceId',
+        'sessionId',
+        'deviceLabel',
+        'platform',
+        'userAgentSummary',
+        'ipMasked',
+        'createdAt',
+        'status',
+        'resolvedAt',
+        'resolvedBy',
+        'emailSent'
+      ];
+      let required = [
+        'id',
+        'deviceId',
+        'sessionId',
+        'deviceLabel',
+        'platform',
+        'userAgentSummary',
+        'createdAt',
+        'status',
+        'emailSent'
+      ];
+      return isValidString(alertId, 1, 128) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == alertId &&
+        isValidString(data.deviceId, 1, 128) &&
+        isValidString(data.sessionId, 1, 128) &&
+        isValidString(data.deviceLabel, 1, 128) &&
+        isValidString(data.platform, 1, 64) &&
+        isValidString(data.userAgentSummary, 1, 256) &&
+        isValidOptionalString(data, 'ipMasked', 0, 64) &&
+        isValidEpochMs(data.createdAt) &&
+        data.status is string &&
+        data.status in ['pending', 'approved', 'revoked'] &&
+        isValidOptionalEpochMs(data, 'resolvedAt') &&
+        isValidOptionalString(data, 'resolvedBy', 1, 128) &&
+        data.emailSent is bool;
+    }
+
     // -------------------------------------------------------------------------
     // Strictly Owner-Only User Collections (/users/{uid}/**)
     // -------------------------------------------------------------------------
@@ -298,7 +407,8 @@ service cloud.firestore {
       allow create: if isOwner(uid) && isValidDevice(request.resource.data, deviceId);
       allow update: if isOwner(uid) &&
         isValidDevice(request.resource.data, deviceId) &&
-        areImmutableFieldsUnchanged(['id']);
+        areImmutableFieldsUnchanged(['id']) &&
+        isImmutableIfPresent('createdAt');
     }
 
     match /users/{uid}/sharedFiles/{fileKey} {
@@ -335,6 +445,21 @@ service cloud.firestore {
         isValidThread(request.resource.data, threadId) &&
         areImmutableFieldsUnchanged(['id']) &&
         isImmutableIfPresent('createdAt');
+    }
+
+    match /users/{uid}/securitySettings/{settingId} {
+      allow read, delete: if isOwner(uid) && settingId == 'preferences';
+      allow create, update: if isOwner(uid) &&
+        settingId == 'preferences' &&
+        isValidSecurityPreferences(request.resource.data);
+    }
+
+    match /users/{uid}/loginAlerts/{alertId} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidLoginAlert(request.resource.data, alertId);
+      allow update: if isOwner(uid) &&
+        isValidLoginAlert(request.resource.data, alertId) &&
+        areImmutableFieldsUnchanged(['id', 'deviceId', 'sessionId', 'createdAt']);
     }
 
     // -------------------------------------------------------------------------

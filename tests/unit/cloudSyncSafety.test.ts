@@ -34,6 +34,7 @@ vi.mock('firebase/firestore', () => ({
   query: (col: { path: string }) => col,
   orderBy: () => ({}),
   limit: () => ({}),
+  onSnapshot: () => () => {},
   getDoc: async (ref: { path: string }) => {
     const data = firestoreState.docs.get(ref.path);
     return {
@@ -102,6 +103,7 @@ import {
   isSafeSyncRelativePath,
   mergeSelectedFiles,
   pushWorkspaceFiles,
+  resolveDeviceFileScope,
   splitFileToDevice,
   unmergeFromSnapshot,
   validateSyncFilePayload,
@@ -526,6 +528,163 @@ describe('cloud sync safety & regression guards', () => {
       expect(computeFilesSignature(normalized)).toBe(
         computeFilesSignature(normalizeSyncedWorkspaceFiles(normalized))
       );
+    });
+  });
+
+  describe('resolveDeviceFileScope & directional device-to-device merge', () => {
+    it('resolves shared scope for merged devices and device:<id> for separate devices', () => {
+      expect(resolveDeviceFileScope({ id: 'dev-win', syncMode: 'merged' })).toBe('shared');
+      expect(resolveDeviceFileScope({ id: 'dev-android', syncMode: 'separate' })).toBe(
+        'device:dev-android'
+      );
+    });
+
+    it('pushes Windows PC files directly into Android separate bucket, updates fileCount, and unmerges cleanly', async () => {
+      const androidExistingMain = makeSyncRecord({
+        id: 'android-main',
+        name: 'main.cpp',
+        path: 'main.cpp',
+        content: '// Android original main',
+        updatedAt: 1000,
+        updatedByDeviceId: 'dev-android',
+        originDeviceId: 'dev-android',
+        originDeviceLabel: 'Pixel 9',
+      });
+      const androidUntouched = makeSyncRecord({
+        id: 'android-notes',
+        name: 'notes.cpp',
+        path: 'notes.cpp',
+        content: '// Android local notes',
+        updatedAt: 1100,
+        updatedByDeviceId: 'dev-android',
+        originDeviceId: 'dev-android',
+        originDeviceLabel: 'Pixel 9',
+      });
+
+      firestoreState.docs.set('users/u1/devices/dev-android', {
+        id: 'dev-android',
+        label: 'Pixel 9',
+        platform: 'Android',
+        syncMode: 'separate',
+        mergePromptDismissed: false,
+        lastSeenAt: 1100,
+        fileCount: 2,
+      });
+      firestoreState.docs.set(
+        'users/u1/deviceFiles/dev-android/files/android-main',
+        androidExistingMain as unknown as StoredDoc
+      );
+      firestoreState.docs.set(
+        'users/u1/deviceFiles/dev-android/files/android-notes',
+        androidUntouched as unknown as StoredDoc
+      );
+
+      const winMain = makeSyncRecord({
+        id: 'win-main',
+        name: 'main.cpp',
+        path: 'main.cpp',
+        content: '// Windows updated main',
+        updatedAt: 2000,
+        updatedByDeviceId: 'dev-win',
+        originDeviceId: 'dev-win',
+        originDeviceLabel: 'Windows PC',
+      });
+      const winAlgo = makeSyncRecord({
+        id: 'win-algo',
+        name: 'algo.cpp',
+        path: 'algo.cpp',
+        content: 'int solve() { return 42; }',
+        updatedAt: 2100,
+        updatedByDeviceId: 'dev-win',
+        originDeviceId: 'dev-win',
+        originDeviceLabel: 'Windows PC',
+      });
+
+      // Verify pre-merge snapshot failure aborts BEFORE any batch writes touch Android's bucket.
+      firestoreState.failNextSetDoc = new Error('snapshot write failed');
+      await expect(
+        mergeSelectedFiles('u1', {
+          sourceDeviceId: 'dev-win',
+          sourceDeviceLabel: 'Windows PC',
+          targetScope: 'device:dev-android',
+          sourceFiles: [winMain, winAlgo],
+          targetFiles: [androidExistingMain, androidUntouched],
+          selections: { 'win-main': 'use_source', 'win-algo': 'use_source' },
+          actingDeviceId: 'dev-win',
+        })
+      ).rejects.toThrow('snapshot write failed');
+      expect(firestoreState.batchCommits).toBe(0);
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/android-main')?.content
+      ).toBe('// Android original main');
+
+      firestoreState.setDocCalls.length = 0;
+
+      // Perform directional Windows -> Android separate bucket push.
+      const merged = await mergeSelectedFiles('u1', {
+        sourceDeviceId: 'dev-win',
+        sourceDeviceLabel: 'Windows PC',
+        targetScope: 'device:dev-android',
+        sourceFiles: [winMain, winAlgo],
+        targetFiles: [androidExistingMain, androidUntouched],
+        selections: { 'win-main': 'use_source', 'win-algo': 'use_source' },
+        actingDeviceId: 'dev-win',
+      });
+
+      expect(merged.snapshot).not.toBeNull();
+      const snapshot = merged.snapshot!;
+      expect(snapshot.sourceDeviceId).toBe('dev-win');
+      expect(snapshot.targetScope).toBe('device:dev-android');
+
+      // Snapshot doc written first, device fileCount updated after batch writes.
+      expect(firestoreState.setDocCalls[0]?.path).toBe(`users/u1/snapshots/${snapshot.id}`);
+      expect(firestoreState.docs.has(`users/u1/snapshots/${snapshot.id}`)).toBe(true);
+      expect(firestoreState.setDocCalls[1]?.path).toBe('users/u1/devices/dev-android');
+
+      // Files written directly to Android's separate bucket (not sharedFiles).
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/android-main')
+      ).toMatchObject({
+        content: '// Windows updated main',
+        updatedByDeviceId: 'dev-win',
+        deleted: false,
+      });
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/win-algo')
+      ).toMatchObject({
+        name: 'algo.cpp',
+        content: 'int solve() { return 42; }',
+        updatedByDeviceId: 'dev-win',
+        deleted: false,
+      });
+      expect(firestoreState.docs.has('users/u1/sharedFiles/win-algo')).toBe(false);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/android-main')).toBe(false);
+
+      // Android's devices/dev-android metadata reflects the updated fileCount (3 active files).
+      expect(firestoreState.docs.get('users/u1/devices/dev-android')?.fileCount).toBe(3);
+
+      // Rollback via unmergeFromSnapshot restores Android's bucket cleanly.
+      const rolledBack = await unmergeFromSnapshot('u1', snapshot.id);
+      expect(rolledBack.snapshot?.id).toBe(snapshot.id);
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/android-main')
+      ).toMatchObject({
+        content: '// Android original main',
+        deleted: false,
+      });
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/win-algo')?.deleted
+      ).toBe(true);
+      expect(
+        firestoreState.docs.get('users/u1/deviceFiles/dev-android/files/android-notes')
+      ).toMatchObject({
+        content: '// Android local notes',
+        deleted: false,
+      });
+      expect(rolledBack.restoredFiles.map((f) => `${f.id}:${f.content}`).sort()).toEqual([
+        'android-main:// Android original main',
+        'android-notes:// Android local notes',
+      ]);
     });
   });
 });
