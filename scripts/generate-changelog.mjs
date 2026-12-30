@@ -47,6 +47,7 @@ const POST_ANCHOR_VERSION_PINS = new Map([
   ['ceb15f6', { major: 3, minor: 3, patch: 1 }], // feat(v3.3.1): closed-loop GCC repair agent & evals
   ['5a34d95', { major: 3, minor: 3, patch: 2 }], // hotfix(mobile): compact mobile AI panel & collapsible key guide
   ['a118c0d', { major: 3, minor: 3, patch: 4 }], // fix(announcements): allow stacking up to 3 active notices
+  ['3672d49', { major: 3, minor: 3, patch: 7 }], // fix(debug,ui): harden g++ toolchain probe recovery & Softglass Settings UI
 ]);
 const HOLD_RELEASE_FLOOR = { major: 2, minor: 0, patch: 11 };
 const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;
