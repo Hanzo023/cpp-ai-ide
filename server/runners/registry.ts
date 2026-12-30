@@ -9,6 +9,8 @@ import { checkPseudocodeSyntax, runPseudocode } from '../../shared/pseudocode/in
 import type {
   CapabilitiesResponse,
   CompilerDiagnostic,
+  CppStandard,
+  CStandard,
   ExecutionResult,
   ForeignSyntaxDiagnostic,
   RunRequest,
@@ -24,6 +26,13 @@ import type {
 import { compileSemaphore, createSemaphore, getServerApiKeys, hasDockerEnvFile, loadServerConfig } from '../config';
 import { cppEngine, detectCppToolchain, getLastToolchainProbeErrors, parseSarifOutput, sanitizeCompilerStderr, withToolchainPath } from '../cpp/index';
 import {
+  assertSafeCppSourceDirectives,
+  CPP_STANDARD_SET,
+  CppSourceDirectiveError,
+  C_STANDARD_SET,
+  resolveStandard,
+} from '../cpp/gccRunner';
+import {
   getStrictCppFlags,
   probeCppCheckers,
   runCppcheck,
@@ -35,7 +44,9 @@ import { checkHtmlSyntax, checkSqlSyntax } from '../checkers/webSqlChecker';
 import {
   createInteractiveChildHandle,
   DEFAULT_BATCH_TIMEOUT_MS,
+  DEFAULT_INTERACTIVE_TIMEOUT_MS,
   getMinimalRunnerEnv,
+  getUnixSandboxScriptPath,
   materializeFilesToTempDir,
   removeTempDir,
   runBoundedProcess,
@@ -378,6 +389,43 @@ def normalize_cell(val):
     return str(val)
 
 conn = sqlite3.connect(":memory:")
+conn.execute("PRAGMA max_page_count = 4096")
+
+SAFE_READONLY_PRAGMAS = {
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_list",
+    "index_info",
+    "index_xinfo",
+    "foreign_key_list",
+    "database_list",
+    "collation_list",
+    "compile_options",
+}
+
+def sql_authorizer(action, arg1, arg2, dbname, source):
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_PRAGMA:
+        if (arg1 or "").lower() in SAFE_READONLY_PRAGMAS:
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() == "load_extension":
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+conn.set_authorizer(sql_authorizer)
+
+MAX_PROGRESS_TICKS = 1000
+progress_ticks = [0]
+
+def progress_handler():
+    progress_ticks[0] += 1
+    return 1 if progress_ticks[0] > MAX_PROGRESS_TICKS else 0
+
+conn.set_progress_handler(progress_handler, 10000)
+
 cur = conn.cursor()
 results = []
 logs = []
@@ -480,9 +528,11 @@ const pythonRunner: LanguageRunner = {
     );
 
     try {
-      const capabilities = await cppEngine.detectCppToolchain();
+      const useSandbox =
+        getUnixSandboxScriptPath() !== null ||
+        (process.platform === 'win32' && (await cppEngine.detectCppToolchain()).sandboxAvailable);
       const env = getMinimalRunnerEnv();
-      const runResult = capabilities.sandboxAvailable
+      const runResult = useSandbox
         ? await cppEngine.runInSandbox({
             executablePath: py.binary,
             args: ['-I', '-B', entryAbsPath],
@@ -509,7 +559,7 @@ const pythonRunner: LanguageRunner = {
 
       return attachForeignDiagnostics(
         {
-          success: runResult.exitCode === 0 && !runResult.timedOut,
+          success: runResult.exitCode === 0 && !runResult.timedOut && !runResult.killedBySandbox,
           stdout: runResult.stdout,
           stderr: sanitizedStderr,
           exitCode: runResult.exitCode,
@@ -558,17 +608,32 @@ const jsRunner: LanguageRunner = {
       'cpp-studio-js-'
     );
     try {
-      const res = await runBoundedProcess({
-        command: process.execPath,
-        args: ['--max-old-space-size=256', entryAbsPath],
-        cwd: workDir,
-        stdin: request.stdin,
-        timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
-      });
+      const env = getMinimalRunnerEnv();
+      const res =
+        getUnixSandboxScriptPath() !== null
+          ? await cppEngine.runInSandbox({
+              executablePath: process.execPath,
+              args: ['--max-old-space-size=256', entryAbsPath],
+              cwd: workDir,
+              stdin: request.stdin,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              // Node V8 reserves virtual address space >256MB; heap is capped via --max-old-space-size=256
+              // while unix_sandbox.sh enforces CPU, file size, core, and open-FD limits.
+              memoryLimitMb: 0,
+              env,
+            })
+          : await runBoundedProcess({
+              command: process.execPath,
+              args: ['--max-old-space-size=256', entryAbsPath],
+              cwd: workDir,
+              stdin: request.stdin,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              env,
+            });
       const sanitized = sanitizeStderrPaths(res.stderr, workDir);
       return attachForeignDiagnostics(
         {
-          success: res.exitCode === 0 && !res.timedOut,
+          success: res.exitCode === 0 && !res.timedOut && !res.killedBySandbox,
           stdout: res.stdout,
           stderr: sanitized,
           exitCode: res.exitCode,
@@ -635,17 +700,30 @@ const tsRunner: LanguageRunner = {
       'cpp-studio-ts-'
     );
     try {
-      const res = await runBoundedProcess({
-        command: process.execPath,
-        args: ['--max-old-space-size=256', tsxCli, entryAbsPath],
-        cwd: workDir,
-        stdin: request.stdin,
-        timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
-      });
+      const env = getMinimalRunnerEnv();
+      const res =
+        getUnixSandboxScriptPath() !== null
+          ? await cppEngine.runInSandbox({
+              executablePath: process.execPath,
+              args: ['--max-old-space-size=256', tsxCli, entryAbsPath],
+              cwd: workDir,
+              stdin: request.stdin,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              memoryLimitMb: 0,
+              env,
+            })
+          : await runBoundedProcess({
+              command: process.execPath,
+              args: ['--max-old-space-size=256', tsxCli, entryAbsPath],
+              cwd: workDir,
+              stdin: request.stdin,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              env,
+            });
       const sanitized = sanitizeStderrPaths(res.stderr, workDir);
       return attachForeignDiagnostics(
         {
-          success: res.exitCode === 0 && !res.timedOut,
+          success: res.exitCode === 0 && !res.timedOut && !res.killedBySandbox,
           stdout: res.stdout,
           stderr: sanitized,
           exitCode: res.exitCode,
@@ -714,12 +792,24 @@ const sqlRunner: LanguageRunner = {
       'cpp-studio-sql-'
     );
     try {
-      const res = await runBoundedProcess({
-        command: py.binary,
-        args: ['-I', '-B', '-c', PYTHON_SQLITE_HELPER, entryAbsPath],
-        cwd: workDir,
-        timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
-      });
+      const env = getMinimalRunnerEnv();
+      const res =
+        getUnixSandboxScriptPath() !== null
+          ? await cppEngine.runInSandbox({
+              executablePath: py.binary,
+              args: ['-I', '-B', '-c', PYTHON_SQLITE_HELPER, entryAbsPath],
+              cwd: workDir,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              memoryLimitMb: 256,
+              env,
+            })
+          : await runBoundedProcess({
+              command: py.binary,
+              args: ['-I', '-B', '-c', PYTHON_SQLITE_HELPER, entryAbsPath],
+              cwd: workDir,
+              timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+              env,
+            });
 
       if (res.timedOut) {
         return attachForeignDiagnostics(
@@ -1149,6 +1239,24 @@ const javaRunner: LanguageRunner = {
   },
 };
 
+function isIgnoredGoConfigFile(fileName: string): boolean {
+  const base = path.posix.basename(fileName.trim().replace(/\\/g, '/')).toLowerCase();
+  return base === 'go.mod' || base === 'go.sum' || base === 'go.work' || base === 'go.work.sum';
+}
+
+function assertSafeGoFilename(rawName: string): void {
+  const clean = normalizeTempRelativePath(rawName);
+  if (clean.startsWith('-') || clean.split('/').some((seg) => seg.startsWith('-'))) {
+    throw new Error(`Unsafe Go filename (leading dash rejected): ${rawName}`);
+  }
+}
+
+const GO_HARDENED_ENV = {
+  CGO_ENABLED: '0',
+  GOPROXY: 'off',
+  GOSUMDB: 'off',
+};
+
 const goRunner: LanguageRunner = {
   id: 'go',
   async detectCapability(): Promise<ToolchainCapability> {
@@ -1172,20 +1280,45 @@ const goRunner: LanguageRunner = {
     if (!cap.available) {
       return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
     }
+    assertSafeGoFilename(request.entryFile);
+    const filteredFiles = request.files.filter((f) => !isIgnoredGoConfigFile(f.name));
+    for (const file of filteredFiles) {
+      assertSafeGoFilename(file.name);
+    }
+    if (filteredFiles.length === 0) {
+      return {
+        success: false,
+        diagnostics: [
+          {
+            fileName: request.entryFile,
+            severity: 'error',
+            message: 'No Go source files provided (user go.mod/go.work files are ignored).',
+            line: 1,
+            column: 1,
+            source: 'go',
+          },
+        ],
+        rawStderr: 'No Go source files provided.',
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['go'],
+      };
+    }
+
     const { workDir, entryRelPath } = await materializeFilesToTempDir(
-      request.files,
+      filteredFiles,
       request.entryFile,
       'cpp-studio-gocheck-'
     );
     try {
+      assertSafeGoFilename(entryRelPath);
       const goModPath = path.join(workDir, 'go.mod');
-      if (!fs.existsSync(goModPath)) {
-        await fsp.writeFile(goModPath, 'module sandbox\n\ngo 1.21\n', 'utf8');
-      }
+      await fsp.writeFile(goModPath, 'module sandbox\n\ngo 1.21\n', 'utf8');
+      const entryTarget = `./${entryRelPath}`;
       const res = await runBoundedProcess({
         command: 'go',
-        args: ['vet', entryRelPath],
+        args: ['vet', entryTarget],
         cwd: workDir,
+        env: getMinimalRunnerEnv(GO_HARDENED_ENV),
         timeoutMs: 10_000,
       });
       const stderr = sanitizeStderrPaths(res.stderr, workDir);
@@ -1225,21 +1358,43 @@ const goRunner: LanguageRunner = {
       );
     }
 
+    assertSafeGoFilename(request.entryFile);
+    const filteredFiles = request.files.filter((f) => !isIgnoredGoConfigFile(f.name));
+    for (const file of filteredFiles) {
+      assertSafeGoFilename(file.name);
+    }
+    if (filteredFiles.length === 0) {
+      return attachForeignDiagnostics(
+        {
+          success: false,
+          stdout: '',
+          stderr: 'No Go source files provided (user go.mod/go.work files are ignored).',
+          exitCode: 1,
+          executionTimeMs: 0,
+          diagnostics: [],
+          language: 'go',
+          engine: 'toolchain',
+        },
+        request
+      );
+    }
+
     const { workDir, entryRelPath } = await materializeFilesToTempDir(
-      request.files,
+      filteredFiles,
       request.entryFile,
       'cpp-studio-go-'
     );
     try {
+      assertSafeGoFilename(entryRelPath);
       const goModPath = path.join(workDir, 'go.mod');
-      if (!fs.existsSync(goModPath)) {
-        await fsp.writeFile(goModPath, 'module sandbox\n\ngo 1.21\n', 'utf8');
-      }
+      await fsp.writeFile(goModPath, 'module sandbox\n\ngo 1.21\n', 'utf8');
+      const entryTarget = `./${entryRelPath}`;
       const res = await runBoundedProcess({
         command: 'go',
-        args: ['run', entryRelPath],
+        args: ['run', entryTarget],
         cwd: workDir,
         stdin: request.stdin,
+        env: getMinimalRunnerEnv(GO_HARDENED_ENV),
         timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
       });
       const stderr = sanitizeStderrPaths(res.stderr, workDir);
@@ -1408,6 +1563,37 @@ const rustRunner: LanguageRunner = {
   },
 };
 
+function isDisallowedDotnetBuildFile(fileName: string): boolean {
+  const base = path.posix.basename(fileName.trim().replace(/\\/g, '/')).toLowerCase();
+  return (
+    base.endsWith('.csproj') ||
+    base.endsWith('.fsproj') ||
+    base.endsWith('.vbproj') ||
+    base.endsWith('.props') ||
+    base.endsWith('.targets') ||
+    base.endsWith('.sln') ||
+    base === 'nuget.config' ||
+    base === 'global.json'
+  );
+}
+
+function buildSafeDotnetCsproj(tfm: string): string {
+  return (
+    `<Project Sdk="Microsoft.NET.Sdk">` +
+    `<PropertyGroup>` +
+    `<OutputType>Exe</OutputType>` +
+    `<TargetFramework>${tfm}</TargetFramework>` +
+    `<ImplicitUsings>enable</ImplicitUsings>` +
+    `<RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources>` +
+    `<RestoreSources></RestoreSources>` +
+    `<ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>` +
+    `<ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>` +
+    `<ImportProjectExtensionProps>false</ImportProjectExtensionProps>` +
+    `</PropertyGroup>` +
+    `</Project>`
+  );
+}
+
 const csharpRunner: LanguageRunner = {
   id: 'csharp',
   async detectCapability(): Promise<ToolchainCapability> {
@@ -1435,26 +1621,39 @@ const csharpRunner: LanguageRunner = {
     if (!cap.available || !cap.version) {
       return { success: true, diagnostics: [], rawStderr: '', checkTimeMs: 0, checkersUsed: [] };
     }
+    const safeFiles = request.files.filter((f) => !isDisallowedDotnetBuildFile(f.name));
+    if (safeFiles.length === 0) {
+      return {
+        success: false,
+        diagnostics: [
+          {
+            fileName: request.entryFile,
+            severity: 'error',
+            message: 'No C# source files provided (user .csproj and MSBuild config files are ignored).',
+            line: 1,
+            column: 1,
+            source: 'dotnet',
+          },
+        ],
+        rawStderr: 'No C# source files provided.',
+        checkTimeMs: Math.round(performance.now() - start),
+        checkersUsed: ['dotnet'],
+      };
+    }
+    const entryCandidate = isDisallowedDotnetBuildFile(request.entryFile)
+      ? safeFiles[0].name
+      : request.entryFile;
     const { workDir } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
+      safeFiles,
+      entryCandidate,
       'cpp-studio-cscheck-'
     );
     try {
       const major = Number.parseInt(cap.version.split('.')[0] ?? '8', 10) || 8;
       const tfm = `net${major}.0`;
-      const csprojEntry = request.files.find((f) => f.name.toLowerCase().endsWith('.csproj'));
-      let projectFile: string;
-      if (!csprojEntry) {
-        projectFile = 'SandboxCheck.csproj';
-        await fsp.writeFile(
-          path.join(workDir, projectFile),
-          `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tfm}</TargetFramework><ImplicitUsings>enable</ImplicitUsings><RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources><RestoreSources></RestoreSources></PropertyGroup></Project>`,
-          'utf8'
-        );
-      } else {
-        projectFile = normalizeTempRelativePath(csprojEntry.name);
-      }
+      // Always generate a server-controlled .csproj; never accept user-supplied .csproj files.
+      const projectFile = 'SandboxCheck.csproj';
+      await fsp.writeFile(path.join(workDir, projectFile), buildSafeDotnetCsproj(tfm), 'utf8');
       const env = getMinimalRunnerEnv({
         DOTNET_NOLOGO: '1',
         DOTNET_CLI_TELEMETRY_OPTOUT: '1',
@@ -1504,36 +1703,43 @@ const csharpRunner: LanguageRunner = {
       );
     }
 
+    const safeFiles = request.files.filter((f) => !isDisallowedDotnetBuildFile(f.name));
+    if (safeFiles.length === 0) {
+      return attachForeignDiagnostics(
+        {
+          success: false,
+          stdout: '',
+          stderr: 'No C# source files provided (user .csproj and MSBuild config files are ignored).',
+          exitCode: 1,
+          executionTimeMs: 0,
+          diagnostics: [],
+          language: 'csharp',
+          engine: 'toolchain',
+        },
+        request
+      );
+    }
+    const entryCandidate = isDisallowedDotnetBuildFile(request.entryFile)
+      ? safeFiles[0].name
+      : request.entryFile;
     const { workDir } = await materializeFilesToTempDir(
-      request.files,
-      request.entryFile,
+      safeFiles,
+      entryCandidate,
       'cpp-studio-cs-'
     );
     try {
       const major = Number.parseInt(cap.version.split('.')[0] ?? '8', 10) || 8;
       const tfm = `net${major}.0`;
-      const csprojEntry = request.files.find((f) => f.name.toLowerCase().endsWith('.csproj'));
-      let projectFile: string | undefined;
-      if (!csprojEntry) {
-        projectFile = 'SandboxApp.csproj';
-        await fsp.writeFile(
-          path.join(workDir, projectFile),
-          `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tfm}</TargetFramework><ImplicitUsings>enable</ImplicitUsings><RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources><RestoreSources></RestoreSources></PropertyGroup></Project>`,
-          'utf8'
-        );
-      } else {
-        projectFile = normalizeTempRelativePath(csprojEntry.name);
-      }
+      // Always generate a server-controlled .csproj; never accept user-supplied .csproj files.
+      const projectFile = 'SandboxApp.csproj';
+      await fsp.writeFile(path.join(workDir, projectFile), buildSafeDotnetCsproj(tfm), 'utf8');
 
-      const projectDir = projectFile ? path.dirname(path.join(workDir, projectFile)) : workDir;
-      const hasRestoredAssets = fs.existsSync(path.join(projectDir, 'obj', 'project.assets.json'));
+      const hasRestoredAssets = fs.existsSync(path.join(workDir, 'obj', 'project.assets.json'));
       const dotnetArgs = ['run'];
       if (hasRestoredAssets) {
         dotnetArgs.push('--no-restore');
       }
-      if (projectFile) {
-        dotnetArgs.push('--project', projectFile);
-      }
+      dotnetArgs.push('--project', projectFile);
 
       const env = getMinimalRunnerEnv({
         DOTNET_NOLOGO: '1',
@@ -1874,13 +2080,46 @@ async function runStrictCppSyntaxPass(request: RunRequest): Promise<SyntaxCheckO
     };
   }
 
+  try {
+    assertSafeCppSourceDirectives(request.files);
+  } catch (err) {
+    if (err instanceof CppSourceDirectiveError) {
+      return {
+        success: false,
+        diagnostics: [
+          {
+            fileName: err.fileName,
+            severity: 'error',
+            message: err.message,
+            line: err.line,
+            column: 1,
+            ruleId: 'security/unsafe-directive',
+            source: 'gcc',
+          },
+        ],
+        rawStderr: err.message,
+        checkTimeMs: Date.now() - startedAt,
+        checkersUsed: [compilerBin],
+      };
+    }
+    throw err;
+  }
+
+  const validatedStandard: CppStandard | CStandard | undefined = isC
+    ? request.standard && C_STANDARD_SET.has(request.standard as CStandard)
+      ? (request.standard as CStandard)
+      : undefined
+    : request.standard && CPP_STANDARD_SET.has(request.standard as CppStandard)
+      ? (request.standard as CppStandard)
+      : undefined;
+  const stdFlag = resolveStandard(validatedStandard, isC);
+
   const { workDir, entryAbsPath } = await materializeFilesToTempDir(
     request.files,
     request.entryFile,
     'cpp-studio-strictcheck-'
   );
   try {
-    const stdFlag = request.standard ?? (isC ? 'c17' : 'c++23');
     const args = [
       `-std=${stdFlag}`,
       '-fsyntax-only',
@@ -2086,6 +2325,7 @@ export async function startInteractiveScriptExec(
   let command: string;
   let buildArgs: (entryAbsPath: string) => string[];
   let tempPrefix: string;
+  let memoryLimitMb = 256;
 
   if (request.language === 'python') {
     const py = await probePythonEnvironment();
@@ -2110,10 +2350,12 @@ export async function startInteractiveScriptExec(
     // `-u` unbuffers stdout/stderr so prompts like `input("Name: ")` flush immediately
     buildArgs = (entryAbsPath) => ['-u', '-I', '-B', entryAbsPath];
     tempPrefix = 'cpp-studio-pyexec-';
+    memoryLimitMb = 256;
   } else if (request.language === 'javascript') {
     command = process.execPath;
     buildArgs = (entryAbsPath) => ['--max-old-space-size=256', entryAbsPath];
     tempPrefix = 'cpp-studio-jsexec-';
+    memoryLimitMb = 0;
   } else if (request.language === 'typescript') {
     const tsxCli = resolveTsxCliPath();
     if (!tsxCli) {
@@ -2136,6 +2378,7 @@ export async function startInteractiveScriptExec(
     command = process.execPath;
     buildArgs = (entryAbsPath) => ['--max-old-space-size=256', tsxCli, entryAbsPath];
     tempPrefix = 'cpp-studio-tsexec-';
+    memoryLimitMb = 0;
   } else {
     return {
       started: false,
@@ -2162,10 +2405,27 @@ export async function startInteractiveScriptExec(
       tempPrefix
     );
     workDir = materialized.workDir;
+    const unixSandbox = getUnixSandboxScriptPath();
+    const spawnCmd = unixSandbox ? 'bash' : command;
+    const spawnArgs = unixSandbox
+      ? [
+          unixSandbox,
+          '--timeout-ms',
+          String(DEFAULT_INTERACTIVE_TIMEOUT_MS),
+          '--memory-mb',
+          String(memoryLimitMb),
+          '--cwd',
+          workDir,
+          '--',
+          command,
+          ...buildArgs(materialized.entryAbsPath),
+        ]
+      : buildArgs(materialized.entryAbsPath);
+
     const handle = createInteractiveChildHandle(
       sessionId,
-      command,
-      buildArgs(materialized.entryAbsPath),
+      spawnCmd,
+      spawnArgs,
       workDir
     );
     handle.onExit(() => {

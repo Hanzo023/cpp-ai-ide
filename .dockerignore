@@ -12,6 +12,10 @@
 *.keystore
 credentials.json
 token.json
+.npmrc
+*firebase-adminsdk*.json
+*.db
+*.sqlite
 
 # Version Control & Local Metadata
 .git

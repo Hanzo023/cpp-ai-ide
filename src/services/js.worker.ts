@@ -597,10 +597,23 @@ export function stripTypeScriptTypes(source: string): string {
 // before user code in V8/SpiderMonkey: signature, `) {`, and `"use strict";`.
 const WRAPPER_LINE_OFFSET = 3;
 
-const BLOCKED_GLOBALS = [
+export const MAX_JS_OUTPUT_BYTES = 512 * 1024; // 512 KB
+const TRUNCATION_NOTICE = '[Output truncated at 512 KB limit]';
+
+export const CRITICAL_LOCKDOWN_GLOBALS = [
+  'fetch',
+  'indexedDB',
+  'XMLHttpRequest',
+  'WebSocket',
+  'caches',
+] as const;
+
+export const BLOCKED_GLOBALS = [
   'fetch',
   'XMLHttpRequest',
   'WebSocket',
+  'WebSocketStream',
+  'WebTransport',
   'EventSource',
   'importScripts',
   'Worker',
@@ -608,7 +621,10 @@ const BLOCKED_GLOBALS = [
   'BroadcastChannel',
   'caches',
   'indexedDB',
+  'FileReaderSync',
 ] as const;
+
+export const BLOCKED_NAVIGATOR_PROPS = ['sendBeacon', 'storage', 'locks'] as const;
 
 const SHADOWED_WORKER_GLOBALS = [
   ...BLOCKED_GLOBALS,
@@ -616,6 +632,77 @@ const SHADOWED_WORKER_GLOBALS = [
   'onmessage',
   'close',
 ] as const;
+
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function measureUtf8Bytes(text: string): number {
+  if (utf8Encoder) {
+    return utf8Encoder.encode(text).byteLength;
+  }
+  return text.length;
+}
+
+export interface BoundedOutputBuffer {
+  append: (line: string) => void;
+  clear: () => void;
+  toString: () => string;
+  readonly byteLength: number;
+  readonly truncated: boolean;
+}
+
+export function createBoundedOutputBuffer(maxBytes = MAX_JS_OUTPUT_BYTES): BoundedOutputBuffer {
+  const lines: string[] = [];
+  let bytes = 0;
+  let truncated = false;
+
+  return {
+    append(line: string) {
+      if (truncated) return;
+      const separatorBytes = lines.length > 0 ? 1 : 0;
+      const remaining = maxBytes - bytes - separatorBytes;
+      if (remaining <= 0) {
+        truncated = true;
+        lines.push(TRUNCATION_NOTICE);
+        return;
+      }
+
+      // Fast-path slice before UTF-8 measurement if the string is vastly larger than remaining bytes
+      const candidate = line.length > remaining ? line.slice(0, remaining) : line;
+      const candidateBytes = measureUtf8Bytes(candidate);
+      if (candidateBytes <= remaining && candidate.length === line.length) {
+        lines.push(line);
+        bytes += separatorBytes + candidateBytes;
+        return;
+      }
+
+      // Trim down to fit within remaining byte budget
+      let fit = candidate;
+      while (fit.length > 0 && measureUtf8Bytes(fit) > remaining) {
+        fit = fit.slice(0, Math.floor(fit.length * 0.8));
+      }
+      if (fit.length > 0) {
+        lines.push(fit);
+        bytes += separatorBytes + measureUtf8Bytes(fit);
+      }
+      lines.push(TRUNCATION_NOTICE);
+      truncated = true;
+    },
+    clear() {
+      lines.length = 0;
+      bytes = 0;
+      truncated = false;
+    },
+    toString() {
+      return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+    },
+    get byteLength() {
+      return bytes;
+    },
+    get truncated() {
+      return truncated;
+    },
+  };
+}
 
 function disablePropertyOnChain(root: unknown, prop: string, forceDefineOnRoot: boolean): void {
   if (!root || (typeof root !== 'object' && typeof root !== 'function')) return;
@@ -636,7 +723,7 @@ function disablePropertyOnChain(root: unknown, prop: string, forceDefineOnRoot: 
         try {
           (current as Record<string, unknown>)[prop] = undefined;
         } catch {
-          // Ignore read-only non-configurable host properties
+          // Read-only non-configurable host properties are caught by fail-closed verification below
         }
       }
     }
@@ -645,25 +732,53 @@ function disablePropertyOnChain(root: unknown, prop: string, forceDefineOnRoot: 
   }
 }
 
-let workerGlobalsHardened = false;
-
-function hardenWorkerGlobals(): void {
-  if (workerGlobalsHardened) return;
-  workerGlobalsHardened = true;
-
-  const targets = new Set<object>();
-  if (typeof globalThis !== 'undefined') targets.add(globalThis);
-  if (typeof self !== 'undefined') targets.add(self);
-
+export function hardenGlobalsOnTargets(targets: object[], nav?: unknown): void {
   for (const target of targets) {
     for (const prop of BLOCKED_GLOBALS) {
       disablePropertyOnChain(target, prop, true);
     }
   }
 
-  if (typeof navigator !== 'undefined' && navigator !== null) {
-    disablePropertyOnChain(navigator, 'sendBeacon', false);
+  if (nav && typeof nav === 'object') {
+    for (const navProp of BLOCKED_NAVIGATOR_PROPS) {
+      disablePropertyOnChain(nav, navProp, false);
+    }
   }
+
+  // Fail closed if any critical global remained accessible after lockdown.
+  for (const target of targets) {
+    const record = target as Record<string, unknown>;
+    for (const prop of CRITICAL_LOCKDOWN_GLOBALS) {
+      let currentValue: unknown;
+      try {
+        currentValue = record[prop];
+      } catch {
+        // Host getter threw (e.g. SecurityError in opaque origin) -> inaccessible
+        currentValue = undefined;
+      }
+      if (typeof currentValue !== 'undefined') {
+        throw new Error(
+          `Sandbox security lockdown failed: unable to disable critical global "${prop}".`
+        );
+      }
+    }
+  }
+}
+
+let workerGlobalsHardened = false;
+
+export function hardenWorkerGlobals(): void {
+  if (workerGlobalsHardened) return;
+
+  const targets = new Set<object>();
+  if (typeof globalThis !== 'undefined') targets.add(globalThis);
+  if (typeof self !== 'undefined') targets.add(self);
+
+  hardenGlobalsOnTargets(
+    Array.from(targets),
+    typeof navigator !== 'undefined' ? navigator : undefined
+  );
+  workerGlobalsHardened = true;
 }
 
 function extractErrorLine(err: unknown): number {
@@ -697,66 +812,66 @@ function extractErrorLine(err: unknown): number {
 
 if (typeof self !== 'undefined') {
   self.onmessage = async (event: MessageEvent<JsWorkerRequest>) => {
-  const { id, code, language } = event.data;
-  const startedAt = performance.now();
-  const stdoutLines: string[] = [];
-  const stderrLines: string[] = [];
-  const diagnostics: CompilerDiagnostic[] = [];
-  const sendWorkerMessage = self.postMessage.bind(self);
+    const { id, code, language } = event.data;
+    const startedAt = performance.now();
+    const stdoutBuffer = createBoundedOutputBuffer(MAX_JS_OUTPUT_BYTES);
+    const stderrBuffer = createBoundedOutputBuffer(MAX_JS_OUTPUT_BYTES);
+    const diagnostics: CompilerDiagnostic[] = [];
+    const sendWorkerMessage = self.postMessage.bind(self);
 
-  const sandboxConsole = {
-    log: (...args: unknown[]) => stdoutLines.push(formatArgs(args)),
-    info: (...args: unknown[]) => stdoutLines.push(formatArgs(args)),
-    debug: (...args: unknown[]) => stdoutLines.push(formatArgs(args)),
-    warn: (...args: unknown[]) => stderrLines.push(`[warn] ${formatArgs(args)}`),
-    error: (...args: unknown[]) => stderrLines.push(formatArgs(args)),
-    dir: (obj: unknown) => stdoutLines.push(formatValue(obj)),
-    clear: () => {
-      stdoutLines.length = 0;
-    },
-  };
+    const sandboxConsole = {
+      log: (...args: unknown[]) => stdoutBuffer.append(formatArgs(args)),
+      info: (...args: unknown[]) => stdoutBuffer.append(formatArgs(args)),
+      debug: (...args: unknown[]) => stdoutBuffer.append(formatArgs(args)),
+      warn: (...args: unknown[]) => stderrBuffer.append(`[warn] ${formatArgs(args)}`),
+      error: (...args: unknown[]) => stderrBuffer.append(formatArgs(args)),
+      dir: (obj: unknown) => stdoutBuffer.append(formatValue(obj)),
+      clear: () => {
+        stdoutBuffer.clear();
+      },
+    };
 
-  let success = true;
-  let exitCode = 0;
+    let success = true;
+    let exitCode = 0;
 
-  try {
-    hardenWorkerGlobals();
-    const jsCode = language === 'typescript' ? stripTypeScriptTypes(code) : code;
-    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
-      ...args: string[]
-    ) => (...vals: unknown[]) => Promise<unknown>;
+    try {
+      hardenWorkerGlobals();
+      const jsCode = language === 'typescript' ? stripTypeScriptTypes(code) : code;
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
+        ...args: string[]
+      ) => (...vals: unknown[]) => Promise<unknown>;
 
-    const runner = new AsyncFunction(
-      'console',
-      ...SHADOWED_WORKER_GLOBALS,
-      `"use strict";\n${jsCode}`
-    );
+      const runner = new AsyncFunction(
+        'console',
+        ...SHADOWED_WORKER_GLOBALS,
+        `"use strict";\n${jsCode}`
+      );
 
-    await runner(sandboxConsole, ...SHADOWED_WORKER_GLOBALS.map(() => undefined));
-  } catch (err) {
-    success = false;
-    exitCode = 1;
-    const message = err instanceof Error ? err.message : String(err);
-    const line = extractErrorLine(err);
-    stderrLines.push(err instanceof Error ? `${err.name}: ${message}` : message);
-    diagnostics.push({
-      severity: 'error',
-      message,
-      line,
-      column: 1,
-      source: language === 'typescript' ? 'ts' : 'runner',
-    });
-  }
+      await runner(sandboxConsole, ...SHADOWED_WORKER_GLOBALS.map(() => undefined));
+    } catch (err) {
+      success = false;
+      exitCode = 1;
+      const message = err instanceof Error ? err.message : String(err);
+      const line = extractErrorLine(err);
+      stderrBuffer.append(err instanceof Error ? `${err.name}: ${message}` : message);
+      diagnostics.push({
+        severity: 'error',
+        message,
+        line,
+        column: 1,
+        source: language === 'typescript' ? 'ts' : 'runner',
+      });
+    }
 
-  const response: JsWorkerResponse = {
-    id,
-    success,
-    stdout: stdoutLines.length > 0 ? `${stdoutLines.join('\n')}\n` : '',
-    stderr: stderrLines.length > 0 ? `${stderrLines.join('\n')}\n` : '',
-    exitCode,
-    executionTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
-    diagnostics,
-  };
+    const response: JsWorkerResponse = {
+      id,
+      success,
+      stdout: stdoutBuffer.toString(),
+      stderr: stderrBuffer.toString(),
+      exitCode,
+      executionTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      diagnostics,
+    };
 
     sendWorkerMessage(response);
   };

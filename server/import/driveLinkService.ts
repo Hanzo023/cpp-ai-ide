@@ -1,3 +1,5 @@
+import { redactSecrets } from '../config';
+
 export const ALLOWED_DRIVE_HOSTS = new Set([
   'drive.google.com',
   'drive.usercontent.google.com',
@@ -15,7 +17,7 @@ export class DriveLinkError extends Error {
   readonly code: string;
 
   constructor(statusCode: number, code: string, message: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = 'DriveLinkError';
     this.statusCode = statusCode;
     this.code = code;

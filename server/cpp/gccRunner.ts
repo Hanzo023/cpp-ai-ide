@@ -36,11 +36,46 @@ import {
   stripSarifBlobs,
 } from './sarifParser';
 
-const CPP_STANDARD_SET = new Set<CppStandard>(['c++17', 'c++20', 'c++23', 'c++26']);
-const C_STANDARD_SET = new Set<CStandard>(['c11', 'c17', 'c23']);
+export const CPP_STANDARD_SET = new Set<CppStandard>(['c++17', 'c++20', 'c++23', 'c++26']);
+export const C_STANDARD_SET = new Set<CStandard>(['c11', 'c17', 'c23']);
 const CPP_EXTS = new Set(['.cpp', '.cc', '.cxx']);
 const C_EXTS = new Set(['.c']);
 const MAX_CACHE_ENTRIES = 20;
+const MAX_PCH_ENTRIES = 16;
+const COMPILE_TIMEOUT_BUDGET_MS = 45_000;
+const SYNTAX_TIMEOUT_BUDGET_MS = 35_000;
+const MIN_RETRY_BUDGET_MS = 2_000;
+
+const ALLOWED_EXTRA_FLAGS = new Set<string>([
+  '-O0',
+  '-O1',
+  '-O2',
+  '-O3',
+  '-Os',
+  '-Og',
+  '-g',
+  '-g1',
+  '-g2',
+  '-g3',
+  '-Wall',
+  '-Wextra',
+  '-Wpedantic',
+  '-Werror',
+  '-Wshadow',
+  '-Wconversion',
+  '-Wnon-virtual-dtor',
+  '-Wsign-conversion',
+  '-Wdouble-promotion',
+  '-Wformat=2',
+  '-fno-omit-frame-pointer',
+  '-fsanitize=address',
+  '-fsanitize=undefined',
+  '-fsanitize=thread',
+  '-fsanitize=leak',
+  '-lm',
+  '-pthread',
+  '-DNDEBUG',
+]);
 
 interface CacheEntry {
   key: string;
@@ -175,7 +210,7 @@ function runCommand(
  * Returns a copy of `env` with `binDir` prepended to `PATH` (handling Windows `Path` key casing).
  */
 export function withToolchainPath(
-  baseEnv: NodeJS.ProcessEnv | Record<string, string> = process.env,
+  baseEnv: NodeJS.ProcessEnv | Record<string, string> = getMinimalRunnerEnv(),
   binDir?: string
 ): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
@@ -661,7 +696,213 @@ async function materializeWorkspace(workDir: string, files: WorkspaceFileInput[]
   return written;
 }
 
-function resolveStandard(standard: CppStandard | CStandard | undefined, isC: boolean): string {
+export class CppSourceDirectiveError extends Error {
+  readonly fileName: string;
+  readonly line: number;
+  readonly directive: string;
+
+  constructor(fileName: string, line: number, directive: string, reason: string) {
+    super(`Blocked unsafe ${directive} directive in '${fileName}' at line ${line}: ${reason}`);
+    this.name = 'CppSourceDirectiveError';
+    this.fileName = fileName;
+    this.line = line;
+    this.directive = directive;
+  }
+}
+
+export function validateExtraFlags(flags: string[] | undefined): string[] {
+  if (!flags || flags.length === 0) return [];
+  const validated: string[] = [];
+  for (const raw of flags) {
+    const flag = typeof raw === 'string' ? raw.trim() : '';
+    if (!flag || !ALLOWED_EXTRA_FLAGS.has(flag)) {
+      throw new Error(`Disallowed compiler flag rejected: ${String(raw)}`);
+    }
+    validated.push(flag);
+  }
+  return validated;
+}
+
+function isUnsafeDirectivePath(rawTarget: string): string | null {
+  const target = rawTarget.trim();
+  if (!target) return 'empty path';
+  if (target.includes('\0')) return 'null byte in path';
+  if (target.startsWith('/') || target.startsWith('\\')) {
+    return 'absolute paths are not permitted';
+  }
+  if (/^[a-zA-Z]:/.test(target)) {
+    return 'drive-qualified paths are not permitted';
+  }
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(target)) {
+    return 'parent-directory traversal (..) is not permitted';
+  }
+  return null;
+}
+
+function stripCppCommentsPreserveStrings(source: string): string {
+  let out = '';
+  let i = 0;
+  const n = source.length;
+
+  while (i < n) {
+    const ch = source[i];
+    const next = i + 1 < n ? source[i + 1] : '';
+
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < n && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < n) i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out += ch;
+      i += 1;
+      while (i < n) {
+        const cur = source[i];
+        out += cur;
+        if (cur === '\\' && i + 1 < n) {
+          out += source[i + 1];
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (cur === quote) break;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function toLogicalLines(source: string): Array<{ line: number; text: string }> {
+  const physicalLines = source.split(/\r?\n/);
+  const logical: Array<{ line: number; text: string }> = [];
+  let i = 0;
+  while (i < physicalLines.length) {
+    const startLine = i + 1;
+    let combined = physicalLines[i];
+    while (combined.endsWith('\\') && i + 1 < physicalLines.length) {
+      combined = combined.slice(0, -1) + physicalLines[i + 1];
+      i += 1;
+    }
+    logical.push({ line: startLine, text: combined });
+    i += 1;
+  }
+  return logical;
+}
+
+/**
+ * Scans C/C++/assembly workspace files prior to invoking GCC/G++/Cppcheck and rejects
+ * `#include`, `#include_next`, `#embed`, `#import`, and `.incbin` directives referencing
+ * absolute paths or parent-directory traversal (`..`).
+ * Standard system headers (`<iostream>`, `<bits/stdc++.h>`, `<sys/types.h>`) and safe
+ * relative workspace headers (`"helper.h"`, `"src/util.hpp"`) remain permitted.
+ */
+export function assertSafeCppSourceDirectives(files: WorkspaceFileInput[]): void {
+  const ppDirectiveRe = /^\s*(?:#|%:|(?:\?\?=))\s*(include_next|include|embed|import)\b(.*)$/i;
+  const incbinLineRe = /\.incbin\b/i;
+
+  for (const file of files) {
+    const content = file.content ?? '';
+    if (!content) continue;
+    const stripped = stripCppCommentsPreserveStrings(content);
+    const logicalLines = toLogicalLines(stripped);
+
+    for (const { line, text } of logicalLines) {
+      const ppMatch = ppDirectiveRe.exec(text);
+      if (ppMatch) {
+        const directive = `#${ppMatch[1].toLowerCase()}`;
+        const argPart = ppMatch[2].trim();
+        const quoted = /^"([^"]*)"/.exec(argPart) ?? /^<([^>]*)>/.exec(argPart);
+        if (quoted) {
+          const target = quoted[1];
+          const reason = isUnsafeDirectivePath(target);
+          if (reason) {
+            throw new CppSourceDirectiveError(file.name, line, directive, reason);
+          }
+        }
+      }
+
+      if (incbinLineRe.test(text)) {
+        // Collapse adjacent unescaped C string literals before unescaping quotes so
+        // `asm(".incbin " "\"/etc/passwd\"")` preserves the inner escaped quotes cleanly.
+        const normalizedAsm = text
+          .replace(/(?<!\\)"\s*"/g, '')
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\');
+        const incbinRe = /\.incbin\b([^\n;)]*)/gi;
+        let m: RegExpExecArray | null;
+        while ((m = incbinRe.exec(normalizedAsm)) !== null) {
+          const rest = (m[1] ?? '').trim();
+          const pathMatch = /^"([^"]*)"/.exec(rest) ?? /^'([^']*)'/.exec(rest) ?? /^([^\s,;]+)/.exec(rest);
+          const target = (pathMatch ? pathMatch[1] : '').replace(/^["']+|["']+$/g, '');
+          const reason = isUnsafeDirectivePath(target);
+          if (reason) {
+            throw new CppSourceDirectiveError(file.name, line, '.incbin', reason);
+          }
+        }
+      }
+    }
+  }
+}
+
+async function ensureSecureCacheDir(dirPath: string): Promise<void> {
+  await fs.promises.mkdir(dirPath, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') {
+    const stat = await fs.promises.lstat(dirPath);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error(`Unsafe cache directory (expected non-symlink directory): ${dirPath}`);
+    }
+    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+      throw new Error(`Unsafe cache directory owner for ${dirPath}`);
+    }
+    if ((stat.mode & 0o077) !== 0) {
+      await fs.promises.chmod(dirPath, 0o700);
+      const verified = await fs.promises.lstat(dirPath);
+      if ((verified.mode & 0o077) !== 0) {
+        throw new Error(`Failed to enforce 0700 permissions on cache directory: ${dirPath}`);
+      }
+    }
+  }
+}
+
+function touchPchEntry(key: string, dir: string): void {
+  pchReadyDirs.delete(key);
+  pchReadyDirs.set(key, dir);
+}
+
+function evictPchCacheIfNeeded(): void {
+  while (pchReadyDirs.size > MAX_PCH_ENTRIES) {
+    const oldest = pchReadyDirs.entries().next().value as [string, string] | undefined;
+    if (!oldest) break;
+    const [oldKey, oldDir] = oldest;
+    pchReadyDirs.delete(oldKey);
+    void removeTempDir(oldDir);
+  }
+}
+
+function recordPchFailure(key: string): void {
+  if (pchFailedKeys.size >= MAX_PCH_ENTRIES * 2) {
+    const oldest = pchFailedKeys.values().next().value as string | undefined;
+    if (oldest) pchFailedKeys.delete(oldest);
+  }
+  pchFailedKeys.add(key);
+}
+
+export function resolveStandard(standard: CppStandard | CStandard | undefined, isC: boolean): string {
   if (isC) {
     const chosen = standard && C_STANDARD_SET.has(standard as CStandard) ? standard : 'c17';
     if (chosen === 'c23' && cachedC23Flag) {
@@ -720,6 +961,7 @@ async function ensureIostreamPchArgs(params: {
 
   const cachedDir = pchReadyDirs.get(key);
   if (cachedDir && fs.existsSync(path.join(cachedDir, 'iostream.gch'))) {
+    touchPchEntry(key, cachedDir);
     return ['-isystem', cachedDir];
   }
 
@@ -730,28 +972,31 @@ async function ensureIostreamPchArgs(params: {
       const headerPath = path.join(pchDir, 'iostream');
       const gchPath = path.join(pchDir, 'iostream.gch');
       try {
-        await fs.promises.mkdir(pchDir, { recursive: true });
+        await ensureSecureCacheDir(PCH_CACHE_DIR);
+        await fs.promises.mkdir(pchDir, { recursive: true, mode: 0o700 });
         if (!fs.existsSync(headerPath)) {
           await fs.promises.writeFile(headerPath, '#include_next <iostream>\n', 'utf8');
         }
         if (fs.existsSync(gchPath)) {
-          pchReadyDirs.set(key, pchDir);
+          touchPchEntry(key, pchDir);
+          evictPchCacheIfNeeded();
           return pchDir;
         }
         const env = withToolchainPath(getMinimalRunnerEnv(), params.mingwBinDir);
         const res = await runCommand(
           'g++',
           [`-std=${params.standard}`, '-O0', '-Wall', '-Wextra', '-x', 'c++-header', headerPath, '-o', gchPath],
-          { cwd: pchDir, env, timeoutMs: 45_000 }
+          { cwd: pchDir, env, timeoutMs: COMPILE_TIMEOUT_BUDGET_MS }
         );
         if (res.code === 0 && fs.existsSync(gchPath)) {
-          pchReadyDirs.set(key, pchDir);
+          touchPchEntry(key, pchDir);
+          evictPchCacheIfNeeded();
           return pchDir;
         }
-        pchFailedKeys.add(key);
+        recordPchFailure(key);
         return null;
       } catch {
-        pchFailedKeys.add(key);
+        recordPchFailure(key);
         return null;
       } finally {
         pchInFlight.delete(key);
@@ -912,9 +1157,37 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
   const buildMode: BuildMode = options.buildMode ?? 'single';
   const debugSymbols = Boolean(options.debugSymbols);
   const unbufferedStdout = Boolean(options.unbufferedStdout);
-  const extraFlags = options.extraFlags ?? [];
+  const extraFlags = validateExtraFlags(options.extraFlags);
 
   try {
+    try {
+      assertSafeCppSourceDirectives(options.files);
+    } catch (err) {
+      if (err instanceof CppSourceDirectiveError) {
+        await cleanupWorkDirOnly();
+        return {
+          success: false,
+          workDir,
+          diagnostics: [
+            {
+              fileName: err.fileName,
+              severity: 'error',
+              message: err.message,
+              line: err.line,
+              column: 1,
+              ruleId: 'security/unsafe-directive',
+              source: 'gcc',
+            },
+          ],
+          rawStderr: err.message,
+          compileTimeMs: Date.now() - startedAt,
+          cached: false,
+          cleanup: cleanupWorkDirOnly,
+        };
+      }
+      throw err;
+    }
+
     await materializeWorkspace(workDir, options.files);
 
     const cacheKey = computeCompileCacheKey({
@@ -954,11 +1227,8 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
       };
     }
 
-    // Ensure cache directory exists with strict permissions.
-    await fs.promises.mkdir(BIN_CACHE_DIR, { recursive: true });
-    if (process.platform !== 'win32') {
-      await fs.promises.chmod(BIN_CACHE_DIR, 0o700).catch(() => {});
-    }
+    // Ensure cache directory exists with verified 0700 permissions and ownership.
+    await ensureSecureCacheDir(BIN_CACHE_DIR);
 
     const exeExt = process.platform === 'win32' ? '.exe' : '.out';
     const cachedBinaryPath = path.join(BIN_CACHE_DIR, `${cacheKey}${exeExt}`);
@@ -1018,10 +1288,13 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
           tempOutPath,
         ];
 
+        const compileDeadline = Date.now() + COMPILE_TIMEOUT_BUDGET_MS;
+        const remainingBudgetMs = () => Math.max(0, compileDeadline - Date.now());
+
         let res = await runCommand(compilerBin, buildArgs(true, true), {
           cwd: workDir,
           env,
-          timeoutMs: 45_000,
+          timeoutMs: Math.max(MIN_RETRY_BUDGET_MS, remainingBudgetMs()),
         });
 
         let combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
@@ -1031,12 +1304,18 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
 
         // GCC 16.2.0 silently drops the entire SARIF document (emitting only "\n") for
         // certain diagnostics involving precompiled headers (e.g. `cout >> "out";` with iostream.gch).
-        // Keep PCH on the fast path, and retry without PCH when a non-zero exit lacks error diagnostics.
-        if (res.code !== 0 && !hasErrors && pchArgs.length > 0) {
+        // Keep PCH on the fast path, and retry without PCH within the remaining compile timeout budget.
+        if (
+          res.code !== 0 &&
+          res.code !== 124 &&
+          !hasErrors &&
+          pchArgs.length > 0 &&
+          remainingBudgetMs() >= MIN_RETRY_BUDGET_MS
+        ) {
           const retryRes = await runCommand(compilerBin, buildArgs(false, true), {
             cwd: workDir,
             env,
-            timeoutMs: 45_000,
+            timeoutMs: remainingBudgetMs(),
           });
           const retryRaw = [retryRes.stderr, retryRes.stdout].filter(Boolean).join('\n');
           const retryDiags = parseSarifOutput(retryRaw, workDir);
@@ -1048,12 +1327,19 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
           hasErrors = diagnostics.some((d) => d.severity === 'error');
         }
 
-        // Secondary safeguard: if SARIF still produced no error diagnostics on failure, re-run with plain stderr.
-        if (res.code !== 0 && !hasErrors && cachedSarifStderrSupported) {
+        // Secondary safeguard: if SARIF still produced no error diagnostics on failure, re-run with plain stderr
+        // within the same overall timeout budget.
+        if (
+          res.code !== 0 &&
+          res.code !== 124 &&
+          !hasErrors &&
+          cachedSarifStderrSupported &&
+          remainingBudgetMs() >= MIN_RETRY_BUDGET_MS
+        ) {
           const plainRes = await runCommand(compilerBin, buildArgs(false, false), {
             cwd: workDir,
             env,
-            timeoutMs: 45_000,
+            timeoutMs: remainingBudgetMs(),
           });
           const plainRaw = [plainRes.stderr, plainRes.stdout].filter(Boolean).join('\n');
           const plainDiags = parseSarifOutput(plainRaw, workDir);
@@ -1197,6 +1483,30 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
 
   const workDir = await createEphemeralWorkDir('cpp-studio-check-');
   try {
+    try {
+      assertSafeCppSourceDirectives(options.files);
+    } catch (err) {
+      if (err instanceof CppSourceDirectiveError) {
+        return {
+          success: false,
+          diagnostics: [
+            {
+              fileName: err.fileName,
+              severity: 'error',
+              message: err.message,
+              line: err.line,
+              column: 1,
+              ruleId: 'security/unsafe-directive',
+              source: 'gcc',
+            },
+          ],
+          rawStderr: err.message,
+          checkTimeMs: Date.now() - startedAt,
+        };
+      }
+      throw err;
+    }
+
     await materializeWorkspace(workDir, options.files);
     const standard = resolveStandard(options.standard, isC);
     const tuRelPaths = resolveTranslationUnits(
@@ -1228,11 +1538,14 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       ...tuFullPaths,
     ];
 
+    const syntaxDeadline = Date.now() + SYNTAX_TIMEOUT_BUDGET_MS;
+    const remainingBudgetMs = () => Math.max(0, syntaxDeadline - Date.now());
+
     const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
     let res = await runCommand(compilerBin, buildSyntaxArgs(true, true), {
       cwd: workDir,
       env,
-      timeoutMs: 35_000,
+      timeoutMs: Math.max(MIN_RETRY_BUDGET_MS, remainingBudgetMs()),
     });
 
     let combinedRaw = [res.stderr, res.stdout].filter(Boolean).join('\n');
@@ -1240,12 +1553,18 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
     let rawStderr = sanitizeCompilerStderr(combinedRaw, workDir);
     let hasErrors = diagnostics.some((d) => d.severity === 'error');
 
-    // Mirror compileCpp(): retry without PCH if GCC 16.2.0 dropped SARIF output on failure.
-    if (res.code !== 0 && !hasErrors && pchArgs.length > 0) {
+    // Mirror compileCpp(): retry without PCH within the overall timeout budget.
+    if (
+      res.code !== 0 &&
+      res.code !== 124 &&
+      !hasErrors &&
+      pchArgs.length > 0 &&
+      remainingBudgetMs() >= MIN_RETRY_BUDGET_MS
+    ) {
       const retryRes = await runCommand(compilerBin, buildSyntaxArgs(false, true), {
         cwd: workDir,
         env,
-        timeoutMs: 35_000,
+        timeoutMs: remainingBudgetMs(),
       });
       const retryRaw = [retryRes.stderr, retryRes.stdout].filter(Boolean).join('\n');
       res = retryRes;
@@ -1255,11 +1574,17 @@ export async function checkGccSyntax(options: SyntaxCheckOptions): Promise<Synta
       hasErrors = diagnostics.some((d) => d.severity === 'error');
     }
 
-    if (res.code !== 0 && !hasErrors && cachedSarifStderrSupported) {
+    if (
+      res.code !== 0 &&
+      res.code !== 124 &&
+      !hasErrors &&
+      cachedSarifStderrSupported &&
+      remainingBudgetMs() >= MIN_RETRY_BUDGET_MS
+    ) {
       const plainRes = await runCommand(compilerBin, buildSyntaxArgs(false, false), {
         cwd: workDir,
         env,
-        timeoutMs: 35_000,
+        timeoutMs: remainingBudgetMs(),
       });
       const plainRaw = [plainRes.stderr, plainRes.stdout].filter(Boolean).join('\n');
       const plainDiags = parseSarifOutput(plainRaw, workDir);
@@ -1391,6 +1716,22 @@ export async function generateAssembly(options: AssemblyOptions): Promise<Assemb
       optimization,
       error: `${compilerBin} compiler is not available on this host${detail}.`,
     };
+  }
+
+  try {
+    assertSafeCppSourceDirectives(options.files);
+  } catch (err) {
+    if (err instanceof CppSourceDirectiveError) {
+      return {
+        success: false,
+        asmLines: [],
+        rawAsm: '',
+        standard,
+        optimization,
+        error: err.message,
+      };
+    }
+    throw err;
   }
 
   const workDir = await createEphemeralWorkDir('cpp-studio-asm-');

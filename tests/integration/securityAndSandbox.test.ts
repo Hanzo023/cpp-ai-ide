@@ -11,7 +11,14 @@ import {
   isSafeEndpoint,
   redactSecrets,
 } from '../../server/config';
+import {
+  assertSafeCppSourceDirectives,
+  REPO_ROOT,
+  validateExtraFlags,
+  withToolchainPath,
+} from '../../server/cpp/gccRunner';
 import { cppEngine } from '../../server/cpp/index';
+import { parseSarifOutput, sanitizeSarifObject } from '../../server/cpp/sarifParser';
 import { createHttpServer } from '../../server/index';
 
 let tempWorkspaceDir = '';
@@ -499,4 +506,424 @@ describe('Security, OS Sandbox Hardening, Workspace Containment & SSRF Integrati
       await new Promise<void>((resolve) => mockUpstream.close(() => resolve()));
     }
   });
+
+  it('keeps Dockerfile app tree root-owned read-only and excludes secrets/DBs in .dockerignore', async () => {
+    const dockerfile = await fs.readFile(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('chown -R root:root /app/dist /app/sandbox /app/server /app/shared');
+    expect(dockerfile).toContain('chmod -R a-w /app/dist /app/sandbox /app/server /app/shared');
+    expect(dockerfile).toContain('chmod 0755 /app/sandbox/unix_sandbox.sh');
+    expect(dockerfile).toContain('chown -R sandbox:sandbox /app/workspace');
+    expect(dockerfile).not.toMatch(/chown\s+-R\s+sandbox:sandbox\s+.*\/app\/(dist|sandbox|server|shared)/);
+
+    const dockerignore = await fs.readFile(path.join(REPO_ROOT, '.dockerignore'), 'utf8');
+    for (const pattern of ['*.db', '*.sqlite', '.npmrc', '*firebase-adminsdk*.json']) {
+      expect(dockerignore).toContain(pattern);
+    }
+  });
+
+  it('blocks unsafe #include/#include_next/#embed/.incbin directives while permitting standard and workspace headers', async () => {
+    const unsafeCases = [
+      '#include "/etc/passwd"\nint main() { return 0; }\n',
+      '#include </etc/passwd>\nint main() { return 0; }\n',
+      '#include "C:\\\\Windows\\\\win.ini"\nint main() { return 0; }\n',
+      '#include "../package.json"\nint main() { return 0; }\n',
+      '#include_next "/etc/passwd"\nint main() { return 0; }\n',
+      '#embed "/etc/passwd"\nint main() { return 0; }\n',
+      '#inc\\\nlude "/etc/passwd"\nint main() { return 0; }\n',
+      'int main() { asm(".incbin \\"/etc/passwd\\""); return 0; }\n',
+      'int main() { __asm__(".incbin " "\\"../secret.txt\\""); return 0; }\n',
+    ];
+
+    for (const content of unsafeCases) {
+      expect(() =>
+        assertSafeCppSourceDirectives([{ name: 'evil.cpp', content }])
+      ).toThrow(/Blocked unsafe/i);
+    }
+
+    // Standard headers & normal local relative headers must remain permitted
+    const safeFiles = [
+      {
+        name: 'main.cpp',
+        content: [
+          '#include <iostream>',
+          '#include <vector>',
+          '#include <sys/types.h>',
+          '#include "helper.h"',
+          '#include "src/util.hpp"',
+          '// #include "/etc/passwd" inside a comment is ignored',
+          'int main() { std::cout << add_one(41) << "\\n"; return 0; }',
+          '',
+        ].join('\n'),
+      },
+      { name: 'helper.h', content: 'inline int add_one(int x) { return x + 1; }\n' },
+      { name: 'src/util.hpp', content: 'inline int util_noop() { return 0; }\n' },
+    ];
+    expect(() => assertSafeCppSourceDirectives(safeFiles)).not.toThrow();
+
+    // End-to-end: /api/run, /api/compile, and /api/assembly reject unsafe directives cleanly
+    const runBlocked = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'cpp',
+        files: [{ name: 'bad.cpp', content: '#include "/etc/passwd"\nint main(){return 0;}\n' }],
+        entryFile: 'bad.cpp',
+      } satisfies RunRequest),
+    });
+    expect(runBlocked.status).toBe(200);
+    const runBlockedData = (await runBlocked.json()) as ExecutionResult;
+    expect(runBlockedData.success).toBe(false);
+    expect(runBlockedData.stderr).toMatch(/Blocked unsafe #include/i);
+
+    const asmBlocked = await fetch(`${localBaseUrl}/api/assembly`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'cpp',
+        files: [{ name: 'bad.cpp', content: 'int main() { asm(".incbin \\"/etc/passwd\\""); return 0; }\n' }],
+        entryFile: 'bad.cpp',
+      }),
+    });
+    expect(asmBlocked.status).toBe(200);
+    const asmBlockedData = (await asmBlocked.json()) as { success: boolean; error?: string };
+    expect(asmBlockedData.success).toBe(false);
+    expect(asmBlockedData.error).toMatch(/Blocked unsafe \.incbin/i);
+
+    // Safe workspace compilation & run succeeds
+    const runSafe = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'cpp',
+        files: safeFiles,
+        entryFile: 'main.cpp',
+        standard: 'c++23',
+      } satisfies RunRequest),
+    });
+    expect(runSafe.status).toBe(200);
+    const runSafeData = (await runSafe.json()) as ExecutionResult;
+    expect(runSafeData.success, runSafeData.stderr).toBe(true);
+    expect(runSafeData.stdout.trim()).toBe('42');
+  });
+
+  it('hardens withToolchainPath default env, extraFlags allowlist, and SARIF snippet sanitization + linear scan', () => {
+    const prevSecret = process.env.__CPP_STUDIO_TEST_SECRET__;
+    process.env.__CPP_STUDIO_TEST_SECRET__ = 'super-secret-value';
+    try {
+      const env = withToolchainPath();
+      expect(env.__CPP_STUDIO_TEST_SECRET__).toBeUndefined();
+    } finally {
+      if (prevSecret === undefined) delete process.env.__CPP_STUDIO_TEST_SECRET__;
+      else process.env.__CPP_STUDIO_TEST_SECRET__ = prevSecret;
+    }
+
+    expect(validateExtraFlags(['-O2', '-Wall'])).toEqual(['-O2', '-Wall']);
+    expect(() => validateExtraFlags(['-fplugin=/tmp/evil.so'])).toThrow(/Disallowed compiler flag/i);
+    expect(() => validateExtraFlags(['@/etc/passwd'])).toThrow(/Disallowed compiler flag/i);
+    expect(() => validateExtraFlags(['-Wl,--dynamic-linker=/tmp/x'])).toThrow(/Disallowed compiler flag/i);
+
+    // SARIF contextRegion.snippet.text must be sanitized of workDir/temp paths
+    const workDir = '/tmp/cpp-studio-run-secretdir';
+    const rawSarif = JSON.stringify({
+      version: '2.1.0',
+      runs: [
+        {
+          results: [
+            {
+              level: 'error',
+              message: { text: 'bad include' },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: `${workDir}/main.cpp` },
+                    region: { startLine: 1, startColumn: 1 },
+                    contextRegion: {
+                      snippet: { text: `#include "${workDir}/secret.h"\n` },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const parsed = parseSarifOutput(rawSarif, workDir);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].codeSnippet).not.toContain('cpp-studio-run-secretdir');
+    const sanitizedObj = sanitizeSarifObject(JSON.parse(rawSarif), workDir);
+    expect(JSON.stringify(sanitizedObj)).not.toContain('cpp-studio-run-secretdir');
+
+    // Adversarial deeply nested braces must complete in linear time without quadratic slowdown
+    const adversarial = '{"a":'.repeat(5000) + '}'.repeat(5000);
+    const t0 = performance.now();
+    expect(parseSarifOutput(adversarial)).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'enforces unix_sandbox.sh RLIMIT_NOFILE and sandboxes Python/JS/TS/SQL executions',
+    async () => {
+      // Python opening 100 files must hit RLIMIT_NOFILE=64
+      const fdRes = await fetch(`${localBaseUrl}/api/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          files: [
+            {
+              name: 'fd_exhaust.py',
+              content: [
+                'fds = []',
+                'try:',
+                '    for i in range(100):',
+                '        fds.append(open(f"f_{i}.txt", "w"))',
+                '    print("FD_BYPASS")',
+                'except OSError as e:',
+                '    print("FD_LIMITED", len(fds))',
+                'finally:',
+                '    for f in fds: f.close()',
+                '',
+              ].join('\n'),
+            },
+          ],
+          entryFile: 'fd_exhaust.py',
+        } satisfies RunRequest),
+      });
+      expect(fdRes.status).toBe(200);
+      const fdData = (await fdRes.json()) as ExecutionResult;
+      expect(fdData.stdout).toContain('FD_LIMITED');
+      expect(fdData.stdout).not.toContain('FD_BYPASS');
+
+      // JS & TS batch runs succeed under unix_sandbox.sh
+      const jsRes = await fetch(`${localBaseUrl}/api/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'javascript',
+          files: [{ name: 'app.js', content: 'console.log("JS_SANDBOX_OK");\n' }],
+          entryFile: 'app.js',
+        } satisfies RunRequest),
+      });
+      expect(jsRes.status).toBe(200);
+      const jsData = (await jsRes.json()) as ExecutionResult;
+      expect(jsData.success, jsData.stderr).toBe(true);
+      expect(jsData.stdout.trim()).toBe('JS_SANDBOX_OK');
+
+      const tsRes = await fetch(`${localBaseUrl}/api/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'typescript',
+          files: [{ name: 'app.ts', content: 'const v: number = 7 * 6; console.log(`TS_${v}`);\n' }],
+          entryFile: 'app.ts',
+        } satisfies RunRequest),
+      });
+      expect(tsRes.status).toBe(200);
+      const tsData = (await tsRes.json()) as ExecutionResult;
+      expect(tsData.success, tsData.stderr).toBe(true);
+      expect(tsData.stdout.trim()).toBe('TS_42');
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'prevents GDB/MI shared-stdin command injection via dedicated inferior FIFO and disabled CLI commands',
+    async () => {
+      const markerPath = path.join(os.tmpdir(), `gdb-inject-marker-${Date.now()}.txt`);
+      await fs.rm(markerPath, { force: true }).catch(() => {});
+
+      const code = [
+        '#include <iostream>',
+        '#include <string>',
+        'int main() {',
+        '    std::string line;',
+        '    std::cout << "READY: ";',
+        '    std::getline(std::cin, line);',
+        '    std::cout << "ECHO=" << line << "\\n";',
+        '    return 0;',
+        '}',
+        '',
+      ].join('\n');
+
+      const session = await cppEngine.startDebugSession({
+        files: [{ name: 'gdb_sec.cpp', content: code }],
+        entryFile: 'gdb_sec.cpp',
+        standard: 'c++23',
+        breakpoints: [{ fileName: '-evil.cpp', line: 1 }] as unknown as number[],
+      });
+
+      let stdout = '';
+      const unsub = session.onEvent((ev) => {
+        if (ev.type === 'stdout') stdout += ev.data;
+      });
+
+      try {
+        const snap = await session.start();
+        expect(snap).not.toBeNull();
+
+        // Send malicious GDB CLI/MI commands via sendStdin while stopped at main;
+        // because stdin is decoupled onto a dedicated FIFO, GDB NEVER executes them as commands.
+        const payload = `shell touch ${markerPath}\n`;
+        session.sendStdin(payload);
+
+        await session.continueExec();
+
+        // Wait briefly for exited/stdout flush
+        await new Promise((r) => setTimeout(r, 150));
+
+        // The inferior literally read the payload from its own FIFO rather than GDB executing `shell`!
+        expect(stdout).toContain(`ECHO=shell touch ${markerPath}`);
+        const markerExists = await fs
+          .access(markerPath)
+          .then(() => true)
+          .catch(() => false);
+        expect(markerExists).toBe(false);
+      } finally {
+        unsub();
+        await session.stop();
+        await fs.rm(markerPath, { force: true }).catch(() => {});
+      }
+    },
+    20_000
+  );
+
+  it('hardens SQLite (blocks ATTACH/PRAGMA and bounds recursive CTEs), TypeScript size cap, strict C++ standard, and Go flags', async () => {
+    // 1. SQLite ATTACH blocked in BOTH /api/run and /api/compile
+    const attachSql = "ATTACH DATABASE '/tmp/pwn_attach.db' AS pwn; SELECT 1;";
+    const sqlRunRes = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'sql',
+        files: [{ name: 'evil.sql', content: attachSql }],
+        entryFile: 'evil.sql',
+      } satisfies RunRequest),
+    });
+    expect(sqlRunRes.status).toBe(200);
+    const sqlRunData = (await sqlRunRes.json()) as ExecutionResult;
+    expect(sqlRunData.success).toBe(false);
+    expect(sqlRunData.stderr).toMatch(/not authorized/i);
+
+    const sqlCheckRes = await fetch(`${localBaseUrl}/api/compile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'sql',
+        files: [{ name: 'evil.sql', content: "PRAGMA writable_schema = ON;\nATTACH DATABASE '/tmp/pwn2.db' AS p;" }],
+        entryFile: 'evil.sql',
+      } satisfies RunRequest),
+    });
+    expect(sqlCheckRes.status).toBe(200);
+    const sqlCheckData = (await sqlCheckRes.json()) as { success: boolean; diagnostics: Array<{ message: string }> };
+    expect(sqlCheckData.success).toBe(false);
+    expect(sqlCheckData.diagnostics.some((d) => /not authorized/i.test(d.message))).toBe(true);
+
+    // Safe read-only PRAGMA table_info still works
+    const safePragmaRes = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'sql',
+        files: [
+          {
+            name: 'safe.sql',
+            content: 'CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);\nPRAGMA table_info(items);',
+          },
+        ],
+        entryFile: 'safe.sql',
+      } satisfies RunRequest),
+    });
+    expect(safePragmaRes.status).toBe(200);
+    const safePragmaData = (await safePragmaRes.json()) as ExecutionResult;
+    expect(safePragmaData.success, safePragmaData.stderr).toBe(true);
+    expect(safePragmaData.sqlResults?.[0]?.rows?.length).toBe(2);
+
+    // Infinite recursive CTE interrupted cleanly by set_progress_handler
+    const cteStart = performance.now();
+    const cteRes = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'sql',
+        files: [
+          {
+            name: 'dos.sql',
+            content: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c;',
+          },
+        ],
+        entryFile: 'dos.sql',
+      } satisfies RunRequest),
+    });
+    expect(cteRes.status).toBe(200);
+    const cteData = (await cteRes.json()) as ExecutionResult;
+    expect(cteData.success).toBe(false);
+    expect(cteData.stderr).toMatch(/interrupted/i);
+    expect(performance.now() - cteStart).toBeLessThan(5_000);
+
+    // 2. TypeScript >256 KB source cap prevents event-loop DoS
+    const hugeTs = 'const a = 1;\n'.repeat(25_000); // > 300 KB
+    const tsLimitRes = await fetch(`${localBaseUrl}/api/compile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'typescript',
+        files: [{ name: 'huge.ts', content: hugeTs }],
+        entryFile: 'huge.ts',
+      } satisfies RunRequest),
+    });
+    expect(tsLimitRes.status).toBe(200);
+    const tsLimitData = (await tsLimitRes.json()) as {
+      success: boolean;
+      diagnostics: Array<{ ruleId?: string; message: string }>;
+    };
+    expect(tsLimitData.success).toBe(false);
+    expect(tsLimitData.diagnostics.some((d) => d.ruleId === 'ts/source-size-limit')).toBe(true);
+
+    // 3. Biome ignores malicious user biome.json
+    const biomeRes = await fetch(`${localBaseUrl}/api/compile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'typescript',
+        files: [
+          { name: 'biome.json', content: '{"extends":["/etc/passwd"],"linter":{"enabled":false}}' },
+          { name: 'app.ts', content: 'const unusedX: number = 1;\n' },
+        ],
+        entryFile: 'app.ts',
+        deepCheck: true,
+      } satisfies RunRequest),
+    });
+    expect(biomeRes.status).toBe(200);
+    const biomeData = (await biomeRes.json()) as { checkersUsed?: string[] };
+    expect(biomeData.checkersUsed).toContain('tsc');
+
+    // 4. Strict C++ pass ignores injected invalid standard flags cleanly
+    const strictStdRes = await fetch(`${localBaseUrl}/api/compile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'cpp',
+        files: [{ name: 'ok.cpp', content: 'int main() { return 0; }\n' }],
+        entryFile: 'ok.cpp',
+        strictMode: true,
+        standard: 'c++23 -fplugin=/tmp/evil.so' as RunRequest['standard'],
+      }),
+    });
+    expect(strictStdRes.status).toBe(200);
+    const strictStdData = (await strictStdRes.json()) as { success: boolean };
+    expect(strictStdData.success).toBe(true);
+
+    // 5. Go rejects leading-dash entry filenames
+    const goBadRes = await fetch(`${localBaseUrl}/api/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'go',
+        files: [{ name: '-o.go', content: 'package main\nfunc main() {}\n' }],
+        entryFile: '-o.go',
+      } satisfies RunRequest),
+    });
+    expect(goBadRes.status).toBeGreaterThanOrEqual(400);
+  }, 25_000);
 });
+

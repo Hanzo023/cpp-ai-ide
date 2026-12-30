@@ -48,6 +48,7 @@ const UNIX_SIGNAL_NAMES: Record<number, string> = {
   139: 'SIGSEGV',
   143: 'SIGTERM',
   152: 'SIGXCPU',
+  153: 'SIGXFSZ',
 };
 
 function isLikelyOomStderr(stderr: string): boolean {
@@ -71,6 +72,9 @@ function formatTerminationDiagnostic(params: {
   }
   if (exitCode === 152) {
     return '[Sandbox] Process exceeded CPU time limit (SIGXCPU, exit code 152).';
+  }
+  if (exitCode === 153) {
+    return '[Sandbox] Process exceeded file size limit (SIGXFSZ, exit code 153).';
   }
   const signalName = UNIX_SIGNAL_NAMES[exitCode];
   if (signalName && !stderr.includes(signalName)) {
@@ -98,10 +102,10 @@ function runRawProcess(cmd: string, args: string[], env: NodeJS.ProcessEnv): Pro
 }
 
 async function ensureSandboxLauncher(): Promise<{ command: string; isWin32: boolean }> {
-  const toolchain = await detectCppToolchain();
   const sandboxDir = path.join(REPO_ROOT, 'sandbox');
 
   if (process.platform === 'win32') {
+    const toolchain = await detectCppToolchain();
     const exePath = path.join(sandboxDir, 'win32_sandbox.exe');
     const cppPath = path.join(sandboxDir, 'win32_sandbox.cpp');
 
@@ -172,7 +176,7 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
   const memoryLimitMb = options.memoryLimitMb ?? DEFAULT_MEMORY_MB;
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
 
-  const toolchain = await detectCppToolchain();
+  const toolchain = process.platform === 'win32' ? await detectCppToolchain() : null;
   const launcher = await ensureSandboxLauncher();
   const reportPath = path.join(
     os.tmpdir(),
@@ -197,7 +201,7 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
   const args = launcher.isWin32 ? wrapperArgs : [launcher.command, ...wrapperArgs];
   const mergedEnv = withToolchainPath(
     { ...getMinimalRunnerEnv(), ...(options.env ?? {}) },
-    toolchain.mingwBinDir
+    toolchain?.mingwBinDir
   );
 
   const startedAt = Date.now();
@@ -298,8 +302,9 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
             isLikelyOomStderr(stderr))
       );
       const cpuLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 152);
+      const fsizeLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 153);
       const killedBySandbox = Boolean(
-        timedOut || memoryLimitHit || cpuLimitHit || outputTruncated
+        timedOut || memoryLimitHit || cpuLimitHit || fsizeLimitHit || outputTruncated
       );
 
       const diagnostic = formatTerminationDiagnostic({
@@ -573,8 +578,9 @@ export async function startInteractiveExec(
           isLikelyOomStderr(allStderr))
     );
     const cpuLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 152);
+    const fsizeLimitHit = Boolean(!launcher.isWin32 && !timedOut && exitCode === 153);
     const killedBySandbox = Boolean(
-      timedOut || memoryLimitHit || cpuLimitHit || outputTruncated
+      timedOut || memoryLimitHit || cpuLimitHit || fsizeLimitHit || outputTruncated
     );
 
     const diagnostic = formatTerminationDiagnostic({

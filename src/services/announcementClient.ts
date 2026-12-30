@@ -1,12 +1,21 @@
 import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
   ANNOUNCEMENT_MAX_ACTIVE,
   isAnnouncementExpired,
   isValidAnnouncementPayload,
   type AnnouncementDraft,
   type AnnouncementPayload,
 } from '@shared/announcements';
-import { resolveApiUrl } from './apiClient';
+import { resolveTrustedAppApiUrl } from './apiClient';
 import { isNativeCapacitor } from './authService';
+import { getSyncFirestore, toFirestoreDocId } from './syncService';
 
 const MAX_CONSECUTIVE_SSE_ERRORS = 5;
 
@@ -94,7 +103,7 @@ export async function fetchActiveAnnouncements(
 ): Promise<AnnouncementPayload[]> {
   if (!isAnnouncementsRuntimeEnabled()) return [];
   try {
-    const response = await fetch(resolveApiUrl('/api/announcements/active'), {
+    const response = await fetch(resolveTrustedAppApiUrl('/api/announcements/active'), {
       method: 'GET',
       cache: 'no-store',
       signal,
@@ -141,7 +150,7 @@ export function subscribeAnnouncements(
   };
 
   try {
-    source = new EventSource(resolveApiUrl('/api/announcements/stream'));
+    source = new EventSource(resolveTrustedAppApiUrl('/api/announcements/stream'));
     source.onopen = () => {
       errorCount = 0;
     };
@@ -168,7 +177,7 @@ export async function checkCanAnnounce(
 ): Promise<boolean> {
   if (!isAnnouncementsRuntimeEnabled() || !idToken.trim()) return false;
   try {
-    const response = await fetch(resolveApiUrl('/api/announcements/capabilities'), {
+    const response = await fetch(resolveTrustedAppApiUrl('/api/announcements/capabilities'), {
       method: 'GET',
       cache: 'no-store',
       headers: {
@@ -191,7 +200,7 @@ export async function publishAnnouncement(
   if (!isAnnouncementsRuntimeEnabled()) {
     throw new Error('Announcements are disabled in this build.');
   }
-  const response = await fetch(resolveApiUrl('/api/announcements'), {
+  const response = await fetch(resolveTrustedAppApiUrl('/api/announcements'), {
     method: 'POST',
     cache: 'no-store',
     headers: {
@@ -211,6 +220,37 @@ export async function publishAnnouncement(
   return { announcement: data.announcement, announcements: list };
 }
 
+export async function restoreAnnouncements(
+  idToken: string,
+  announcements: AnnouncementPayload[],
+  signal?: AbortSignal
+): Promise<AnnouncementPayload[]> {
+  if (!isAnnouncementsRuntimeEnabled()) {
+    return [];
+  }
+  const unexpired = announcements
+    .filter((item) => isValidAnnouncementPayload(item) && !isAnnouncementExpired(item))
+    .slice(0, ANNOUNCEMENT_MAX_ACTIVE);
+  if (unexpired.length === 0) {
+    return [];
+  }
+  const response = await fetch(resolveTrustedAppApiUrl('/api/announcements/restore'), {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ announcements: unexpired }),
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  const data = (await response.json()) as { announcements?: unknown };
+  return sanitizeAnnouncementArray(data.announcements) ?? [];
+}
+
 export async function deleteAnnouncementById(
   idToken: string,
   id: string
@@ -218,13 +258,16 @@ export async function deleteAnnouncementById(
   if (!isAnnouncementsRuntimeEnabled()) {
     throw new Error('Announcements are disabled in this build.');
   }
-  const response = await fetch(resolveApiUrl(`/api/announcements/${encodeURIComponent(id)}`), {
-    method: 'DELETE',
-    cache: 'no-store',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-  });
+  const response = await fetch(
+    resolveTrustedAppApiUrl(`/api/announcements/${encodeURIComponent(id)}`),
+    {
+      method: 'DELETE',
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
   }
@@ -236,7 +279,7 @@ export async function clearAnnouncement(idToken: string): Promise<void> {
   if (!isAnnouncementsRuntimeEnabled()) {
     throw new Error('Announcements are disabled in this build.');
   }
-  const response = await fetch(resolveApiUrl('/api/announcements'), {
+  const response = await fetch(resolveTrustedAppApiUrl('/api/announcements'), {
     method: 'DELETE',
     cache: 'no-store',
     headers: {
@@ -246,4 +289,99 @@ export async function clearAnnouncement(idToken: string): Promise<void> {
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
   }
+}
+
+// -----------------------------------------------------------------------------
+// Owner Private Firestore Backup (/users/{uid}/ownerAnnouncements/{id})
+// Mirrors active owner announcements using existing Firebase Auth (no service account)
+// so unexpired notices self-heal automatically after a Render rebuild.
+// -----------------------------------------------------------------------------
+
+function toOwnerAnnouncementDocPayload(item: AnnouncementPayload): AnnouncementPayload {
+  return {
+    id: item.id,
+    message: item.message,
+    severity: item.severity,
+    dismissible: item.dismissible,
+    createdAt: item.createdAt,
+    expiresAt: item.expiresAt,
+  };
+}
+
+export async function saveOwnerAnnouncementToFirestore(
+  uid: string,
+  announcement: AnnouncementPayload
+): Promise<void> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !isValidAnnouncementPayload(announcement)) return;
+  const docId = toFirestoreDocId(announcement.id);
+  await setDoc(
+    doc(db, 'users', uid, 'ownerAnnouncements', docId),
+    toOwnerAnnouncementDocPayload(announcement)
+  );
+}
+
+export async function deleteOwnerAnnouncementFromFirestore(
+  uid: string,
+  announcementId: string
+): Promise<void> {
+  const db = getSyncFirestore();
+  if (!db || !uid || !announcementId.trim()) return;
+  const docId = toFirestoreDocId(announcementId);
+  await deleteDoc(doc(db, 'users', uid, 'ownerAnnouncements', docId));
+}
+
+export async function clearOwnerAnnouncementsInFirestore(uid: string): Promise<void> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return;
+  const snap = await getDocs(collection(db, 'users', uid, 'ownerAnnouncements'));
+  const docRefs: Array<ReturnType<typeof doc>> = [];
+  snap.forEach((docSnap) => {
+    docRefs.push(doc(db, 'users', uid, 'ownerAnnouncements', docSnap.id));
+  });
+  if (docRefs.length === 0) return;
+  const batch = writeBatch(db);
+  for (const ref of docRefs) {
+    batch.delete(ref);
+  }
+  await batch.commit();
+}
+
+export async function loadOwnerAnnouncementsFromFirestore(
+  uid: string
+): Promise<AnnouncementPayload[]> {
+  const db = getSyncFirestore();
+  if (!db || !uid) return [];
+  const snap = await getDocs(collection(db, 'users', uid, 'ownerAnnouncements'));
+  const active: AnnouncementPayload[] = [];
+  const expiredDocIds: string[] = [];
+
+  snap.forEach((docSnap) => {
+    const data = docSnap.data();
+    if (!isValidAnnouncementPayload(data)) return;
+    if (isAnnouncementExpired(data)) {
+      expiredDocIds.push(docSnap.id);
+      return;
+    }
+    active.push(data);
+  });
+
+  if (expiredDocIds.length > 0) {
+    // Best-effort prune of expired backup documents.
+    void (async () => {
+      try {
+        const batch = writeBatch(db);
+        for (const id of expiredDocIds) {
+          batch.delete(doc(db, 'users', uid, 'ownerAnnouncements', id));
+        }
+        await batch.commit();
+      } catch {
+        // Non-fatal cleanup failure
+      }
+    })();
+  }
+
+  return active
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-ANNOUNCEMENT_MAX_ACTIVE);
 }

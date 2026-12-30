@@ -33,6 +33,46 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-30-v3-3-8-web-security-hardening',
+    version: '3.3.8',
+    date: '2027-01-01',
+    title: 'Security Hardening Update: Strict CSP, Sandbox Isolation & Verified Accounts',
+    summary:
+      'Comprehensive full-stack security upgrade enforcing HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access with password safety notices, per-account local vault isolation, and persistent live announcements across Render rebuilds.',
+    items: [
+      {
+        kind: 'security',
+        text: 'Enforced HTTP security headers, strict CSP without unsafe-inline, and tightened CORS',
+        detail:
+          'Added server-enforced Content-Security-Policy, HSTS, X-Frame-Options, COOP/CORP, Referrer-Policy, and Permissions-Policy headers, extracted the inline theme bootstrap script, and removed localhost dev origins from production CORS.',
+      },
+      {
+        kind: 'security',
+        text: 'Hardened C++/GDB/polyglot execution sandbox and read-only production app tree',
+        detail:
+          'Locked /app/dist and /app/sandbox read-only in Docker, decoupled GDB/MI inferior stdin to block command injection, added preprocessor/assembler file-read guards, installed a strict SQLite authorizer, and hardened C#/Go/linter checks.',
+      },
+      {
+        kind: 'security',
+        text: 'Verified, non-disposable email gate, password safety notice, and per-account local isolation',
+        detail:
+          'Requires verified, valid email addresses to access the workspace, warns users never to enter their real email/Google account password, partitions IndexedDB & CryptoVault storage per user UID, and hardens Firestore Security Rules.',
+      },
+      {
+        kind: 'security',
+        text: 'SSRF redirect protection, WebSocket crash/rate guards, and DOCX/CSV import defenses',
+        detail:
+          'Blocks redirect SSRF and server API key forwarding on custom endpoints, isolates browser JS/TS execution in an opaque-origin sandbox, bounds DOCX decompression and AI attachments, and neutralizes CSV formula injection.',
+      },
+      {
+        kind: 'fix',
+        text: 'Persistent live announcements across Render rebuilds',
+        detail:
+          'Added zero-service-account Firestore persistence and automatic owner re-hydration so active site announcements survive Render redeploys and container restarts.',
+      },
+    ],
+  },
+  {
     id: '2026-12-29-v3-3-7-security-settings-update',
     version: '3.3.7',
     date: '2026-12-29',

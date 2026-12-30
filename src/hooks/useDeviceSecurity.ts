@@ -33,6 +33,7 @@ import {
   subscribeDeviceRecord,
   type DeviceRecord,
 } from '@/services/syncService';
+import { clearProviderKeys } from '@/storage/cryptoVault';
 
 export interface UseDeviceSecurityOptions {
   uid: string | null;
@@ -67,7 +68,7 @@ export function useDeviceSecurity({
   otherDevices,
   onForceSignOut,
 }: UseDeviceSecurityOptions): UseDeviceSecurityResult {
-  const localDeviceId = useMemo(() => getOrCreateLocalDeviceId(), []);
+  const localDeviceId = useMemo(() => getOrCreateLocalDeviceId(uid), [uid]);
   const sessionId = useMemo(() => (uid ? getOrCreateLocalSessionId(uid) : null), [uid]);
 
   const [preferences, setPreferences] = useState<SecurityPreferences>(DEFAULT_SECURITY_PREFERENCES);
@@ -100,6 +101,9 @@ export function useDeviceSecurity({
         if (uid) {
           clearLocalSessionId(uid);
         }
+        await clearProviderKeys().catch(() => {
+          // Best-effort local vault wipe on forced remote revocation
+        });
         storeRevokedNotice(reason);
         setRevokedNotice(reason);
         await onForceSignOutRef.current();

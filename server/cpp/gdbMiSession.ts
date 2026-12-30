@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import type {
   CompilerDiagnostic,
@@ -320,6 +321,108 @@ type BreakpointItem =
 
 type BreakpointInput = BreakpointItem[] | Record<string, number[]>;
 
+const GDB_HARDENING_INIT_SCRIPT = [
+  'set confirm off',
+  'define shell',
+  '  # disabled',
+  'end',
+  'define python',
+  '  # disabled',
+  'end',
+  'define py',
+  '  # disabled',
+  'end',
+  'define python-interactive',
+  '  # disabled',
+  'end',
+  'define pi',
+  '  # disabled',
+  'end',
+  'define source',
+  '  # disabled',
+  'end',
+  'define attach',
+  '  # disabled',
+  'end',
+  'define dump',
+  '  # disabled',
+  'end',
+  'define dump memory',
+  '  # disabled',
+  'end',
+  'define dump value',
+  '  # disabled',
+  'end',
+  'define dump binary',
+  '  # disabled',
+  'end',
+  'define pipe',
+  '  # disabled',
+  'end',
+  'define make',
+  '  # disabled',
+  'end',
+  '',
+].join('\n');
+
+const GDB_FALLBACK_BLOCKED_LINE_RE =
+  /^\s*(?:!|\d*-|(?:shell|python|py|python-interactive|pi|source|attach|dump|pipe|make|define|interpreter-exec|exec-file|add-symbol-file|symbol-file|target|remote|call|eval)\b)/i;
+
+function sanitizeFallbackStdinData(data: string): string | null {
+  const lines = data.split(/(?<=\n)/);
+  const safeLines: string[] = [];
+  for (const line of lines) {
+    if (!line) continue;
+    if (GDB_FALLBACK_BLOCKED_LINE_RE.test(line)) {
+      return null;
+    }
+    safeLines.push(line);
+  }
+  return safeLines.join('');
+}
+
+async function createInferiorStdinFifo(
+  workDir: string
+): Promise<{ fifoName: string; fifoPath: string; fd: number } | null> {
+  if (process.platform === 'win32') return null;
+  const fifoName = `.studio_inferior_in_${crypto.randomBytes(6).toString('hex')}.fifo`;
+  const fifoPath = path.join(workDir, fifoName);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('mkfifo', ['-m', '0600', fifoPath], {
+        cwd: workDir,
+        stdio: 'ignore',
+        shell: false,
+      });
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        reject(new Error('mkfifo timed out'));
+      }, 3_000);
+      timer.unref?.();
+      child.once('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.once('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`mkfifo exited with code ${code ?? -1}`));
+      });
+    });
+    // Open O_RDWR | O_NONBLOCK so Node holds the write end without blocking, and the inferior
+    // can immediately open the read end via `< fifoName` without deadlocking or seeing premature EOF.
+    const fd = fs.openSync(fifoPath, fs.constants.O_RDWR | fs.constants.O_NONBLOCK);
+    return { fifoName, fifoPath, fd };
+  } catch {
+    await fs.promises.unlink(fifoPath).catch(() => {});
+    return null;
+  }
+}
+
 function normalizeBreakpointFilePath(
   rawFile: string | undefined,
   fallbackEntryFile: string,
@@ -340,7 +443,9 @@ function normalizeBreakpointFilePath(
     normalized === '.' ||
     normalized === '..' ||
     normalized.startsWith('../') ||
-    normalized.startsWith('/')
+    normalized.startsWith('/') ||
+    normalized.startsWith('-') ||
+    normalized.split('/').some((seg) => seg.startsWith('-'))
   ) {
     return null;
   }
@@ -436,6 +541,8 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let gdbProcess: ChildProcess | null = null;
   let compileCleanup: (() => Promise<void>) | null = null;
   let workDir = '';
+  let inferiorStdinFd: number | null = null;
+  let inferiorStdinFifoName: string | null = null;
   let closed = false;
   let started = false;
   let reachedMain = false;
@@ -463,6 +570,19 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   let rawBuffer = '';
   let pendingStderrLine = '';
   let stdoutTruncated = false;
+
+  const closeInferiorStdin = () => {
+    if (inferiorStdinFd !== null) {
+      const fd = inferiorStdinFd;
+      inferiorStdinFd = null;
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore already-closed fd
+      }
+    }
+    inferiorStdinFifoName = null;
+  };
 
   const clearTimers = () => {
     if (stdinPromptTimer) {
@@ -668,14 +788,49 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     });
   };
 
+  const writeInferiorStdin = (data: string): boolean => {
+    if (closed || !data) return false;
+    if (inferiorStdinFd !== null) {
+      // Dedicated Unix FIFO: bytes reach ONLY the inferior's fd 0 and can never be parsed by GDB MI.
+      try {
+        const buf = Buffer.from(data, 'utf8');
+        let offset = 0;
+        while (offset < buf.length) {
+          const written = fs.writeSync(inferiorStdinFd, buf, offset, buf.length - offset);
+          if (written <= 0) break;
+          offset += written;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    // Windows fallback (no mkfifo): never write unless inferior is actively running,
+    // and reject lines starting with GDB/MI command prefixes.
+    if (!inferiorRunning || !gdbProcess?.stdin || gdbProcess.stdin.destroyed) {
+      return false;
+    }
+    const safe = sanitizeFallbackStdinData(data);
+    if (safe === null || safe.length === 0) {
+      return false;
+    }
+    try {
+      gdbProcess.stdin.write(safe);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const armStdinWatcher = () => {
     if (stdinPromptTimer) clearTimeout(stdinPromptTimer);
     stdinPromptTimer = setTimeout(() => {
       if (closed || !inferiorRunning) return;
-      if (queuedStdinLines.length > 0 && gdbProcess?.stdin && !gdbProcess.stdin.destroyed) {
+      if (queuedStdinLines.length > 0) {
         const nextChunk = queuedStdinLines.shift()!;
         const toSend = nextChunk.endsWith('\n') ? nextChunk : `${nextChunk}\n`;
-        gdbProcess.stdin.write(toSend);
+        writeInferiorStdin(toSend);
         armStdinWatcher();
       } else if (reachedMain) {
         emit({
@@ -911,7 +1066,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     for (const { file, line } of entries) {
       try {
         const location = formatBreakInsertLocation(file, line);
-        const res = await sendMiCommand(`-break-insert -f ${location}`);
+        const res = await sendMiCommand(`-break-insert -f -- ${location}`);
         const bkpt = asObject(res.payload.bkpt);
         const id = asString(bkpt?.number);
         if (id) userBreakpointIds.push(id);
@@ -925,6 +1080,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
     if (closed) return;
     closed = true;
     clearTimers();
+    closeInferiorStdin();
     failPendingWaiters('Debug session stopped.');
 
     if (gdbProcess) {
@@ -1033,15 +1189,54 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       return null;
     }
 
-    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
-    const proc = spawn('gdb', ['-q', '-nx', '-i=mi', compileResult.binaryPath], {
-      cwd: workDir,
-      env,
-      shell: false,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-      windowsHide: true,
+    const initScriptPath = path.join(
+      workDir,
+      `.studio_gdb_init_${crypto.randomBytes(6).toString('hex')}.gdb`
+    );
+    await fs.promises.writeFile(initScriptPath, GDB_HARDENING_INIT_SCRIPT, {
+      encoding: 'utf8',
+      mode: 0o600,
     });
+
+    const fifo = await createInferiorStdinFifo(workDir);
+    if (closed) {
+      if (fifo) {
+        try {
+          fs.closeSync(fifo.fd);
+        } catch {
+          // ignore
+        }
+      }
+      await stop();
+      return null;
+    }
+    if (fifo) {
+      inferiorStdinFd = fifo.fd;
+      inferiorStdinFifoName = fifo.fifoName;
+    }
+
+    const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
+    const proc = spawn(
+      'gdb',
+      [
+        '-q',
+        '-nx',
+        '-iex',
+        'set auto-load off',
+        '-x',
+        initScriptPath,
+        '-i=mi',
+        compileResult.binaryPath,
+      ],
+      {
+        cwd: workDir,
+        env,
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+        windowsHide: true,
+      }
+    );
     registerActiveChild(proc);
     gdbProcess = proc;
 
@@ -1083,6 +1278,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
     proc.on('error', (err) => {
       clearTimers();
+      closeInferiorStdin();
       failPendingWaiters(`GDB failed to start: ${err.message}`);
       if (!closed) {
         closed = true;
@@ -1097,6 +1293,7 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
 
     proc.on('close', (code) => {
       clearTimers();
+      closeInferiorStdin();
       if (rawBuffer) {
         const leftover = rawBuffer;
         rawBuffer = '';
@@ -1136,12 +1333,14 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       }
 
       if (closed) return null;
-      // Keep mi-async off: on GDB 15.1 with a shared non-TTY stdin pipe, mi-async on
-      // intermittently fails to reap/report inferior exit after reading stdin.
-      // This session never issues MI commands while the inferior is running.
+      // Keep mi-async off: on GDB 15.1, mi-async on intermittently fails to reap/report
+      // inferior exit cleanly. This session never issues MI commands while the inferior runs.
       await sendMiCommand('-gdb-set mi-async off').catch(() => {});
       await sendMiCommand('-gdb-set pagination off').catch(() => {});
       await sendMiCommand('-gdb-set print pretty off').catch(() => {});
+      if (inferiorStdinFifoName) {
+        await sendMiCommand(`-exec-arguments < ${inferiorStdinFifoName}`);
+      }
       const mainBreakRes = await sendMiCommand('-break-insert main');
       if (mainBreakRes.recordClass === 'error') {
         const reason = asString(mainBreakRes.payload.msg) ?? 'Could not set breakpoint on main.';
@@ -1207,11 +1406,27 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       if (data.includes('\n')) {
         lastUnnewlinedStdout = '';
       }
-      if (inferiorRunning && gdbProcess?.stdin && !gdbProcess.stdin.destroyed) {
-        gdbProcess.stdin.write(data);
-        armStdinWatcher();
+      if (inferiorStdinFd !== null) {
+        // Unix FIFO path: ALWAYS write strictly to the inferior FIFO (or queue for FIFO), NEVER gdbProcess.stdin.
+        if (inferiorRunning) {
+          writeInferiorStdin(data);
+          armStdinWatcher();
+        } else {
+          queuedStdinLines.push(data);
+        }
+        return;
+      }
+
+      // Windows fallback path: sanitize/reject GDB command prefixes when inferior is not actively running.
+      if (inferiorRunning) {
+        if (writeInferiorStdin(data)) {
+          armStdinWatcher();
+        }
       } else {
-        queuedStdinLines.push(data);
+        const safe = sanitizeFallbackStdinData(data);
+        if (safe !== null && safe.length > 0) {
+          queuedStdinLines.push(safe);
+        }
       }
     },
     stop,

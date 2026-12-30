@@ -19,7 +19,7 @@ import type {
   LLMProvider,
   ProposedPatch,
 } from '../../shared/types';
-import { loadServerConfig } from '../config';
+import { loadServerConfig, redactSecrets } from '../config';
 import { compileCpp, runInSandbox } from '../cpp/index';
 import { type AiRequestAuthHeaders, streamAiResponse } from './aiService';
 import { buildRepairAgentPrompt } from './prompts';
@@ -33,6 +33,7 @@ export interface RepairAgentDeps {
     signal: AbortSignal,
     emit: (event: AIStreamEvent) => void
   ) => Promise<void>;
+  runSerialized?: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
 const DEFAULT_MAX_ITERATIONS = 4;
@@ -91,7 +92,15 @@ export async function runCompilerVerifiedRepairAgent(
     compileCpp: deps?.compileCpp ?? compileCpp,
     runInSandbox: deps?.runInSandbox ?? runInSandbox,
     streamAiResponse: deps?.streamAiResponse ?? streamAiResponse,
+    runSerialized: deps?.runSerialized,
   };
+
+  const extraSecrets = [
+    authHeaders.providerApiKey,
+    authHeaders.geminiApiKey,
+    authHeaders.anthropicApiKey,
+    authHeaders.openaiApiKey,
+  ];
 
   const config = loadServerConfig();
   const provider: LLMProvider = request.provider ?? 'gemini';
@@ -102,14 +111,8 @@ export async function runCompilerVerifiedRepairAgent(
     Math.max(1, Number.isFinite(requestedMax) ? Math.floor(requestedMax) : DEFAULT_MAX_ITERATIONS)
   );
 
-  const originalCode = request.code;
-  const originalHash = await computeSha256(originalCode);
-  let workingCode = originalCode;
   let lastModelUsed = configuredModel;
   let iterationsUsed = 0;
-  let prevDiagSignature: string | null = null;
-  let stalledCount = 0;
-  const previousAttempts: string[] = [];
 
   const emitAbortAndDone = () => {
     emit({
@@ -125,46 +128,58 @@ export async function runCompilerVerifiedRepairAgent(
     });
   };
 
-  if (signal.aborted) {
-    emitAbortAndDone();
-    return;
-  }
+  try {
+    const originalCode = request.code;
+    const originalHash = await computeSha256(originalCode);
+    let workingCode = originalCode;
+    let prevDiagSignature: string | null = null;
+    let stalledCount = 0;
+    const previousAttempts: string[] = [];
 
-  for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
     if (signal.aborted) {
       emitAbortAndDone();
       return;
     }
 
-    iterationsUsed = iteration;
-    const compileStepId = `iter-${iteration}-compile`;
-    emit({
-      type: 'trace_step',
-      step: {
-        id: compileStepId,
-        iteration,
-        type: 'compile',
-        status: 'running',
-        summary: `Compiling ${request.fileName} (iteration ${iteration}/${maxIterations})...`,
-      },
-    });
+    for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
+      if (signal.aborted) {
+        emitAbortAndDone();
+        return;
+      }
 
-    let compileResult: CompileOutput | undefined;
-    let compilePassed = false;
-    let runtimePassed = false;
-    let runtimeFailure: string | undefined;
-    let actualStdout: string | undefined;
-    let diagnostics: CompilerDiagnostic[] = [];
-    let rawStderr = '';
-
-    try {
-      compileResult = await activeDeps.compileCpp({
-        files: [{ name: request.fileName, content: workingCode }],
-        entryFile: request.fileName,
-        isC: request.language === 'c',
-        buildMode: 'single',
-        unbufferedStdout: true,
+      iterationsUsed = iteration;
+      const compileStepId = `iter-${iteration}-compile`;
+      emit({
+        type: 'trace_step',
+        step: {
+          id: compileStepId,
+          iteration,
+          type: 'compile',
+          status: 'running',
+          summary: `Compiling ${request.fileName} (iteration ${iteration}/${maxIterations})...`,
+        },
       });
+
+      let compileResult: CompileOutput | undefined;
+      let compilePassed = false;
+      let runtimePassed = false;
+      let runtimeFailure: string | undefined;
+      let actualStdout: string | undefined;
+      let diagnostics: CompilerDiagnostic[] = [];
+      let rawStderr = '';
+
+      try {
+        const invokeCompile = () =>
+          activeDeps.compileCpp({
+            files: [{ name: request.fileName, content: workingCode }],
+            entryFile: request.fileName,
+            isC: request.language === 'c',
+            buildMode: 'single',
+            unbufferedStdout: true,
+          });
+        compileResult = activeDeps.runSerialized
+          ? await activeDeps.runSerialized(invokeCompile)
+          : await invokeCompile();
 
       if (signal.aborted) {
         emitAbortAndDone();
@@ -598,17 +613,38 @@ export async function runCompilerVerifiedRepairAgent(
     } else {
       const detail = applyErrors.join(' | ') || 'Patch produced no code changes.';
       previousAttempts.push(`Iteration ${iteration}: Failed to apply patch (${detail}).`);
-      emit({
-        type: 'trace_step',
-        step: {
-          id: patchStepId,
-          iteration,
-          type: 'patch',
-          status: 'failed',
-          summary: 'Failed to apply SEARCH/REPLACE patch.',
-          details: detail,
-        },
-      });
+        emit({
+          type: 'trace_step',
+          step: {
+            id: patchStepId,
+            iteration,
+            type: 'patch',
+            status: 'failed',
+            summary: 'Failed to apply SEARCH/REPLACE patch.',
+            details: detail,
+          },
+        });
+      }
     }
+  } catch (err) {
+    if (signal.aborted) {
+      emitAbortAndDone();
+      return;
+    }
+    const sanitized = redactSecrets(
+      err instanceof Error ? err.message : 'Repair agent failed unexpectedly.',
+      extraSecrets
+    );
+    emit({
+      type: 'error',
+      message: sanitized || 'Repair agent failed unexpectedly.',
+      code: 'REPAIR_AGENT_ERROR',
+    });
+    emit({
+      type: 'done',
+      model: lastModelUsed,
+      iterationsUsed,
+      verified: false,
+    });
   }
 }

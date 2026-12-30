@@ -8,10 +8,15 @@ import {
 import {
   checkCanAnnounce,
   clearAnnouncement,
+  clearOwnerAnnouncementsInFirestore,
   deleteAnnouncementById,
+  deleteOwnerAnnouncementFromFirestore,
   fetchActiveAnnouncements,
   isAnnouncementsRuntimeEnabled,
+  loadOwnerAnnouncementsFromFirestore,
   publishAnnouncement,
+  restoreAnnouncements,
+  saveOwnerAnnouncementToFirestore,
   subscribeAnnouncements,
 } from '@/services/announcementClient';
 import { getFirebaseIdToken, type AuthUser } from '@/services/authService';
@@ -101,6 +106,7 @@ export function useAnnouncements(
   const dismissedIdsRef = useRef<string[]>(dismissedIds);
   const audioEnabledRef = useRef(audioEnabled);
   const capabilityReqIdRef = useRef(0);
+  const autoRestoredForUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     dismissedIdsRef.current = dismissedIds;
@@ -192,6 +198,7 @@ export function useAnnouncements(
     setCanAnnounce(false);
 
     if (!enabled || !authUid || !authEmailVerified || !authHasGoogle) {
+      autoRestoredForUidRef.current = null;
       return;
     }
 
@@ -215,6 +222,45 @@ export function useAnnouncements(
       controller.abort();
     };
   }, [enabled, authUid, authEmailVerified, authHasGoogle]);
+
+  // Owner self-healing auto-restore: when the owner logs in and the server has 0 active
+  // announcements (e.g., right after a Render rebuild), read unexpired notices from the
+  // owner's private Firestore subcollection and restore them via POST /api/announcements/restore.
+  useEffect(() => {
+    if (!enabled || !canAnnounce || !authUid) return;
+    if (autoRestoredForUidRef.current === authUid) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    void (async () => {
+      try {
+        const currentServer = await fetchActiveAnnouncements(controller.signal);
+        if (cancelled || controller.signal.aborted) return;
+        autoRestoredForUidRef.current = authUid;
+        if (currentServer.length > 0) return;
+
+        const backedUp = await loadOwnerAnnouncementsFromFirestore(authUid);
+        if (cancelled || backedUp.length === 0) return;
+
+        const idToken = await getFirebaseIdToken(false);
+        if (cancelled || !idToken) return;
+
+        const restored = await restoreAnnouncements(idToken, backedUp, controller.signal);
+        if (cancelled || restored.length === 0) return;
+
+        seenIdsRef.current = new Set(restored.map((item) => item.id));
+        setAnnouncements(restored);
+      } catch {
+        // Non-fatal: owner can still publish fresh announcements normally.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [enabled, canAnnounce, authUid]);
 
   const dismissAnnouncement = useCallback(
     (id: string) => {
@@ -244,6 +290,11 @@ export function useAnnouncements(
         );
         seenIdsRef.current = new Set(updated.map((item) => item.id));
         setAnnouncements(updated);
+        if (canAnnounce && authUid) {
+          void saveOwnerAnnouncementToFirestore(authUid, created).catch(() => {
+            // Non-fatal Firestore backup mirror failure
+          });
+        }
         return created;
       } catch (err) {
         const msg =
@@ -256,31 +307,39 @@ export function useAnnouncements(
         setBusy(false);
       }
     },
-    []
+    [authUid, canAnnounce]
   );
 
-  const removeAnnouncement = useCallback(async (id: string): Promise<void> => {
-    setError(null);
-    setBusy(true);
-    try {
-      const idToken = await getFirebaseIdToken(false);
-      if (!idToken) {
-        throw new Error('Sign in with your verified Google owner account to remove announcements.');
+  const removeAnnouncement = useCallback(
+    async (id: string): Promise<void> => {
+      setError(null);
+      setBusy(true);
+      try {
+        const idToken = await getFirebaseIdToken(false);
+        if (!idToken) {
+          throw new Error('Sign in with your verified Google owner account to remove announcements.');
+        }
+        const updated = await deleteAnnouncementById(idToken, id);
+        seenIdsRef.current = new Set(updated.map((item) => item.id));
+        setAnnouncements(updated);
+        if (canAnnounce && authUid) {
+          void deleteOwnerAnnouncementFromFirestore(authUid, id).catch(() => {
+            // Non-fatal Firestore backup mirror failure
+          });
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Failed to remove announcement.';
+        setError(msg);
+        throw err instanceof Error ? err : new Error(msg);
+      } finally {
+        setBusy(false);
       }
-      const updated = await deleteAnnouncementById(idToken, id);
-      seenIdsRef.current = new Set(updated.map((item) => item.id));
-      setAnnouncements(updated);
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message.trim()
-          ? err.message.trim()
-          : 'Failed to remove announcement.';
-      setError(msg);
-      throw err instanceof Error ? err : new Error(msg);
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+    },
+    [authUid, canAnnounce]
+  );
 
   const clearAllAnnouncements = useCallback(async (): Promise<void> => {
     setError(null);
@@ -293,6 +352,11 @@ export function useAnnouncements(
       await clearAnnouncement(idToken);
       seenIdsRef.current = new Set();
       setAnnouncements([]);
+      if (canAnnounce && authUid) {
+        void clearOwnerAnnouncementsInFirestore(authUid).catch(() => {
+          // Non-fatal Firestore backup mirror failure
+        });
+      }
     } catch (err) {
       const msg =
         err instanceof Error && err.message.trim()
@@ -303,7 +367,7 @@ export function useAnnouncements(
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [authUid, canAnnounce]);
 
   const clearError = useCallback(() => setError(null), []);
 

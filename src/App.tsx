@@ -31,24 +31,31 @@ import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
 import { SyncSidePanel } from '@/components/modals/SyncSidePanel';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
-import { useAnnouncements } from '@/hooks/useAnnouncements';
-import { useAuth } from '@/hooks/useAuth';
+import { useAnnouncements, type UseAnnouncementsResult } from '@/hooks/useAnnouncements';
+import { useAuth, type UseAuthResult } from '@/hooks/useAuth';
 import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
 import { useDebugger } from '@/hooks/useDebugger';
 import { useDeviceSecurity } from '@/hooks/useDeviceSecurity';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
-import { useWorkspace } from '@/hooks/useWorkspace';
+import { clearAllDirtyDraftsSync, useWorkspace } from '@/hooks/useWorkspace';
 import { checkSyntax, fetchCapabilities } from '@/services/apiClient';
-import { clearLocalSessionId, getOrCreateLocalSessionId } from '@/services/securityService';
+import {
+  clearLocalSessionId,
+  consumeRevokedNotice,
+  getOrCreateLocalSessionId,
+} from '@/services/securityService';
 import { playUiSound } from '@/services/uiAudio';
+import { clearProviderKeys } from '@/storage/cryptoVault';
+import { setStorageScopeUid } from '@/storage/idbStore';
 import type {
   AdminKeyLockState,
   DockTabId,
   EditorJumpTarget,
   MobileNavTab,
   PanelLayoutState,
+  UseThemeResult,
 } from '@/types/workbench';
 
 const AnnouncementComposerModal =
@@ -201,11 +208,136 @@ function readLayout(): StoredLayout {
   }
 }
 
+type UiPreferencesState = ReturnType<typeof useUiPreferences>;
+
+interface AuthenticatedWorkbenchProps {
+  themeState: UseThemeResult;
+  uiPrefs: UiPreferencesState;
+  auth: UseAuthResult;
+  announcements: UseAnnouncementsResult;
+  verifiedUid: string | null;
+  isVerifiedSession: boolean;
+  revokedNotice: string | null;
+  onRevokedNoticeChange: (notice: string | null) => void;
+}
+
 export const App: React.FC = () => {
-  const { theme, setTheme, toggleTheme, monacoTheme } = useTheme();
+  const themeState = useTheme();
   const uiPrefs = useUiPreferences();
   const auth = useAuth();
-  const announcements = useAnnouncements(auth.user, { audioEnabled: uiPrefs.audioEnabled });
+  const isVerifiedSession = Boolean(auth.user && auth.user.emailVerified);
+  const authGateActive = auth.configured && !isVerifiedSession;
+  const verifiedUid = auth.configured ? (isVerifiedSession ? auth.user?.uid ?? null : null) : null;
+
+  const announcements = useAnnouncements(isVerifiedSession ? auth.user : null, {
+    audioEnabled: uiPrefs.audioEnabled,
+  });
+  const [revokedNotice, setRevokedNotice] = useState<string | null>(() => consumeRevokedNotice());
+
+  // Synchronously scope IndexedDB by verified UID before AuthenticatedWorkbench mounts
+  const lastScopedUidRef = useRef<string | null | undefined>(undefined);
+  if (lastScopedUidRef.current !== verifiedUid) {
+    if (lastScopedUidRef.current !== undefined) {
+      clearAllDirtyDraftsSync();
+    }
+    lastScopedUidRef.current = verifiedUid;
+    setStorageScopeUid(verifiedUid);
+  }
+
+  // Play login chime only when transitioning from signed-out/unverified to verified signed-in
+  const prevAuthStateRef = useRef<{ ready: boolean; uid: string | null }>({
+    ready: false,
+    uid: null,
+  });
+  useEffect(() => {
+    if (auth.loading) return;
+    if (!prevAuthStateRef.current.ready) {
+      prevAuthStateRef.current = { ready: true, uid: verifiedUid };
+      return;
+    }
+    if (!prevAuthStateRef.current.uid && verifiedUid) {
+      playUiSound('login', uiPrefs.audioEnabled);
+    }
+    prevAuthStateRef.current = { ready: true, uid: verifiedUid };
+  }, [auth.loading, verifiedUid, uiPrefs.audioEnabled]);
+
+  const handleGateSignOut = useCallback(async () => {
+    if (auth.user?.uid) {
+      clearLocalSessionId(auth.user.uid);
+    }
+    clearAllDirtyDraftsSync();
+    setStorageScopeUid(null);
+    await auth.signOut();
+  }, [auth]);
+
+  if (authGateActive) {
+    return (
+      <div
+        role="application"
+        data-testid="auth-gate-shell"
+        className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)]"
+      >
+        <Toaster theme={themeState.theme} position="bottom-right" />
+        <AuthModal
+          open
+          gateMode
+          configured={auth.configured}
+          isNative={auth.isNative}
+          loading={auth.loading}
+          error={auth.error}
+          user={auth.user}
+          rememberMe={auth.rememberMe}
+          onChangeRememberMe={auth.setRememberMe}
+          onSignIn={auth.signIn}
+          onSignUp={auth.signUp}
+          onSignInGoogle={auth.signInGoogle}
+          onResetPassword={auth.resetPassword}
+          onResendVerification={auth.resendVerification}
+          onRefreshVerification={auth.refreshVerification}
+          onSignOut={handleGateSignOut}
+          onClearError={auth.clearError}
+          notice={revokedNotice}
+          onDismissNotice={() => setRevokedNotice(null)}
+          announcementBanner={
+            announcements.enabled && announcements.visibleAnnouncements.length > 0 ? (
+              <AnnouncementBannerStack
+                compact
+                announcements={announcements.visibleAnnouncements}
+                onDismiss={announcements.dismissAnnouncement}
+              />
+            ) : undefined
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <AuthenticatedWorkbench
+      key={verifiedUid ?? 'local'}
+      themeState={themeState}
+      uiPrefs={uiPrefs}
+      auth={auth}
+      announcements={announcements}
+      verifiedUid={verifiedUid}
+      isVerifiedSession={isVerifiedSession}
+      revokedNotice={revokedNotice}
+      onRevokedNoticeChange={setRevokedNotice}
+    />
+  );
+};
+
+const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
+  themeState,
+  uiPrefs,
+  auth,
+  announcements,
+  verifiedUid,
+  isVerifiedSession,
+  revokedNotice,
+  onRevokedNoticeChange,
+}) => {
+  const { theme, setTheme, toggleTheme, monacoTheme } = themeState;
   const [announceModalOpen, setAnnounceModalOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [capabilitiesResolved, setCapabilitiesResolved] = useState(false);
@@ -257,17 +389,13 @@ export const App: React.FC = () => {
   const capabilitiesResolvedRef = useRef(false);
   const pulseTimerRef = useRef<number | null>(null);
   const prevCompilerStatusRef = useRef<string>('idle');
-  const prevAuthStateRef = useRef<{ ready: boolean; uid: string | null }>({
-    ready: false,
-    uid: null,
-  });
   const prevSyncedAtRef = useRef<{ ready: boolean; ts: number | null }>({
     ready: false,
     ts: null,
   });
   const lastRemoteSyncAtRef = useRef<number | null>(null);
 
-  const authGateActive = auth.configured && !auth.user;
+  const authGateActive = false;
 
   useEffect(() => {
     if (!announcements.canAnnounce && announceModalOpen) {
@@ -333,9 +461,11 @@ export const App: React.FC = () => {
 
   const workspace = useWorkspace(
     Boolean(capabilities?.diskWorkspaceAvailable),
-    capabilitiesResolved
+    capabilitiesResolved,
+    verifiedUid,
+    true
   );
-  const authUid = auth.user?.uid ?? null;
+  const authUid = verifiedUid;
   const localSessionId = useMemo(
     () => (authUid ? getOrCreateLocalSessionId(authUid) : null),
     [authUid]
@@ -344,21 +474,47 @@ export const App: React.FC = () => {
     uid: authUid,
     files: workspace.files,
     onApplyRemoteFiles: workspace.applySyncedFiles,
-    enabled: auth.configured && Boolean(auth.user),
+    enabled: auth.configured && isVerifiedSession,
     sessionId: localSessionId,
   });
+
+  const handleForceSignOut = useCallback(async () => {
+    if (authUid) {
+      clearLocalSessionId(authUid);
+    }
+    await clearProviderKeys().catch(() => {
+      // Best-effort local API key wipe on forced remote revocation
+    });
+    clearAllDirtyDraftsSync();
+    const latestNotice = consumeRevokedNotice();
+    if (latestNotice) {
+      onRevokedNoticeChange(latestNotice);
+    }
+    setStorageScopeUid(null);
+    await auth.signOut();
+  }, [auth, authUid, onRevokedNoticeChange]);
+
   const deviceSecurity = useDeviceSecurity({
     uid: authUid,
-    email: auth.user?.email ?? null,
-    enabled: auth.configured && Boolean(auth.user),
+    email: isVerifiedSession ? (auth.user?.email ?? null) : null,
+    enabled: auth.configured && isVerifiedSession,
     currentDevice: cloudSync.device,
     otherDevices: cloudSync.otherDevices,
-    onForceSignOut: auth.signOut,
+    onForceSignOut: handleForceSignOut,
   });
+
+  useEffect(() => {
+    if (deviceSecurity.revokedNotice) {
+      onRevokedNoticeChange(deviceSecurity.revokedNotice);
+    }
+  }, [deviceSecurity.revokedNotice, onRevokedNoticeChange]);
+
   const handleSignOut = useCallback(() => {
     if (authUid) {
       clearLocalSessionId(authUid);
     }
+    clearAllDirtyDraftsSync();
+    setStorageScopeUid(null);
     void auth.signOut();
   }, [auth, authUid]);
   const compiler = useCompiler({
@@ -395,20 +551,6 @@ export const App: React.FC = () => {
       }
     };
   }, []);
-
-  // Play login chime only when transitioning from signed-out to signed-in after initial load
-  useEffect(() => {
-    if (auth.loading) return;
-    const uid = auth.user?.uid ?? null;
-    if (!prevAuthStateRef.current.ready) {
-      prevAuthStateRef.current = { ready: true, uid };
-      return;
-    }
-    if (!prevAuthStateRef.current.uid && uid) {
-      playUiSound('login', uiPrefs.audioEnabled);
-    }
-    prevAuthStateRef.current = { ready: true, uid };
-  }, [auth.loading, auth.user?.uid, uiPrefs.audioEnabled]);
 
   // Play subtle sync click when cloud sync completes a new cycle
   useEffect(() => {
@@ -1526,8 +1668,8 @@ export const App: React.FC = () => {
         onCheckSyntax={handleCheckImportedSyntax}
       />
       <AuthModal
-        open={authGateActive || authModalOpen || loginPreviewOpen}
-        gateMode={authGateActive}
+        open={authModalOpen || loginPreviewOpen}
+        gateMode={false}
         onClose={() => {
           setAuthModalOpen(false);
           setLoginPreviewOpen(false);
@@ -1536,22 +1678,23 @@ export const App: React.FC = () => {
         isNative={auth.isNative}
         loading={auth.loading}
         error={auth.error}
+        user={loginPreviewOpen ? null : auth.user}
+        rememberMe={auth.rememberMe}
+        onChangeRememberMe={auth.setRememberMe}
         onSignIn={auth.signIn}
         onSignUp={auth.signUp}
         onSignInGoogle={auth.signInGoogle}
         onResetPassword={auth.resetPassword}
+        onResendVerification={auth.resendVerification}
+        onRefreshVerification={auth.refreshVerification}
+        onSignOut={handleSignOut}
         onClearError={auth.clearError}
-        notice={deviceSecurity.revokedNotice}
-        onDismissNotice={deviceSecurity.clearRevokedNotice}
-        announcementBanner={
-          authGateActive && announcements.enabled && announcements.visibleAnnouncements.length > 0 ? (
-            <AnnouncementBannerStack
-              compact
-              announcements={announcements.visibleAnnouncements}
-              onDismiss={announcements.dismissAnnouncement}
-            />
-          ) : undefined
-        }
+        notice={revokedNotice ?? deviceSecurity.revokedNotice}
+        onDismissNotice={() => {
+          onRevokedNoticeChange(null);
+          deviceSecurity.clearRevokedNotice();
+        }}
+        announcementBanner={undefined}
       />
       {AnnouncementComposerModal &&
         announcements.enabled &&

@@ -295,6 +295,44 @@ describe('cloud sync safety & regression guards', () => {
       expect(firestoreState.batchCommits).toBe(0);
     });
 
+    it('automatically excludes dot-env and private key files from cloud upload', async () => {
+      const res = await pushWorkspaceFiles(
+        'u1',
+        'dev-local',
+        'merged',
+        [
+          makeWorkspaceFile({ id: 'ok-1', name: 'main.cpp', path: 'main.cpp' }),
+          makeWorkspaceFile({ id: 'sec-1', name: '.env', path: '.env', content: 'SECRET=1' }),
+          makeWorkspaceFile({
+            id: 'sec-2',
+            name: '.env.local',
+            path: 'config/.env.local',
+            content: 'API_KEY=2',
+          }),
+          makeWorkspaceFile({
+            id: 'sec-3',
+            name: 'server.key',
+            path: 'certs/server.key',
+            content: 'PRIVATE KEY',
+          }),
+          makeWorkspaceFile({
+            id: 'sec-4',
+            name: 'cert.pem',
+            path: 'cert.pem',
+            content: 'BEGIN PRIVATE KEY',
+          }),
+        ],
+        { allowDeletes: false }
+      );
+
+      expect(res.pushed).toBe(1);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/ok-1')).toBe(true);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/sec-1')).toBe(false);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/sec-2')).toBe(false);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/sec-3')).toBe(false);
+      expect(firestoreState.docs.has('users/u1/sharedFiles/sec-4')).toBe(false);
+    });
+
     it('validates merge payloads before creating a dangling snapshot document', async () => {
       const oversized = '中'.repeat(Math.floor(MAX_SYNC_CONTENT_BYTES / 3) + 1);
       await expect(

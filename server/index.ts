@@ -44,11 +44,14 @@ import {
 } from './ai/aiService';
 import { runCompilerVerifiedRepairAgent } from './ai/repairAgent';
 import {
+  clearAnnouncementsInFirestore,
   createAnnouncementHub,
   createFirebaseTokenVerifier,
+  deleteAnnouncementFromFirestore,
   isConfiguredOwner,
   MAX_SSE_CLIENTS_GLOBAL,
   MAX_SSE_CLIENTS_PER_IP,
+  syncAnnouncementToFirestore,
 } from './announcements/announcementService';
 import {
   getEmailTransportStatus,
@@ -60,6 +63,7 @@ import {
   maskClientIp,
   renderActionConfirmHtml,
   renderActionResultHtml,
+  sanitizeSecurityHeaderField,
   verifySecurityActionToken,
 } from './security/securityAlertService';
 import {
@@ -67,8 +71,10 @@ import {
   ADMIN_UNLOCK_TTL_MS,
   compileSemaphore,
   createAdminUnlockToken,
+  getTrustProxyHops,
   hasDockerEnvFile,
   isAdminKeyLockRequired,
+  isAllowedOrigin,
   isRequestOriginAllowed,
   loadServerConfig,
   redactSecrets,
@@ -95,9 +101,54 @@ import {
 } from './workspace/workspaceService';
 
 const DEBUG_IDLE_TTL_MS = 60_000;
+const EXEC_IDLE_TTL_MS = 60_000;
+const DEBUG_MAX_WALL_TTL_MS = 10 * 60_000; // 10 minutes hard wall-clock TTL
 const MAX_RATE_BUCKETS = 10_000;
 const SSE_KEEPALIVE_MS = 15_000;
 const WS_HEARTBEAT_MS = 30_000;
+const MAX_FILES_PER_REQUEST = 64;
+const MAX_WS_CLIENTS_PER_IP = 4;
+const MAX_WS_CLIENTS_GLOBAL = 40;
+const WS_MSG_RATE_WINDOW_MS = 10_000;
+const WS_MSG_RATE_MAX = 60;
+const MAX_CONCURRENT_DRIVE_IMPORTS = 3;
+const MAX_CONCURRENT_REPAIR_AGENTS = 3;
+
+const SECURITY_ACTION_HTML_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none';";
+
+type AsyncRequestHandler = (req: Request, res: Response, next: NextFunction) => Promise<unknown>;
+
+function asyncHandler(fn: AsyncRequestHandler): express.RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch((err) => {
+      if (res.headersSent) {
+        if (!res.writableEnded) {
+          try {
+            res.end();
+          } catch {
+            // Ignore stream termination errors
+          }
+        }
+        return;
+      }
+      next(err);
+    });
+  };
+}
+
+let unhandledRejectionHandlerInstalled = false;
+
+export function installSafeUnhandledRejectionHandler(): void {
+  if (unhandledRejectionHandlerInstalled) return;
+  unhandledRejectionHandlerInstalled = true;
+  process.on('unhandledRejection', (reason) => {
+    const message = redactSecrets(
+      reason instanceof Error ? reason.message : String(reason ?? 'Unknown unhandled rejection')
+    );
+    console.error(`[C++ AI Studio] Unhandled promise rejection (caught safely): ${message}`);
+  });
+}
 
 interface RateBucket {
   count: number;
@@ -340,7 +391,7 @@ function checkAnnouncementOrigin(req: Request, res: Response, config: FullServer
       req.headers.host,
       config.allowedOrigins,
       trustProxy ? req.headers['x-forwarded-host'] : undefined,
-      { trustProxy }
+      { trustProxy, isSecure: isSecureRequest(req, trustProxy) }
     )
   ) {
     return true;
@@ -366,12 +417,69 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return result;
 }
 
-function isSecureRequest(req: Request): boolean {
-  if (req.secure) return true;
-  const forwardedProto = req.header('x-forwarded-proto');
-  return Boolean(
-    forwardedProto && forwardedProto.split(',')[0].trim().toLowerCase() === 'https'
+export function isSecureRequest(
+  req: Pick<http.IncomingMessage, 'headers' | 'socket'> & { secure?: boolean },
+  trustProxy: boolean
+): boolean {
+  if (req.secure === true) return true;
+  const encrypted = (req.socket as { encrypted?: boolean } | undefined)?.encrypted;
+  if (encrypted === true) return true;
+  if (!trustProxy) return false;
+  const rawProto = req.headers['x-forwarded-proto'];
+  const joined = Array.isArray(rawProto) ? rawProto.join(',') : rawProto;
+  const rightmostProto = joined
+    ?.split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .at(-1);
+  return rightmostProto === 'https';
+}
+
+function buildDefaultCsp(publicCloudMode: boolean): string {
+  const connectSources = [
+    "'self'",
+    'https://*.googleapis.com',
+    'https://*.firebaseio.com',
+    'wss://*.firebaseio.com',
+    'https://identitytoolkit.googleapis.com',
+    'https://securetoken.googleapis.com',
+    'https://firestore.googleapis.com',
+    'https://generativelanguage.googleapis.com',
+    'https://api.anthropic.com',
+    'https://api.openai.com',
+    ...(publicCloudMode
+      ? []
+      : [
+          'http://127.0.0.1:*',
+          'http://localhost:*',
+          'ws://127.0.0.1:*',
+          'ws://localhost:*',
+        ]),
+  ].join(' ');
+
+  return (
+    [
+      "default-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval' blob: https://apis.google.com",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
+      "img-src 'self' data: blob: https://lh3.googleusercontent.com",
+      "worker-src 'self' blob:",
+      "frame-src 'self' blob: https://*.firebaseapp.com https://accounts.google.com",
+      `connect-src ${connectSources}`,
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ') + ';'
   );
+}
+
+function sendSecurityActionHtml(res: Response, statusCode: number, html: string): void {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Security-Policy', SECURITY_ACTION_HTML_CSP);
+  res.status(statusCode).type('html').send(html);
 }
 
 function buildAdminUnlockCookie(token: string, maxAgeSec: number, secure: boolean): string {
@@ -432,14 +540,43 @@ function extractWildcardFilePath(req: Request): string {
   }
 }
 
+function isValidFilesArray(files: unknown): files is WorkspaceFileInput[] {
+  if (!Array.isArray(files) || files.length > MAX_FILES_PER_REQUEST) {
+    return false;
+  }
+  for (const item of files) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
+      typeof (item as { name?: unknown }).name !== 'string' ||
+      typeof (item as { content?: unknown }).content !== 'string'
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidBreakpointsArray(value: unknown): value is number[] {
+  if (!Array.isArray(value) || value.length > 256) return false;
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > 1_000_000) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isValidRunPayload(body: unknown): body is RunRequest {
-  if (!body || typeof body !== 'object') return false;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const candidate = body as Partial<RunRequest>;
   return (
     typeof candidate.language === 'string' &&
-    Array.isArray(candidate.files) &&
+    isValidFilesArray(candidate.files) &&
     typeof candidate.entryFile === 'string' &&
-    candidate.entryFile.length > 0
+    candidate.entryFile.length > 0 &&
+    (candidate.stdin === undefined || typeof candidate.stdin === 'string')
   );
 }
 
@@ -463,7 +600,7 @@ function isWebSocketOriginAllowed(req: http.IncomingMessage, config: ServerConfi
       req.headers.host,
       config.allowedOrigins,
       trustProxy ? req.headers['x-forwarded-host'] : undefined,
-      { trustProxy }
+      { trustProxy, isSecure: isSecureRequest(req, trustProxy) }
     );
   }
 
@@ -489,10 +626,32 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   const app = express();
   app.disable('x-powered-by');
-  const trustProxy = shouldTrustProxy(config);
+  const trustProxyHops = getTrustProxyHops(config);
+  const trustProxy = trustProxyHops > 0;
   if (trustProxy) {
-    app.set('trust proxy', 1);
+    app.set('trust proxy', trustProxyHops);
   }
+
+  // ---------------------------------------------------------------------------
+  // HTTP Security Headers Middleware (BEFORE CORS, rate-limiting, and routes)
+  // ---------------------------------------------------------------------------
+  const defaultCsp = buildDefaultCsp(config.publicCloudMode);
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+    );
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', defaultCsp);
+    if (isSecureRequest(req, trustProxy)) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   app.use(
     cors((req, callback) => {
@@ -519,7 +678,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
           req.headers.host,
           config.allowedOrigins,
           trustProxy ? req.headers['x-forwarded-host'] : undefined,
-          { trustProxy }
+          { trustProxy, isSecure: isSecureRequest(req, trustProxy) }
         )
       ) {
         callback(null, { ...baseOptions, origin: true });
@@ -537,7 +696,14 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   const announcementWriteLimiter = createSimpleRateLimiter(20, 60_000);
   const securityAlertLimiter = createSimpleRateLimiter(15, 60_000);
   const securityActionLimiter = createSimpleRateLimiter(30, 60_000);
-  const announcementHub = createAnnouncementHub();
+  const driveImportLimiter = createSimpleRateLimiter(10, 60_000);
+  const repairAgentLimiter = createSimpleRateLimiter(10, 60_000);
+  const announcementHub = createAnnouncementHub({
+    dataFilePath: process.env.ANNOUNCEMENTS_DATA_FILE?.trim() || undefined,
+  });
+  if (config.firebaseProjectId && !process.env.VITEST) {
+    void announcementHub.hydrateFromFirestore(config.firebaseProjectId).catch(() => {});
+  }
   const securityRegistry = createSecurityAlertRegistry();
   const firebaseTokenVerifier = createFirebaseTokenVerifier();
   const announcementKeepaliveTimer = setInterval(() => {
@@ -545,6 +711,9 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     securityRegistry.broadcastKeepalive();
   }, SSE_KEEPALIVE_MS);
   announcementKeepaliveTimer.unref();
+
+  let activeDriveImports = 0;
+  let activeRepairAgents = 0;
 
   app.use('/api', rateLimiter.handler);
   appCleanupRegistry.set(app, () => {
@@ -555,6 +724,8 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     announcementWriteLimiter.dispose();
     securityAlertLimiter.dispose();
     securityActionLimiter.dispose();
+    driveImportLimiter.dispose();
+    repairAgentLimiter.dispose();
     announcementHub.dispose();
     securityRegistry.dispose();
   });
@@ -581,22 +752,22 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   // Render-Only Live Announcements (Server-Verified RS256 Google ID Token)
   // ---------------------------------------------------------------------------
 
-  const requireOwnerGoogleAuth = async (req: Request, res: Response): Promise<boolean> => {
+  const requireOwnerGoogleAuth = async (req: Request, res: Response): Promise<string | null> => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Authentication required.' });
-      return false;
+      return null;
     }
     const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
     if (!verified.ok) {
       res.status(401).json({ error: 'Invalid or expired authentication token.' });
-      return false;
+      return null;
     }
     if (!isConfiguredOwner(verified, config)) {
       res.status(403).json({ error: 'Not authorized to manage announcements.' });
-      return false;
+      return null;
     }
-    return true;
+    return token;
   };
 
   app.get('/api/announcements/active', (req, res) => {
@@ -630,72 +801,137 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     }
   });
 
-  app.get('/api/announcements/capabilities', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!checkAnnouncementOrigin(req, res, config)) return;
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.json({ canAnnounce: false });
-      return;
-    }
-    const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
-    const canAnnounce = verified.ok && isConfiguredOwner(verified, config);
-    if (!canAnnounce) {
-      // Operator-only diagnostic (server logs): generic reason, never the token, email, or UID.
-      const ownerConfigured = Boolean(config.ownerGoogleEmail || config.ownerFirebaseUid);
-      console.warn(
-        `[announcements] capabilities denied: ${
-          verified.ok ? 'signed-in identity is not the configured owner' : `token rejected (${verified.reason})`
-        }; ownerConfigured=${ownerConfigured}; projectIdConfigured=${Boolean(config.firebaseProjectId)}`
-      );
-    }
-    res.json({ canAnnounce });
-  });
+  app.get(
+    '/api/announcements/capabilities',
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const token = extractBearerToken(req);
+      if (!token) {
+        res.json({ canAnnounce: false });
+        return;
+      }
+      const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
+      const canAnnounce = verified.ok && isConfiguredOwner(verified, config);
+      if (!canAnnounce) {
+        // Operator-only diagnostic (server logs): generic reason, never the token, email, or UID.
+        const ownerConfigured = Boolean(config.ownerGoogleEmail || config.ownerFirebaseUid);
+        console.warn(
+          `[announcements] capabilities denied: ${
+            verified.ok ? 'signed-in identity is not the configured owner' : `token rejected (${verified.reason})`
+          }; ownerConfigured=${ownerConfigured}; projectIdConfigured=${Boolean(config.firebaseProjectId)}`
+        );
+      }
+      res.json({ canAnnounce });
+    })
+  );
 
-  app.post('/api/announcements', announcementWriteLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!checkAnnouncementOrigin(req, res, config)) return;
-    if (!(await requireOwnerGoogleAuth(req, res))) return;
-    const validated = validateAnnouncementDraft(req.body);
-    if (!validated.ok) {
-      res.status(400).json({ error: validated.error });
-      return;
-    }
-    const result = announcementHub.publish(validated.draft);
-    if (!result.ok) {
-      res.status(409).json({ error: result.error });
-      return;
-    }
-    res.status(200).json({
-      announcement: result.announcement,
-      announcements: result.announcements,
-    });
-  });
+  app.post(
+    '/api/announcements',
+    announcementWriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const idToken = await requireOwnerGoogleAuth(req, res);
+      if (!idToken) return;
+      const validated = validateAnnouncementDraft(req.body);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const result = announcementHub.publish(validated.draft);
+      if (!result.ok) {
+        res.status(409).json({ error: result.error });
+        return;
+      }
+      if (config.firebaseProjectId && !process.env.VITEST) {
+        void syncAnnouncementToFirestore(
+          config.firebaseProjectId,
+          idToken,
+          result.announcement
+        ).catch(() => {});
+      }
+      res.status(200).json({
+        announcement: result.announcement,
+        announcements: result.announcements,
+      });
+    })
+  );
 
-  app.delete('/api/announcements/:id', announcementWriteLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!checkAnnouncementOrigin(req, res, config)) return;
-    if (!(await requireOwnerGoogleAuth(req, res))) return;
-    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
-      res.status(400).json({ error: 'Invalid announcement id.' });
-      return;
-    }
-    const removed = announcementHub.remove(id);
-    if (!removed) {
-      res.status(404).json({ error: 'Announcement not found.' });
-      return;
-    }
-    res.status(200).json({ ok: true, announcements: announcementHub.getActive() });
-  });
+  app.post(
+    '/api/announcements/restore',
+    announcementWriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const idToken = await requireOwnerGoogleAuth(req, res);
+      if (!idToken) return;
+      const rawItems = Array.isArray(req.body)
+        ? req.body
+        : Array.isArray(req.body?.announcements)
+          ? req.body.announcements
+          : null;
+      if (!rawItems) {
+        res.status(400).json({ error: 'Expected an announcements array.' });
+        return;
+      }
+      const result = announcementHub.restore(rawItems);
+      if (result.restored > 0 && config.firebaseProjectId && !process.env.VITEST) {
+        for (const item of result.announcements) {
+          void syncAnnouncementToFirestore(config.firebaseProjectId, idToken, item).catch(() => {});
+        }
+      }
+      res.status(200).json({
+        ok: true,
+        restored: result.restored,
+        announcements: result.announcements,
+      });
+    })
+  );
 
-  app.delete('/api/announcements', announcementWriteLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!checkAnnouncementOrigin(req, res, config)) return;
-    if (!(await requireOwnerGoogleAuth(req, res))) return;
-    announcementHub.clear();
-    res.status(200).json({ ok: true, announcements: [] });
-  });
+  app.delete(
+    '/api/announcements/:id',
+    announcementWriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const idToken = await requireOwnerGoogleAuth(req, res);
+      if (!idToken) return;
+      const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+        res.status(400).json({ error: 'Invalid announcement id.' });
+        return;
+      }
+      const removed = announcementHub.remove(id);
+      if (!removed) {
+        res.status(404).json({ error: 'Announcement not found.' });
+        return;
+      }
+      if (config.firebaseProjectId && !process.env.VITEST) {
+        void deleteAnnouncementFromFirestore(config.firebaseProjectId, idToken, id).catch(() => {});
+      }
+      res.status(200).json({ ok: true, announcements: announcementHub.getActive() });
+    })
+  );
+
+  app.delete(
+    '/api/announcements',
+    announcementWriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const idToken = await requireOwnerGoogleAuth(req, res);
+      if (!idToken) return;
+      const prevIds = announcementHub.getActive().map((a) => a.id);
+      announcementHub.clear();
+      if (config.firebaseProjectId && !process.env.VITEST) {
+        void clearAnnouncementsInFirestore(config.firebaseProjectId, idToken, prevIds).catch(
+          () => {}
+        );
+      }
+      res.status(200).json({ ok: true, announcements: [] });
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Device Security Alerts (Gmail Login Alerts & Remote Session Revocation)
@@ -712,9 +948,16 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     }
     const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId, {
       requireGoogleProvider: false,
-      requireVerifiedEmail: false,
+      requireVerifiedEmail: true,
     });
     if (!verified.ok) {
+      if (verified.reason === 'email_not_verified') {
+        res.status(403).json({
+          error: 'Email verification is required to access this service.',
+          code: 'EMAIL_NOT_VERIFIED',
+        });
+        return null;
+      }
       res.status(401).json({ error: 'Invalid or expired authentication token.' });
       return null;
     }
@@ -723,120 +966,162 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   const resolvePublicBaseUrl = (req: Request): string => {
     if (config.publicAppUrl) return config.publicAppUrl;
-    const proto = isSecureRequest(req) ? 'https' : 'http';
+    const proto = isSecureRequest(req, trustProxy) ? 'https' : 'http';
     const rawForwarded = Array.isArray(req.headers['x-forwarded-host'])
-      ? req.headers['x-forwarded-host'][0]
+      ? req.headers['x-forwarded-host'].join(',')
       : req.headers['x-forwarded-host'];
-    const host = (trustProxy && rawForwarded ? rawForwarded.split(',')[0].trim() : req.headers.host) || `localhost:${config.port}`;
-    return `${proto}://${host}`.replace(/\/+$/, '');
+    const rightmostForwarded = trustProxy
+      ? rawForwarded
+          ?.split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .at(-1)
+      : undefined;
+    const candidateHost =
+      rightmostForwarded || (typeof req.headers.host === 'string' ? req.headers.host.trim() : '');
+    if (candidateHost && !/[\s/@\\*?#\u0000-\u001f\u007f]/.test(candidateHost)) {
+      const candidateUrl = `${proto}://${candidateHost}`.replace(/\/+$/, '');
+      if (isAllowedOrigin(candidateUrl, config.allowedOrigins)) {
+        return candidateUrl;
+      }
+    }
+    const safeAllowed = config.allowedOrigins.find(
+      (origin) =>
+        (origin.startsWith('https://') || origin.startsWith('http://')) && !origin.includes('*')
+    );
+    return (safeAllowed || `http://127.0.0.1:${config.port}`).replace(/\/+$/, '');
   };
 
-  app.get('/api/security/status', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const mail = getEmailTransportStatus();
-    res.json({
-      emailConfigured: mail.configured,
-      emailProvider: mail.provider,
-      firebaseProjectConfigured: Boolean(config.firebaseProjectId),
-    });
-  });
+  app.get(
+    '/api/security/status',
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const mail = getEmailTransportStatus();
+      const token = extractBearerToken(req);
+      let isAuthenticated = false;
+      if (token && config.firebaseProjectId) {
+        const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId, {
+          requireGoogleProvider: false,
+          requireVerifiedEmail: true,
+        });
+        isAuthenticated = verified.ok;
+      }
+      res.json({
+        emailConfigured: mail.configured,
+        ...(isAuthenticated ? { emailProvider: mail.provider } : {}),
+        firebaseProjectConfigured: Boolean(config.firebaseProjectId),
+      });
+    })
+  );
 
-  app.post('/api/security/login-alert', securityAlertLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const user = await requireVerifiedFirebaseUser(req, res);
-    if (!user) return;
+  app.post(
+    '/api/security/login-alert',
+    securityAlertLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
 
-    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
-    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
-    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : crypto.randomUUID();
-    const deviceLabel =
-      typeof req.body?.deviceLabel === 'string' && req.body.deviceLabel.trim()
-        ? req.body.deviceLabel.trim().slice(0, 128)
-        : 'New Device';
-    const platform =
-      typeof req.body?.platform === 'string' && req.body.platform.trim()
-        ? req.body.platform.trim().slice(0, 64)
-        : 'Web';
-    const userAgentSummary =
-      typeof req.body?.userAgentSummary === 'string' && req.body.userAgentSummary.trim()
-        ? req.body.userAgentSummary.trim().slice(0, 256)
-        : platform;
+      const deviceId = sanitizeSecurityHeaderField(req.body?.deviceId, 128, '');
+      const sessionId = sanitizeSecurityHeaderField(req.body?.sessionId, 128, '');
+      const alertId = sanitizeSecurityHeaderField(req.body?.alertId, 128, crypto.randomUUID());
+      const deviceLabel = sanitizeSecurityHeaderField(req.body?.deviceLabel, 128, 'New Device');
+      const platform = sanitizeSecurityHeaderField(req.body?.platform, 64, 'Web');
+      const userAgentSummary = sanitizeSecurityHeaderField(
+        req.body?.userAgentSummary,
+        256,
+        platform
+      );
 
-    if (!deviceId || !sessionId) {
-      res.status(400).json({ error: 'deviceId and sessionId are required.' });
-      return;
-    }
+      if (!deviceId || !sessionId) {
+        res.status(400).json({ error: 'deviceId and sessionId are required.' });
+        return;
+      }
 
-    const ipMasked = maskClientIp(req.ip || req.socket.remoteAddress);
+      const ipMasked = maskClientIp(req.ip || req.socket.remoteAddress);
 
-    if (securityRegistry.hasSentAlertForSession(user.uid, deviceId, sessionId)) {
+      if (securityRegistry.hasSentAlertForSession(user.uid, deviceId, sessionId)) {
+        res.json({
+          ok: true,
+          emailSent: false,
+          deduplicated: true,
+          provider: getEmailTransportStatus().provider,
+          ipMasked,
+        });
+        return;
+      }
+
+      const quota = securityRegistry.checkEmailQuota(user.uid, user.email);
+      if (!quota.allowed) {
+        const retryAfter = quota.retryAfterSeconds ?? 60;
+        res.setHeader('Retry-After', String(retryAfter));
+        res.status(429).json({
+          ok: false,
+          error: 'Security alert email quota exceeded. Please try again later.',
+          code: 'EMAIL_QUOTA_EXCEEDED',
+          retryAfterSeconds: retryAfter,
+        });
+        return;
+      }
+
+      const baseUrl = resolvePublicBaseUrl(req);
+      const revokeToken = createSecurityActionToken(
+        {
+          uid: user.uid,
+          deviceId,
+          sessionId,
+          alertId,
+          deviceLabel,
+          platform,
+          action: 'revoke',
+        },
+        config.securityActionSecret
+      );
+      const approveToken = createSecurityActionToken(
+        {
+          uid: user.uid,
+          deviceId,
+          sessionId,
+          alertId,
+          deviceLabel,
+          platform,
+          action: 'approve',
+        },
+        config.securityActionSecret
+      );
+
+      const revokeUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(revokeToken)}`;
+      const approveUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(approveToken)}`;
+      const accountUrl = `${baseUrl}/?openSettings=account`;
+
+      const mailResult = await sendNewDeviceAlertEmail({
+        toEmail: user.email,
+        deviceLabel,
+        platform,
+        userAgentSummary,
+        ipMasked,
+        signedInAtMs: Date.now(),
+        revokeUrl,
+        approveUrl,
+        accountUrl,
+      });
+
+      securityRegistry.recordEmailSent(user.uid, user.email);
+      if (mailResult.sent) {
+        securityRegistry.markAlertSentForSession(user.uid, deviceId, sessionId);
+      }
+
       res.json({
         ok: true,
-        emailSent: false,
-        deduplicated: true,
-        provider: getEmailTransportStatus().provider,
+        emailSent: mailResult.sent,
+        provider: mailResult.provider,
+        ...(mailResult.reason ? { reason: redactSecrets(mailResult.reason) } : {}),
         ipMasked,
       });
-      return;
-    }
-
-    const baseUrl = resolvePublicBaseUrl(req);
-    const revokeToken = createSecurityActionToken(
-      {
-        uid: user.uid,
-        deviceId,
-        sessionId,
-        alertId,
-        deviceLabel,
-        platform,
-        action: 'revoke',
-      },
-      config.securityActionSecret
-    );
-    const approveToken = createSecurityActionToken(
-      {
-        uid: user.uid,
-        deviceId,
-        sessionId,
-        alertId,
-        deviceLabel,
-        platform,
-        action: 'approve',
-      },
-      config.securityActionSecret
-    );
-
-    const revokeUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(revokeToken)}`;
-    const approveUrl = `${baseUrl}/api/security/action?token=${encodeURIComponent(approveToken)}`;
-    const accountUrl = `${baseUrl}/?openSettings=account`;
-
-    const mailResult = await sendNewDeviceAlertEmail({
-      toEmail: user.email,
-      deviceLabel,
-      platform,
-      userAgentSummary,
-      ipMasked,
-      signedInAtMs: Date.now(),
-      revokeUrl,
-      approveUrl,
-      accountUrl,
-    });
-
-    if (mailResult.sent) {
-      securityRegistry.markAlertSentForSession(user.uid, deviceId, sessionId);
-    }
-
-    res.json({
-      ok: true,
-      emailSent: mailResult.sent,
-      provider: mailResult.provider,
-      ...(mailResult.reason ? { reason: mailResult.reason } : {}),
-      ipMasked,
-    });
-  });
+    })
+  );
 
   app.get('/api/security/action', securityActionLimiter.handler, (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
     const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
     const appUrl = resolvePublicBaseUrl(req);
     const verified = verifySecurityActionToken(token, config.securityActionSecret);
@@ -845,15 +1130,18 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         verified.reason === 'expired'
           ? 'This security link has expired (links are valid for 24 hours). Open Settings -> Account to manage your active devices.'
           : 'This security link is invalid or malformed. Open Settings -> Account to manage your active devices.';
-      res
-        .status(400)
-        .type('html')
-        .send(renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl }));
+      sendSecurityActionHtml(
+        res,
+        400,
+        renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl })
+      );
       return;
     }
 
     if (securityRegistry.isNonceConsumed(verified.payload.nonce)) {
-      res.status(200).type('html').send(
+      sendSecurityActionHtml(
+        res,
+        200,
         renderActionResultHtml({
           ok: true,
           title: 'Action Already Completed',
@@ -864,14 +1152,16 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       return;
     }
 
-    res
-      .status(200)
-      .type('html')
-      .send(renderActionConfirmHtml({ token, payload: verified.payload, appUrl }));
+    sendSecurityActionHtml(
+      res,
+      200,
+      renderActionConfirmHtml({ token, payload: verified.payload, appUrl })
+    );
   });
 
   app.post('/api/security/action', securityActionLimiter.handler, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     const appUrl = resolvePublicBaseUrl(req);
     const wantsJson = Boolean(req.headers.accept?.includes('application/json'));
@@ -885,10 +1175,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         res.status(400).json({ ok: false, error: msg });
         return;
       }
-      res
-        .status(400)
-        .type('html')
-        .send(renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl }));
+      sendSecurityActionHtml(
+        res,
+        400,
+        renderActionResultHtml({ ok: false, title: 'Link Unavailable', message: msg, appUrl })
+      );
       return;
     }
 
@@ -899,14 +1190,16 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         res.status(200).json({ ok: true, alreadyCompleted: true, action: payload.action });
         return;
       }
-      res.status(200).type('html').send(
+      sendSecurityActionHtml(
+        res,
+        200,
         renderActionResultHtml({ ok: true, title: 'Already Completed', message: msg, appUrl })
       );
       return;
     }
 
-    securityRegistry.consumeNonce(payload.nonce, payload.exp);
-    securityRegistry.recordDecision({
+    securityRegistry.consumeNonce(payload.nonce, payload.exp, payload.uid);
+    const recorded = securityRegistry.recordDecision({
       uid: payload.uid,
       deviceId: payload.deviceId,
       sessionId: payload.sessionId,
@@ -915,6 +1208,20 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       decidedAt: Date.now(),
       decidedBy: 'email_action',
     });
+
+    if (!recorded && payload.action === 'approve') {
+      const msg = 'This device or session has already been revoked and cannot be re-approved.';
+      if (wantsJson) {
+        res.status(409).json({ ok: false, error: msg, code: 'SESSION_ALREADY_REVOKED' });
+        return;
+      }
+      sendSecurityActionHtml(
+        res,
+        409,
+        renderActionResultHtml({ ok: false, title: 'Session Already Revoked', message: msg, appUrl })
+      );
+      return;
+    }
 
     const isRevoke = payload.action === 'revoke';
     const title = isRevoke ? 'Device Logged Out' : 'Device Kept Signed In';
@@ -926,106 +1233,145 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       res.status(200).json({ ok: true, action: payload.action, deviceId: payload.deviceId });
       return;
     }
-    res.status(200).type('html').send(
-      renderActionResultHtml({ ok: true, title, message, appUrl })
-    );
+    sendSecurityActionHtml(res, 200, renderActionResultHtml({ ok: true, title, message, appUrl }));
   });
 
-  app.post('/api/security/revoke-device', securityActionLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const user = await requireVerifiedFirebaseUser(req, res);
-    if (!user) return;
-    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
-    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
-    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : '';
-    if (!deviceId) {
-      res.status(400).json({ error: 'deviceId is required.' });
-      return;
-    }
-    securityRegistry.recordDecision({
-      uid: user.uid,
-      deviceId,
-      sessionId: sessionId || '*',
-      alertId,
-      action: 'revoke',
-      decidedAt: Date.now(),
-      decidedBy: 'device_action',
-    });
-    res.json({ ok: true, deviceId });
-  });
+  app.post(
+    '/api/security/revoke-device',
+    securityActionLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      const deviceId = sanitizeSecurityHeaderField(req.body?.deviceId, 128, '');
+      const sessionId = sanitizeSecurityHeaderField(req.body?.sessionId, 128, '');
+      const alertId = sanitizeSecurityHeaderField(req.body?.alertId, 128, '');
+      if (!deviceId) {
+        res.status(400).json({ error: 'deviceId is required.' });
+        return;
+      }
+      securityRegistry.recordDecision({
+        uid: user.uid,
+        deviceId,
+        sessionId: sessionId || '*',
+        alertId,
+        action: 'revoke',
+        decidedAt: Date.now(),
+        decidedBy: 'device_action',
+      });
+      res.json({ ok: true, deviceId });
+    })
+  );
 
-  app.post('/api/security/approve-device', securityActionLimiter.handler, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const user = await requireVerifiedFirebaseUser(req, res);
-    if (!user) return;
-    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
-    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 128) : '';
-    const alertId = typeof req.body?.alertId === 'string' ? req.body.alertId.trim().slice(0, 128) : '';
-    if (!deviceId) {
-      res.status(400).json({ error: 'deviceId is required.' });
-      return;
-    }
-    securityRegistry.recordDecision({
-      uid: user.uid,
-      deviceId,
-      sessionId: sessionId || '*',
-      alertId,
-      action: 'approve',
-      decidedAt: Date.now(),
-      decidedBy: 'device_action',
-    });
-    res.json({ ok: true, deviceId });
-  });
+  app.post(
+    '/api/security/approve-device',
+    securityActionLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      const deviceId = sanitizeSecurityHeaderField(req.body?.deviceId, 128, '');
+      const sessionId = sanitizeSecurityHeaderField(req.body?.sessionId, 128, '');
+      const alertId = sanitizeSecurityHeaderField(req.body?.alertId, 128, '');
+      if (!deviceId) {
+        res.status(400).json({ error: 'deviceId is required.' });
+        return;
+      }
+      const targetSessionId = sessionId || '*';
+      if (securityRegistry.isRevoked(user.uid, deviceId, targetSessionId)) {
+        res.status(409).json({
+          ok: false,
+          error: 'Cannot approve a device or session that has already been revoked.',
+          code: 'SESSION_ALREADY_REVOKED',
+        });
+        return;
+      }
+      const recorded = securityRegistry.recordDecision({
+        uid: user.uid,
+        deviceId,
+        sessionId: targetSessionId,
+        alertId,
+        action: 'approve',
+        decidedAt: Date.now(),
+        decidedBy: 'device_action',
+      });
+      if (!recorded) {
+        res.status(409).json({
+          ok: false,
+          error: 'Cannot approve a device or session that has already been revoked.',
+          code: 'SESSION_ALREADY_REVOKED',
+        });
+        return;
+      }
+      res.json({ ok: true, deviceId });
+    })
+  );
 
-  app.get('/api/security/session-status', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const user = await requireVerifiedFirebaseUser(req, res);
-    if (!user) return;
-    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
-    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
-    const exact = deviceId && sessionId ? securityRegistry.getDecision(user.uid, deviceId, sessionId) : null;
-    const wildcard = deviceId ? securityRegistry.getDecision(user.uid, deviceId, '*') : null;
-    const allDecisions = securityRegistry.listDecisionsForUid(user.uid);
-    res.json({
-      decision: exact ?? wildcard,
-      allDecisions,
-    });
-  });
+  app.get(
+    '/api/security/session-status',
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
+      const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
+      const exact = deviceId && sessionId ? securityRegistry.getDecision(user.uid, deviceId, sessionId) : null;
+      const wildcard = deviceId ? securityRegistry.getDecision(user.uid, deviceId, '*') : null;
+      const allDecisions = securityRegistry.listDecisionsForUid(user.uid);
+      res.json({
+        decision: exact?.action === 'revoke' ? exact : wildcard?.action === 'revoke' ? wildcard : (exact ?? wildcard),
+        allDecisions,
+      });
+    })
+  );
 
-  app.get('/api/security/events', announcementStreamLimiter.handler, async (req, res) => {
-    const user = await requireVerifiedFirebaseUser(req, res);
-    if (!user) return;
-    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
-    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
-    if (!deviceId || !sessionId) {
-      res.status(400).json({ error: 'deviceId and sessionId query params are required.' });
-      return;
-    }
+  app.get(
+    '/api/security/events',
+    announcementStreamLimiter.handler,
+    asyncHandler(async (req, res) => {
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
+      const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim().slice(0, 128) : '';
+      if (!deviceId || !sessionId) {
+        res.status(400).json({ error: 'deviceId and sessionId query params are required.' });
+        return;
+      }
+      if (!securityRegistry.canAddSseClient(user.uid)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(429).json({ error: 'Too many active security event streams.' });
+        return;
+      }
 
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
 
-    const accepted = securityRegistry.addSseClient({
-      uid: user.uid,
-      deviceId,
-      sessionId,
-      res,
-    });
-    if (!accepted && !res.writableEnded) {
-      res.status(429).end();
-    }
-  });
+      const accepted = securityRegistry.addSseClient({
+        uid: user.uid,
+        deviceId,
+        sessionId,
+        res,
+      });
+      if (!accepted && !res.writableEnded) {
+        res.end();
+      }
+    })
+  );
 
-  app.get('/api/capabilities', async (req, res, next) => {
-    try {
-      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
-      const capabilities = await probeCapabilities(forceRefresh);
+  app.get(
+    '/api/capabilities',
+    asyncHandler(async (req, res) => {
       const required = isAdminKeyLockRequired(config);
-      const unlocked = !required || isAdminUnlockedForRequest(req, config);
+      const adminUnlocked = isAdminUnlockedForRequest(req, config);
+      const unlocked = !required || adminUnlocked;
+      const requestedRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+      const forceRefresh = requestedRefresh && (!config.publicCloudMode || adminUnlocked);
+      const capabilities = await probeCapabilities(forceRefresh);
       res.json({
         ...capabilities,
         adminKeyLock: {
@@ -1033,110 +1379,94 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
           unlocked,
         },
       });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Workspace File API
   // ---------------------------------------------------------------------------
 
-  app.get('/api/workspace/files', async (_req, res, next) => {
-    try {
+  app.get(
+    '/api/workspace/files',
+    asyncHandler(async (_req, res) => {
       const files = await workspaceService.listFiles();
       res.json({ files, readOnly: config.publicCloudMode });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.get('/api/workspace/file', async (req, res, next) => {
-    try {
+  app.get(
+    '/api/workspace/file',
+    asyncHandler(async (req, res) => {
       const targetPath = typeof req.query.path === 'string' ? req.query.path : '';
       const file = await workspaceService.readFile(targetPath);
       res.json({ file });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.get('/api/workspace/files/*', async (req, res, next) => {
-    try {
+  app.get(
+    '/api/workspace/files/*',
+    asyncHandler(async (req, res) => {
       const targetPath = extractWildcardFilePath(req);
       const file = await workspaceService.readFile(targetPath);
       res.json({ file });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.post('/api/workspace/files', async (req, res, next) => {
-    try {
+  app.post(
+    '/api/workspace/files',
+    asyncHandler(async (req, res) => {
       const targetPath = extractWildcardFilePath(req);
       const content = typeof req.body?.content === 'string' ? req.body.content : '';
       const file = await workspaceService.writeFile(targetPath, content);
       res.status(201).json({ file });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.put('/api/workspace/files', async (req, res, next) => {
-    try {
+  app.put(
+    '/api/workspace/files',
+    asyncHandler(async (req, res) => {
       const targetPath = extractWildcardFilePath(req);
       const content = typeof req.body?.content === 'string' ? req.body.content : '';
       const file = await workspaceService.writeFile(targetPath, content);
       res.json({ file });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.put('/api/workspace/files/*', async (req, res, next) => {
-    try {
+  app.put(
+    '/api/workspace/files/*',
+    asyncHandler(async (req, res) => {
       const targetPath = extractWildcardFilePath(req);
       const content = typeof req.body?.content === 'string' ? req.body.content : '';
       const file = await workspaceService.writeFile(targetPath, content);
       res.json({ file });
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  const handleRename = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const oldPath =
-        typeof req.body?.oldPath === 'string'
-          ? req.body.oldPath
-          : typeof req.body?.from === 'string'
-            ? req.body.from
-            : '';
-      const newPath =
-        typeof req.body?.newPath === 'string'
-          ? req.body.newPath
-          : typeof req.body?.to === 'string'
-            ? req.body.to
-            : '';
-      const file = await workspaceService.renameFile(oldPath, newPath);
-      res.json({ file });
-    } catch (err) {
-      next(err);
-    }
-  };
+  const handleRename = asyncHandler(async (req, res) => {
+    const oldPath =
+      typeof req.body?.oldPath === 'string'
+        ? req.body.oldPath
+        : typeof req.body?.from === 'string'
+          ? req.body.from
+          : '';
+    const newPath =
+      typeof req.body?.newPath === 'string'
+        ? req.body.newPath
+        : typeof req.body?.to === 'string'
+          ? req.body.to
+          : '';
+    const file = await workspaceService.renameFile(oldPath, newPath);
+    res.json({ file });
+  });
 
   app.patch('/api/workspace/files/rename', handleRename);
   app.post('/api/workspace/rename', handleRename);
 
-  const handleDelete = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const targetPath = extractWildcardFilePath(req);
-      await workspaceService.deleteFile(targetPath);
-      res.json({ deleted: true, path: targetPath });
-    } catch (err) {
-      next(err);
-    }
-  };
+  const handleDelete = asyncHandler(async (req, res) => {
+    const targetPath = extractWildcardFilePath(req);
+    await workspaceService.deleteFile(targetPath);
+    res.json({ deleted: true, path: targetPath });
+  });
 
   app.delete('/api/workspace/files', handleDelete);
   app.delete('/api/workspace/files/*', handleDelete);
@@ -1145,34 +1475,37 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   // Compile, Run & Assembly Endpoints
   // ---------------------------------------------------------------------------
 
-  app.post('/api/compile', async (req, res, next) => {
-    try {
+  app.post(
+    '/api/compile',
+    asyncHandler(async (req, res) => {
       if (!isValidRunPayload(req.body)) {
-        res.status(400).json({ error: 'Invalid compile payload: language, files, and entryFile required.' });
+        res.status(400).json({
+          error: `Invalid compile payload: language, files (max ${MAX_FILES_PER_REQUEST}), and entryFile required.`,
+        });
         return;
       }
       const result = await checkLanguageSyntax(req.body);
       res.json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.post('/api/run', async (req, res, next) => {
-    try {
+  app.post(
+    '/api/run',
+    asyncHandler(async (req, res) => {
       if (!isValidRunPayload(req.body)) {
-        res.status(400).json({ error: 'Invalid run payload: language, files, and entryFile required.' });
+        res.status(400).json({
+          error: `Invalid run payload: language, files (max ${MAX_FILES_PER_REQUEST}), and entryFile required.`,
+        });
         return;
       }
       const result = await runLanguageBatch(req.body);
       res.json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
-  app.post('/api/assembly', async (req, res, next) => {
-    try {
+  app.post(
+    '/api/assembly',
+    asyncHandler(async (req, res) => {
       const body = req.body as {
         files?: WorkspaceFileInput[];
         entryFile?: string;
@@ -1182,8 +1515,10 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         language?: SupportedLanguageId;
       };
 
-      if (!Array.isArray(body?.files) || !body?.entryFile) {
-        res.status(400).json({ error: 'Invalid assembly payload: files and entryFile required.' });
+      if (!isValidFilesArray(body?.files) || typeof body?.entryFile !== 'string' || !body.entryFile) {
+        res.status(400).json({
+          error: `Invalid assembly payload: files (max ${MAX_FILES_PER_REQUEST}) and entryFile required.`,
+        });
         return;
       }
 
@@ -1201,10 +1536,8 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         })
       );
       res.json(asmResult);
-    } catch (err) {
-      next(err);
-    }
-  });
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Admin Key Unlock / Lock & AI Streaming (SSE) / Watchdog / Inline Predict
@@ -1272,7 +1605,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     const { token, expiresAt } = createAdminUnlockToken(config.adminSessionSecret);
     res.setHeader(
       'Set-Cookie',
-      buildAdminUnlockCookie(token, Math.floor(ADMIN_UNLOCK_TTL_MS / 1000), isSecureRequest(req))
+      buildAdminUnlockCookie(
+        token,
+        Math.floor(ADMIN_UNLOCK_TTL_MS / 1000),
+        isSecureRequest(req, trustProxy)
+      )
     );
     res.json({
       ok: true,
@@ -1284,10 +1621,13 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   app.post('/api/ai/lock', (req, res) => {
     const required = isAdminKeyLockRequired(config);
-    rotateAdminSessionGeneration();
+    // Only rotate global admin generation when the caller actually holds a valid admin unlock session.
+    if (required && isAdminUnlockedForRequest(req, config)) {
+      rotateAdminSessionGeneration();
+    }
     res.setHeader(
       'Set-Cookie',
-      buildAdminUnlockCookie('', 0, isSecureRequest(req))
+      buildAdminUnlockCookie('', 0, isSecureRequest(req, trustProxy))
     );
     res.json({
       ok: true,
@@ -1321,7 +1661,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     );
     res.setHeader(
       'Set-Cookie',
-      buildAdminUnlockCookie(token, Math.floor(ADMIN_UNLOCK_TTL_MS / 1000), isSecureRequest(req))
+      buildAdminUnlockCookie(
+        token,
+        Math.floor(ADMIN_UNLOCK_TTL_MS / 1000),
+        isSecureRequest(req, trustProxy)
+      )
     );
     res.json({
       ok: true,
@@ -1331,299 +1675,375 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     } satisfies AdminUnlockStatusResponse);
   });
 
-  app.post('/api/ai/stream', async (req, res) => {
-    const body = req.body as Partial<AIStreamRequest> | undefined;
-    if (
-      !body ||
-      typeof body.provider !== 'string' ||
-      !Array.isArray(body.messages) ||
-      !body.context ||
-      typeof body.context.fileName !== 'string'
-    ) {
-      res.status(400).json({ error: 'Invalid AI stream request payload.' });
-      return;
-    }
-
-    const authHeaders = authorizeAiRequest(
-      req,
-      res,
-      body.provider as LLMProvider,
-      extractAiAuthHeaders(req)
-    );
-    if (!authHeaders) {
-      return;
-    }
-
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    const abortController = new AbortController();
-    let streamFinished = false;
-
-    const handleDisconnect = () => {
-      if (!streamFinished) {
-        abortController.abort();
+  app.post(
+    '/api/ai/stream',
+    asyncHandler(async (req, res) => {
+      const body = req.body as Partial<AIStreamRequest> | undefined;
+      if (
+        !body ||
+        typeof body.provider !== 'string' ||
+        !Array.isArray(body.messages) ||
+        !body.context ||
+        typeof body.context.fileName !== 'string'
+      ) {
+        res.status(400).json({ error: 'Invalid AI stream request payload.' });
+        return;
       }
-    };
 
-    req.on('aborted', handleDisconnect);
-    res.on('close', handleDisconnect);
-    res.on('error', handleDisconnect);
-
-    const keepaliveTimer = setInterval(() => {
-      if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
-        res.write(': keepalive\n\n');
+      const authHeaders = authorizeAiRequest(
+        req,
+        res,
+        body.provider as LLMProvider,
+        extractAiAuthHeaders(req)
+      );
+      if (!authHeaders) {
+        return;
       }
-    }, SSE_KEEPALIVE_MS);
-    keepaliveTimer.unref();
 
-    try {
-      await streamAiResponse(
-        body as AIStreamRequest,
-        authHeaders,
-        abortController.signal,
-        (event) => {
-          if (!abortController.signal.aborted && !res.writableEnded) {
-            res.write(encodeSseEvent(event));
-          }
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const abortController = new AbortController();
+      let streamFinished = false;
+
+      const handleDisconnect = () => {
+        if (!streamFinished) {
+          abortController.abort();
         }
-      );
-    } finally {
-      streamFinished = true;
-      clearInterval(keepaliveTimer);
-      req.off('aborted', handleDisconnect);
-      res.off('close', handleDisconnect);
-      res.off('error', handleDisconnect);
-      if (!res.writableEnded) {
-        res.end();
-      }
-    }
-  });
+      };
 
-  app.post('/api/ai/agent-repair', async (req, res) => {
-    const body = req.body as Partial<AgentRepairRequest> | undefined;
-    if (
-      !body ||
-      typeof body.fileName !== 'string' ||
-      !body.fileName.trim() ||
-      typeof body.code !== 'string' ||
-      (body.language !== 'cpp' && body.language !== 'c')
-    ) {
-      res.status(400).json({
-        error: 'Invalid agent repair request payload: fileName, code, and language (cpp|c) required.',
-      });
-      return;
-    }
+      req.on('aborted', handleDisconnect);
+      res.on('close', handleDisconnect);
+      res.on('error', handleDisconnect);
 
-    const authHeaders = authorizeAiRequest(
-      req,
-      res,
-      (body.provider ?? 'gemini') as LLMProvider,
-      extractAiAuthHeaders(req)
-    );
-    if (!authHeaders) {
-      return;
-    }
-
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    const abortController = new AbortController();
-    let streamFinished = false;
-
-    const handleDisconnect = () => {
-      if (!streamFinished) {
-        abortController.abort();
-      }
-    };
-
-    req.on('aborted', handleDisconnect);
-    res.on('close', handleDisconnect);
-    res.on('error', handleDisconnect);
-
-    const keepaliveTimer = setInterval(() => {
-      if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
-        res.write(': keepalive\n\n');
-      }
-    }, SSE_KEEPALIVE_MS);
-    keepaliveTimer.unref();
-
-    const encodeAgentRepairSse = (event: AgentRepairEvent): string =>
-      `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-
-    try {
-      await runCompilerVerifiedRepairAgent(
-        body as AgentRepairRequest,
-        authHeaders,
-        abortController.signal,
-        (event) => {
-          if (!abortController.signal.aborted && !res.writableEnded) {
-            res.write(encodeAgentRepairSse(event));
-          }
+      const keepaliveTimer = setInterval(() => {
+        if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
+          res.write(': keepalive\n\n');
         }
-      );
-    } finally {
-      streamFinished = true;
-      clearInterval(keepaliveTimer);
-      req.off('aborted', handleDisconnect);
-      res.off('close', handleDisconnect);
-      res.off('error', handleDisconnect);
-      if (!res.writableEnded) {
-        res.end();
+      }, SSE_KEEPALIVE_MS);
+      keepaliveTimer.unref();
+
+      try {
+        await streamAiResponse(
+          body as AIStreamRequest,
+          authHeaders,
+          abortController.signal,
+          (event) => {
+            if (!abortController.signal.aborted && !res.writableEnded) {
+              res.write(encodeSseEvent(event));
+            }
+          }
+        );
+      } catch (err) {
+        if (!abortController.signal.aborted && !res.writableEnded) {
+          const message = redactSecrets(
+            err instanceof Error ? err.message : 'AI stream failed unexpectedly.',
+            [
+              authHeaders.providerApiKey,
+              authHeaders.geminiApiKey,
+              authHeaders.anthropicApiKey,
+              authHeaders.openaiApiKey,
+            ]
+          );
+          res.write(encodeSseEvent({ type: 'error', message, code: 'STREAM_ERROR' }));
+        }
+      } finally {
+        streamFinished = true;
+        clearInterval(keepaliveTimer);
+        req.off('aborted', handleDisconnect);
+        res.off('close', handleDisconnect);
+        res.off('error', handleDisconnect);
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
-    }
-  });
+    })
+  );
 
-  app.post('/api/ai/watchdog', async (req, res, next) => {
-    const body = req.body as Partial<WatchdogRequest> | undefined;
-    if (
-      !body ||
-      typeof body.fileName !== 'string' ||
-      typeof body.code !== 'string' ||
-      typeof body.language !== 'string'
-    ) {
-      res.status(400).json({ error: 'Invalid watchdog request payload.' });
-      return;
-    }
-
-    const authHeaders = authorizeAiRequest(
-      req,
-      res,
-      body.provider ?? 'gemini',
-      extractAiAuthHeaders(req)
-    );
-    if (!authHeaders) {
-      return;
-    }
-
-    const abortController = new AbortController();
-    let finished = false;
-    const onDisconnect = () => {
-      if (!finished) abortController.abort();
-    };
-    req.on('aborted', onDisconnect);
-    res.on('close', onDisconnect);
-
-    try {
-      const result = await checkWatchdog(
-        {
-          fileName: body.fileName,
-          code: body.code,
-          language: body.language,
-          cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
-          diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : [],
-          provider: body.provider,
-          model: body.model,
-        },
-        authHeaders,
-        abortController.signal
-      );
-      if (!res.headersSent) {
-        res.json(result);
+  app.post(
+    '/api/ai/agent-repair',
+    repairAgentLimiter.handler,
+    asyncHandler(async (req, res) => {
+      const body = req.body as Partial<AgentRepairRequest> | undefined;
+      if (
+        !body ||
+        typeof body.fileName !== 'string' ||
+        !body.fileName.trim() ||
+        typeof body.code !== 'string' ||
+        (body.language !== 'cpp' && body.language !== 'c')
+      ) {
+        res.status(400).json({
+          error: 'Invalid agent repair request payload: fileName, code, and language (cpp|c) required.',
+        });
+        return;
       }
-    } catch (err) {
-      next(err);
-    } finally {
-      finished = true;
-      req.off('aborted', onDisconnect);
-      res.off('close', onDisconnect);
-    }
-  });
 
-  app.post('/api/ai/predict', async (req, res, next) => {
-    const body = req.body as Partial<InlinePredictRequest> | undefined;
-    if (
-      !body ||
-      typeof body.fileName !== 'string' ||
-      typeof body.language !== 'string' ||
-      typeof body.prefix !== 'string' ||
-      typeof body.suffix !== 'string'
-    ) {
-      res.status(400).json({
-        error: 'Invalid inline predict payload: fileName, language, prefix, and suffix required.',
-      });
-      return;
-    }
-
-    const authHeaders = authorizeAiRequest(
-      req,
-      res,
-      body.provider ?? 'gemini',
-      extractAiAuthHeaders(req)
-    );
-    if (!authHeaders) {
-      return;
-    }
-
-    const abortController = new AbortController();
-    let finished = false;
-    const onDisconnect = () => {
-      if (!finished) abortController.abort();
-    };
-    req.on('aborted', onDisconnect);
-    res.on('close', onDisconnect);
-
-    try {
-      const result = await predictInlineCompletion(
-        {
-          fileName: body.fileName,
-          language: body.language,
-          prefix: body.prefix,
-          suffix: body.suffix,
-          cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
-          cursorColumn: typeof body.cursorColumn === 'number' ? body.cursorColumn : 1,
-          localSymbols: Array.isArray(body.localSymbols) ? body.localSymbols : undefined,
-          includes: Array.isArray(body.includes) ? body.includes : undefined,
-          diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : undefined,
-          provider: body.provider,
-          model: body.model,
-        },
-        authHeaders,
-        abortController.signal
+      const authHeaders = authorizeAiRequest(
+        req,
+        res,
+        (body.provider ?? 'gemini') as LLMProvider,
+        extractAiAuthHeaders(req)
       );
-      if (!res.headersSent) {
-        res.json(result);
+      if (!authHeaders) {
+        return;
       }
-    } catch (err) {
-      next(err);
-    } finally {
-      finished = true;
-      req.off('aborted', onDisconnect);
-      res.off('close', onDisconnect);
-    }
-  });
+
+      if (activeRepairAgents >= MAX_CONCURRENT_REPAIR_AGENTS) {
+        res.setHeader('Retry-After', '5');
+        res.status(429).json({
+          error: 'Too many concurrent repair agent sessions. Please wait and retry.',
+          code: 'CONCURRENCY_LIMIT',
+        });
+        return;
+      }
+      activeRepairAgents += 1;
+
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const abortController = new AbortController();
+      let streamFinished = false;
+
+      const handleDisconnect = () => {
+        if (!streamFinished) {
+          abortController.abort();
+        }
+      };
+
+      req.on('aborted', handleDisconnect);
+      res.on('close', handleDisconnect);
+      res.on('error', handleDisconnect);
+
+      const keepaliveTimer = setInterval(() => {
+        if (!streamFinished && !abortController.signal.aborted && !res.writableEnded) {
+          res.write(': keepalive\n\n');
+        }
+      }, SSE_KEEPALIVE_MS);
+      keepaliveTimer.unref();
+
+      const encodeAgentRepairSse = (event: AgentRepairEvent): string =>
+        `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+
+      try {
+        await runCompilerVerifiedRepairAgent(
+          body as AgentRepairRequest,
+          authHeaders,
+          abortController.signal,
+          (event) => {
+            if (!abortController.signal.aborted && !res.writableEnded) {
+              res.write(encodeAgentRepairSse(event));
+            }
+          },
+          {
+            runSerialized: (task) => compileSemaphore.run(task),
+          }
+        );
+      } catch (err) {
+        if (!abortController.signal.aborted && !res.writableEnded) {
+          const sanitized = redactSecrets(
+            err instanceof Error ? err.message : 'Repair agent failed unexpectedly.',
+            [
+              authHeaders.providerApiKey,
+              authHeaders.geminiApiKey,
+              authHeaders.anthropicApiKey,
+              authHeaders.openaiApiKey,
+            ]
+          );
+          res.write(
+            encodeAgentRepairSse({
+              type: 'error',
+              message: sanitized || 'Repair agent failed unexpectedly.',
+              code: 'REPAIR_AGENT_ERROR',
+            })
+          );
+          res.write(
+            encodeAgentRepairSse({
+              type: 'done',
+              model: body.model?.trim() || config.defaultGeminiModel,
+              iterationsUsed: 0,
+              verified: false,
+            })
+          );
+        }
+      } finally {
+        activeRepairAgents = Math.max(0, activeRepairAgents - 1);
+        streamFinished = true;
+        clearInterval(keepaliveTimer);
+        req.off('aborted', handleDisconnect);
+        res.off('close', handleDisconnect);
+        res.off('error', handleDisconnect);
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    })
+  );
+
+  app.post(
+    '/api/ai/watchdog',
+    asyncHandler(async (req, res) => {
+      const body = req.body as Partial<WatchdogRequest> | undefined;
+      if (
+        !body ||
+        typeof body.fileName !== 'string' ||
+        typeof body.code !== 'string' ||
+        typeof body.language !== 'string'
+      ) {
+        res.status(400).json({ error: 'Invalid watchdog request payload.' });
+        return;
+      }
+
+      const authHeaders = authorizeAiRequest(
+        req,
+        res,
+        body.provider ?? 'gemini',
+        extractAiAuthHeaders(req)
+      );
+      if (!authHeaders) {
+        return;
+      }
+
+      const abortController = new AbortController();
+      let finished = false;
+      const onDisconnect = () => {
+        if (!finished) abortController.abort();
+      };
+      req.on('aborted', onDisconnect);
+      res.on('close', onDisconnect);
+
+      try {
+        const result = await checkWatchdog(
+          {
+            fileName: body.fileName,
+            code: body.code,
+            language: body.language,
+            cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
+            diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : [],
+            provider: body.provider,
+            model: body.model,
+          },
+          authHeaders,
+          abortController.signal
+        );
+        if (!res.headersSent) {
+          res.json(result);
+        }
+      } finally {
+        finished = true;
+        req.off('aborted', onDisconnect);
+        res.off('close', onDisconnect);
+      }
+    })
+  );
+
+  app.post(
+    '/api/ai/predict',
+    asyncHandler(async (req, res) => {
+      const body = req.body as Partial<InlinePredictRequest> | undefined;
+      if (
+        !body ||
+        typeof body.fileName !== 'string' ||
+        typeof body.language !== 'string' ||
+        typeof body.prefix !== 'string' ||
+        typeof body.suffix !== 'string'
+      ) {
+        res.status(400).json({
+          error: 'Invalid inline predict payload: fileName, language, prefix, and suffix required.',
+        });
+        return;
+      }
+
+      const authHeaders = authorizeAiRequest(
+        req,
+        res,
+        body.provider ?? 'gemini',
+        extractAiAuthHeaders(req)
+      );
+      if (!authHeaders) {
+        return;
+      }
+
+      const abortController = new AbortController();
+      let finished = false;
+      const onDisconnect = () => {
+        if (!finished) abortController.abort();
+      };
+      req.on('aborted', onDisconnect);
+      res.on('close', onDisconnect);
+
+      try {
+        const result = await predictInlineCompletion(
+          {
+            fileName: body.fileName,
+            language: body.language,
+            prefix: body.prefix,
+            suffix: body.suffix,
+            cursorLine: typeof body.cursorLine === 'number' ? body.cursorLine : 1,
+            cursorColumn: typeof body.cursorColumn === 'number' ? body.cursorColumn : 1,
+            localSymbols: Array.isArray(body.localSymbols) ? body.localSymbols : undefined,
+            includes: Array.isArray(body.includes) ? body.includes : undefined,
+            diagnostics: Array.isArray(body.diagnostics) ? body.diagnostics : undefined,
+            provider: body.provider,
+            model: body.model,
+          },
+          authHeaders,
+          abortController.signal
+        );
+        if (!res.headersSent) {
+          res.json(result);
+        }
+      } finally {
+        finished = true;
+        req.off('aborted', onDisconnect);
+        res.off('close', onDisconnect);
+      }
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Public Google Drive Link Import Proxy (Zero Server AI Keys)
   // ---------------------------------------------------------------------------
 
-  app.post('/api/import/drive-link', async (req, res, next) => {
-    try {
+  app.post(
+    '/api/import/drive-link',
+    driveImportLimiter.handler,
+    asyncHandler(async (req, res) => {
       const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
       if (!url) {
         res.status(400).json({ error: 'A Google Drive URL is required.', code: 'INVALID_DRIVE_URL' });
         return;
       }
-      const fetched = await fetchPublicDriveFile(url);
-      res.json({
-        ok: true,
-        filename: fetched.filename,
-        mimeType: fetched.mimeType,
-        contentBase64: fetched.contentBase64,
-        sizeBytes: fetched.sizeBytes,
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
+      if (activeDriveImports >= MAX_CONCURRENT_DRIVE_IMPORTS) {
+        res.setHeader('Retry-After', '5');
+        res.status(429).json({
+          error: 'Too many concurrent Drive imports. Please wait and retry.',
+          code: 'CONCURRENCY_LIMIT',
+        });
+        return;
+      }
+      activeDriveImports += 1;
+      try {
+        const fetched = await fetchPublicDriveFile(url);
+        res.json({
+          ok: true,
+          filename: fetched.filename,
+          mimeType: fetched.mimeType,
+          contentBase64: fetched.contentBase64,
+          sizeBytes: fetched.sizeBytes,
+        });
+      } finally {
+        activeDriveImports = Math.max(0, activeDriveImports - 1);
+      }
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Production Static Assets + SPA Fallback
@@ -1654,12 +2074,12 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof DriveLinkError) {
-      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      res.status(err.statusCode).json({ error: redactSecrets(err.message), code: err.code });
       return;
     }
 
     if (err instanceof WorkspaceError) {
-      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      res.status(err.statusCode).json({ error: redactSecrets(err.message), code: err.code });
       return;
     }
 
@@ -1689,10 +2109,62 @@ export function attachWebSockets(
   overrides?: Partial<ServerConfig>
 ): { close: () => Promise<void> } {
   const config = loadServerConfig(overrides);
+  const trustProxyHops = getTrustProxyHops(config);
+  const trustProxy = trustProxyHops > 0;
   const execWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
   const debugWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
   const activeTearDowns = new Set<() => Promise<void>>();
+  let activeWsGlobalCount = 0;
+  const activeWsByIp = new Map<string, number>();
+
+  const resolveWsClientIp = (req: http.IncomingMessage): string => {
+    if (trustProxy) {
+      const rawXff = req.headers['x-forwarded-for'];
+      const joined = Array.isArray(rawXff) ? rawXff.join(',') : rawXff;
+      const hops = joined
+        ?.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (hops && hops.length > 0) {
+        return hops[Math.max(0, hops.length - trustProxyHops)];
+      }
+    }
+    return req.socket.remoteAddress || 'unknown';
+  };
+
+  const trackWsConnectionSlot = (ws: WebSocket, clientIp: string): void => {
+    activeWsGlobalCount += 1;
+    activeWsByIp.set(clientIp, (activeWsByIp.get(clientIp) ?? 0) + 1);
+    let released = false;
+    const releaseSlot = () => {
+      if (released) return;
+      released = true;
+      activeWsGlobalCount = Math.max(0, activeWsGlobalCount - 1);
+      const next = (activeWsByIp.get(clientIp) ?? 1) - 1;
+      if (next <= 0) {
+        activeWsByIp.delete(clientIp);
+      } else {
+        activeWsByIp.set(clientIp, next);
+      }
+    };
+    ws.on('close', releaseSlot);
+    ws.on('error', releaseSlot);
+  };
+
+  const createWsMessageRateChecker = () => {
+    let windowStartMs = Date.now();
+    let msgCount = 0;
+    return (): boolean => {
+      const now = Date.now();
+      if (now - windowStartMs >= WS_MSG_RATE_WINDOW_MS) {
+        windowStartMs = now;
+        msgCount = 0;
+      }
+      msgCount += 1;
+      return msgCount <= WS_MSG_RATE_MAX;
+    };
+  };
 
   // ---------------------------------------------------------------------------
   // WS /ws/exec — Live Interactive Stdin/Stdout Execution
@@ -1700,8 +2172,17 @@ export function attachWebSockets(
   execWss.on('connection', (ws) => {
     let activeHandle: InteractiveProcessHandle | null = null;
     let activeCleanup: (() => Promise<void>) | null = null;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let startGeneration = 0;
+    const allowWsMessage = createWsMessageRateChecker();
+
+    const clearIdle = () => {
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    };
 
     const teardownActive = async () => {
       const handle = activeHandle;
@@ -1720,165 +2201,220 @@ export function attachWebSockets(
       }
     };
 
-    activeTearDowns.add(teardownActive);
+    const resetIdle = () => {
+      clearIdle();
+      idleTimer = setTimeout(() => {
+        startGeneration += 1;
+        if (!closed) {
+          sendWsJson(ws, {
+            type: 'error',
+            message: 'Execution session closed due to 60s inactivity.',
+          });
+          try {
+            ws.close(1000, 'Idle timeout');
+          } catch {
+            // Ignore close failures
+          }
+        }
+        void teardownActive();
+      }, EXEC_IDLE_TTL_MS);
+      idleTimer.unref?.();
+    };
+
+    resetIdle();
+    const teardownWithIdle = async () => {
+      clearIdle();
+      await teardownActive();
+    };
+    activeTearDowns.add(teardownWithIdle);
 
     ws.on('message', async (raw) => {
-      if (closed) return;
-      let msg: ExecWsClientMessage;
       try {
-        msg = JSON.parse(raw.toString()) as ExecWsClientMessage;
-      } catch {
-        sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
-        return;
-      }
+        if (closed) return;
+        if (!allowWsMessage()) {
+          sendWsJson(ws, { type: 'error', message: 'WebSocket message rate limit exceeded.' });
+          return;
+        }
+        resetIdle();
 
-      if (msg.type === 'stdin') {
-        activeHandle?.writeStdin(msg.data ?? '');
-        return;
-      }
-
-      if (msg.type === 'kill') {
-        activeHandle?.kill();
-        return;
-      }
-
-      if (msg.type === 'start') {
-        const myGeneration = ++startGeneration;
-        await teardownActive();
-        if (closed || myGeneration !== startGeneration) return;
-
-        const request = msg.request;
-        if (!request || !Array.isArray(request.files) || !request.entryFile) {
-          sendWsJson(ws, { type: 'error', message: 'Invalid execution request.' });
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw.toString());
+        } catch {
+          sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
           return;
         }
 
-        let resolvedHandle: InteractiveProcessHandle | null = null;
-        let localCleanup: (() => Promise<void>) | null = null;
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+          return;
+        }
+        const msg = parsed as ExecWsClientMessage & { data?: unknown };
 
-        try {
-          if (request.language === 'cpp' || request.language === 'c') {
-            sendWsJson(ws, { type: 'compiling', message: `Compiling ${request.entryFile}...` });
-            const startedExec = await compileSemaphore.run(() =>
-              cppEngine.startInteractiveExec(request)
-            );
-            localCleanup = startedExec.cleanup;
+        if (msg.type === 'stdin') {
+          if (msg.data !== undefined && typeof msg.data !== 'string') {
+            sendWsJson(ws, { type: 'error', message: 'Invalid stdin payload: string expected.' });
+            return;
+          }
+          activeHandle?.writeStdin(typeof msg.data === 'string' ? msg.data : '');
+          return;
+        }
 
-            if (closed || myGeneration !== startGeneration) {
-              startedExec.handle?.kill();
-              await localCleanup().catch(() => {});
-              return;
-            }
+        if (msg.type === 'kill') {
+          activeHandle?.kill();
+          return;
+        }
 
-            activeCleanup = localCleanup;
+        if (msg.type === 'start') {
+          const myGeneration = ++startGeneration;
+          await teardownActive();
+          if (closed || myGeneration !== startGeneration) return;
 
+          const request = msg.request;
+          if (!isValidRunPayload(request)) {
             sendWsJson(ws, {
-              type: 'compiled',
-              cached: startedExec.cached,
-              compileTimeMs: startedExec.compileTimeMs,
-              diagnostics: startedExec.diagnostics,
-            });
-
-            if (!startedExec.started || !startedExec.handle) {
-              sendWsJson(ws, {
-                type: 'error',
-                message: 'Compilation failed.',
-                diagnostics: startedExec.diagnostics,
-              });
-              await teardownActive();
-              return;
-            }
-
-            resolvedHandle = startedExec.handle;
-          } else if (
-            request.language === 'python' ||
-            request.language === 'javascript' ||
-            request.language === 'typescript'
-          ) {
-            const startedScript = await startInteractiveScriptExec(request);
-            localCleanup = startedScript.cleanup;
-
-            if (closed || myGeneration !== startGeneration) {
-              startedScript.handle?.kill();
-              await localCleanup().catch(() => {});
-              return;
-            }
-
-            activeCleanup = localCleanup;
-
-            if (!startedScript.started || !startedScript.handle) {
-              sendWsJson(ws, {
-                type: 'error',
-                message: startedScript.diagnostics[0]?.message || 'Unable to start runtime.',
-                diagnostics: startedScript.diagnostics,
-              });
-              await teardownActive();
-              return;
-            }
-
-            resolvedHandle = startedScript.handle;
-          } else {
-            const batchResult = await runLanguageBatch(request);
-            if (closed || myGeneration !== startGeneration) return;
-            sendWsJson(ws, { type: 'started', sessionId: crypto.randomUUID() });
-            if (batchResult.stdout) {
-              sendWsJson(ws, { type: 'stdout', data: batchResult.stdout });
-            }
-            if (batchResult.stderr) {
-              sendWsJson(ws, { type: 'stderr', data: batchResult.stderr });
-            }
-            sendWsJson(ws, {
-              type: 'exit',
-              exitCode: batchResult.exitCode,
-              executionTimeMs: batchResult.executionTimeMs,
-              timedOut: batchResult.timedOut,
-              peakMemoryKb: batchResult.peakMemoryKb,
+              type: 'error',
+              message: `Invalid execution request (max ${MAX_FILES_PER_REQUEST} files).`,
             });
             return;
           }
 
-          activeHandle = resolvedHandle;
-          resolvedHandle.onStdout((chunk) => {
-            if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stdout', data: chunk });
-          });
-          resolvedHandle.onStderr((chunk) => {
-            if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stderr', data: chunk });
-          });
-          resolvedHandle.onExit(async (exitRes) => {
-            if (!closed && myGeneration === startGeneration) {
+          let resolvedHandle: InteractiveProcessHandle | null = null;
+          let localCleanup: (() => Promise<void>) | null = null;
+
+          try {
+            if (request.language === 'cpp' || request.language === 'c') {
+              sendWsJson(ws, { type: 'compiling', message: `Compiling ${request.entryFile}...` });
+              const startedExec = await compileSemaphore.run(() =>
+                cppEngine.startInteractiveExec(request)
+              );
+              localCleanup = startedExec.cleanup;
+
+              if (closed || myGeneration !== startGeneration) {
+                startedExec.handle?.kill();
+                await localCleanup().catch(() => {});
+                return;
+              }
+
+              activeCleanup = localCleanup;
+
+              sendWsJson(ws, {
+                type: 'compiled',
+                cached: startedExec.cached,
+                compileTimeMs: startedExec.compileTimeMs,
+                diagnostics: startedExec.diagnostics,
+              });
+
+              if (!startedExec.started || !startedExec.handle) {
+                sendWsJson(ws, {
+                  type: 'error',
+                  message: 'Compilation failed.',
+                  diagnostics: startedExec.diagnostics,
+                });
+                await teardownActive();
+                return;
+              }
+
+              resolvedHandle = startedExec.handle;
+            } else if (
+              request.language === 'python' ||
+              request.language === 'javascript' ||
+              request.language === 'typescript'
+            ) {
+              const startedScript = await startInteractiveScriptExec(request);
+              localCleanup = startedScript.cleanup;
+
+              if (closed || myGeneration !== startGeneration) {
+                startedScript.handle?.kill();
+                await localCleanup().catch(() => {});
+                return;
+              }
+
+              activeCleanup = localCleanup;
+
+              if (!startedScript.started || !startedScript.handle) {
+                sendWsJson(ws, {
+                  type: 'error',
+                  message: startedScript.diagnostics[0]?.message || 'Unable to start runtime.',
+                  diagnostics: startedScript.diagnostics,
+                });
+                await teardownActive();
+                return;
+              }
+
+              resolvedHandle = startedScript.handle;
+            } else {
+              const batchResult = await runLanguageBatch(request);
+              if (closed || myGeneration !== startGeneration) return;
+              sendWsJson(ws, { type: 'started', sessionId: crypto.randomUUID() });
+              if (batchResult.stdout) {
+                sendWsJson(ws, { type: 'stdout', data: batchResult.stdout });
+              }
+              if (batchResult.stderr) {
+                sendWsJson(ws, { type: 'stderr', data: batchResult.stderr });
+              }
               sendWsJson(ws, {
                 type: 'exit',
-                exitCode: exitRes.exitCode,
-                executionTimeMs: exitRes.executionTimeMs,
-                timedOut: exitRes.timedOut,
-                peakMemoryKb: exitRes.peakMemoryKb,
+                exitCode: batchResult.exitCode,
+                executionTimeMs: batchResult.executionTimeMs,
+                timedOut: batchResult.timedOut,
+                peakMemoryKb: batchResult.peakMemoryKb,
+              });
+              return;
+            }
+
+            activeHandle = resolvedHandle;
+            resolvedHandle.onStdout((chunk) => {
+              resetIdle();
+              if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stdout', data: chunk });
+            });
+            resolvedHandle.onStderr((chunk) => {
+              resetIdle();
+              if (myGeneration === startGeneration) sendWsJson(ws, { type: 'stderr', data: chunk });
+            });
+            resolvedHandle.onExit(async (exitRes) => {
+              if (!closed && myGeneration === startGeneration) {
+                sendWsJson(ws, {
+                  type: 'exit',
+                  exitCode: exitRes.exitCode,
+                  executionTimeMs: exitRes.executionTimeMs,
+                  timedOut: exitRes.timedOut,
+                  peakMemoryKb: exitRes.peakMemoryKb,
+                });
+              }
+              if (activeHandle === resolvedHandle) {
+                const cleanup = activeCleanup;
+                activeHandle = null;
+                activeCleanup = null;
+                if (cleanup) {
+                  await cleanup().catch(() => {});
+                }
+              }
+            });
+
+            sendWsJson(ws, { type: 'started', sessionId: resolvedHandle.sessionId });
+            if (request.stdin) {
+              resolvedHandle.writeStdin(request.stdin);
+            }
+          } catch (err) {
+            if (localCleanup && activeCleanup !== localCleanup) {
+              await localCleanup().catch(() => {});
+            }
+            if (!closed && myGeneration === startGeneration) {
+              sendWsJson(ws, {
+                type: 'error',
+                message: redactSecrets(err instanceof Error ? err.message : 'Execution failed'),
               });
             }
-            if (activeHandle === resolvedHandle) {
-              const cleanup = activeCleanup;
-              activeHandle = null;
-              activeCleanup = null;
-              if (cleanup) {
-                await cleanup().catch(() => {});
-              }
-            }
+            await teardownActive();
+          }
+        }
+      } catch (err) {
+        if (!closed) {
+          sendWsJson(ws, {
+            type: 'error',
+            message: redactSecrets(err instanceof Error ? err.message : 'WebSocket handler error'),
           });
-
-          sendWsJson(ws, { type: 'started', sessionId: resolvedHandle.sessionId });
-          if (request.stdin) {
-            resolvedHandle.writeStdin(request.stdin);
-          }
-        } catch (err) {
-          if (localCleanup && activeCleanup !== localCleanup) {
-            await localCleanup().catch(() => {});
-          }
-          if (!closed && myGeneration === startGeneration) {
-            sendWsJson(ws, {
-              type: 'error',
-              message: redactSecrets(err instanceof Error ? err.message : 'Execution failed'),
-            });
-          }
-          await teardownActive();
         }
       }
     });
@@ -1886,7 +2422,8 @@ export function attachWebSockets(
     const onDisconnect = () => {
       closed = true;
       startGeneration += 1;
-      activeTearDowns.delete(teardownActive);
+      clearIdle();
+      activeTearDowns.delete(teardownWithIdle);
       void teardownActive();
     };
 
@@ -1901,9 +2438,11 @@ export function attachWebSockets(
     let activeSession: GdbSessionHandle | null = null;
     let unsubEvent: (() => void) | null = null;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let hardTtlTimer: ReturnType<typeof setTimeout> | null = null;
     let lastSentStepIndex = -1;
     let closed = false;
     let startGeneration = 0;
+    const allowWsMessage = createWsMessageRateChecker();
 
     const clearIdle = () => {
       if (idleTimer) {
@@ -1912,8 +2451,16 @@ export function attachWebSockets(
       }
     };
 
+    const clearHardTtl = () => {
+      if (hardTtlTimer) {
+        clearTimeout(hardTtlTimer);
+        hardTtlTimer = null;
+      }
+    };
+
     const stopSession = async () => {
       clearIdle();
+      clearHardTtl();
       const unsub = unsubEvent;
       const session = activeSession;
       unsubEvent = null;
@@ -1938,6 +2485,23 @@ export function attachWebSockets(
         }
         void stopSession();
       }, DEBUG_IDLE_TTL_MS);
+      idleTimer.unref?.();
+    };
+
+    const startHardTtl = () => {
+      clearHardTtl();
+      hardTtlTimer = setTimeout(() => {
+        startGeneration += 1;
+        if (!closed) {
+          sendWsJson(ws, {
+            type: 'exited',
+            exitCode: 0,
+            message: 'Debug session closed after reaching maximum 10-minute duration.',
+          });
+        }
+        void stopSession();
+      }, DEBUG_MAX_WALL_TTL_MS);
+      hardTtlTimer.unref?.();
     };
 
     activeTearDowns.add(stopSession);
@@ -1951,137 +2515,179 @@ export function attachWebSockets(
     };
 
     ws.on('message', async (raw) => {
-      if (closed) return;
-      let msg: DebugWsClientMessage;
       try {
-        msg = JSON.parse(raw.toString()) as DebugWsClientMessage;
-      } catch {
-        sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
-        return;
-      }
-
-      resetIdle();
-
-      if (msg.type === 'stop') {
-        startGeneration += 1;
-        await stopSession();
-        sendWsJson(ws, { type: 'exited', exitCode: 0, message: 'Debug session stopped.' });
-        return;
-      }
-
-      if (msg.type === 'stdin') {
-        activeSession?.sendStdin(msg.data ?? '');
-        return;
-      }
-
-      if (msg.type === 'set_breakpoints') {
-        if (activeSession) {
-          const extended = msg as DebugWsClientMessage & { breakpoints?: unknown };
-          const payload =
-            extended.breakpoints !== undefined
-              ? extended.breakpoints
-              : Array.isArray(msg.lines)
-                ? msg.lines
-                : [];
-          await activeSession.setBreakpoints(payload as number[]);
-        }
-        return;
-      }
-
-      if (msg.type === 'start') {
-        const myGeneration = ++startGeneration;
-        await stopSession();
-        if (closed || myGeneration !== startGeneration) return;
-        resetIdle();
-
-        if (!Array.isArray(msg.files) || !msg.entryFile) {
-          sendWsJson(ws, { type: 'error', message: 'Invalid debug start payload.' });
+        if (closed) return;
+        if (!allowWsMessage()) {
+          sendWsJson(ws, { type: 'error', message: 'WebSocket message rate limit exceeded.' });
           return;
         }
 
-        let localSession: GdbSessionHandle | null = null;
+        let parsed: unknown;
         try {
-          const session = await cppEngine.startDebugSession({
-            files: msg.files,
-            entryFile: msg.entryFile,
-            standard: msg.standard,
-            buildMode: msg.buildMode,
-            stdin: msg.stdin,
-            breakpoints: msg.breakpoints,
-          });
-          localSession = session;
+          parsed = JSON.parse(raw.toString());
+        } catch {
+          sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+          return;
+        }
 
-          if (closed || myGeneration !== startGeneration) {
-            await session.stop().catch(() => {});
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          sendWsJson(ws, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+          return;
+        }
+
+        const msg = parsed as DebugWsClientMessage & { data?: unknown; breakpoints?: unknown; lines?: unknown };
+
+        resetIdle();
+
+        if (msg.type === 'stop') {
+          startGeneration += 1;
+          await stopSession();
+          sendWsJson(ws, { type: 'exited', exitCode: 0, message: 'Debug session stopped.' });
+          return;
+        }
+
+        if (msg.type === 'stdin') {
+          if (msg.data !== undefined && typeof msg.data !== 'string') {
+            sendWsJson(ws, { type: 'error', message: 'Invalid stdin payload: string expected.' });
             return;
           }
+          activeSession?.sendStdin(typeof msg.data === 'string' ? msg.data : '');
+          return;
+        }
 
-          activeSession = session;
-          unsubEvent = session.onEvent((event) => {
-            if (closed || myGeneration !== startGeneration || activeSession !== session) return;
-            if (event.type === 'snapshot') {
-              if (event.snapshot.stepIndex === lastSentStepIndex) return;
-              lastSentStepIndex = event.snapshot.stepIndex;
-            }
-            sendWsJson(ws, event);
-          });
-
-          const initialSnap = await session.start();
-          if (closed || myGeneration !== startGeneration || activeSession !== session) {
-            if (activeSession !== session) {
-              await session.stop().catch(() => {});
-            }
-            return;
-          }
-          if (initialSnap) {
-            emitSnapshotIfNew(initialSnap);
-          } else {
-            await stopSession();
-          }
-        } catch (err) {
-          const diagnostics: CompilerDiagnostic[] | undefined =
-            err && typeof err === 'object' && 'diagnostics' in err
-              ? ((err as { diagnostics?: CompilerDiagnostic[] }).diagnostics ?? undefined)
-              : undefined;
-          if (localSession && activeSession !== localSession) {
-            await localSession.stop().catch(() => {});
-          }
-          if (!closed && myGeneration === startGeneration) {
+        if (msg.type === 'set_breakpoints') {
+          const rawBreakpoints = msg.breakpoints !== undefined ? msg.breakpoints : msg.lines;
+          if (!isValidBreakpointsArray(rawBreakpoints)) {
             sendWsJson(ws, {
               type: 'error',
-              message: redactSecrets(
-                err instanceof Error ? err.message : 'Failed to start debug session'
-              ),
-              diagnostics,
+              message: 'Invalid breakpoints payload: positive integer array required.',
             });
-            if (!localSession || activeSession === localSession) {
+            return;
+          }
+          if (activeSession) {
+            await activeSession.setBreakpoints(rawBreakpoints);
+          }
+          return;
+        }
+
+        if (msg.type === 'start') {
+          const myGeneration = ++startGeneration;
+          await stopSession();
+          if (closed || myGeneration !== startGeneration) return;
+          resetIdle();
+          startHardTtl();
+
+          if (
+            !isValidFilesArray(msg.files) ||
+            typeof msg.entryFile !== 'string' ||
+            !msg.entryFile ||
+            (msg.stdin !== undefined && typeof msg.stdin !== 'string')
+          ) {
+            sendWsJson(ws, {
+              type: 'error',
+              message: `Invalid debug start payload (max ${MAX_FILES_PER_REQUEST} files).`,
+            });
+            return;
+          }
+          if (msg.breakpoints !== undefined && !isValidBreakpointsArray(msg.breakpoints)) {
+            sendWsJson(ws, {
+              type: 'error',
+              message: 'Invalid breakpoints payload: positive integer array required.',
+            });
+            return;
+          }
+
+          let localSession: GdbSessionHandle | null = null;
+          try {
+            const session = await cppEngine.startDebugSession({
+              files: msg.files,
+              entryFile: msg.entryFile,
+              standard: msg.standard,
+              buildMode: msg.buildMode,
+              stdin: msg.stdin,
+              breakpoints: msg.breakpoints,
+            });
+            localSession = session;
+
+            if (closed || myGeneration !== startGeneration) {
+              await session.stop().catch(() => {});
+              return;
+            }
+
+            activeSession = session;
+            unsubEvent = session.onEvent((event) => {
+              if (closed || myGeneration !== startGeneration || activeSession !== session) return;
+              if (event.type === 'snapshot') {
+                if (event.snapshot.stepIndex === lastSentStepIndex) return;
+                lastSentStepIndex = event.snapshot.stepIndex;
+              }
+              sendWsJson(ws, event);
+            });
+
+            const initialSnap = await session.start();
+            if (closed || myGeneration !== startGeneration || activeSession !== session) {
+              if (activeSession !== session) {
+                await session.stop().catch(() => {});
+              }
+              return;
+            }
+            if (initialSnap) {
+              emitSnapshotIfNew(initialSnap);
+            } else {
               await stopSession();
             }
+          } catch (err) {
+            const diagnostics: CompilerDiagnostic[] | undefined =
+              err && typeof err === 'object' && 'diagnostics' in err
+                ? ((err as { diagnostics?: CompilerDiagnostic[] }).diagnostics ?? undefined)
+                : undefined;
+            if (localSession && activeSession !== localSession) {
+              await localSession.stop().catch(() => {});
+            }
+            if (!closed && myGeneration === startGeneration) {
+              sendWsJson(ws, {
+                type: 'error',
+                message: redactSecrets(
+                  err instanceof Error ? err.message : 'Failed to start debug session'
+                ),
+                diagnostics,
+              });
+              if (!localSession || activeSession === localSession) {
+                await stopSession();
+              }
+            }
           }
+          return;
         }
-        return;
-      }
 
-      if (!activeSession) {
-        sendWsJson(ws, { type: 'error', message: 'No active debug session.' });
-        return;
-      }
+        if (!activeSession) {
+          sendWsJson(ws, { type: 'error', message: 'No active debug session.' });
+          return;
+        }
 
-      try {
-        if (msg.type === 'step_over') {
-          emitSnapshotIfNew(await activeSession.stepOver());
-        } else if (msg.type === 'step_into') {
-          emitSnapshotIfNew(await activeSession.stepInto());
-        } else if (msg.type === 'step_out') {
-          emitSnapshotIfNew(await activeSession.stepOut());
-        } else if (msg.type === 'continue') {
-          emitSnapshotIfNew(await activeSession.continueExec());
+        try {
+          if (msg.type === 'step_over') {
+            emitSnapshotIfNew(await activeSession.stepOver());
+          } else if (msg.type === 'step_into') {
+            emitSnapshotIfNew(await activeSession.stepInto());
+          } else if (msg.type === 'step_out') {
+            emitSnapshotIfNew(await activeSession.stepOut());
+          } else if (msg.type === 'continue') {
+            emitSnapshotIfNew(await activeSession.continueExec());
+          }
+        } catch (err) {
+          sendWsJson(ws, {
+            type: 'error',
+            message: redactSecrets(err instanceof Error ? err.message : 'Debug command failed'),
+          });
         }
       } catch (err) {
-        sendWsJson(ws, {
-          type: 'error',
-          message: redactSecrets(err instanceof Error ? err.message : 'Debug command failed'),
-        });
+        if (!closed) {
+          sendWsJson(ws, {
+            type: 'error',
+            message: redactSecrets(err instanceof Error ? err.message : 'Debug WebSocket error'),
+          });
+        }
       }
     });
 
@@ -2123,7 +2729,7 @@ export function attachWebSockets(
   heartbeatTimer.unref();
 
   // ---------------------------------------------------------------------------
-  // Strict Origin-Validated HTTP Upgrade Routing
+  // Strict Origin-Validated & Capacity-Capped HTTP Upgrade Routing
   // ---------------------------------------------------------------------------
   server.on('upgrade', (req, socket, head) => {
     let pathname = '/';
@@ -2140,22 +2746,34 @@ export function attachWebSockets(
       return;
     }
 
+    if (pathname !== '/ws/exec' && pathname !== '/ws/debug') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const clientIp = resolveWsClientIp(req);
+    if (
+      activeWsGlobalCount >= MAX_WS_CLIENTS_GLOBAL ||
+      (activeWsByIp.get(clientIp) ?? 0) >= MAX_WS_CLIENTS_PER_IP
+    ) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     if (pathname === '/ws/exec') {
       execWss.handleUpgrade(req, socket, head, (ws) => {
+        trackWsConnectionSlot(ws, clientIp);
         execWss.emit('connection', ws, req);
       });
       return;
     }
 
-    if (pathname === '/ws/debug') {
-      debugWss.handleUpgrade(req, socket, head, (ws) => {
-        debugWss.emit('connection', ws, req);
-      });
-      return;
-    }
-
-    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-    socket.destroy();
+    debugWss.handleUpgrade(req, socket, head, (ws) => {
+      trackWsConnectionSlot(ws, clientIp);
+      debugWss.emit('connection', ws, req);
+    });
   });
 
   return {
@@ -2216,6 +2834,7 @@ function isDirectEntrypoint(): boolean {
 }
 
 if (isDirectEntrypoint()) {
+  installSafeUnhandledRejectionHandler();
   const { server, config, close } = createHttpServer();
 
   server.listen(config.port, config.host, () => {

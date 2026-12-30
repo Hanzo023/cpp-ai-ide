@@ -95,18 +95,42 @@ if command -v timeout >/dev/null 2>&1 && [[ "$TIMEOUT_MS" -gt 0 ]]; then
   fi
 fi
 
-# Prevent core dumps and runaway disk output; bound virtual memory and CPU seconds.
+# Prevent core dumps, runaway disk output, FD exhaustion, and unbounded CPU/memory.
 # Note: Do NOT set a fixed `ulimit -u` (RLIMIT_NPROC) here; on shared-UID containers
 # (e.g. Render Node runtime), Node/V8/platform threads under the same UID already count
 # toward RLIMIT_NPROC and a low cap triggers `fork: retry: Resource temporarily unavailable`.
-ulimit -c 0 2>/dev/null || true
-ulimit -f 16384 2>/dev/null || true
-
-if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null; then
-  ulimit -v $((MEMORY_MB * 1024)) 2>/dev/null || true
+IS_LINUX=false
+if [[ "$(uname -s 2>/dev/null || echo '')" == "Linux" ]]; then
+  IS_LINUX=true
 fi
 
-ulimit -t $((TIMEOUT_SECS + 1)) 2>/dev/null || true
+apply_ulimit() {
+  local flag="$1"
+  local target="$2"
+  local label="$3"
+  local critical="${4:-false}"
+  local hard_limit
+  hard_limit=$(ulimit "-H${flag#-}" 2>/dev/null || echo "")
+  if [[ "$hard_limit" =~ ^[0-9]+$ ]] && [[ "$target" =~ ^[0-9]+$ ]] && [[ "$hard_limit" -lt "$target" ]]; then
+    target="$hard_limit"
+  fi
+  if ! ulimit "$flag" "$target" 2>/dev/null; then
+    echo "[unix_sandbox] Failed to enforce ${label} (ulimit ${flag} ${target})." >&2
+    if [[ "$critical" == "true" && "$IS_LINUX" == "true" ]]; then
+      exit 125
+    fi
+  fi
+}
+
+apply_ulimit -c 0 "RLIMIT_CORE" true
+apply_ulimit -f 16384 "RLIMIT_FSIZE" true
+apply_ulimit -n 64 "RLIMIT_NOFILE" true
+
+if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null; then
+  apply_ulimit -v $((MEMORY_MB * 1024)) "RLIMIT_AS" false
+fi
+
+apply_ulimit -t $((TIMEOUT_SECS + 1)) "RLIMIT_CPU" true
 
 EXIT_CODE=0
 TIMED_OUT=false

@@ -1,8 +1,12 @@
 rules_version = '2';
 
 // =============================================================================
-// CPP AI Studio (cpp-ai-studio) — Cloud Firestore Security Rules (Prototype)
+// CPP AI Studio (cpp-ai-studio) — Cloud Firestore Security Rules (v3.3.8)
 // =============================================================================
+//
+// ZERO SERVICE ACCOUNT ARCHITECTURE:
+//   All writes originate from authenticated Firebase clients or server-forwarded
+//   verified Firebase user ID tokens. No Admin SDK service account key is used.
 //
 // SECURITY NOTICE — NO API KEYS IN FIRESTORE:
 //   The AI Provider API Key Vault MUST remain strictly local in IndexedDB
@@ -16,10 +20,11 @@ rules_version = '2';
 // Assumed Data Model
 // =============================================================================
 //
-// All user data is strictly isolated under `/users/{uid}/**`. The parent
-// `/users/{uid}` document itself is intentionally NOT readable or writable so
-// no accidental PII or vault data can be stored there; subcollections do not
-// require the parent document to exist.
+// All user data is strictly isolated under `/users/{uid}/**` and requires a
+// verified email (`request.auth.token.email_verified == true`). The parent
+// `/users/{uid}` document itself is explicitly denied so no accidental PII or
+// vault data can be stored there; subcollections do not require the parent
+// document to exist.
 //
 // Collection: /users/{uid}/devices/{deviceId}
 // Document ID: deviceId (1..128 chars; must match data.id)
@@ -29,16 +34,17 @@ rules_version = '2';
 //   - platform: string (required, 1..64 chars)
 //   - syncMode: string (required, 'merged' | 'separate')
 //   - mergePromptDismissed: bool (required)
-//   - lastSeenAt: number (required, epoch ms in [0, 99999999999999])
+//   - lastSeenAt: int (required, epoch ms in [0, 99999999999999])
 //   - fileCount: int (required, [0, 100000])
 //   - lastSeenUpdateId: string (optional, 0..128 chars)
 //   - sessionId: string (optional, 1..128 chars)
-//   - status: string (optional, 'active' | 'revoked')
-//   - trusted: bool (optional)
-//   - revokedAt: number (optional, epoch ms in [0, 99999999999999])
-//   - revokedBy: string (optional, 1..128 chars)
+//   - status: string (optional, 'active' | 'revoked'; once 'revoked', cannot
+//     revert to 'active' or be deleted)
+//   - trusted: bool (optional; MUST NOT be true while status == 'revoked')
+//   - revokedAt: int (optional, epoch ms in [0, 99999999999999], immutable once revoked)
+//   - revokedBy: string (optional, 1..128 chars, immutable once revoked)
 //   - userAgentSummary: string (optional, 1..256 chars)
-//   - createdAt: number (optional, epoch ms in [0, 99999999999999], immutable if set)
+//   - createdAt: int (optional, epoch ms in [0, 99999999999999], immutable if set)
 //
 // Collection: /users/{uid}/sharedFiles/{fileKey}
 // Document ID: fileKey (1..512 chars; sanitized/hashed key derived from path/id)
@@ -47,17 +53,16 @@ rules_version = '2';
 //   awkward in Firestore document IDs.
 // Fields:
 //   - id: string (required, 1..256 chars, immutable on update)
-//   - name: string (required, 1..255 chars)
-//   - path: string (required, 1..1024 chars, no `..` traversal segments)
-//   - content: string (required, 0..900000 chars — below 1 MiB doc limit*)
-//   - language: string (required, 1..64 chars)
-//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
+//   - name: string (required, 1..255 chars, no `/`, `\`, `.`/`..`, drive prefix, or control chars)
+//   - path: string (required, 1..1024 chars, safe relative path: no `..` segments,
+//     leading `/` or `\`, Windows drive prefixes, or control/null chars)
+//   - content: string (required, 0..900000 chars AND <= 900000 UTF-8 bytes)
+//   - language: string (required, explicit allowlist matching shared/languages.ts)
+//   - updatedAt: int (required, epoch ms in [0, 99999999999999])
 //   - updatedByDeviceId: string (required, 1..128 chars)
 //   - originDeviceId: string (optional, 1..128 chars)
 //   - originDeviceLabel: string (optional, 1..128 chars)
 //   - deleted: bool (optional)
-//   *Note: Firestore's 1 MiB limit is measured in UTF-8 bytes; clients should
-//    also enforce a ~900 KiB UTF-8 byte cap before uploading multi-byte text.
 //
 // Collection: /users/{uid}/deviceFiles/{deviceId}/files/{fileKey}
 // Document ID: deviceId (1..128 chars), fileKey (1..512 chars)
@@ -67,13 +72,14 @@ rules_version = '2';
 //
 // Collection: /users/{uid}/snapshots/{snapshotId}
 // Document ID: snapshotId (1..128 chars; must match data.id)
-// Purpose: Lossless pre-merge backups of workspace files
+// Purpose: Immutable lossless pre-merge / pre-delete backups of workspace files
+//   (read, create, delete for verified owner; updates strictly disallowed)
 // Fields:
-//   - id: string (required, 1..128 chars, == snapshotId, immutable on update)
-//   - createdAt: number (required, epoch ms in [0, 99999999999999], immutable)
+//   - id: string (required, 1..128 chars, == snapshotId)
+//   - createdAt: int (required, epoch ms in [0, 99999999999999])
 //   - label: string (required, 1..200 chars)
-//   - sourceDeviceId: string (required, 1..128 chars, immutable on update)
-//   - targetScope: string (required, 1..128 chars, immutable on update)
+//   - sourceDeviceId: string (required, 1..128 chars)
+//   - targetScope: string (required, 1..128 chars)
 //   - entries: list (required, max 1000 items)
 //
 // Collection: /users/{uid}/threads/{threadId}
@@ -82,8 +88,8 @@ rules_version = '2';
 // Fields:
 //   - id: string (required, 1..128 chars, == threadId, immutable on update)
 //   - title: string (required, 1..256 chars)
-//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
-//   - createdAt: number (optional, epoch ms in [0, 99999999999999], immutable if set)
+//   - updatedAt: int (required, epoch ms in [0, 99999999999999])
+//   - createdAt: int (optional, epoch ms in [0, 99999999999999], immutable if set)
 //   - activeFileName: string (optional, 0..255 chars)
 //   - messages: list (optional, max 500 items)
 //   - deleted: bool (optional)
@@ -95,24 +101,47 @@ rules_version = '2';
 // Fields:
 //   - emailLoginAlerts: bool (required)
 //   - inAppLoginAlerts: bool (required)
-//   - updatedAt: number (required, epoch ms in [0, 99999999999999])
+//   - updatedAt: int (required, epoch ms in [0, 99999999999999])
 //
 // Collection: /users/{uid}/loginAlerts/{alertId}
 // Document ID: alertId (1..128 chars; must match data.id)
-// Purpose: Login alert audit trail and remote session approval/revocation
+// Purpose: Non-deletable login alert audit trail and monotonic remote resolution
 // Fields:
 //   - id: string (required, 1..128 chars, == alertId, immutable on update)
 //   - deviceId: string (required, 1..128 chars, immutable on update)
 //   - sessionId: string (required, 1..128 chars, immutable on update)
-//   - deviceLabel: string (required, 1..128 chars)
-//   - platform: string (required, 1..64 chars)
-//   - userAgentSummary: string (required, 1..256 chars)
-//   - ipMasked: string (optional, 0..64 chars)
-//   - createdAt: number (required, epoch ms in [0, 99999999999999], immutable on update)
-//   - status: string (required, 'pending' | 'approved' | 'revoked')
-//   - resolvedAt: number (optional, epoch ms in [0, 99999999999999])
+//   - deviceLabel: string (required, 1..128 chars, immutable on update)
+//   - platform: string (required, 1..64 chars, immutable on update)
+//   - userAgentSummary: string (required, 1..256 chars, immutable on update)
+//   - ipMasked: string (optional, 0..64 chars, immutable on update)
+//   - createdAt: int (required, epoch ms in [0, 99999999999999], immutable on update)
+//   - status: string (required, 'pending' on create; monotonic on update:
+//     pending -> approved|revoked, approved -> revoked; revoked is terminal)
+//   - resolvedAt: int (optional, epoch ms in [0, 99999999999999])
 //   - resolvedBy: string (optional, 1..128 chars)
-//   - emailSent: bool (required)
+//   - emailSent: bool (required, immutable on update)
+//
+// Collection: /users/{uid}/ownerAnnouncements/{announcementId}
+// Document ID: announcementId (1..128 chars; must match data.id)
+// Purpose: Owner-scoped announcement persistence mirroring shared/announcements.ts
+// Fields:
+//   - id: string (required, 1..128 chars, == announcementId, immutable on update)
+//   - message: string (required, 1..400 chars, <= 1600 UTF-8 bytes, no control chars except \n)
+//   - severity: string (required, 'info' | 'update' | 'maintenance' | 'urgent')
+//   - dismissible: bool (required)
+//   - createdAt: int (required, epoch ms in [1, 99999999999999], immutable on update)
+//   - expiresAt: int | null (required, null or epoch ms >= createdAt)
+//
+// Collection: /announcements/{announcementId}
+// Document ID: announcementId (1..128 chars; must match data.id)
+// Purpose: Public read-only live announcement banners hydrated by Render on cold
+//   start/rebuild. Strictly zero PII (same validated banner schema as above).
+//   Writes restricted to verified Google sign-in owner matching
+//   `/appConfig/announcementOwner`.
+//
+// Collection: /appConfig/{docId}
+// Purpose: Console-only admin configuration (e.g. `announcementOwner` containing
+//   `ownerUid` and/or `ownerEmail`). Completely unreadable & unwritable by clients.
 //
 // =============================================================================
 
@@ -128,7 +157,10 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isAuthenticated() && request.auth.uid == uid;
+      return isAuthenticated() &&
+        request.auth.uid == uid &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
     }
 
     function hasRequiredFields(data, fields) {
@@ -160,10 +192,10 @@ service cloud.firestore {
       return !(field in data) || data[field] is bool;
     }
 
-    // Epoch millisecond timestamps (client Date.now()). Upper bound rejects
-    // NaN/Infinity/absurd values while permitting valid dates far past 2286.
+    // Strict integer epoch millisecond timestamps (client Date.now()).
+    // Rejects floats, NaN/Infinity, negative values, and absurd dates.
     function isValidEpochMs(val) {
-      return val is number && val >= 0 && val <= 99999999999999;
+      return val is int && val >= 0 && val <= 99999999999999;
     }
 
     function isValidOptionalEpochMs(data, field) {
@@ -178,11 +210,84 @@ service cloud.firestore {
       return !(field in data) || isValidList(data[field], maxSize);
     }
 
-    // Rejects `..` path traversal segments (including mixed separators) while
-    // allowing filenames like `a..b.cpp`.
+    // Rejects `..` path traversal segments, leading `/` or `\`, Windows drive
+    // prefixes (e.g., `C:\` / `C:/`), and ASCII control/null characters while
+    // allowing benign filenames like `src/utils/a..b.cpp`.
     function isSafeRelativePath(path) {
       return isValidString(path, 1, 1024) &&
+        !path.matches("(?s).*[\\x00-\\x1f\\x7f].*") &&
+        !path.matches("^[/\\\\].*") &&
+        !path.matches("^[A-Za-z]:.*") &&
         !path.matches("(.*[/\\\\])?\\.\\.([/\\\\].*)?");
+    }
+
+    // Rejects path separators (`/`, `\`), `.`/`..` traversal segments, Windows
+    // drive prefixes, and ASCII control/null characters in a single file name.
+    function isSafeFileName(name) {
+      return isValidString(name, 1, 255) &&
+        name != '.' &&
+        name != '..' &&
+        !name.matches("(?s).*[\\x00-\\x1f\\x7f].*") &&
+        !name.matches(".*[/\\\\].*") &&
+        !name.matches("^[A-Za-z]:.*");
+    }
+
+    // Explicit allowlist matching `SUPPORTED_LANGUAGES` in shared/languages.ts (48 IDs).
+    function isValidLanguageId(lang) {
+      return lang is string && lang in [
+        'cpp', 'c', 'python', 'javascript', 'typescript', 'sql', 'html', 'pseudocode',
+        'java', 'go', 'rust', 'csharp',
+        'kotlin', 'swift', 'r', 'bash', 'php', 'ruby', 'scala', 'dart',
+        'lua', 'perl', 'julia', 'elixir', 'clojure', 'fsharp', 'pascal', 'objective-c',
+        'mips', 'solidity', 'wgsl', 'systemverilog', 'css', 'scss', 'less', 'json',
+        'yaml', 'xml', 'markdown', 'graphql', 'dockerfile', 'powershell', 'bat', 'ini',
+        'tcl', 'scheme', 'abap', 'apex'
+      ];
+    }
+
+    function isDeviceRevoked(data) {
+      return 'status' in data && data.status == 'revoked';
+    }
+
+    // Monotonic login alert status state machine:
+    //   pending -> approved | revoked
+    //   approved -> revoked
+    //   revoked -> (terminal; no further transitions permitted)
+    function isValidLoginAlertTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'pending' && nextStatus in ['approved', 'revoked']) ||
+        (prevStatus == 'approved' && nextStatus == 'revoked');
+    }
+
+    // Matches verified Google sign-in caller against Console-managed
+    // `/appConfig/announcementOwner` (`ownerUid` and/or `ownerEmail`).
+    function isAnnouncementOwnerConfigMatch(cfg) {
+      return (
+        'ownerUid' in cfg &&
+        cfg.ownerUid is string &&
+        cfg.ownerUid.size() > 0 &&
+        cfg.ownerUid == request.auth.uid
+      ) || (
+        'ownerEmail' in cfg &&
+        cfg.ownerEmail is string &&
+        cfg.ownerEmail.size() > 0 &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0 &&
+        cfg.ownerEmail.lower() == request.auth.token.email.lower()
+      );
+    }
+
+    function isAnnouncementOwner() {
+      return isAuthenticated() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        exists(/databases/$(database)/documents/appConfig/announcementOwner) &&
+        isAnnouncementOwnerConfigMatch(
+          get(/databases/$(database)/documents/appConfig/announcementOwner).data
+        );
     }
 
     // -------------------------------------------------------------------------
@@ -233,6 +338,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'sessionId', 1, 128) &&
         (!('status' in data) || (data.status is string && data.status in ['active', 'revoked'])) &&
         isValidOptionalBool(data, 'trusted') &&
+        (!isDeviceRevoked(data) || !('trusted' in data) || data.trusted == false) &&
         isValidOptionalEpochMs(data, 'revokedAt') &&
         isValidOptionalString(data, 'revokedBy', 1, 128) &&
         isValidOptionalString(data, 'userAgentSummary', 1, 256) &&
@@ -265,10 +371,12 @@ service cloud.firestore {
         hasOnlyAllowedFields(data, allowed) &&
         hasRequiredFields(data, required) &&
         isValidString(data.id, 1, 256) &&
-        isValidString(data.name, 1, 255) &&
+        isSafeFileName(data.name) &&
         isSafeRelativePath(data.path) &&
-        isValidString(data.content, 0, 900000) &&
-        isValidString(data.language, 1, 64) &&
+        data.content is string &&
+        data.content.size() <= 900000 &&
+        data.content.toUtf8().size() <= 900000 &&
+        isValidLanguageId(data.language) &&
         isValidEpochMs(data.updatedAt) &&
         isValidString(data.updatedByDeviceId, 1, 128) &&
         isValidOptionalString(data, 'originDeviceId', 1, 128) &&
@@ -398,17 +506,84 @@ service cloud.firestore {
         data.emailSent is bool;
     }
 
+    // Strictly mirrors `AnnouncementPayload` in shared/announcements.ts (zero PII).
+    function isValidAnnouncement(data, announcementId) {
+      let allowed = [
+        'id',
+        'message',
+        'severity',
+        'dismissible',
+        'createdAt',
+        'expiresAt'
+      ];
+      let required = [
+        'id',
+        'message',
+        'severity',
+        'dismissible',
+        'createdAt',
+        'expiresAt'
+      ];
+      return isValidString(announcementId, 1, 128) &&
+        hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == announcementId &&
+        isValidString(data.message, 1, 400) &&
+        data.message.toUtf8().size() <= 1600 &&
+        !data.message.matches("(?s).*[\\x00-\\x09\\x0b-\\x1f\\x7f].*") &&
+        data.severity is string &&
+        data.severity in ['info', 'update', 'maintenance', 'urgent'] &&
+        data.dismissible is bool &&
+        isValidEpochMs(data.createdAt) &&
+        data.createdAt > 0 &&
+        (data.expiresAt == null || (isValidEpochMs(data.expiresAt) && data.expiresAt >= data.createdAt));
+    }
+
     // -------------------------------------------------------------------------
-    // Strictly Owner-Only User Collections (/users/{uid}/**)
+    // Console-Only Admin Config (/appConfig/{docId})
     // -------------------------------------------------------------------------
+    match /appConfig/{docId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Zero-PII Live Announcements (/announcements/{announcementId})
+    // -------------------------------------------------------------------------
+    // Hydrated by Render on cold start/rebuild. Contains strictly validated
+    // banner fields only (no UID, email, or author metadata).
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow create: if isAnnouncementOwner() &&
+        isValidAnnouncement(request.resource.data, announcementId);
+      allow update: if isAnnouncementOwner() &&
+        isValidAnnouncement(request.resource.data, announcementId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAnnouncementOwner();
+    }
+
+    // -------------------------------------------------------------------------
+    // Strictly Verified-Owner-Only User Collections (/users/{uid}/**)
+    // -------------------------------------------------------------------------
+    // Parent user document is explicitly denied so no PII/vault data is stored there.
+    match /users/{uid} {
+      allow read, write: if false;
+    }
 
     match /users/{uid}/devices/{deviceId} {
-      allow read, delete: if isOwner(uid);
+      allow read: if isOwner(uid);
       allow create: if isOwner(uid) && isValidDevice(request.resource.data, deviceId);
       allow update: if isOwner(uid) &&
         isValidDevice(request.resource.data, deviceId) &&
         areImmutableFieldsUnchanged(['id']) &&
-        isImmutableIfPresent('createdAt');
+        isImmutableIfPresent('createdAt') &&
+        (!isDeviceRevoked(resource.data) || (
+          isDeviceRevoked(request.resource.data) &&
+          (!('trusted' in request.resource.data) || request.resource.data.trusted == false) &&
+          isImmutableIfPresent('revokedAt') &&
+          isImmutableIfPresent('revokedBy')
+        ));
+      allow delete: if isOwner(uid) && !isDeviceRevoked(resource.data);
     }
 
     match /users/{uid}/sharedFiles/{fileKey} {
@@ -433,9 +608,7 @@ service cloud.firestore {
     match /users/{uid}/snapshots/{snapshotId} {
       allow read, delete: if isOwner(uid);
       allow create: if isOwner(uid) && isValidSnapshot(request.resource.data, snapshotId);
-      allow update: if isOwner(uid) &&
-        isValidSnapshot(request.resource.data, snapshotId) &&
-        areImmutableFieldsUnchanged(['id', 'createdAt', 'sourceDeviceId', 'targetScope']);
+      allow update: if false;
     }
 
     match /users/{uid}/threads/{threadId} {
@@ -455,11 +628,34 @@ service cloud.firestore {
     }
 
     match /users/{uid}/loginAlerts/{alertId} {
-      allow read, delete: if isOwner(uid);
-      allow create: if isOwner(uid) && isValidLoginAlert(request.resource.data, alertId);
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        isValidLoginAlert(request.resource.data, alertId) &&
+        request.resource.data.status == 'pending';
       allow update: if isOwner(uid) &&
         isValidLoginAlert(request.resource.data, alertId) &&
-        areImmutableFieldsUnchanged(['id', 'deviceId', 'sessionId', 'createdAt']);
+        areImmutableFieldsUnchanged([
+          'id',
+          'deviceId',
+          'sessionId',
+          'createdAt',
+          'emailSent',
+          'deviceLabel',
+          'platform',
+          'userAgentSummary',
+          'ipMasked'
+        ]) &&
+        isValidLoginAlertTransition(resource.data.status, request.resource.data.status);
+      allow delete: if false;
+    }
+
+    match /users/{uid}/ownerAnnouncements/{announcementId} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        isValidAnnouncement(request.resource.data, announcementId);
+      allow update: if isOwner(uid) &&
+        isValidAnnouncement(request.resource.data, announcementId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
     }
 
     // -------------------------------------------------------------------------

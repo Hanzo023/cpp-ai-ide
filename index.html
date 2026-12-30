@@ -9,29 +9,13 @@
     <meta name="apple-mobile-web-app-title" content="C++ AI Studio" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='16' fill='%2309090b'/><text x='50%' y='54%' dominant-baseline='central' text-anchor='middle' font-family='monospace' font-weight='700' font-size='42' fill='%230ea5e9'>C++</text></svg>" />
     <link rel="manifest" href="/manifest.json" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://lh3.googleusercontent.com; worker-src 'self' blob:; frame-src 'self' blob: data: https://*.firebaseapp.com https://accounts.google.com; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'self';"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://lh3.googleusercontent.com; worker-src 'self' blob:; frame-src 'self' blob: https://*.firebaseapp.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://cpp-ai-ide-docker.onrender.com wss://cpp-ai-ide-docker.onrender.com http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'self';"
     />
     <title>C++ AI Studio — Compiler &amp; Introspective Workbench</title>
-    <script>
-      (function () {
-        try {
-          var theme = localStorage.getItem('cpp_studio_theme');
-          if (theme !== 'light' && theme !== 'dark') {
-            theme = 'dark';
-          }
-          var root = document.documentElement;
-          root.classList.toggle('dark', theme === 'dark');
-          root.setAttribute('data-theme', theme);
-          root.style.colorScheme = theme;
-          var metaTheme = document.querySelector('meta[name="theme-color"]');
-          if (metaTheme) {
-            metaTheme.setAttribute('content', theme === 'dark' ? '#09090b' : '#ffffff');
-          }
-        } catch (_) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <style>
       html,
       body,

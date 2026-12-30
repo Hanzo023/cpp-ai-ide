@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { WorkspaceFileInput } from '../../shared/types';
 import type {
   InteractiveProcessHandle,
@@ -13,6 +14,14 @@ export const DEFAULT_BATCH_TIMEOUT_MS = 10_000;
 export const DEFAULT_INTERACTIVE_TIMEOUT_MS = 60_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 export const MAX_PROCESS_OUTPUT_BYTES = 1024 * 1024; // 1 MB
+
+const PROCESS_HELPERS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const UNIX_SANDBOX_SCRIPT_PATH = path.resolve(PROCESS_HELPERS_DIR, '../../sandbox/unix_sandbox.sh');
+
+export function getUnixSandboxScriptPath(): string | null {
+  if (process.platform === 'win32') return null;
+  return fs.existsSync(UNIX_SANDBOX_SCRIPT_PATH) ? UNIX_SANDBOX_SCRIPT_PATH : null;
+}
 
 const activeChildProcesses = new Set<ChildProcess>();
 

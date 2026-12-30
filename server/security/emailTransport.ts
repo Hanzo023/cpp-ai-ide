@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
-import { syncDotEnvFromDisk } from '../config';
+import { redactSecrets, syncDotEnvFromDisk } from '../config';
+import { sanitizeSecurityHeaderField } from './securityAlertService';
 
 // =============================================================================
 // Security Alert Email Transport (Gmail SMTP via App Password OR Resend API)
@@ -102,18 +103,25 @@ export function buildNewDeviceAlertEmail(params: NewDeviceAlertEmailParams): {
   text: string;
   html: string;
 } {
-  const safeDevice = params.deviceLabel.trim() || 'New Device';
-  const safePlatform = params.platform.trim() || 'Unknown Platform';
-  const safeAgent = params.userAgentSummary.trim() || safePlatform;
+  const safeDevice = sanitizeSecurityHeaderField(params.deviceLabel, 128, 'New Device');
+  const safePlatform = sanitizeSecurityHeaderField(params.platform, 64, 'Unknown Platform');
+  const safeAgent = sanitizeSecurityHeaderField(params.userAgentSummary, 256, safePlatform);
+  const safeToEmail = sanitizeSecurityHeaderField(params.toEmail, 254, '');
   const timeStr = formatUtcTimestamp(params.signedInAtMs);
-  const ipLine = params.ipMasked ? params.ipMasked : 'Unavailable';
+  const ipLine = params.ipMasked
+    ? sanitizeSecurityHeaderField(params.ipMasked, 64, 'Unavailable')
+    : 'Unavailable';
 
-  const subject = `Security alert: New sign-in on ${safeDevice} (${safePlatform}) — C++ AI Studio`;
+  const subject = sanitizeSecurityHeaderField(
+    `Security alert: New sign-in on ${safeDevice} (${safePlatform}) — C++ AI Studio`,
+    256,
+    'Security alert: New sign-in — C++ AI Studio'
+  );
 
   const text = [
     'C++ AI Studio — New Device Sign-In Alert',
     '',
-    `A new device just signed in to your account (${params.toEmail}).`,
+    `A new device just signed in to your account (${safeToEmail}).`,
     '',
     `Device: ${safeDevice}`,
     `Platform: ${safePlatform}`,
@@ -147,7 +155,7 @@ export function buildNewDeviceAlertEmail(params: NewDeviceAlertEmailParams): {
     <tr>
       <td style="padding:24px;">
         <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#a1a1aa;">
-          Your account <strong style="color:#f4f4f5;">${escapeHtml(params.toEmail)}</strong> was just accessed from another device while your account already had an active device registered.
+          Your account <strong style="color:#f4f4f5;">${escapeHtml(safeToEmail)}</strong> was just accessed from another device while your account already had an active device registered.
         </p>
 
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;background-color:#09090b;border:1px solid #27272a;border-radius:8px;">
@@ -202,6 +210,7 @@ export async function sendNewDeviceAlertEmail(
   options?: { fetchImpl?: typeof fetch }
 ): Promise<SendAlertEmailResult> {
   const { subject, text, html } = buildNewDeviceAlertEmail(params);
+  const safeRecipient = sanitizeSecurityHeaderField(params.toEmail, 254, '');
 
   const smtp = readSmtpConfig();
   if (smtp) {
@@ -220,14 +229,15 @@ export async function sendNewDeviceAlertEmail(
       });
       await transporter.sendMail({
         from: smtp.from,
-        to: params.toEmail,
+        to: safeRecipient,
         subject,
         text,
         html,
       });
       return { sent: true, provider: 'smtp' };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'SMTP delivery failed.';
+      const rawReason = err instanceof Error ? err.message : 'SMTP delivery failed.';
+      const reason = redactSecrets(rawReason, [smtp.pass, smtp.user]);
       return { sent: false, provider: 'smtp', reason };
     }
   }
@@ -244,7 +254,7 @@ export async function sendNewDeviceAlertEmail(
         },
         body: JSON.stringify({
           from: resend.from,
-          to: [params.toEmail],
+          to: [safeRecipient],
           subject,
           text,
           html,
@@ -260,7 +270,8 @@ export async function sendNewDeviceAlertEmail(
       }
       return { sent: true, provider: 'resend' };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Resend delivery failed.';
+      const rawReason = err instanceof Error ? err.message : 'Resend delivery failed.';
+      const reason = redactSecrets(rawReason, [resend.apiKey]);
       return { sent: false, provider: 'resend', reason };
     }
   }

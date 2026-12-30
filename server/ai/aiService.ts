@@ -347,11 +347,159 @@ function toGeminiContents(turns: AIConversationTurn[]): Content[] {
   });
 }
 
-function createGeminiClient(apiKey: string, customBaseUrl?: string): GoogleGenAI {
+const DEFAULT_MAX_ERROR_BODY_BYTES = 64 * 1024; // 64 KB
+const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024; // 16 MB
+
+export interface SafeEndpointFetchOptions {
+  allowLoopback?: boolean;
+  requireHttps?: boolean;
+  maxErrorBodyBytes?: number;
+  maxResponseBytes?: number;
+  fetchImpl?: typeof fetch;
+}
+
+function extractFetchUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+async function readCappedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    return buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - total;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore already released reader
+    }
+  }
+  return Buffer.concat(chunks, total);
+}
+
+function createByteCappedStream(
+  source: ReadableStream<Uint8Array>,
+  maxBytes: number
+): ReadableStream<Uint8Array> {
+  let received = 0;
+  const reader = source.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      if (!value) return;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => {});
+        controller.error(new Error(`Upstream response exceeded ${maxBytes} byte limit`));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    async cancel(reason) {
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
+}
+
+/**
+ * Wraps `fetch` for outbound AI provider requests with strict SSRF protection:
+ * - Validates scheme (HTTPS required when `requireHttps` is true)
+ * - Validates static URL and DNS resolution via `assertSafeEndpoint`
+ * - Enforces `redirect: 'error'` so 3xx responses cannot pivot to private IPs
+ * - Caps error and streaming response body sizes to prevent OOM DoS
+ */
+export function createSafeEndpointFetch(options?: SafeEndpointFetchOptions): typeof fetch {
+  const allowLoopback = Boolean(options?.allowLoopback);
+  const requireHttps = Boolean(options?.requireHttps);
+  const maxErrorBodyBytes = options?.maxErrorBodyBytes ?? DEFAULT_MAX_ERROR_BODY_BYTES;
+  const maxResponseBytes = options?.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  const baseFetch = options?.fetchImpl ?? globalThis.fetch;
+
+  return async (input, init) => {
+    const urlString = extractFetchUrl(input);
+    let parsed: URL;
+    try {
+      parsed = new URL(urlString);
+    } catch {
+      throw new Error('Blocked unsafe or malformed endpoint URL');
+    }
+    if (requireHttps && parsed.protocol !== 'https:') {
+      throw new Error('Blocked unsafe non-HTTPS endpoint URL');
+    }
+
+    await assertSafeEndpoint(urlString, { allowLoopback });
+
+    const response = await baseFetch(input, {
+      ...init,
+      redirect: 'error',
+    });
+
+    if (!response.ok) {
+      const cappedBytes = await readCappedBytes(response, maxErrorBodyBytes);
+      const headers = new Headers(response.headers);
+      headers.delete('content-length');
+      headers.delete('content-encoding');
+      return new Response(Buffer.from(cappedBytes), {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+
+    const declaredLength = Number(response.headers.get('content-length') ?? '');
+    if (Number.isFinite(declaredLength) && declaredLength > maxResponseBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(`Upstream response exceeded ${maxResponseBytes} byte limit`);
+    }
+
+    if (response.body) {
+      const cappedStream = createByteCappedStream(response.body, maxResponseBytes);
+      return new Response(cappedStream, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    }
+
+    return response;
+  };
+}
+
+function createGeminiClient(
+  apiKey: string,
+  customBaseUrl?: string,
+  safeFetch?: typeof fetch
+): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
       ...(customBaseUrl ? { baseUrl: customBaseUrl } : {}),
+      ...(safeFetch ? { fetch: safeFetch } : {}),
       // Explicitly pass key via x-goog-api-key header (never query ?key=)
       headers: {
         'x-goog-api-key': apiKey,
@@ -401,9 +549,21 @@ async function streamGemini(
   let customBaseUrl: string | undefined;
 
   if (request.customEndpoint?.trim()) {
-    await assertSafeEndpoint(request.customEndpoint.trim(), { allowLoopback: false });
-    customBaseUrl = request.customEndpoint.trim().replace(/\/+$/, '');
+    if (usingServerPool) {
+      throw new Error('Blocked unsafe custom endpoint: server API keys cannot be sent to custom endpoints');
+    }
+    const trimmed = request.customEndpoint.trim();
+    if (config.publicCloudMode && !/^https:\/\//i.test(trimmed)) {
+      throw new Error('Blocked unsafe custom endpoint: HTTPS is required in public cloud mode');
+    }
+    await assertSafeEndpoint(trimmed, { allowLoopback: false });
+    customBaseUrl = trimmed.replace(/\/+$/, '');
   }
+
+  const safeFetch = createSafeEndpointFetch({
+    allowLoopback: false,
+    requireHttps: config.publicCloudMode || !customBaseUrl,
+  });
 
   const { systemPrompt, turns } = buildConversationTurns(request);
   const contents = toGeminiContents(turns);
@@ -420,7 +580,7 @@ async function streamGemini(
     for (let keyIdx = 0; keyIdx < keyPool.length; keyIdx++) {
       if (signal.aborted) break modelLoop;
 
-      const ai = createGeminiClient(keyPool[keyIdx], customBaseUrl);
+      const ai = createGeminiClient(keyPool[keyIdx], customBaseUrl, safeFetch);
       const hasNextKey = usingServerPool && keyIdx < keyPool.length - 1;
 
       const attemptController = new AbortController();
@@ -562,13 +722,27 @@ async function streamAnthropic(
   fullText: string;
   usage?: { inputTokens?: number; outputTokens?: number };
 }> {
+  const config = loadServerConfig();
   let baseURL: string | undefined;
   if (request.customEndpoint?.trim()) {
-    await assertSafeEndpoint(request.customEndpoint.trim(), { allowLoopback: false });
-    baseURL = request.customEndpoint.trim().replace(/\/+$/, '');
+    const trimmed = request.customEndpoint.trim();
+    if (config.publicCloudMode && !/^https:\/\//i.test(trimmed)) {
+      throw new Error('Blocked unsafe custom endpoint: HTTPS is required in public cloud mode');
+    }
+    await assertSafeEndpoint(trimmed, { allowLoopback: false });
+    baseURL = trimmed.replace(/\/+$/, '');
   }
 
-  const client = new Anthropic({ apiKey, ...(baseURL ? { baseURL } : {}) });
+  const safeFetch = createSafeEndpointFetch({
+    allowLoopback: false,
+    requireHttps: config.publicCloudMode || !baseURL,
+  });
+
+  const client = new Anthropic({
+    apiKey,
+    ...(baseURL ? { baseURL } : {}),
+    fetch: safeFetch,
+  });
   const model = request.model?.trim() || 'claude-3-7-sonnet-latest';
   const { systemPrompt, turns } = buildConversationTurns(request);
 
@@ -639,7 +813,8 @@ async function streamOpenAiCompatible(
   endpointUrl: string,
   apiKey: string | undefined,
   signal: AbortSignal,
-  emit: (event: AIStreamEvent) => void
+  emit: (event: AIStreamEvent) => void,
+  options?: { allowLoopback?: boolean; requireHttps?: boolean }
 ): Promise<{
   fullText: string;
   usage?: { inputTokens?: number; outputTokens?: number };
@@ -652,7 +827,12 @@ async function streamOpenAiCompatible(
     headers.Authorization = `Bearer ${apiKey}`;
   }
 
-  const response = await fetch(endpointUrl, {
+  const safeFetch = createSafeEndpointFetch({
+    allowLoopback: Boolean(options?.allowLoopback),
+    requireHttps: Boolean(options?.requireHttps),
+  });
+
+  const response = await safeFetch(endpointUrl, {
     method: 'POST',
     headers,
     signal,
@@ -757,8 +937,40 @@ export async function streamAiResponse(
   const config = loadServerConfig();
   const envKeys = getServerApiKeys();
   const model = request.model?.trim() || config.defaultGeminiModel;
+  const customEndpoint = request.customEndpoint?.trim() || undefined;
 
   try {
+    // NEVER send server API keys to a client-supplied customEndpoint, and require HTTPS in publicCloudMode.
+    if (
+      customEndpoint &&
+      (request.provider === 'gemini' ||
+        request.provider === 'anthropic' ||
+        request.provider === 'openai')
+    ) {
+      if (config.publicCloudMode && !/^https:\/\//i.test(customEndpoint)) {
+        emit({
+          type: 'error',
+          code: 'UNSAFE_ENDPOINT',
+          message: 'Blocked unsafe custom endpoint: HTTPS is required in public cloud mode.',
+        });
+        return;
+      }
+      if (!hasByokKeyForProvider(request.provider, authHeaders)) {
+        emit({
+          type: 'error',
+          code: 'BYOK_REQUIRED_FOR_CUSTOM_ENDPOINT',
+          message:
+            'A client-supplied API key (BYOK) is required when using a custom endpoint. Server API keys are never sent to custom endpoints.',
+        });
+        return;
+      }
+    }
+
+    const effectiveAuthHeaders: AiRequestAuthHeaders =
+      customEndpoint && request.provider !== 'ollama'
+        ? { ...authHeaders, allowServerKeys: false }
+        : authHeaders;
+
     let result: {
       fullText: string;
       usage?: { inputTokens?: number; outputTokens?: number };
@@ -766,7 +978,7 @@ export async function streamAiResponse(
     };
 
     if (request.provider === 'gemini') {
-      const { keys, usingServerPool } = resolveGeminiKeyCandidates(authHeaders);
+      const { keys, usingServerPool } = resolveGeminiKeyCandidates(effectiveAuthHeaders);
       if (keys.length === 0) {
         emit({
           type: 'error',
@@ -777,7 +989,7 @@ export async function streamAiResponse(
       }
       result = await streamGemini(request, keys, signal, emit, { usingServerPool });
     } else if (request.provider === 'anthropic') {
-      const apiKey = resolveProviderApiKey('anthropic', authHeaders);
+      const apiKey = resolveProviderApiKey('anthropic', effectiveAuthHeaders);
       if (!apiKey) {
         emit({
           type: 'error',
@@ -788,7 +1000,7 @@ export async function streamAiResponse(
       }
       result = await streamAnthropic(request, apiKey, signal, emit);
     } else if (request.provider === 'openai') {
-      const apiKey = resolveProviderApiKey('openai', authHeaders);
+      const apiKey = resolveProviderApiKey('openai', effectiveAuthHeaders);
       if (!apiKey) {
         emit({
           type: 'error',
@@ -798,12 +1010,15 @@ export async function streamAiResponse(
         return;
       }
       const rawEndpoint =
-        request.customEndpoint?.trim() || 'https://api.openai.com/v1/chat/completions';
+        customEndpoint || 'https://api.openai.com/v1/chat/completions';
       const normalizedEndpoint = rawEndpoint.endsWith('/chat/completions')
         ? rawEndpoint
         : `${rawEndpoint.replace(/\/+$/, '')}/chat/completions`;
       await assertSafeEndpoint(normalizedEndpoint, { allowLoopback: false });
-      result = await streamOpenAiCompatible(request, normalizedEndpoint, apiKey, signal, emit);
+      result = await streamOpenAiCompatible(request, normalizedEndpoint, apiKey, signal, emit, {
+        allowLoopback: false,
+        requireHttps: config.publicCloudMode || !customEndpoint,
+      });
     } else if (request.provider === 'ollama') {
       if (config.publicCloudMode || !config.allowLocalEndpoints) {
         emit({
@@ -814,13 +1029,16 @@ export async function streamAiResponse(
         });
         return;
       }
-      const base = request.customEndpoint?.trim() || envKeys.ollamaBaseUrl;
+      const base = customEndpoint || envKeys.ollamaBaseUrl;
       const endpoint = base.endsWith('/chat/completions')
         ? base
         : `${base.replace(/\/+$/, '')}/chat/completions`;
       await assertSafeEndpoint(endpoint, { allowLoopback: true });
       const apiKey = resolveProviderApiKey('ollama', authHeaders);
-      result = await streamOpenAiCompatible(request, endpoint, apiKey, signal, emit);
+      result = await streamOpenAiCompatible(request, endpoint, apiKey, signal, emit, {
+        allowLoopback: true,
+        requireHttps: false,
+      });
     } else {
       emit({
         type: 'error',
@@ -986,21 +1204,26 @@ export async function checkWatchdog(
     return { status: 'skipped' };
   }
 
+  const isByokRequest =
+    hasByokKeyForProvider(provider, authHeaders) || authHeaders.allowServerKeys === false;
+
   const [fileHash, diagHash] = await Promise.all([
     computeSha256(request.code),
     computeSha256(JSON.stringify(request.diagnostics ?? [])),
   ]);
   const cacheKey = `${fileHash}:${diagHash}:${request.cursorLine}:${request.language}:${provider}`;
 
-  const cached = watchdogCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    // Refresh LRU position
-    watchdogCache.delete(cacheKey);
-    watchdogCache.set(cacheKey, cached);
-    return { ...cached.response, cached: true };
-  }
-  if (cached) {
-    watchdogCache.delete(cacheKey);
+  if (!isByokRequest) {
+    const cached = watchdogCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      // Refresh LRU position
+      watchdogCache.delete(cacheKey);
+      watchdogCache.set(cacheKey, cached);
+      return { ...cached.response, cached: true };
+    }
+    if (cached) {
+      watchdogCache.delete(cacheKey);
+    }
   }
 
   const controller = new AbortController();
@@ -1013,7 +1236,8 @@ export async function checkWatchdog(
     let rawJson = '';
 
     if (provider === 'gemini') {
-      const ai = createGeminiClient(apiKey!);
+      const safeFetch = createSafeEndpointFetch({ allowLoopback: false, requireHttps: true });
+      const ai = createGeminiClient(apiKey!, undefined, safeFetch);
       const primaryModel = normalizeGeminiModel(
         request.model?.trim() || config.watchdogGeminiModel
       );
@@ -1044,7 +1268,8 @@ export async function checkWatchdog(
       }
       rawJson = response.text ?? '{"status":"clean"}';
     } else if (provider === 'anthropic') {
-      const client = new Anthropic({ apiKey: apiKey! });
+      const safeFetch = createSafeEndpointFetch({ allowLoopback: false, requireHttps: true });
+      const client = new Anthropic({ apiKey: apiKey!, fetch: safeFetch });
       const msg = await client.messages.create(
         {
           model: request.model?.trim() || 'claude-3-5-haiku-latest',
@@ -1062,12 +1287,15 @@ export async function checkWatchdog(
       const endpoint = isOllama
         ? `${envKeys.ollamaBaseUrl}/chat/completions`
         : 'https://api.openai.com/v1/chat/completions';
-      await assertSafeEndpoint(endpoint, { allowLoopback: isOllama });
+      const safeFetch = createSafeEndpointFetch({
+        allowLoopback: isOllama,
+        requireHttps: !isOllama,
+      });
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-      const res = await fetch(endpoint, {
+      const res = await safeFetch(endpoint, {
         method: 'POST',
         headers,
         signal: controller.signal,
@@ -1090,7 +1318,9 @@ export async function checkWatchdog(
     }
 
     const result = parseWatchdogJson(rawJson, request.fileName, fileHash);
-    setWatchdogCache(cacheKey, result);
+    if (!isByokRequest) {
+      setWatchdogCache(cacheKey, result);
+    }
     return result;
   } catch {
     return { status: 'skipped' };
@@ -1281,24 +1511,35 @@ export async function predictInlineCompletion(
     return { completion: '', multiLine: false, source: 'local', latencyMs: 0 };
   }
 
+  const isHeaderByok =
+    typeof apiKeyOverride === 'object' &&
+    apiKeyOverride !== null &&
+    (hasByokKeyForProvider('gemini', authHeaders) || authHeaders.allowServerKeys === false);
+  const cacheScope =
+    typeof apiKeyOverride === 'string'
+      ? `override:${crypto.createHash('sha256').update(apiKeyOverride).digest('hex')}`
+      : 'server';
+
   const config = loadServerConfig();
   const model = normalizeGeminiModel(
     request.model?.trim() || config.watchdogGeminiModel || config.defaultGeminiModel
   );
-  const cacheKey = buildInlinePredictCacheKey(request, model);
+  const cacheKey = `${cacheScope}:${buildInlinePredictCacheKey(request, model)}`;
 
-  const cached = inlinePredictCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    inlinePredictCache.delete(cacheKey);
-    inlinePredictCache.set(cacheKey, cached);
-    return {
-      ...cached.response,
-      cached: true,
-      latencyMs: Date.now() - startedAt,
-    };
-  }
-  if (cached) {
-    inlinePredictCache.delete(cacheKey);
+  if (!isHeaderByok) {
+    const cached = inlinePredictCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      inlinePredictCache.delete(cacheKey);
+      inlinePredictCache.set(cacheKey, cached);
+      return {
+        ...cached.response,
+        cached: true,
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+    if (cached) {
+      inlinePredictCache.delete(cacheKey);
+    }
   }
 
   const controller = new AbortController();
@@ -1308,7 +1549,8 @@ export async function predictInlineCompletion(
 
   try {
     const { system, user } = buildInlinePredictPrompt(request);
-    const ai = createGeminiClient(apiKey);
+    const safeFetch = createSafeEndpointFetch({ allowLoopback: false, requireHttps: true });
+    const ai = createGeminiClient(apiKey, undefined, safeFetch);
     const fallbackModel =
       model === DEFAULT_GEMINI_FAST_MODEL
         ? DEFAULT_GEMINI_CHAT_MODEL
@@ -1368,7 +1610,9 @@ export async function predictInlineCompletion(
       latencyMs: Date.now() - startedAt,
     };
 
-    setInlinePredictCache(cacheKey, result);
+    if (!isHeaderByok) {
+      setInlinePredictCache(cacheKey, result);
+    }
     return result;
   } catch {
     return {

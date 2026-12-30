@@ -26,7 +26,13 @@ import type {
 
 const BACKEND_URL_STORAGE_KEY = 'cpp_studio_backend_url';
 // Default hosted backend for the standalone Android APK, where relative /api URLs have no server.
-const NATIVE_DEFAULT_BACKEND_URL = 'https://cpp-ai-ide-docker.onrender.com';
+export const DEFAULT_NATIVE_BACKEND_URL = 'https://cpp-ai-ide-docker.onrender.com';
+
+export interface BackendUrlValidationResult {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+}
 
 export class ApiHttpError extends Error {
   readonly status: number;
@@ -46,10 +52,91 @@ export class ApiHttpError extends Error {
   }
 }
 
-export function normalizeBaseUrl(raw: string | undefined | null): string {
+function isLoopbackHostname(hostname: string): boolean {
+  const lowered = hostname.toLowerCase();
+  return lowered === 'localhost' || lowered === '127.0.0.1' || lowered === '[::1]' || lowered === '::1';
+}
+
+export function validateBackendUrl(raw: string | undefined | null): BackendUrlValidationResult {
   const trimmed = (raw ?? '').trim();
-  if (!trimmed) return '';
-  return trimmed.replace(/\/+$/, '');
+  if (!trimmed) {
+    return { valid: true, normalized: '' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Invalid backend URL. Enter an https:// URL or loopback http://localhost:PORT.',
+    };
+  }
+
+  if (!parsed.hostname) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Backend URL must include a valid hostname.',
+    };
+  }
+
+  if (parsed.protocol === 'https:') {
+    // Allowed
+  } else if (parsed.protocol === 'http:') {
+    if (!isLoopbackHostname(parsed.hostname)) {
+      return {
+        valid: false,
+        normalized: '',
+        error:
+          'Insecure http:// URLs are only allowed for loopback hosts (127.0.0.1, localhost, [::1]). Use https:// instead.',
+      };
+    }
+  } else {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Unsupported URL protocol. Only https:// or loopback http:// URLs are allowed.',
+    };
+  }
+
+  // Strip embedded credentials, query string, hash fragment, and trailing slashes.
+  const cleanedPath = parsed.pathname.replace(/\/+$/, '');
+  const normalized = `${parsed.origin}${cleanedPath}`;
+  return { valid: true, normalized };
+}
+
+export function normalizeBaseUrl(raw: string | undefined | null): string {
+  const result = validateBackendUrl(raw);
+  return result.valid ? result.normalized : '';
+}
+
+export function isTrustedCredentialTargetUrl(url: string): boolean {
+  const trimmed = (url ?? '').trim();
+  if (!trimmed) return false;
+
+  // Same-origin relative path (reject protocol-relative URLs like //evil.com)
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    if (typeof window !== 'undefined' && window.location?.protocol) {
+      if (window.location.protocol === 'https:') return true;
+      if (window.location.protocol === 'http:' && isLoopbackHostname(window.location.hostname)) {
+        return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.hostname) return false;
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname)) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export function getConfiguredBackendUrl(): string {
@@ -57,7 +144,10 @@ export function getConfiguredBackendUrl(): string {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(BACKEND_URL_STORAGE_KEY);
       if (saved && saved.trim()) {
-        return normalizeBaseUrl(saved);
+        const validated = validateBackendUrl(saved);
+        if (validated.valid && validated.normalized) {
+          return validated.normalized;
+        }
       }
     }
   } catch {
@@ -71,7 +161,7 @@ export function getConfiguredBackendUrl(): string {
   if (normalizedEnv) return normalizedEnv;
   try {
     if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-      return NATIVE_DEFAULT_BACKEND_URL;
+      return DEFAULT_NATIVE_BACKEND_URL;
     }
   } catch {
     // Capacitor unavailable
@@ -86,22 +176,21 @@ function isHttpsBrowserPage(): boolean {
 function isLoopbackUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return (
-      parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1' ||
-      parsed.hostname === '[::1]'
-    );
+    return isLoopbackHostname(parsed.hostname);
   } catch {
     return false;
   }
 }
 
-export function setConfiguredBackendUrl(url: string): void {
-  const normalized = normalizeBaseUrl(url);
+export function setConfiguredBackendUrl(url: string): BackendUrlValidationResult {
+  const result = validateBackendUrl(url);
+  if (!result.valid) {
+    return result;
+  }
   try {
     if (typeof localStorage !== 'undefined') {
-      if (normalized) {
-        localStorage.setItem(BACKEND_URL_STORAGE_KEY, normalized);
+      if (result.normalized) {
+        localStorage.setItem(BACKEND_URL_STORAGE_KEY, result.normalized);
       } else {
         localStorage.removeItem(BACKEND_URL_STORAGE_KEY);
       }
@@ -109,6 +198,24 @@ export function setConfiguredBackendUrl(url: string): void {
   } catch {
     // Ignore storage restriction
   }
+  return result;
+}
+
+/**
+ * Resolves security-sensitive app API paths (e.g. /api/security/*, /api/announcements/*)
+ * strictly against the trusted application origin (same-origin on web, or
+ * DEFAULT_NATIVE_BACKEND_URL on Capacitor) — never an arbitrary custom runner host.
+ */
+export function resolveTrustedAppApiUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  try {
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      return `${DEFAULT_NATIVE_BACKEND_URL}${normalizedPath}`;
+    }
+  } catch {
+    // Capacitor unavailable
+  }
+  return normalizedPath;
 }
 
 export function resolveApiUrl(path: string): string {
@@ -135,15 +242,6 @@ export function resolveWsUrl(path: string): string {
   if (base.startsWith('http://')) {
     const protocol = httpsPage && !isLoopbackUrl(base) ? 'wss://' : 'ws://';
     return `${protocol}${base.slice(7)}${normalizedPath}`;
-  }
-  if (base.startsWith('wss://')) {
-    return `${base}${normalizedPath}`;
-  }
-  if (base.startsWith('ws://')) {
-    if (httpsPage && !isLoopbackUrl(base.replace(/^ws:\/\//, 'http://'))) {
-      return `wss://${base.slice(5)}${normalizedPath}`;
-    }
-    return `${base}${normalizedPath}`;
   }
 
   if (typeof window !== 'undefined' && window.location) {
@@ -201,11 +299,48 @@ async function parseErrorResponse(response: Response): Promise<ApiHttpError> {
   return new ApiHttpError(message, response.status, { retryAfterSeconds, code });
 }
 
+function hasCredentialHeaders(headers?: HeadersInit): boolean {
+  if (!headers) return false;
+  const checkName = (name: string): boolean => {
+    const lower = name.toLowerCase();
+    return (
+      lower === 'authorization' ||
+      lower === 'x-provider-api-key' ||
+      lower === 'x-gemini-api-key'
+    );
+  };
+  if (headers instanceof Headers) {
+    for (const [k, v] of headers.entries()) {
+      if (checkName(k) && v.trim().length > 0) return true;
+    }
+    return false;
+  }
+  if (Array.isArray(headers)) {
+    return headers.some(([k, v]) => checkName(k) && String(v ?? '').trim().length > 0);
+  }
+  return Object.entries(headers).some(
+    ([k, v]) => checkName(k) && String(v ?? '').trim().length > 0
+  );
+}
+
+function assertTrustedCredentialTarget(url: string): void {
+  if (!isTrustedCredentialTargetUrl(url)) {
+    throw new Error(
+      'Refusing to send authentication tokens or API keys over an insecure non-loopback HTTP connection.'
+    );
+  }
+}
+
 async function fetchJson<T>(
   path: string,
-  init?: RequestInit
+  init?: RequestInit,
+  options?: { requireTrustedCredentialTarget?: boolean }
 ): Promise<T> {
-  const response = await fetch(resolveApiUrl(path), {
+  const targetUrl = resolveApiUrl(path);
+  if (options?.requireTrustedCredentialTarget || hasCredentialHeaders(init?.headers)) {
+    assertTrustedCredentialTarget(targetUrl);
+  }
+  const response = await fetch(targetUrl, {
     credentials: 'include',
     ...init,
     headers: {
@@ -379,11 +514,13 @@ export async function* streamAiResponse(
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
   };
+  const targetUrl = resolveApiUrl('/api/ai/stream');
   if (apiKey && apiKey.trim()) {
+    assertTrustedCredentialTarget(targetUrl);
     headers['x-provider-api-key'] = apiKey.trim();
   }
 
-  const response = await fetch(resolveApiUrl('/api/ai/stream'), {
+  const response = await fetch(targetUrl, {
     method: 'POST',
     credentials: 'include',
     headers,
@@ -457,11 +594,13 @@ export async function* streamAgentRepair(
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
   };
+  const targetUrl = resolveApiUrl('/api/ai/agent-repair');
   if (apiKey && apiKey.trim()) {
+    assertTrustedCredentialTarget(targetUrl);
     headers['x-provider-api-key'] = apiKey.trim();
   }
 
-  const response = await fetch(resolveApiUrl('/api/ai/agent-repair'), {
+  const response = await fetch(targetUrl, {
     method: 'POST',
     credentials: 'include',
     headers,
@@ -586,10 +725,14 @@ export async function requestInlinePrediction(
 }
 
 export async function unlockAdminKey(password: string): Promise<AdminUnlockStatusResponse> {
-  return fetchJson<AdminUnlockStatusResponse>('/api/ai/unlock', {
-    method: 'POST',
-    body: JSON.stringify({ password }),
-  });
+  return fetchJson<AdminUnlockStatusResponse>(
+    '/api/ai/unlock',
+    {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    },
+    { requireTrustedCredentialTarget: true }
+  );
 }
 
 export async function lockAdminKey(): Promise<AdminUnlockStatusResponse> {

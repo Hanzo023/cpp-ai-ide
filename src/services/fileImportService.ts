@@ -61,6 +61,11 @@ const DIRECT_SOURCE_EXTENSIONS = new Set([
 const TEXT_DOC_EXTENSIONS = new Set(['.txt', '.md']);
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
+export const MAX_LOCAL_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_DOCX_XML_UNCOMPRESSED_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_PDF_TEXT_PAGES = 50;
+export const MAX_PDF_CANVAS_DIMENSION = 2400;
+
 const MAX_ZIP_FILES = 50;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_SCANNED_PDF_PAGES = 5;
@@ -130,7 +135,7 @@ function isIgnoredZipEntry(entryPath: string): boolean {
   );
 }
 
-function decodeXmlEntities(value: string): string {
+export function decodeXmlEntities(value: string): string {
   return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (full, entity: string) => {
     switch (entity) {
       case 'amp':
@@ -146,11 +151,15 @@ function decodeXmlEntities(value: string): string {
       default:
         if (entity.startsWith('#x')) {
           const code = Number.parseInt(entity.slice(2), 16);
-          return Number.isFinite(code) ? String.fromCodePoint(code) : full;
+          return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+            ? String.fromCodePoint(code)
+            : full;
         }
         if (entity.startsWith('#')) {
           const code = Number.parseInt(entity.slice(1), 10);
-          return Number.isFinite(code) ? String.fromCodePoint(code) : full;
+          return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+            ? String.fromCodePoint(code)
+            : full;
         }
         return full;
     }
@@ -265,11 +274,23 @@ function blocksToItems(
   });
 }
 
+interface NestedDecompressionBudget {
+  remainingBytes: number;
+  onBytesDecompressed?: (bytes: number) => void;
+}
+
+function docxSizeLimitError(): Error {
+  return new Error(
+    `DOCX word/document.xml exceeds the ${Math.round(MAX_DOCX_XML_UNCOMPRESSED_BYTES / (1024 * 1024))} MB uncompressed size limit.`
+  );
+}
+
 async function importDocxBytes(
   bytes: ArrayBuffer | Uint8Array,
   filename: string,
   sourceKind: ImportedCodeItem['sourceKind'],
-  options?: ImportOptions
+  options?: ImportOptions,
+  budget?: NestedDecompressionBudget
 ): Promise<ImportedCodeItem[]> {
   options?.onProgress?.({ stage: 'Reading DOCX document...', percent: 25 });
   throwIfAborted(options?.signal);
@@ -280,7 +301,24 @@ async function importDocxBytes(
     throw new Error('Invalid DOCX archive: missing word/document.xml.');
   }
 
-  const xml = await docEntry.async('string');
+  const maxXmlBytes =
+    budget !== undefined
+      ? Math.max(0, Math.min(MAX_DOCX_XML_UNCOMPRESSED_BYTES, budget.remainingBytes))
+      : MAX_DOCX_XML_UNCOMPRESSED_BYTES;
+  const limitErrorFactory =
+    budget !== undefined && budget.remainingBytes < MAX_DOCX_XML_UNCOMPRESSED_BYTES
+      ? zipSizeLimitError
+      : docxSizeLimitError;
+
+  const xmlBytes = await readZipEntryBytes(
+    docEntry,
+    maxXmlBytes,
+    options?.signal,
+    limitErrorFactory
+  );
+  budget?.onBytesDecompressed?.(xmlBytes.byteLength);
+
+  const xml = new TextDecoder('utf-8').decode(xmlBytes);
   const text = extractTextFromDocxXml(xml);
   const blocks = extractCppBlocks(text);
 
@@ -370,12 +408,20 @@ async function importPdfBytes(
   const doc = await loadingTask.promise;
 
   try {
+    const pagesToExtract = Math.min(doc.numPages, MAX_PDF_TEXT_PAGES);
     const pageTexts: string[] = [];
-    for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+    const baseWarnings: string[] = [];
+    if (doc.numPages > MAX_PDF_TEXT_PAGES) {
+      baseWarnings.push(
+        `PDF contains ${doc.numPages} pages; text extraction was capped at the first ${MAX_PDF_TEXT_PAGES} pages.`
+      );
+    }
+
+    for (let pageNum = 1; pageNum <= pagesToExtract; pageNum++) {
       throwIfAborted(options?.signal);
       options?.onProgress?.({
-        stage: `Extracting text from PDF page ${pageNum}/${doc.numPages}...`,
-        percent: 20 + Math.round((pageNum / doc.numPages) * 40),
+        stage: `Extracting text from PDF page ${pageNum}/${pagesToExtract}...`,
+        percent: 20 + Math.round((pageNum / Math.max(1, pagesToExtract)) * 40),
       });
 
       const page = await doc.getPage(pageNum);
@@ -413,10 +459,21 @@ async function importPdfBytes(
       for (let pageNum = 1; pageNum <= pagesToOcr; pageNum++) {
         throwIfAborted(options?.signal);
         const page = await doc.getPage(pageNum);
-        const viewport = page.getViewport({ scale: 2 });
+        const baseViewport = page.getViewport({ scale: 2 });
+        const maxDim = Math.max(baseViewport.width, baseViewport.height, 1);
+        const boundedScale =
+          maxDim > MAX_PDF_CANVAS_DIMENSION ? (2 * MAX_PDF_CANVAS_DIMENSION) / maxDim : 2;
+        const viewport =
+          boundedScale < 2 ? page.getViewport({ scale: boundedScale }) : baseViewport;
         const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
+        canvas.width = Math.min(
+          MAX_PDF_CANVAS_DIMENSION,
+          Math.max(1, Math.round(viewport.width))
+        );
+        canvas.height = Math.min(
+          MAX_PDF_CANVAS_DIMENSION,
+          Math.max(1, Math.round(viewport.height))
+        );
 
         await page.render({ canvas, viewport }).promise;
 
@@ -459,7 +516,7 @@ async function importPdfBytes(
 
     const blocks = extractCppBlocks(combinedText);
     options?.onProgress?.({ stage: 'Done', percent: 100 });
-    return blocksToItems(blocks, filename, sourceKind);
+    return blocksToItems(blocks, filename, sourceKind, baseWarnings);
   } finally {
     await loadingTask.destroy().catch(() => {});
   }
@@ -533,13 +590,14 @@ function concatUint8Arrays(chunks: Uint8Array[], totalBytes: number): Uint8Array
 async function readZipEntryBytes(
   entry: JSZip.JSZipObject,
   maxBytes: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  limitErrorFactory: () => Error = zipSizeLimitError
 ): Promise<Uint8Array> {
   throwIfAborted(signal);
 
   const declaredSize = getDeclaredZipUncompressedSize(entry);
   if (declaredSize !== null && declaredSize > maxBytes) {
-    throw zipSizeLimitError();
+    throw limitErrorFactory();
   }
 
   const streamFn = (entry as ZipEntryInternal).internalStream;
@@ -573,7 +631,7 @@ async function readZipEntryBytes(
           }
           receivedBytes += chunk.byteLength;
           if (receivedBytes > maxBytes) {
-            fail(zipSizeLimitError());
+            fail(limitErrorFactory());
             return;
           }
           chunks.push(chunk);
@@ -599,7 +657,7 @@ async function readZipEntryBytes(
 
   const data = await entry.async('uint8array');
   if (data.byteLength > maxBytes) {
-    throw zipSizeLimitError();
+    throw limitErrorFactory();
   }
   return data;
 }
@@ -707,7 +765,16 @@ async function importZipFile(
       const blocks = extractCppBlocks(content);
       results.push(...blocksToItems(blocks, entry.name, 'zip'));
     } else if (ext === '.docx') {
-      const docxItems = await importDocxBytes(data, entry.name, 'zip', nestedOptions);
+      const remainingForDocx = MAX_ZIP_UNCOMPRESSED_BYTES - totalUncompressedBytes;
+      const docxItems = await importDocxBytes(data, entry.name, 'zip', nestedOptions, {
+        remainingBytes: remainingForDocx,
+        onBytesDecompressed: (decompressedBytes) => {
+          totalUncompressedBytes += decompressedBytes;
+          if (totalUncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+            throw zipSizeLimitError();
+          }
+        },
+      });
       results.push(...docxItems);
     } else if (ext === '.pdf') {
       const pdfItems = await importPdfBytes(data, entry.name, 'zip', nestedOptions);
@@ -769,6 +836,11 @@ export async function importLocalFile(
   options?: ImportOptions
 ): Promise<ImportedCodeItem[]> {
   throwIfAborted(options?.signal);
+  if (typeof file.size === 'number' && file.size > MAX_LOCAL_UPLOAD_BYTES) {
+    throw new Error(
+      `File "${getBasename(file.name)}" exceeds the ${Math.round(MAX_LOCAL_UPLOAD_BYTES / (1024 * 1024))} MB upload size limit.`
+    );
+  }
   const ext = getExtension(file.name);
 
   if (DIRECT_SOURCE_EXTENSIONS.has(ext)) {

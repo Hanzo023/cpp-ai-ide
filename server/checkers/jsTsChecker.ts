@@ -116,9 +116,24 @@ export async function probeJsTsCheckers(forceRefresh = false): Promise<JsTsCheck
   return { tsc, biome };
 }
 
+const MAX_VIRTUAL_TS_BYTES = 256 * 1024; // 256 KB cap to prevent event-loop DoS
+const SAFE_BIOME_CONFIG_JSON = JSON.stringify({
+  linter: { enabled: true },
+  vcs: { enabled: false },
+});
+
+function isUserBiomeConfigFile(fileName: string): boolean {
+  const base = path.posix.basename(fileName.trim().replace(/\\/g, '/')).toLowerCase();
+  return base === 'biome.json' || base === 'biome.jsonc' || base === '.biomerc' || base === '.biomerc.json';
+}
+
 function normalizeVirtualName(raw: string): string {
   const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\.\/+/, '');
-  return `/virtual/${cleaned}`;
+  const normalized = path.posix.normalize(`/${cleaned}`).replace(/^\/+/, '');
+  if (!normalized || normalized === '..' || normalized.startsWith('../')) {
+    return '/virtual/index.ts';
+  }
+  return `/virtual/${normalized}`;
 }
 
 function stripVirtualPrefix(raw: string, fallback: string): string {
@@ -147,10 +162,13 @@ function runVirtualTypeScriptCheck(params: {
   if (!ts) return [];
 
   const fileMap = new Map<string, string>();
+  let totalSourceBytes = 0;
   for (const file of params.files) {
     const ext = path.posix.extname(file.name).toLowerCase();
     if (['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.d.ts'].includes(ext)) {
-      fileMap.set(normalizeVirtualName(file.name), file.content ?? '');
+      const content = file.content ?? '';
+      totalSourceBytes += Buffer.byteLength(content, 'utf8');
+      fileMap.set(normalizeVirtualName(file.name), content);
     }
   }
 
@@ -158,7 +176,34 @@ function runVirtualTypeScriptCheck(params: {
   if (!fileMap.has(entryVirtual)) {
     const entryObj = params.files.find((f) => f.name === params.entryFile) ?? params.files[0];
     if (!entryObj) return [];
-    fileMap.set(entryVirtual, entryObj.content ?? '');
+    const content = entryObj.content ?? '';
+    totalSourceBytes += Buffer.byteLength(content, 'utf8');
+    fileMap.set(entryVirtual, content);
+  }
+
+  if (totalSourceBytes > MAX_VIRTUAL_TS_BYTES) {
+    return [
+      {
+        fileName: params.entryFile,
+        severity: 'error',
+        ruleId: 'ts/source-size-limit',
+        message: `TypeScript check rejected: total source size (${Math.ceil(totalSourceBytes / 1024)} KB) exceeds the ${MAX_VIRTUAL_TS_BYTES / 1024} KB limit.`,
+        line: 1,
+        column: 1,
+        source: 'tsc',
+      },
+    ];
+  }
+
+  const virtualDirs = new Set<string>(['/virtual']);
+  for (const vPath of fileMap.keys()) {
+    let dir = path.posix.dirname(vPath);
+    while (dir && dir.startsWith('/virtual')) {
+      virtualDirs.add(dir);
+      const parent = path.posix.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
   }
 
   const strict = Boolean(params.strictMode);
@@ -183,7 +228,7 @@ function runVirtualTypeScriptCheck(params: {
   const host: import('typescript').CompilerHost = {
     ...defaultHost,
     fileExists(fileName: string): boolean {
-      const norm = fileName.replace(/\\/g, '/');
+      const norm = path.posix.normalize(fileName.replace(/\\/g, '/'));
       if (fileMap.has(norm)) return true;
       const base = path.posix.basename(norm);
       if (base.startsWith('lib.') && base.endsWith('.d.ts')) {
@@ -192,13 +237,38 @@ function runVirtualTypeScriptCheck(params: {
       return false;
     },
     readFile(fileName: string): string | undefined {
-      const norm = fileName.replace(/\\/g, '/');
+      const norm = path.posix.normalize(fileName.replace(/\\/g, '/'));
       if (fileMap.has(norm)) return fileMap.get(norm);
       const base = path.posix.basename(norm);
       if (base.startsWith('lib.') && base.endsWith('.d.ts')) {
         return readLibFileCached(base);
       }
       return undefined;
+    },
+    directoryExists(directoryName: string): boolean {
+      const norm = path.posix.normalize(directoryName.replace(/\\/g, '/')).replace(/\/+$/, '');
+      return virtualDirs.has(norm);
+    },
+    getDirectories(directoryName: string): string[] {
+      const norm = path.posix.normalize(directoryName.replace(/\\/g, '/')).replace(/\/+$/, '');
+      if (!virtualDirs.has(norm)) return [];
+      const prefix = `${norm}/`;
+      const children = new Set<string>();
+      for (const dir of virtualDirs) {
+        if (!dir.startsWith(prefix)) continue;
+        const rest = dir.slice(prefix.length);
+        const child = rest.split('/')[0];
+        if (child) children.add(child);
+      }
+      return Array.from(children);
+    },
+    readDirectory(rootDir: string): string[] {
+      const norm = path.posix.normalize(rootDir.replace(/\\/g, '/')).replace(/\/+$/, '');
+      const prefix = `${norm}/`;
+      return Array.from(fileMap.keys()).filter((p) => p.startsWith(prefix));
+    },
+    realpath(fileName: string): string {
+      return path.posix.normalize(fileName.replace(/\\/g, '/'));
     },
     getSourceFile(fileName: string, languageVersion: import('typescript').ScriptTarget) {
       const text = this.readFile(fileName);
@@ -313,16 +383,31 @@ async function runBiomeLint(params: {
     return [];
   }
 
+  // Never materialize user-supplied biome.json / biome.jsonc configs; always pass explicit safe server config.
+  const filteredFiles = params.files.filter((f) => !isUserBiomeConfigFile(f.name));
+  if (filteredFiles.length === 0) {
+    return [];
+  }
+
   const { workDir, entryAbsPath } = await materializeFilesToTempDir(
-    params.files,
+    filteredFiles,
     params.entryFile,
     'cpp-studio-biome-'
   );
   try {
+    const safeConfigPath = path.join(workDir, '.studio-biome.json');
+    await fs.promises.writeFile(safeConfigPath, SAFE_BIOME_CONFIG_JSON, 'utf8');
     const entryContent = await fs.promises.readFile(entryAbsPath, 'utf8');
     const res = await runBoundedProcess({
       command: process.execPath,
-      args: [caps.biome.binary, 'lint', '--reporter=json', entryAbsPath],
+      args: [
+        caps.biome.binary,
+        'lint',
+        `--config-path=${safeConfigPath}`,
+        '--reporter=json',
+        '--',
+        entryAbsPath,
+      ],
       cwd: workDir,
       timeoutMs: 6_000,
       maxOutputBytes: 512 * 1024,

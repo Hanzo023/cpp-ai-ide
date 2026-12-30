@@ -123,7 +123,7 @@ const LOCAL_CLOUD_EXCLUDED_PREFIX = 'cpp-ide:sync:cloud-excluded:';
 const FIRESTORE_BATCH_LIMIT = 400; // Keep headroom below Firestore's 500-write ceiling.
 
 let cachedDb: Firestore | null = null;
-let memoryFallbackDeviceId: string | null = null;
+const memoryFallbackDeviceIds = new Map<string, string>();
 
 function safeLocalStorage(): Storage | null {
   try {
@@ -153,12 +153,52 @@ function generateId(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function toFirestoreDocId(rawId: string): string {
-  const cleaned = rawId.trim().replace(/[/\\#?[\]]+/g, '_');
-  if (!cleaned) return generateId('doc');
-  // Avoid reserved dot segments in Firestore document IDs.
-  if (cleaned === '.' || cleaned === '..') return `doc_${cleaned.length}`;
-  return cleaned.length > 240 ? cleaned.slice(0, 240) : cleaned;
+function deterministicHashHex(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Produces a deterministic, collision-free Firestore document ID (<= 512 chars).
+ * Clean IDs that need no sanitization or truncation remain human-readable as-is;
+ * whenever characters are replaced, reserved patterns match, or truncation occurs,
+ * a deterministic hash suffix of the original ID is appended so distinct inputs
+ * like `a/b.cpp` and `a_b.cpp` never collide.
+ */
+export function toFirestoreDocId(rawId: string): string {
+  const trimmed = rawId.trim();
+  if (!trimmed) return generateId('doc');
+
+  const cleaned = trimmed.replace(/[/\\#?[\]\u0000-\u001f]+/g, '_');
+  const isReservedDot = cleaned === '.' || cleaned === '..';
+  const isReservedDunder = /^__.*__$/.test(cleaned);
+  const maxReadableLen = 240;
+  const wasSanitized = cleaned !== trimmed || isReservedDot || isReservedDunder;
+  const wasTruncated = cleaned.length > maxReadableLen;
+
+  if (!wasSanitized && !wasTruncated) {
+    return cleaned;
+  }
+
+  const hash = deterministicHashHex(trimmed).slice(0, 12);
+  let base: string;
+  if (isReservedDot) {
+    base = 'doc';
+  } else if (isReservedDunder) {
+    base = `doc_${cleaned.slice(0, maxReadableLen - 4)}`;
+  } else {
+    base = cleaned.slice(0, maxReadableLen);
+  }
+
+  return `${base}__${hash}`;
 }
 
 function slugifyDeviceLabel(label: string): string {
@@ -213,6 +253,31 @@ export function normalizeSyncFilePath(rawPath: string): string {
 }
 
 /**
+ * Returns true if a file path represents a dot-env or private key/certificate
+ * file that must never be automatically uploaded to Firestore cloud sync.
+ */
+export function isSensitiveSecretFilePath(rawPath: string): boolean {
+  const norm = normalizeSyncFilePath(rawPath);
+  if (!norm) return false;
+  const segments = norm.split('/').filter(Boolean);
+  const leaf = segments[segments.length - 1] ?? '';
+  if (!leaf) return false;
+
+  if (leaf === '.env' || leaf.startsWith('.env.')) {
+    return true;
+  }
+  if (
+    leaf.endsWith('.pem') ||
+    leaf.endsWith('.key') ||
+    leaf.endsWith('.p12') ||
+    leaf.endsWith('.pfx')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Returns true if a local or cloud file matches any selector in `selectors`
  * (by exact ID, normalized path, or basename when the selector has no directory).
  */
@@ -259,23 +324,29 @@ export function isSyncConfigured(): boolean {
 // Local Device Identity & Preference Helpers
 // -----------------------------------------------------------------------------
 
-export function getOrCreateLocalDeviceId(): string {
+export function getOrCreateLocalDeviceId(uid?: string | null): string {
+  const normalizedUid = typeof uid === 'string' && uid.trim() ? uid.trim() : null;
+  const storageKey = normalizedUid ? `${LOCAL_DEVICE_ID_KEY}:${normalizedUid}` : LOCAL_DEVICE_ID_KEY;
   const storage = safeLocalStorage();
   if (storage) {
     try {
-      const existing = storage.getItem(LOCAL_DEVICE_ID_KEY)?.trim();
+      const existing = storage.getItem(storageKey)?.trim();
       if (existing) return existing;
       const created = generateId('dev');
-      storage.setItem(LOCAL_DEVICE_ID_KEY, created);
+      storage.setItem(storageKey, created);
       return created;
     } catch {
       // Storage blocked — fall back to per-session memory ID
     }
   }
-  if (!memoryFallbackDeviceId) {
-    memoryFallbackDeviceId = generateId('dev');
+  const fallbackKey = normalizedUid ?? '__default__';
+  const existingMem = memoryFallbackDeviceIds.get(fallbackKey);
+  if (existingMem) {
+    return existingMem;
   }
-  return memoryFallbackDeviceId;
+  const created = generateId('dev');
+  memoryFallbackDeviceIds.set(fallbackKey, created);
+  return created;
 }
 
 export function detectDevicePlatform(): string {
@@ -1076,7 +1147,7 @@ export async function registerOrLoadDevice(
   const db = getSyncFirestore();
   if (!db || !uid) return null;
 
-  const deviceId = options?.deviceId ?? getOrCreateLocalDeviceId();
+  const deviceId = options?.deviceId ?? getOrCreateLocalDeviceId(uid);
   const ref = deviceDocRef(db, uid, deviceId);
   const now = Date.now();
   const snapshot = await getDoc(ref);
@@ -1310,9 +1381,14 @@ export async function pushWorkspaceFiles(
   }
 
   const allowDeletes = options?.allowDeletes !== false;
+  const nonSecretFiles = files.filter(
+    (file) =>
+      !isSensitiveSecretFilePath(file.path || file.name) &&
+      !isSensitiveSecretFilePath(file.name)
+  );
   const filesToPush = options?.excludedPaths
-    ? filterExcludedWorkspaceFiles(files, options.excludedPaths)
-    : files;
+    ? filterExcludedWorkspaceFiles(nonSecretFiles, options.excludedPaths)
+    : nonSecretFiles;
   const targetScope = syncMode === 'merged' ? 'shared' : `device:${deviceId}`;
   const operations: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; merge?: boolean }> = [];
 

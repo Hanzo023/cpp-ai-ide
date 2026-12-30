@@ -378,19 +378,19 @@ describe('security endpoints HTTP integration', () => {
     }
   });
 
-  it('GET /api/security/status returns emailConfigured, emailProvider, and firebaseProjectConfigured', async () => {
+  it('GET /api/security/status returns emailConfigured and firebaseProjectConfigured while omitting emailProvider when unauthenticated', async () => {
     const res = await fetch(`${baseUrl}/api/security/status`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       emailConfigured: boolean;
-      emailProvider: string;
+      emailProvider?: string;
       firebaseProjectConfigured: boolean;
     };
     expect(body).toEqual({
       emailConfigured: false,
-      emailProvider: 'none',
       firebaseProjectConfigured: true,
     });
+    expect(body.emailProvider).toBeUndefined();
   });
 
   it('GET /api/security/action is prefetch-safe (does not consume nonce) and POST /api/security/action enforces single-use nonce', async () => {

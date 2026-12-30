@@ -299,7 +299,7 @@ async function runRuffDiagnostics(
   try {
     const res = await runBoundedProcess({
       command: ruffBin,
-      args: ['check', '--output-format', 'json', '--no-cache', entryAbsPath],
+      args: ['check', '--isolated', '--output-format', 'json', '--no-cache', '--', entryAbsPath],
       cwd: workDir,
       timeoutMs: 6_000,
       maxOutputBytes: 512 * 1024,

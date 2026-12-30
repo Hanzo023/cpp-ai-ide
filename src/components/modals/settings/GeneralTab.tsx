@@ -2,7 +2,11 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Moon, Sun, Volume2 } from 'lucide-react';
 import type { StorageMode } from '@shared/types';
-import { getConfiguredBackendUrl, setConfiguredBackendUrl } from '@/services/apiClient';
+import {
+  getConfiguredBackendUrl,
+  setConfiguredBackendUrl,
+  validateBackendUrl,
+} from '@/services/apiClient';
 import { playUiSound } from '@/services/uiAudio';
 import type { AISettings, ThemeMode } from '@/types/workbench';
 import {
@@ -53,6 +57,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
 }) => {
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
   const [backendSaved, setBackendSaved] = useState(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -63,8 +68,20 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   }, []);
 
   const handleSaveBackendUrl = () => {
-    setConfiguredBackendUrl(backendUrlInput);
-    onUpdateAiSettings({ backendUrl: backendUrlInput });
+    const validation = validateBackendUrl(backendUrlInput);
+    if (!validation.valid) {
+      setBackendSaved(false);
+      setBackendError(
+        validation.error ??
+          'Invalid backend URL. Use https:// or loopback http://localhost / http://127.0.0.1.'
+      );
+      return;
+    }
+
+    setBackendError(null);
+    setConfiguredBackendUrl(validation.normalized);
+    setBackendUrlInput(validation.normalized);
+    onUpdateAiSettings({ backendUrl: validation.normalized });
     onRefreshCapabilities?.();
     setBackendSaved(true);
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
@@ -209,7 +226,10 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               id="settings-backend-url-input"
               type="url"
               value={backendUrlInput}
-              onChange={(e) => setBackendUrlInput(e.target.value)}
+              onChange={(e) => {
+                setBackendUrlInput(e.target.value);
+                if (backendError) setBackendError(null);
+              }}
               placeholder="https://your-docker-runner.example.com"
               className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
             />
@@ -222,6 +242,21 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               <span>Save</span>
             </button>
           </div>
+          {backendError && (
+            <div
+              role="alert"
+              data-testid="settings-backend-url-error"
+              className="text-xs text-[var(--status-error)]"
+            >
+              {backendError}
+            </div>
+          )}
+          <p className="text-[11px] text-[var(--text-muted)]">
+            Only <code className="font-mono">https://</code> or loopback{' '}
+            <code className="font-mono">http://localhost</code> /{' '}
+            <code className="font-mono">http://127.0.0.1</code> URLs are accepted. Account security
+            and announcement traffic always stays pinned to the trusted app origin.
+          </p>
         </div>
       </SettingsSection>
     </div>

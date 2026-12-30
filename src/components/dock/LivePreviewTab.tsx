@@ -12,9 +12,26 @@ interface PreviewLogEntry {
   message: string;
 }
 
-function buildInstrumentedSrcDoc(rawHtml: string): string {
+export const PREVIEW_IFRAME_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;";
+export const MAX_PREVIEW_LOG_MESSAGE_CHARS = 4096;
+export const PREVIEW_LOG_BURST_LIMIT = 50;
+export const PREVIEW_LOG_BURST_WINDOW_MS = 1000;
+
+export function truncatePreviewLogMessage(
+  raw: unknown,
+  maxChars = MAX_PREVIEW_LOG_MESSAGE_CHARS
+): string {
+  const str = String(raw ?? '');
+  if (str.length <= maxChars) return str;
+  return `${str.slice(0, maxChars)}… [truncated]`;
+}
+
+export function buildInstrumentedSrcDoc(rawHtml: string): string {
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_IFRAME_CSP}" />`;
   const bridgeScript = `<script>
 (function() {
+  var MAX_LEN = ${MAX_PREVIEW_LOG_MESSAGE_CHARS};
   function relay(level, args) {
     try {
       var msg = Array.prototype.slice.call(args).map(function(a) {
@@ -23,6 +40,9 @@ function buildInstrumentedSrcDoc(rawHtml: string): string {
         }
         return String(a);
       }).join(' ');
+      if (msg.length > MAX_LEN) {
+        msg = msg.slice(0, MAX_LEN) + '… [truncated]';
+      }
       parent.postMessage({ source: 'cpp-ai-preview', level: level, message: msg }, '*');
     } catch (_) {}
   }
@@ -38,10 +58,15 @@ function buildInstrumentedSrcDoc(rawHtml: string): string {
 })();
 </script>`;
 
+  const injected = `${cspMeta}\n${bridgeScript}`;
+
   if (/<head[^>]*>/i.test(rawHtml)) {
-    return rawHtml.replace(/<head[^>]*>/i, (m) => `${m}\n${bridgeScript}`);
+    return rawHtml.replace(/<head[^>]*>/i, (m) => `${m}\n${injected}`);
   }
-  return `${bridgeScript}\n${rawHtml}`;
+  if (/<html[^>]*>/i.test(rawHtml)) {
+    return rawHtml.replace(/<html[^>]*>/i, (m) => `${m}\n<head>\n${injected}\n</head>`);
+  }
+  return `${injected}\n${rawHtml}`;
 }
 
 export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
@@ -53,6 +78,11 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const debounceTimerRef = useRef<number | null>(null);
+  const burstStateRef = useRef<{ windowStart: number; count: number; throttledNotified: boolean }>({
+    windowStart: 0,
+    count: 0,
+    throttledNotified: false,
+  });
   const [containerWidth, setContainerWidth] = useState(800);
 
   useEffect(() => {
@@ -69,15 +99,42 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!iframeRef.current?.contentWindow || e.source !== iframeRef.current.contentWindow) {
+      if (
+        e.origin !== 'null' ||
+        !iframeRef.current?.contentWindow ||
+        e.source !== iframeRef.current.contentWindow
+      ) {
         return;
       }
       if (e.data && e.data.source === 'cpp-ai-preview') {
+        const now = Date.now();
+        const burst = burstStateRef.current;
+        if (now - burst.windowStart >= PREVIEW_LOG_BURST_WINDOW_MS) {
+          burst.windowStart = now;
+          burst.count = 0;
+          burst.throttledNotified = false;
+        }
+        burst.count += 1;
+        if (burst.count > PREVIEW_LOG_BURST_LIMIT) {
+          if (!burst.throttledNotified) {
+            burst.throttledNotified = true;
+            setLogs((prev) => [
+              ...prev.slice(-99),
+              {
+                level: 'warn',
+                message: 'Console output throttled (rapid message burst limit exceeded).',
+              },
+            ]);
+          }
+          return;
+        }
+
+        const safeMessage = truncatePreviewLogMessage(e.data.message);
         setLogs((prev) => [
           ...prev.slice(-99),
           {
             level: e.data.level === 'error' ? 'error' : e.data.level === 'warn' ? 'warn' : 'log',
-            message: String(e.data.message ?? ''),
+            message: safeMessage,
           },
         ]);
       }
@@ -94,6 +151,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
     if (htmlCode === debouncedHtml) return;
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
+      burstStateRef.current = { windowStart: 0, count: 0, throttledNotified: false };
       setDebouncedHtml(htmlCode);
       setLogs([]);
     }, 250);
@@ -171,6 +229,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
                 debounceTimerRef.current = null;
               }
               setDebouncedHtml(htmlCode);
+              burstStateRef.current = { windowStart: 0, count: 0, throttledNotified: false };
               setLogs([]);
               setReloadKey((k) => k + 1);
             }}

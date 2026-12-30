@@ -145,7 +145,29 @@ export class WorkspaceService implements WorkspaceServiceContract {
       throw new WorkspacePathError('Path escapes workspace root');
     }
 
-    // Verify existing target or nearest existing ancestor via realpathSync against symlink escapes.
+    // Reject any symlink (including dangling symlinks) at every path segment via lstatSync.
+    const segments = normalized.split('/');
+    let walkPath = realRoot;
+    for (const seg of segments) {
+      walkPath = path.join(walkPath, seg);
+      try {
+        const lstat = fs.lstatSync(walkPath);
+        if (lstat.isSymbolicLink()) {
+          throw new WorkspacePathError('Symlinks are not allowed inside workspace');
+        }
+      } catch (err) {
+        if (err instanceof WorkspacePathError) {
+          throw err;
+        }
+        const code = (err as NodeJS.ErrnoException | undefined)?.code;
+        if (code === 'ENOENT') {
+          break;
+        }
+        throw new WorkspacePathError('Unable to validate workspace path safely');
+      }
+    }
+
+    // Defense-in-depth: verify existing target or nearest existing ancestor via realpathSync.
     let probe = resolvedTarget;
     while (!fs.existsSync(probe)) {
       const parent = path.dirname(probe);
@@ -188,6 +210,8 @@ export class WorkspaceService implements WorkspaceServiceContract {
 
   private static readonly MAX_LIST_FILE_BYTES = 1024 * 1024; // 1 MB per file in listFiles()
   private static readonly MAX_LIST_TOTAL_BYTES = 8 * 1024 * 1024; // 8 MB total across listFiles()
+  private static readonly MAX_READ_FILE_BYTES = 2 * 1024 * 1024; // 2 MB max in readFile()
+  private static readonly MAX_WALK_DEPTH = 32;
   private static readonly BINARY_SNIFF_BYTES = 8192;
 
   private async readUtf8IfSafe(
@@ -229,13 +253,25 @@ export class WorkspaceService implements WorkspaceServiceContract {
   async listFiles(): Promise<WorkspaceFile[]> {
     const realRoot = this.getRealRoot();
     const collected: WorkspaceFile[] = [];
+    const visitedDirs = new Set<string>([realRoot]);
     let totalBytes = 0;
 
-    const walk = async (dirPath: string): Promise<void> => {
+    const walk = async (dirPath: string, depth: number): Promise<void> => {
+      if (depth > WorkspaceService.MAX_WALK_DEPTH) {
+        return;
+      }
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
+        if (entry.isSymbolicLink()) continue;
         const fullPath = path.join(dirPath, entry.name);
+        let lstat: fs.Stats;
+        try {
+          lstat = await fsp.lstat(fullPath);
+        } catch {
+          continue;
+        }
+        if (lstat.isSymbolicLink()) continue;
         let realEntry: string;
         try {
           realEntry = fs.realpathSync(fullPath);
@@ -247,7 +283,11 @@ export class WorkspaceService implements WorkspaceServiceContract {
         }
         const stat = await fsp.stat(realEntry);
         if (stat.isDirectory()) {
-          await walk(realEntry);
+          if (visitedDirs.has(realEntry)) {
+            continue;
+          }
+          visitedDirs.add(realEntry);
+          await walk(realEntry, depth + 1);
         } else if (stat.isFile()) {
           if (stat.size > WorkspaceService.MAX_LIST_FILE_BYTES) {
             continue;
@@ -272,7 +312,7 @@ export class WorkspaceService implements WorkspaceServiceContract {
       }
     };
 
-    await walk(realRoot);
+    await walk(realRoot, 0);
 
     collected.sort((a, b) =>
       a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' })
@@ -285,9 +325,20 @@ export class WorkspaceService implements WorkspaceServiceContract {
     if (!fs.existsSync(absPath)) {
       throw new WorkspaceNotFoundError(`File not found: ${relativePath}`);
     }
+    const lstat = await fsp.lstat(absPath);
+    if (lstat.isSymbolicLink()) {
+      throw new WorkspacePathError('Symlinks are not allowed inside workspace');
+    }
     const stat = await fsp.stat(absPath);
     if (!stat.isFile()) {
       throw new WorkspacePathError(`Target is not a file: ${relativePath}`);
+    }
+    if (stat.size > WorkspaceService.MAX_READ_FILE_BYTES) {
+      throw new WorkspaceError(
+        'File exceeds maximum readable size of 2 MB',
+        413,
+        'WORKSPACE_FILE_TOO_LARGE'
+      );
     }
     const realRoot = this.getRealRoot();
     const realFile = fs.realpathSync(absPath);

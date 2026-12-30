@@ -8,14 +8,18 @@ interface SqlResultsTabProps {
   stderr: string;
 }
 
-function formatCsv(rs: SqlResultSet): string {
-  const escape = (val: SqlCellValue) => {
-    if (val === null) return 'NULL';
-    const str = String(val);
-    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-  };
-  const header = rs.columns.map(escape).join(',');
-  const rows = rs.rows.map((r) => r.map(escape).join(','));
+export function escapeCsvCell(val: SqlCellValue): string {
+  if (val === null) return 'NULL';
+  let str = String(val);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+export function formatCsv(rs: SqlResultSet): string {
+  const header = rs.columns.map((col) => escapeCsvCell(col)).join(',');
+  const rows = rs.rows.map((r) => r.map(escapeCsvCell).join(','));
   return [header, ...rows].join('\n');
 }
 

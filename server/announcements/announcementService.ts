@@ -1,11 +1,19 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AnnouncementDraft, AnnouncementPayload } from '../../shared/announcements';
-import { ANNOUNCEMENT_MAX_ACTIVE, isAnnouncementExpired } from '../../shared/announcements';
+import {
+  ANNOUNCEMENT_MAX_ACTIVE,
+  ANNOUNCEMENT_MAX_LENGTH,
+  isAnnouncementExpired,
+  isValidAnnouncementPayload,
+  sanitizeAnnouncementMessage,
+} from '../../shared/announcements';
 
 // =============================================================================
-// Render-Only Live Announcements — Token Verification & SSE Hub
+// Render-Only Live Announcements — Token Verification, Persistence & SSE Hub
 // =============================================================================
-// Uses only Node built-in `node:crypto` and global `fetch` (zero new npm deps).
+// Uses only Node built-in `node:crypto`, `node:fs`, and global `fetch` (zero new npm deps).
 // Never logs or returns tokens, emails, UIDs, or certificate internals.
 
 export const GOOGLE_FIREBASE_CERTS_URL =
@@ -15,11 +23,14 @@ const MAX_ID_TOKEN_LENGTH = 8192;
 const MIN_CERT_CACHE_TTL_MS = 60_000;
 const MAX_CERT_CACHE_TTL_MS = 21_600_000;
 const DEFAULT_CERT_CACHE_TTL_MS = 3_600_000;
+export const MAX_STALE_CERT_GRACE_MS = 24 * 60 * 60 * 1000; // 24 hours max stale fallback
 const CERT_FORCE_REFRESH_COOLDOWN_MS = 30_000;
 const CLOCK_SKEW_SECONDS = 30;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 const KID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const ANNOUNCEMENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const FIRESTORE_SYNC_TIMEOUT_MS = 5_000;
 
 export const MAX_SSE_CLIENTS_PER_IP = 10;
 export const MAX_SSE_CLIENTS_GLOBAL = 500;
@@ -155,7 +166,11 @@ export function createFirebaseTokenVerifier(
     if (!cachedCerts || currentMs >= cacheExpiresAt) {
       const refreshed = await fetchCerts();
       if (!refreshed) {
-        return cachedCerts?.[kid] ?? null;
+        if (cachedCerts && currentMs < cacheExpiresAt + MAX_STALE_CERT_GRACE_MS) {
+          return Object.hasOwn(cachedCerts, kid) ? cachedCerts[kid] : null;
+        }
+        cachedCerts = null;
+        return null;
       }
     }
 
@@ -357,11 +372,28 @@ export interface AnnouncementHubOptions {
   maxClientsGlobal?: number;
   maxActive?: number;
   now?: () => number;
+  dataFilePath?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export interface RestoreAnnouncementsResult {
+  restored: number;
+  announcements: AnnouncementPayload[];
+}
+
+export interface HydrateFromFirestoreResult {
+  ok: boolean;
+  hydrated: number;
 }
 
 export interface AnnouncementHub {
   getActive: (nowMs?: number) => AnnouncementPayload[];
   publish: (draft: AnnouncementDraft, nowMs?: number) => PublishAnnouncementResult;
+  restore: (items: unknown[], nowMs?: number) => RestoreAnnouncementsResult;
+  hydrateFromFirestore: (
+    firebaseProjectId: string,
+    options?: { fetchImpl?: typeof fetch }
+  ) => Promise<HydrateFromFirestoreResult>;
   remove: (id: string) => boolean;
   clear: () => void;
   addClient: (ip: string, res: SseClientResponse) => boolean;
@@ -377,8 +409,191 @@ interface ConnectedClient {
   cleanup: () => void;
 }
 
+interface FirestoreFieldValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string | number;
+  doubleValue?: number;
+  nullValue?: null;
+}
+
+interface FirestoreDocument {
+  name?: string;
+  fields?: Record<string, FirestoreFieldValue>;
+}
+
+function buildFirestoreCollectionUrl(firebaseProjectId: string): string {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseProjectId)}/databases/(default)/documents/announcements`;
+}
+
+function parseFirestoreNumber(val: FirestoreFieldValue | undefined): number | null {
+  if (!val) return null;
+  if (val.integerValue !== undefined) {
+    const n = Number(val.integerValue);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (typeof val.doubleValue === 'number' && Number.isFinite(val.doubleValue)) {
+    return val.doubleValue;
+  }
+  return null;
+}
+
+function parseFirestoreAnnouncementDoc(doc: FirestoreDocument): AnnouncementPayload | null {
+  if (!doc || !doc.fields || typeof doc.fields !== 'object') return null;
+  const f = doc.fields;
+  const docIdFromName =
+    typeof doc.name === 'string' ? doc.name.split('/').filter(Boolean).at(-1) : undefined;
+  const id = (typeof f.id?.stringValue === 'string' ? f.id.stringValue : docIdFromName ?? '').trim();
+  const message = typeof f.message?.stringValue === 'string' ? f.message.stringValue : '';
+  const severity = typeof f.severity?.stringValue === 'string' ? f.severity.stringValue : '';
+  const dismissible = typeof f.dismissible?.booleanValue === 'boolean' ? f.dismissible.booleanValue : true;
+  const createdAt = parseFirestoreNumber(f.createdAt);
+  const expiresAt =
+    !f.expiresAt || 'nullValue' in f.expiresAt ? null : parseFirestoreNumber(f.expiresAt);
+
+  if (createdAt === null) return null;
+  if (f.expiresAt && !('nullValue' in f.expiresAt) && expiresAt === null) return null;
+
+  const candidate: unknown = {
+    id,
+    message,
+    severity,
+    dismissible,
+    createdAt,
+    expiresAt,
+  };
+  return isValidAnnouncementPayload(candidate) ? candidate : null;
+}
+
+function toFirestoreAnnouncementFields(
+  announcement: AnnouncementPayload
+): Record<string, FirestoreFieldValue> {
+  return {
+    id: { stringValue: announcement.id },
+    message: { stringValue: announcement.message },
+    severity: { stringValue: announcement.severity },
+    dismissible: { booleanValue: announcement.dismissible },
+    createdAt: { integerValue: String(Math.trunc(announcement.createdAt)) },
+    expiresAt:
+      announcement.expiresAt === null
+        ? { nullValue: null }
+        : { integerValue: String(Math.trunc(announcement.expiresAt)) },
+  };
+}
+
+export async function syncAnnouncementToFirestore(
+  firebaseProjectId: string,
+  idToken: string,
+  announcement: AnnouncementPayload,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<boolean> {
+  const projectId = firebaseProjectId.trim();
+  if (!projectId || !idToken || !ANNOUNCEMENT_ID_RE.test(announcement.id)) return false;
+  try {
+    const url = `${buildFirestoreCollectionUrl(projectId)}/${encodeURIComponent(announcement.id)}`;
+    const response = await fetchImpl(url, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields: toFirestoreAnnouncementFields(announcement) }),
+      signal: AbortSignal.timeout(FIRESTORE_SYNC_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteAnnouncementFromFirestore(
+  firebaseProjectId: string,
+  idToken: string,
+  id: string,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<boolean> {
+  const projectId = firebaseProjectId.trim();
+  if (!projectId || !idToken || !ANNOUNCEMENT_ID_RE.test(id)) return false;
+  try {
+    const url = `${buildFirestoreCollectionUrl(projectId)}/${encodeURIComponent(id)}`;
+    const response = await fetchImpl(url, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      signal: AbortSignal.timeout(FIRESTORE_SYNC_TIMEOUT_MS),
+    });
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearAnnouncementsInFirestore(
+  firebaseProjectId: string,
+  idToken: string,
+  knownIds: string[],
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<void> {
+  const projectId = firebaseProjectId.trim();
+  if (!projectId || !idToken) return;
+  const ids = new Set<string>(knownIds.filter((id) => ANNOUNCEMENT_ID_RE.test(id)));
+  try {
+    const listRes = await fetchImpl(buildFirestoreCollectionUrl(projectId), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(FIRESTORE_SYNC_TIMEOUT_MS),
+    });
+    if (listRes.ok) {
+      const data = (await listRes.json()) as { documents?: FirestoreDocument[] };
+      for (const doc of data.documents ?? []) {
+        const parsed = parseFirestoreAnnouncementDoc(doc);
+        if (parsed && ANNOUNCEMENT_ID_RE.test(parsed.id)) {
+          ids.add(parsed.id);
+        }
+      }
+    }
+  } catch {
+    // Best-effort listing; still delete knownIds below
+  }
+
+  await Promise.allSettled(
+    Array.from(ids).map((id) => deleteAnnouncementFromFirestore(projectId, idToken, id, fetchImpl))
+  );
+}
+
 function encodeAnnouncementEvent(payload: AnnouncementPayload[]): string {
   return `event: announcement\ndata: ${JSON.stringify(payload)}\n\n`;
+}
+
+function sanitizeRestorablePayloads(
+  items: unknown[],
+  nowMs: number,
+  maxActive: number
+): AnnouncementPayload[] {
+  const deduped = new Map<string, AnnouncementPayload>();
+  for (const raw of items) {
+    if (!isValidAnnouncementPayload(raw)) continue;
+    const id = raw.id.trim();
+    if (!ANNOUNCEMENT_ID_RE.test(id)) continue;
+    const sanitizedMessage = sanitizeAnnouncementMessage(raw.message);
+    if (!sanitizedMessage || sanitizedMessage.length > ANNOUNCEMENT_MAX_LENGTH) continue;
+    const normalized: AnnouncementPayload = {
+      id,
+      message: sanitizedMessage,
+      severity: raw.severity,
+      dismissible: raw.dismissible,
+      createdAt: raw.createdAt,
+      expiresAt: raw.expiresAt,
+    };
+    if (isAnnouncementExpired(normalized, nowMs)) continue;
+    if (!deduped.has(id)) {
+      deduped.set(id, normalized);
+    }
+  }
+  return Array.from(deduped.values())
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(0, maxActive);
 }
 
 export function createAnnouncementHub(options?: AnnouncementHubOptions): AnnouncementHub {
@@ -386,6 +601,8 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   const maxClientsGlobal = options?.maxClientsGlobal ?? MAX_SSE_CLIENTS_GLOBAL;
   const maxActive = options?.maxActive ?? ANNOUNCEMENT_MAX_ACTIVE;
   const now = options?.now ?? Date.now;
+  const dataFilePath = options?.dataFilePath?.trim() || undefined;
+  const defaultFetchImpl = options?.fetchImpl ?? globalThis.fetch;
 
   // Ordered oldest-first, capped at `maxActive`.
   let activeList: AnnouncementPayload[] = [];
@@ -393,6 +610,19 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
 
   const clients = new Set<ConnectedClient>();
   const ipCounts = new Map<string, number>();
+
+  function persistToDisk(): void {
+    if (!dataFilePath) return;
+    try {
+      const dir = path.dirname(dataFilePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${dataFilePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(activeList, null, 2), 'utf8');
+      fs.renameSync(tmpPath, dataFilePath);
+    } catch {
+      // Never break live announcements if disk persistence fails
+    }
+  }
 
   function clearExpiryTimer(id: string): void {
     const timer = expiryTimers.get(id);
@@ -457,6 +687,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     }
     if (removed) {
       activeList = kept;
+      persistToDisk();
     }
     return removed;
   }
@@ -464,6 +695,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   function clearInternal(): void {
     clearAllExpiryTimers();
     activeList = [];
+    persistToDisk();
     broadcastActive();
   }
 
@@ -484,6 +716,82 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     }, Math.min(delayMs, MAX_TIMEOUT_MS));
     timer.unref?.();
     expiryTimers.set(id, timer);
+  }
+
+  function restore(items: unknown[], nowMs: number = now()): RestoreAnnouncementsResult {
+    if (pruneExpired(nowMs)) {
+      broadcastActive();
+    }
+    if (activeList.length > 0) {
+      return { restored: 0, announcements: snapshot() };
+    }
+    const valid = sanitizeRestorablePayloads(items, nowMs, maxActive);
+    if (valid.length === 0) {
+      return { restored: 0, announcements: [] };
+    }
+    activeList = valid;
+    for (const item of activeList) {
+      if (item.expiresAt !== null) {
+        scheduleExpiry(item.id, item.expiresAt, nowMs);
+      }
+    }
+    persistToDisk();
+    const currentSnapshot = snapshot();
+    broadcastRaw(encodeAnnouncementEvent(currentSnapshot));
+    return { restored: valid.length, announcements: currentSnapshot };
+  }
+
+  async function hydrateFromFirestore(
+    firebaseProjectId: string,
+    hydrateOptions?: { fetchImpl?: typeof fetch }
+  ): Promise<HydrateFromFirestoreResult> {
+    const projectId = (firebaseProjectId ?? '').trim();
+    if (!projectId) {
+      return { ok: false, hydrated: 0 };
+    }
+    const fetchFn = hydrateOptions?.fetchImpl ?? defaultFetchImpl;
+    try {
+      const response = await fetchFn(buildFirestoreCollectionUrl(projectId), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(FIRESTORE_SYNC_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        return { ok: false, hydrated: 0 };
+      }
+      const raw = (await response.json()) as { documents?: FirestoreDocument[] };
+      const parsed: AnnouncementPayload[] = [];
+      for (const doc of raw.documents ?? []) {
+        const item = parseFirestoreAnnouncementDoc(doc);
+        if (item) parsed.push(item);
+      }
+      const result = restore(parsed, now());
+      return { ok: true, hydrated: result.restored };
+    } catch {
+      return { ok: false, hydrated: 0 };
+    }
+  }
+
+  // Load any persisted unexpired announcements from disk on startup
+  if (dataFilePath) {
+    try {
+      if (fs.existsSync(dataFilePath)) {
+        const rawText = fs.readFileSync(dataFilePath, 'utf8');
+        const parsed: unknown = JSON.parse(rawText);
+        if (Array.isArray(parsed)) {
+          const initialNow = now();
+          const valid = sanitizeRestorablePayloads(parsed, initialNow, maxActive);
+          activeList = valid;
+          for (const item of activeList) {
+            if (item.expiresAt !== null) {
+              scheduleExpiry(item.id, item.expiresAt, initialNow);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt/unreadable persistence file on startup
+    }
   }
 
   function getActive(nowMs: number = now()): AnnouncementPayload[] {
@@ -519,6 +827,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
       scheduleExpiry(payload.id, expiresAt, nowMs);
     }
 
+    persistToDisk();
     const currentSnapshot = snapshot();
     broadcastRaw(encodeAnnouncementEvent(currentSnapshot));
     return {
@@ -535,6 +844,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     }
     clearExpiryTimer(id);
     activeList = activeList.filter((item) => item.id !== id);
+    persistToDisk();
     broadcastActive();
     return true;
   }
@@ -598,6 +908,8 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   return {
     getActive,
     publish,
+    restore,
+    hydrateFromFirestore,
     remove,
     clear: clearInternal,
     addClient,

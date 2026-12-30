@@ -4,6 +4,7 @@ import {
   getAllVaultRecords,
   getVaultRecord,
   putVaultRecord,
+  putVaultRecordsAtomic,
   type VaultRecord,
 } from './idbStore';
 
@@ -185,16 +186,14 @@ export async function rotateVaultMasterKey(): Promise<{
       });
     }
 
-    for (const updated of reencryptedRecords) {
-      await putVaultRecord(updated);
-    }
-
-    await putVaultRecord({
+    const newMasterRecord: VaultRecord = {
       id: MASTER_KEY_ID,
       kind: 'master_key',
       key: newMasterKey,
       createdAt: rotatedAt,
-    });
+    };
+
+    await putVaultRecordsAtomic([...reencryptedRecords, newMasterRecord]);
 
     return {
       rotatedAt,
@@ -312,7 +311,7 @@ export async function deleteProviderKey(keyId: string): Promise<void> {
   }
 }
 
-export async function clearProviderKeys(provider: LLMProvider): Promise<void> {
+export async function clearProviderKeys(provider?: LLMProvider): Promise<void> {
   const records = await getProviderRecords(provider);
   await Promise.all(records.map((r) => deleteVaultRecord(r.id)));
 }

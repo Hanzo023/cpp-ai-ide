@@ -124,8 +124,27 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export function sanitizeImportFilename(rawFilename: string, fallback = 'imported.cpp'): string {
+  const normalized = (rawFilename ?? '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:+/, '')
+    .replace(/^\/+/, '');
+
+  const segments = normalized
+    .split('/')
+    .map((seg) => seg.replace(/^[A-Za-z]:+/, '').replace(/[:*?"<>|]/g, '').trim())
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+
+  const leaf = segments.pop();
+  if (!leaf || leaf === '.' || leaf === '..') {
+    return fallback;
+  }
+  return leaf;
+}
+
 function getFileTypeBadge(filename: string): string {
-  const base = filename.split('/').pop() || filename;
+  const base = sanitizeImportFilename(filename, 'file');
   const dot = base.lastIndexOf('.');
   if (dot <= 0 || dot === base.length - 1) return 'FILE';
   return base.slice(dot + 1, dot + 5).toUpperCase();
@@ -552,10 +571,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
   };
 
   const handleAddItem = async (item: ReviewItem) => {
-    const cleanName = item.filename.trim() || 'imported.cpp';
+    const safeName = sanitizeImportFilename(item.filename, 'imported.cpp');
     await onInsertFiles([
       {
-        name: cleanName.split('/').pop() || cleanName,
+        name: safeName,
         content: item.content,
       },
     ]);
@@ -568,13 +587,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
     setInsertingAll(true);
     try {
       await onInsertFiles(
-        pending.map((item) => {
-          const cleanName = item.filename.trim() || 'imported.cpp';
-          return {
-            name: cleanName.split('/').pop() || cleanName,
-            content: item.content,
-          };
-        })
+        pending.map((item) => ({
+          name: sanitizeImportFilename(item.filename, 'imported.cpp'),
+          content: item.content,
+        }))
       );
       setItems((prev) => prev.map((it) => ({ ...it, added: true })));
     } finally {

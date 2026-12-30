@@ -8,7 +8,12 @@ import type {
   DiagnosticSeverity,
 } from '../../shared/types';
 import type { CppToolchainInfo, SyntaxCheckOptions } from '../../shared/serverContracts';
-import { detectCppToolchain, withToolchainPath } from '../cpp/gccRunner';
+import {
+  assertSafeCppSourceDirectives,
+  CppSourceDirectiveError,
+  detectCppToolchain,
+  withToolchainPath,
+} from '../cpp/gccRunner';
 import { parseSarifOutput, sanitizeDiagnosticText } from '../cpp/sarifParser';
 import {
   createIsolatedTempDir,
@@ -290,6 +295,25 @@ function mapCppcheckStd(standard: CppStandard | CStandard | undefined, isC: bool
  * against isolated temp copies of workspace files (no shell, temp paths stripped).
  */
 export async function runCppcheck(options: SyntaxCheckOptions): Promise<CompilerDiagnostic[]> {
+  try {
+    assertSafeCppSourceDirectives(options.files);
+  } catch (err) {
+    if (err instanceof CppSourceDirectiveError) {
+      return [
+        {
+          fileName: err.fileName,
+          severity: 'error',
+          message: err.message,
+          line: err.line,
+          column: 1,
+          ruleId: 'security/unsafe-directive',
+          source: 'cppcheck',
+        },
+      ];
+    }
+    throw err;
+  }
+
   const caps = await probeCppCheckers();
   if (!caps.cppcheck.available || !caps.cppcheck.binary) {
     return [];
@@ -343,6 +367,25 @@ export async function runCppcheck(options: SyntaxCheckOptions): Promise<Compiler
  * Tags emitted diagnostics with `source: 'fanalyzer'`.
  */
 export async function runGccFanalyzer(options: SyntaxCheckOptions): Promise<CompilerDiagnostic[]> {
+  try {
+    assertSafeCppSourceDirectives(options.files);
+  } catch (err) {
+    if (err instanceof CppSourceDirectiveError) {
+      return [
+        {
+          fileName: err.fileName,
+          severity: 'error',
+          message: err.message,
+          line: err.line,
+          column: 1,
+          ruleId: 'security/unsafe-directive',
+          source: 'fanalyzer',
+        },
+      ];
+    }
+    throw err;
+  }
+
   const caps = await probeCppCheckers();
   if (!caps.fanalyzer.available) {
     return [];

@@ -16,6 +16,10 @@ services:
         value: "true"
       - key: ALLOW_LOCAL_ENDPOINTS
         value: "false"
+      - key: ALLOWED_ORIGINS
+        value: https://cpp-ai-ide-docker.onrender.com,https://localhost,capacitor://localhost
+      - key: PUBLIC_APP_URL
+        value: https://cpp-ai-ide-docker.onrender.com
       - key: MAX_CONCURRENT_COMPILES
         value: "2"
       # Low-latency Gemini defaults with automatic failover on high demand (4-neon / 4-carbon are pay-as-you-go)

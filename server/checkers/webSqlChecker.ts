@@ -2,6 +2,7 @@ import vm from 'node:vm';
 import type { CompilerDiagnostic } from '../../shared/types';
 import type { SyntaxCheckOutput } from '../../shared/serverContracts';
 import {
+  getUnixSandboxScriptPath,
   materializeFilesToTempDir,
   removeTempDir,
   runBoundedProcess,
@@ -459,6 +460,43 @@ def locate_error_position(base_line, stmt, err_msg):
     return base_line, 1
 
 conn = sqlite3.connect(":memory:")
+conn.execute("PRAGMA max_page_count = 4096")
+
+SAFE_READONLY_PRAGMAS = {
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_list",
+    "index_info",
+    "index_xinfo",
+    "foreign_key_list",
+    "database_list",
+    "collation_list",
+    "compile_options",
+}
+
+def sql_authorizer(action, arg1, arg2, dbname, source):
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_PRAGMA:
+        if (arg1 or "").lower() in SAFE_READONLY_PRAGMAS:
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() == "load_extension":
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+conn.set_authorizer(sql_authorizer)
+
+MAX_PROGRESS_TICKS = 500
+progress_ticks = [0]
+
+def progress_handler():
+    progress_ticks[0] += 1
+    return 1 if progress_ticks[0] > MAX_PROGRESS_TICKS else 0
+
+conn.set_progress_handler(progress_handler, 10000)
+
 cur = conn.cursor()
 diagnostics = []
 
@@ -508,13 +546,37 @@ export async function checkSqlSyntax(params: {
   );
 
   try {
-    const res = await runBoundedProcess({
-      command: params.pythonBinary,
-      args: ['-I', '-B', '-c', PYTHON_SQL_DRY_RUN_SCRIPT, entryAbsPath],
-      cwd: workDir,
-      timeoutMs: 5_000,
-      maxOutputBytes: 512 * 1024,
-    });
+    const unixSandbox = getUnixSandboxScriptPath();
+    const res = unixSandbox
+      ? await runBoundedProcess({
+          command: 'bash',
+          args: [
+            unixSandbox,
+            '--timeout-ms',
+            '5000',
+            '--memory-mb',
+            '256',
+            '--cwd',
+            workDir,
+            '--',
+            params.pythonBinary,
+            '-I',
+            '-B',
+            '-c',
+            PYTHON_SQL_DRY_RUN_SCRIPT,
+            entryAbsPath,
+          ],
+          cwd: workDir,
+          timeoutMs: 6_500,
+          maxOutputBytes: 512 * 1024,
+        })
+      : await runBoundedProcess({
+          command: params.pythonBinary,
+          args: ['-I', '-B', '-c', PYTHON_SQL_DRY_RUN_SCRIPT, entryAbsPath],
+          cwd: workDir,
+          timeoutMs: 5_000,
+          maxOutputBytes: 512 * 1024,
+        });
 
     try {
       const payload = JSON.parse(res.stdout.trim()) as {

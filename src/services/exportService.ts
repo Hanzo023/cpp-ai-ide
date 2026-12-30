@@ -569,6 +569,24 @@ export async function buildDocxArrayBuffer(
   return buildBatchDocxArrayBuffer(options, [file], compilerOutput);
 }
 
+export function sanitizeZipEntryPath(rawPath: string, fallbackName = 'file.txt'): string {
+  const normalized = (rawPath ?? '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:+/, '')
+    .replace(/^\/+/, '');
+
+  const safeSegments = normalized
+    .split('/')
+    .map((seg) => seg.replace(/^[A-Za-z]:+/, '').replace(/[:*?"<>|]/g, '').trim())
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+
+  if (safeSegments.length === 0) {
+    return sanitizeExportFileName(fallbackName) || 'file.txt';
+  }
+  return safeSegments.join('/');
+}
+
 export async function buildWorkspaceZipArrayBuffer(
   files: WorkspaceFile[]
 ): Promise<ArrayBuffer> {
@@ -577,7 +595,7 @@ export async function buildWorkspaceZipArrayBuffer(
   const zip = new JSZip();
 
   for (const file of files) {
-    const entryName = (file.path || file.name).replace(/^\/+/, '');
+    const entryName = sanitizeZipEntryPath(file.path || file.name, file.name || 'file.txt');
     zip.file(entryName, file.content);
   }
 

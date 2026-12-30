@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  CheckCircle2,
   KeyRound,
+  Lock,
   LogIn,
   LogOut,
   ShieldAlert,
@@ -13,7 +15,11 @@ import {
 } from 'lucide-react';
 import type { UseCloudSyncResult } from '@/hooks/useCloudSync';
 import type { UseDeviceSecurityResult } from '@/hooks/useDeviceSecurity';
-import type { AuthUser } from '@/services/authService';
+import {
+  mapAuthError,
+  reauthenticateWithPasswordOrGoogle,
+  type AuthUser,
+} from '@/services/authService';
 import {
   DevicePlatformTile,
   SettingsRow,
@@ -29,10 +35,13 @@ export interface AccountTabProps {
   onSignOut?: () => void;
   onUpdateDisplayName?: (displayName: string) => Promise<boolean>;
   onResetPassword?: (email: string) => Promise<boolean>;
+  onReauthenticate?: (password?: string) => Promise<boolean>;
   cloudSync?: UseCloudSyncResult;
   deviceSecurity?: UseDeviceSecurityResult;
   onNavigateToSync: () => void;
 }
+
+type PendingAlertDisableKey = 'emailLoginAlerts' | 'inAppLoginAlerts';
 
 export const AccountTab: React.FC<AccountTabProps> = ({
   authUser,
@@ -41,6 +50,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   onSignOut,
   onUpdateDisplayName,
   onResetPassword,
+  onReauthenticate,
   cloudSync,
   deviceSecurity,
   onNavigateToSync,
@@ -50,6 +60,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   const [nameSaved, setNameSaved] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [pendingDisableAlert, setPendingDisableAlert] = useState<PendingAlertDisableKey | null>(
+    null
+  );
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthBusy, setReauthBusy] = useState(false);
+  const [reauthError, setReauthError] = useState<string | null>(null);
 
   useEffect(() => {
     setNameInput(authUser?.displayName ?? '');
@@ -149,10 +165,72 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     );
   };
 
+  const handleToggleAlertPreference = (key: PendingAlertDisableKey) => {
+    const currentlyEnabled =
+      key === 'emailLoginAlerts'
+        ? (deviceSecurity?.preferences.emailLoginAlerts ?? true)
+        : (deviceSecurity?.preferences.inAppLoginAlerts ?? true);
+
+    if (!currentlyEnabled) {
+      // Enabling security alerts requires no friction.
+      setPendingDisableAlert(null);
+      setReauthPassword('');
+      setReauthError(null);
+      void deviceSecurity?.updatePreferences({ [key]: true });
+      return;
+    }
+
+    // Disabling security alerts requires explicit confirmation + recent re-authentication.
+    setPendingDisableAlert(key);
+    setReauthPassword('');
+    setReauthError(null);
+  };
+
+  const handleConfirmDisableAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingDisableAlert || reauthBusy) return;
+    setReauthError(null);
+
+    if (hasPasswordProvider && !hasGoogleProvider && !reauthPassword.trim()) {
+      setReauthError('Enter your C++ AI Studio password to confirm disabling this alert.');
+      return;
+    }
+
+    setReauthBusy(true);
+    try {
+      let verified = false;
+      if (onReauthenticate) {
+        verified = await onReauthenticate(reauthPassword || undefined);
+        if (!verified) {
+          setReauthError('Re-authentication failed. Verify your credentials and try again.');
+          return;
+        }
+      } else {
+        await reauthenticateWithPasswordOrGoogle(reauthPassword || undefined);
+        verified = true;
+      }
+
+      if (verified) {
+        const targetKey = pendingDisableAlert;
+        await deviceSecurity?.updatePreferences({ [targetKey]: false });
+        setPendingDisableAlert(null);
+        setReauthPassword('');
+        setActionMessage(
+          targetKey === 'emailLoginAlerts'
+            ? 'Email sign-in alerts disabled after identity verification.'
+            : 'In-app security banner alerts disabled after identity verification.'
+        );
+      }
+    } catch (err) {
+      setReauthError(mapAuthError(err));
+    } finally {
+      setReauthBusy(false);
+    }
+  };
+
   const providerSummary = [
     hasGoogleProvider ? 'Google' : null,
     hasPasswordProvider ? 'Password' : null,
-    authUser.emailVerified ? 'Verified' : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -259,8 +337,30 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </span>
             )}
             <div className="min-w-0">
-              <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                {authUser.displayName || authUser.email?.split('@')[0] || 'Signed-In User'}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                  {authUser.displayName || authUser.email?.split('@')[0] || 'Signed-In User'}
+                </span>
+                <span
+                  data-testid="account-email-verified-badge"
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                    authUser.emailVerified
+                      ? 'border-[var(--status-success)]/40 text-[var(--status-success)]'
+                      : 'border-[var(--status-warning)]/40 text-[var(--status-warning)]'
+                  }`}
+                  style={{
+                    backgroundColor: authUser.emailVerified
+                      ? 'color-mix(in srgb, var(--status-success) 10%, transparent)'
+                      : 'color-mix(in srgb, var(--status-warning) 10%, transparent)',
+                  }}
+                >
+                  {authUser.emailVerified ? (
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                  )}
+                  <span>{authUser.emailVerified ? 'Verified Email' : 'Unverified Email'}</span>
+                </span>
               </div>
               <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
                 {authUser.email || authUser.uid}
@@ -318,23 +418,100 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           description={`Send login alerts with remote logout to ${authUser.email ?? 'your email'}`}
           checked={deviceSecurity?.preferences.emailLoginAlerts ?? true}
           testId="account-email-alerts-toggle"
-          onToggle={() =>
-            void deviceSecurity?.updatePreferences({
-              emailLoginAlerts: !(deviceSecurity?.preferences.emailLoginAlerts ?? true),
-            })
-          }
+          onToggle={() => handleToggleAlertPreference('emailLoginAlerts')}
         />
         <SettingsSwitchRow
           label="In-App Security Banner"
           description="Notify active sessions immediately on new sign-in"
           checked={deviceSecurity?.preferences.inAppLoginAlerts ?? true}
           testId="account-inapp-alerts-toggle"
-          onToggle={() =>
-            void deviceSecurity?.updatePreferences({
-              inAppLoginAlerts: !(deviceSecurity?.preferences.inAppLoginAlerts ?? true),
-            })
-          }
+          onToggle={() => handleToggleAlertPreference('inAppLoginAlerts')}
         />
+
+        {pendingDisableAlert && (
+          <form
+            onSubmit={(e) => void handleConfirmDisableAlert(e)}
+            data-testid="account-disable-alert-confirm"
+            className="my-2.5 space-y-2.5 rounded-md border border-[var(--status-warning)]/60 p-3 text-xs"
+            style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 9%, transparent)' }}
+          >
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-semibold text-[var(--text-primary)]">
+                  Re-authenticate to disable{' '}
+                  {pendingDisableAlert === 'emailLoginAlerts'
+                    ? 'email login alerts'
+                    : 'in-app security banners'}
+                </div>
+                <p className="text-[11px] leading-4 text-[var(--text-secondary)]">
+                  Turning off sign-in alerts reduces visibility into unauthorized logins. Confirm
+                  your identity to apply this change.
+                </p>
+              </div>
+            </div>
+
+            {hasPasswordProvider && (
+              <div className="relative flex items-center">
+                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  data-testid="account-reauth-password-input"
+                  value={reauthPassword}
+                  onChange={(e) => setReauthPassword(e.target.value)}
+                  disabled={reauthBusy}
+                  placeholder={
+                    hasGoogleProvider
+                      ? 'Current password (or leave blank to verify with Google)'
+                      : 'Enter your C++ AI Studio password'
+                  }
+                  className="v3-glass-field min-h-[40px] w-full rounded-md pl-8 pr-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+                />
+              </div>
+            )}
+
+            {reauthError && (
+              <div
+                role="alert"
+                data-testid="account-reauth-error"
+                className="text-[11px] text-[var(--status-error)]"
+              >
+                {reauthError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reauthBusy}
+                onClick={() => {
+                  setPendingDisableAlert(null);
+                  setReauthPassword('');
+                  setReauthError(null);
+                }}
+                className="v3-glass-btn min-h-[36px] rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reauthBusy}
+                data-testid="account-confirm-disable-alert-btn"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-warning)] bg-[var(--status-warning)]/20 px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--status-warning)]/30 disabled:opacity-50 md:min-h-[28px]"
+              >
+                <span>
+                  {reauthBusy
+                    ? 'Verifying...'
+                    : hasGoogleProvider && !reauthPassword.trim()
+                      ? 'Verify with Google & Disable'
+                      : 'Verify & Disable'}
+                </span>
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
           <span className="text-[var(--text-secondary)]">Mail Transport</span>
           {deviceSecurity?.serverStatus.emailConfigured ? (

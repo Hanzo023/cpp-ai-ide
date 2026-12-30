@@ -44,8 +44,16 @@ const syncedEnvKeys = new Set<string>();
  * remain isolated.
  */
 export function syncDotEnvFromDisk(options?: { force?: boolean; envPath?: string }): boolean {
-  if (process.env.VITEST && !options?.force) {
-    return false;
+  if (!options?.force) {
+    if (process.env.VITEST) {
+      return false;
+    }
+    if (
+      (process.env.NODE_ENV || '').trim() === 'production' ||
+      parseBooleanEnv(process.env.PUBLIC_CLOUD_MODE, false)
+    ) {
+      return false;
+    }
   }
 
   const resolvedPath = options?.envPath
@@ -171,18 +179,34 @@ function normalizeAllowedOriginEntry(entry: string): string | null {
   return null;
 }
 
-function parseAllowedOrigins(raw: string | undefined, port: number): string[] {
+export function parseAllowedOrigins(
+  raw: string | undefined,
+  port: number,
+  publicCloudMode = false
+): string[] {
   const entries = (raw ?? '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
 
   const renderExternalUrl = process.env.RENDER_EXTERNAL_URL?.trim();
-  const combined =
-    entries.length > 0
+  const publicAppUrl = process.env.PUBLIC_APP_URL?.trim();
+  const cloudExtraUrls = [
+    ...(renderExternalUrl ? [renderExternalUrl] : []),
+    ...(publicAppUrl ? [publicAppUrl] : []),
+  ];
+
+  const combined = publicCloudMode
+    ? [
+        ...entries,
+        ...cloudExtraUrls,
+        'https://localhost',
+        'capacitor://localhost',
+      ]
+    : entries.length > 0
       ? [
           ...entries,
-          ...(renderExternalUrl ? [renderExternalUrl] : []),
+          ...cloudExtraUrls,
           'http://localhost',
           'https://localhost',
           'capacitor://localhost',
@@ -192,7 +216,7 @@ function parseAllowedOrigins(raw: string | undefined, port: number): string[] {
           ...DEFAULT_DEV_ORIGINS,
           `http://localhost:${port}`,
           `http://127.0.0.1:${port}`,
-          ...(renderExternalUrl ? [renderExternalUrl] : []),
+          ...cloudExtraUrls,
         ];
 
   const normalized = new Set<string>();
@@ -223,21 +247,27 @@ function detectDockerEnvironment(): boolean {
 
 export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullServerConfig {
   syncDotEnvFromDisk();
-  const nodeEnv = (process.env.NODE_ENV || 'development').trim() || 'development';
-  const port = parseBoundedIntEnv(process.env.PORT, 3001, 1, 65535);
-  const publicCloudMode = parseBooleanEnv(process.env.PUBLIC_CLOUD_MODE, false);
+  const nodeEnv =
+    (overrides?.nodeEnv ?? (process.env.NODE_ENV || 'development')).trim() || 'development';
+  const port = overrides?.port ?? parseBoundedIntEnv(process.env.PORT, 3001, 1, 65535);
   const isDocker = detectDockerEnvironment();
+  const defaultHost = nodeEnv === 'production' || isDocker ? '0.0.0.0' : '127.0.0.1';
+  const host = (overrides?.host ?? (process.env.HOST || defaultHost)).trim() || defaultHost;
+  const isLoopbackHost =
+    host === '127.0.0.1' || host === '::1' || host.toLowerCase() === 'localhost';
+  const defaultPublicCloudMode = nodeEnv === 'production' && !isLoopbackHost;
+  const publicCloudMode =
+    overrides?.publicCloudMode ??
+    parseBooleanEnv(process.env.PUBLIC_CLOUD_MODE, defaultPublicCloudMode);
   const hostingMode: HostingMode =
     overrides?.hostingMode ?? (publicCloudMode || isDocker ? 'docker' : 'local');
-  const defaultHost = nodeEnv === 'production' || isDocker ? '0.0.0.0' : '127.0.0.1';
-  const host = (process.env.HOST || defaultHost).trim() || defaultHost;
 
   const rawOrigins =
     process.env.ALLOWED_ORIGINS ||
     process.env.ALLOWED_ORIGIN ||
     process.env.CORS_ORIGINS ||
     process.env.CORS_ORIGIN;
-  const allowedOrigins = parseAllowedOrigins(rawOrigins, port);
+  const allowedOrigins = parseAllowedOrigins(rawOrigins, port, publicCloudMode);
   const allowLocalEndpoints =
     !publicCloudMode && parseBooleanEnv(process.env.ALLOW_LOCAL_ENDPOINTS, true);
   const maxConcurrentCompiles = parseBoundedIntEnv(
@@ -490,10 +520,28 @@ export function isAllowedOrigin(
   }
 }
 
+export function getTrustProxyHops(
+  config: Pick<ServerConfig, 'publicCloudMode' | 'nodeEnv'>
+): number {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (raw !== undefined && raw !== '') {
+    const lower = raw.toLowerCase();
+    if (lower === 'false' || lower === '0' || lower === 'no') return 0;
+    if (lower === 'true' || lower === 'yes') return 1;
+    const parsed = Number.parseInt(lower, 10);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10) {
+      return parsed;
+    }
+  }
+  return config.publicCloudMode || config.nodeEnv === 'production' || process.env.RENDER === 'true'
+    ? 1
+    : 0;
+}
+
 export function shouldTrustProxy(
   config: Pick<ServerConfig, 'publicCloudMode' | 'nodeEnv'>
 ): boolean {
-  return config.publicCloudMode || config.nodeEnv === 'production' || process.env.RENDER === 'true';
+  return getTrustProxyHops(config) > 0;
 }
 
 function normalizeCandidateHost(raw: string | undefined): string | null {
@@ -511,7 +559,7 @@ export function isRequestOriginAllowed(
   hostHeader: string | undefined,
   allowedOrigins?: string[],
   forwardedHost?: string | string[],
-  options?: { trustProxy?: boolean }
+  options?: { trustProxy?: boolean; isSecure?: boolean }
 ): boolean {
   if (!origin || typeof origin !== 'string') return false;
   if (isAllowedOrigin(origin, allowedOrigins)) {
@@ -522,6 +570,12 @@ export function isRequestOriginAllowed(
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return false;
     }
+    if (options?.isSecure === true && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (options?.isSecure === false && parsed.protocol !== 'http:') {
+      return false;
+    }
     const originHost = parsed.host.toLowerCase();
     const candidates: string[] = [];
     const normalizedHost = normalizeCandidateHost(hostHeader);
@@ -529,10 +583,17 @@ export function isRequestOriginAllowed(
       candidates.push(normalizedHost);
     }
     if (options?.trustProxy) {
-      const rawForwarded = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
-      const firstForwarded = normalizeCandidateHost(rawForwarded?.split(',')[0]);
-      if (firstForwarded) {
-        candidates.push(firstForwarded);
+      const rawForwarded = Array.isArray(forwardedHost)
+        ? forwardedHost.join(',')
+        : forwardedHost;
+      const rightmostHop = rawForwarded
+        ?.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .at(-1);
+      const rightmostForwarded = normalizeCandidateHost(rightmostHop);
+      if (rightmostForwarded) {
+        candidates.push(rightmostForwarded);
       }
     }
 
@@ -706,8 +767,29 @@ function isPrivateOrReservedIpv6(ip: string, allowLoopback: boolean): boolean {
   if ((words[0] & 0xfe00) === 0xfc00) return true;
   // fe80::/10 (link-local)
   if ((words[0] & 0xffc0) === 0xfe80) return true;
+  // fec0::/10 (deprecated site-local)
+  if ((words[0] & 0xffc0) === 0xfec0) return true;
   // ff00::/8 (multicast)
   if ((words[0] & 0xff00) === 0xff00) return true;
+  // 64:ff9b::/96 (RFC 6052 well-known NAT64 prefix)
+  if (
+    words[0] === 0x0064 &&
+    words[1] === 0xff9b &&
+    words[2] === 0 &&
+    words[3] === 0 &&
+    words[4] === 0 &&
+    words[5] === 0
+  ) {
+    return true;
+  }
+  // 64:ff9b:1::/48 (RFC 8215 local-use NAT64 prefix)
+  if (words[0] === 0x0064 && words[1] === 0xff9b && words[2] === 0x0001) {
+    return true;
+  }
+  // 2001::/32 (Teredo tunneling)
+  if (words[0] === 0x2001 && words[1] === 0x0000) return true;
+  // 2001:db8::/32 (RFC 3849 documentation prefix)
+  if (words[0] === 0x2001 && words[1] === 0x0db8) return true;
   // 2002::/16 (6to4 tunneling embedding IPv4)
   if (words[0] === 0x2002) {
     const embedded = [
@@ -833,6 +915,10 @@ export function redactSecrets(text: string, extraSecrets?: Array<string | undefi
     process.env.RENDER_API_KEY,
     process.env.ADMIN_UNLOCK_PASSWORD,
     process.env.ADMIN_SESSION_SECRET,
+    process.env.SMTP_PASS,
+    process.env.GMAIL_SMTP_APP_PASSWORD,
+    process.env.RESEND_API_KEY,
+    process.env.SECURITY_ACTION_SECRET,
     ...(extraSecrets ?? []),
   ];
   for (const secret of envSecrets) {
@@ -847,6 +933,7 @@ export function redactSecrets(text: string, extraSecrets?: Array<string | undefi
     .replace(/AQ\.[0-9A-Za-z_-]{20,}/g, '[REDACTED_GEMINI_KEY]')
     .replace(/sk-ant-[0-9A-Za-z_-]{12,}/g, '[REDACTED_ANTHROPIC_KEY]')
     .replace(/sk-(?:proj-|live-|svcacct-)?[0-9A-Za-z_-]{16,}/g, '[REDACTED_OPENAI_KEY]')
+    .replace(/(?<![A-Za-z0-9_])re_[0-9A-Za-z_]{16,}/g, '[REDACTED_RESEND_KEY]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
     .replace(
       /((?:x-goog-api-key|x-provider-api-key|x-gemini-api-key|x-anthropic-api-key|x-openai-api-key|x-api-key|authorization)\s*[:=]\s*["']?)[^\s,;'"}\]]+/gi,

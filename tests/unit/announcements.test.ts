@@ -373,10 +373,10 @@ describe('Firebase RS256 Google ID token verifier', () => {
     );
     expect((await verifier.verify(wrongIss, TEST_PROJECT_ID)).ok).toBe(false);
 
-    // Tampered signature
+    // Tampered signature (flip leading char so it never lands in unused trailing base64 padding bits)
     const valid = signSyntheticJwt(primaryKey.privateKey, {}, {}, nowSec);
     const parts = valid.split('.');
-    const tamperedSig = parts[2].slice(0, -1) + (parts[2].endsWith('A') ? 'B' : 'A');
+    const tamperedSig = (parts[2].startsWith('A') ? 'B' : 'A') + parts[2].slice(1);
     expect((await verifier.verify(`${parts[0]}.${parts[1]}.${tamperedSig}`, TEST_PROJECT_ID)).ok).toBe(
       false
     );

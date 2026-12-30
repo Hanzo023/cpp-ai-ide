@@ -157,6 +157,10 @@ export function clearDirtyDraftSync(mode: StorageMode, filePath: string): void {
   }
 }
 
+export function clearAllDirtyDraftsSync(): void {
+  writeAllDirtyDrafts({});
+}
+
 export function getDirtyDraftsForMode(mode: StorageMode): Map<string, DirtyDraftEntry> {
   const all = readAllDirtyDrafts();
   const result = new Map<string, DirtyDraftEntry>();
@@ -553,9 +557,12 @@ export async function applySyncedFilesForMode(
 
 export function useWorkspace(
   diskAvailable: boolean,
-  capabilitiesResolved = true
+  capabilitiesResolved = true,
+  scopeUid: string | null = null,
+  workspaceEnabled = true
 ): UseWorkspaceResult {
   const userPinnedRef = useRef<boolean>(readStoredString(STORAGE_MODE_PINNED_KEY) === 'true');
+  const prevScopeUidRef = useRef<string | null | undefined>(undefined);
 
   const [storageMode, setStorageModeState] = useState<StorageMode>(() => {
     const saved = readStoredString(STORAGE_MODE_KEY);
@@ -590,6 +597,23 @@ export function useWorkspace(
     });
   }
   controllerRef.current.setEnvironment(storageMode, diskAvailable);
+
+  // Sync storage scope and reset in-memory workspace state on user change / sign-out
+  useEffect(() => {
+    idbStore.setStorageScopeUid(scopeUid);
+    const prevScope = prevScopeUidRef.current;
+    prevScopeUidRef.current = scopeUid;
+    if (prevScope !== undefined && prevScope !== scopeUid) {
+      refreshSeqRef.current += 1;
+      const ctrl = controllerRef.current!;
+      ctrl.cancelAllTimers();
+      ctrl.setFiles([]);
+      setFiles([]);
+      setOpenTabIds([]);
+      setActiveFileId(null);
+      clearAllDirtyDraftsSync();
+    }
+  }, [scopeUid]);
 
   // Sync storage mode cleanly once capabilities probe completes
   useEffect(() => {
@@ -655,6 +679,14 @@ export function useWorkspace(
   const refreshWorkspace = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     const ctrl = controllerRef.current!;
+    if (!workspaceEnabled) {
+      ctrl.cancelAllTimers();
+      ctrl.setFiles([]);
+      setFiles([]);
+      setIsLoading(false);
+      return;
+    }
+    idbStore.setStorageScopeUid(scopeUid);
     setIsLoading(true);
     try {
       if (storageMode === 'disk' && diskAvailable) {
@@ -725,16 +757,16 @@ export function useWorkspace(
         setIsLoading(false);
       }
     }
-  }, [diskAvailable, reconcileTabsAndActive, storageMode]);
+  }, [diskAvailable, reconcileTabsAndActive, scopeUid, storageMode, workspaceEnabled]);
 
   useEffect(() => {
-    if (!capabilitiesResolved) return;
+    if (!capabilitiesResolved || !workspaceEnabled) return;
     if (diskAvailable && !userPinnedRef.current && storageMode !== 'disk') {
       // Wait for the mode sync effect above to flip storageMode to 'disk' before loading
       return;
     }
     void refreshWorkspace();
-  }, [capabilitiesResolved, diskAvailable, refreshWorkspace, storageMode]);
+  }, [capabilitiesResolved, diskAvailable, refreshWorkspace, scopeUid, storageMode, workspaceEnabled]);
 
   // Flush & guard on visibilitychange, pagehide, and beforeunload
   useEffect(() => {

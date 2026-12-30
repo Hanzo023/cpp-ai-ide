@@ -42,9 +42,27 @@ export interface SecuritySseEvent {
 const ACTION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const DECISION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const ALERT_DEDUPE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
-const MAX_MAP_ENTRIES = 5_000;
-const MAX_SSE_CLIENTS_PER_UID = 12;
-const MAX_SSE_CLIENTS_GLOBAL = 500;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_ENTRIES_PER_UID = 100;
+export const EMAIL_QUOTA_HOURLY_MAX = 3;
+export const EMAIL_QUOTA_DAILY_MAX = 10;
+export const MAX_SECURITY_SSE_CLIENTS_PER_UID = 12;
+export const MAX_SECURITY_SSE_CLIENTS_GLOBAL = 500;
+
+export function sanitizeSecurityHeaderField(
+  raw: unknown,
+  maxLen: number,
+  fallback: string
+): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
 
 function deriveActionSigningKey(secret: string): Buffer {
   const salt = Buffer.from('cpp-ai-studio-security-action-v1', 'utf8');
@@ -107,12 +125,12 @@ export function createSecurityActionToken(
 ): string {
   const payload: SecurityActionPayload = {
     v: 1,
-    uid: input.uid.trim().slice(0, 128),
-    deviceId: input.deviceId.trim().slice(0, 128),
-    sessionId: input.sessionId.trim().slice(0, 128),
-    alertId: input.alertId.trim().slice(0, 128),
-    deviceLabel: input.deviceLabel.trim().slice(0, 128) || 'Device',
-    platform: input.platform.trim().slice(0, 64) || 'Web',
+    uid: sanitizeSecurityHeaderField(input.uid, 128, ''),
+    deviceId: sanitizeSecurityHeaderField(input.deviceId, 128, ''),
+    sessionId: sanitizeSecurityHeaderField(input.sessionId, 128, ''),
+    alertId: sanitizeSecurityHeaderField(input.alertId, 128, ''),
+    deviceLabel: sanitizeSecurityHeaderField(input.deviceLabel, 128, 'Device'),
+    platform: sanitizeSecurityHeaderField(input.platform, 64, 'Web'),
     action: input.action,
     nonce: crypto.randomBytes(16).toString('hex'),
     iat: nowMs,
@@ -292,11 +310,19 @@ interface SecuritySseClient {
 export interface SecurityAlertRegistry {
   hasSentAlertForSession: (uid: string, deviceId: string, sessionId: string, nowMs?: number) => boolean;
   markAlertSentForSession: (uid: string, deviceId: string, sessionId: string, nowMs?: number) => void;
+  checkEmailQuota: (
+    uid: string,
+    email: string,
+    nowMs?: number
+  ) => { allowed: boolean; retryAfterSeconds?: number };
+  recordEmailSent: (uid: string, email: string, nowMs?: number) => void;
   isNonceConsumed: (nonce: string, nowMs?: number) => boolean;
-  consumeNonce: (nonce: string, expiresAtMs: number) => void;
-  recordDecision: (decision: SessionDecision) => void;
+  consumeNonce: (nonce: string, expiresAtMs: number, uid?: string) => void;
+  recordDecision: (decision: SessionDecision) => boolean;
+  isRevoked: (uid: string, deviceId: string, sessionId: string, nowMs?: number) => boolean;
   getDecision: (uid: string, deviceId: string, sessionId: string, nowMs?: number) => SessionDecision | null;
   listDecisionsForUid: (uid: string, nowMs?: number) => SessionDecision[];
+  canAddSseClient: (uid: string) => boolean;
   addSseClient: (params: {
     uid: string;
     deviceId: string;
@@ -312,25 +338,83 @@ function encodeSecuritySse(event: SecuritySseEvent): string {
 }
 
 export function createSecurityAlertRegistry(): SecurityAlertRegistry {
-  const sentAlerts = new Map<string, number>();
-  const consumedNonces = new Map<string, number>();
-  const decisions = new Map<string, SessionDecision>();
+  const sentAlertsByUid = new Map<string, Map<string, number>>();
+  const consumedNoncesByUid = new Map<string, Map<string, number>>();
+  const nonceOwnerMap = new Map<string, string>();
+  const decisionsByUid = new Map<string, Map<string, SessionDecision>>();
+  const emailTimestampsByUid = new Map<string, number[]>();
+  const emailTimestampsByRecipient = new Map<string, number[]>();
   const clients = new Set<SecuritySseClient>();
   const uidClientCounts = new Map<string, number>();
 
-  function pruneMap<V>(map: Map<string, V>, isExpired: (v: V) => boolean): void {
-    for (const [k, v] of map.entries()) {
-      if (isExpired(v)) map.delete(k);
+  function getOrCreateUidMap<V>(outer: Map<string, Map<string, V>>, uid: string): Map<string, V> {
+    let inner = outer.get(uid);
+    if (!inner) {
+      inner = new Map<string, V>();
+      outer.set(uid, inner);
     }
-    while (map.size >= MAX_MAP_ENTRIES) {
+    return inner;
+  }
+
+  function pruneUidMap<V>(
+    map: Map<string, V>,
+    isExpired: (v: V) => boolean,
+    onDelete?: (key: string) => void
+  ): void {
+    for (const [k, v] of map.entries()) {
+      if (isExpired(v)) {
+        map.delete(k);
+        onDelete?.(k);
+      }
+    }
+    while (map.size >= MAX_ENTRIES_PER_UID) {
       const oldest = map.keys().next().value;
       if (oldest === undefined) break;
       map.delete(oldest);
+      onDelete?.(oldest);
     }
   }
 
   function sessionKey(uid: string, deviceId: string, sessionId: string): string {
-    return `${uid}:${deviceId}:${sessionId}`;
+    return JSON.stringify([uid, deviceId, sessionId]);
+  }
+
+  function evaluateBucketQuota(
+    timestamps: number[] | undefined,
+    nowMs: number
+  ): { allowed: boolean; retryAfterSeconds?: number; pruned: number[] } {
+    const pruned = (timestamps ?? []).filter((ts) => nowMs - ts < DAY_MS);
+    const inLastHour = pruned.filter((ts) => nowMs - ts < HOUR_MS);
+    if (inLastHour.length >= EMAIL_QUOTA_HOURLY_MAX) {
+      const oldestInHour = inLastHour[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldestInHour + HOUR_MS - nowMs) / 1000));
+      return { allowed: false, retryAfterSeconds, pruned };
+    }
+    if (pruned.length >= EMAIL_QUOTA_DAILY_MAX) {
+      const oldestInDay = pruned[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldestInDay + DAY_MS - nowMs) / 1000));
+      return { allowed: false, retryAfterSeconds, pruned };
+    }
+    return { allowed: true, pruned };
+  }
+
+  function getActiveDecisionForKey(
+    uid: string,
+    deviceId: string,
+    sessionId: string,
+    nowMs: number
+  ): SessionDecision | null {
+    const uidMap = decisionsByUid.get(uid);
+    if (!uidMap) return null;
+    const key = sessionKey(uid, deviceId, sessionId);
+    const found = uidMap.get(key);
+    if (!found) return null;
+    if (found.decidedAt + DECISION_RETENTION_MS <= nowMs) {
+      uidMap.delete(key);
+      if (uidMap.size === 0) decisionsByUid.delete(uid);
+      return null;
+    }
+    return found;
   }
 
   function removeClient(client: SecuritySseClient): void {
@@ -362,41 +446,149 @@ export function createSecurityAlertRegistry(): SecurityAlertRegistry {
 
   return {
     hasSentAlertForSession(uid, deviceId, sessionId, nowMs = Date.now()) {
+      const uidMap = sentAlertsByUid.get(uid);
+      if (!uidMap) return false;
       const key = sessionKey(uid, deviceId, sessionId);
-      const expiresAt = sentAlerts.get(key);
+      const expiresAt = uidMap.get(key);
       if (!expiresAt) return false;
       if (expiresAt <= nowMs) {
-        sentAlerts.delete(key);
+        uidMap.delete(key);
+        if (uidMap.size === 0) sentAlertsByUid.delete(uid);
         return false;
       }
       return true;
     },
 
     markAlertSentForSession(uid, deviceId, sessionId, nowMs = Date.now()) {
-      pruneMap(sentAlerts, (exp) => exp <= nowMs);
-      sentAlerts.set(sessionKey(uid, deviceId, sessionId), nowMs + ALERT_DEDUPE_TTL_MS);
+      const uidMap = getOrCreateUidMap(sentAlertsByUid, uid);
+      pruneUidMap(uidMap, (exp) => exp <= nowMs);
+      uidMap.set(sessionKey(uid, deviceId, sessionId), nowMs + ALERT_DEDUPE_TTL_MS);
+    },
+
+    checkEmailQuota(uid, email, nowMs = Date.now()) {
+      const normEmail = email.trim().toLowerCase();
+      const uidEval = evaluateBucketQuota(emailTimestampsByUid.get(uid), nowMs);
+      if (uidEval.pruned.length === 0) {
+        emailTimestampsByUid.delete(uid);
+      } else {
+        emailTimestampsByUid.set(uid, uidEval.pruned);
+      }
+
+      const emailEval = evaluateBucketQuota(emailTimestampsByRecipient.get(normEmail), nowMs);
+      if (emailEval.pruned.length === 0) {
+        emailTimestampsByRecipient.delete(normEmail);
+      } else {
+        emailTimestampsByRecipient.set(normEmail, emailEval.pruned);
+      }
+
+      if (!uidEval.allowed || !emailEval.allowed) {
+        const retryAfterSeconds = Math.max(
+          uidEval.retryAfterSeconds ?? 0,
+          emailEval.retryAfterSeconds ?? 0,
+          1
+        );
+        return { allowed: false, retryAfterSeconds };
+      }
+      return { allowed: true };
+    },
+
+    recordEmailSent(uid, email, nowMs = Date.now()) {
+      const normEmail = email.trim().toLowerCase();
+      const uidList = (emailTimestampsByUid.get(uid) ?? []).filter((ts) => nowMs - ts < DAY_MS);
+      uidList.push(nowMs);
+      emailTimestampsByUid.set(uid, uidList);
+
+      const emailList = (emailTimestampsByRecipient.get(normEmail) ?? []).filter(
+        (ts) => nowMs - ts < DAY_MS
+      );
+      emailList.push(nowMs);
+      emailTimestampsByRecipient.set(normEmail, emailList);
     },
 
     isNonceConsumed(nonce, nowMs = Date.now()) {
-      const exp = consumedNonces.get(nonce);
-      if (!exp) return false;
+      const ownerUid = nonceOwnerMap.get(nonce);
+      if (!ownerUid) return false;
+      const uidMap = consumedNoncesByUid.get(ownerUid);
+      const exp = uidMap?.get(nonce);
+      if (!exp) {
+        nonceOwnerMap.delete(nonce);
+        return false;
+      }
       if (exp <= nowMs) {
-        consumedNonces.delete(nonce);
+        uidMap?.delete(nonce);
+        nonceOwnerMap.delete(nonce);
+        if (uidMap && uidMap.size === 0) consumedNoncesByUid.delete(ownerUid);
         return false;
       }
       return true;
     },
 
-    consumeNonce(nonce, expiresAtMs) {
+    consumeNonce(nonce, expiresAtMs, uid = '__default__') {
       const nowMs = Date.now();
-      pruneMap(consumedNonces, (exp) => exp <= nowMs);
-      consumedNonces.set(nonce, Math.max(expiresAtMs, nowMs + 60_000));
+      const uidMap = getOrCreateUidMap(consumedNoncesByUid, uid);
+      pruneUidMap(
+        uidMap,
+        (exp) => exp <= nowMs,
+        (evictedNonce) => {
+          if (nonceOwnerMap.get(evictedNonce) === uid) {
+            nonceOwnerMap.delete(evictedNonce);
+          }
+        }
+      );
+      uidMap.set(nonce, Math.max(expiresAtMs, nowMs + 60_000));
+      nonceOwnerMap.set(nonce, uid);
+    },
+
+    isRevoked(uid, deviceId, sessionId, nowMs = Date.now()) {
+      const exact = getActiveDecisionForKey(uid, deviceId, sessionId, nowMs);
+      if (exact?.action === 'revoke') return true;
+      const wildcard = getActiveDecisionForKey(uid, deviceId, '*', nowMs);
+      if (wildcard?.action === 'revoke') return true;
+      if (sessionId === '*') {
+        const uidMap = decisionsByUid.get(uid);
+        if (uidMap) {
+          for (const item of uidMap.values()) {
+            if (
+              item.deviceId === deviceId &&
+              item.action === 'revoke' &&
+              item.decidedAt + DECISION_RETENTION_MS > nowMs
+            ) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
     },
 
     recordDecision(decision) {
       const nowMs = Date.now();
-      pruneMap(decisions, (d) => d.decidedAt + DECISION_RETENTION_MS <= nowMs);
-      decisions.set(sessionKey(decision.uid, decision.deviceId, decision.sessionId), decision);
+      // Never allow an 'approve' decision to override an active 'revoke' decision.
+      if (decision.action === 'approve') {
+        const exact = getActiveDecisionForKey(decision.uid, decision.deviceId, decision.sessionId, nowMs);
+        const wildcard = getActiveDecisionForKey(decision.uid, decision.deviceId, '*', nowMs);
+        if (exact?.action === 'revoke' || wildcard?.action === 'revoke') {
+          return false;
+        }
+        if (decision.sessionId === '*') {
+          const uidMap = decisionsByUid.get(decision.uid);
+          if (uidMap) {
+            for (const item of uidMap.values()) {
+              if (
+                item.deviceId === decision.deviceId &&
+                item.action === 'revoke' &&
+                item.decidedAt + DECISION_RETENTION_MS > nowMs
+              ) {
+                return false;
+              }
+            }
+          }
+        }
+      }
+
+      const uidMap = getOrCreateUidMap(decisionsByUid, decision.uid);
+      pruneUidMap(uidMap, (d) => d.decidedAt + DECISION_RETENTION_MS <= nowMs);
+      uidMap.set(sessionKey(decision.uid, decision.deviceId, decision.sessionId), decision);
       broadcastToUid(decision.uid, {
         type: decision.action,
         deviceId: decision.deviceId,
@@ -404,37 +596,40 @@ export function createSecurityAlertRegistry(): SecurityAlertRegistry {
         alertId: decision.alertId,
         decidedAt: decision.decidedAt,
       });
+      return true;
     },
 
     getDecision(uid, deviceId, sessionId, nowMs = Date.now()) {
-      const key = sessionKey(uid, deviceId, sessionId);
-      const found = decisions.get(key);
-      if (!found) return null;
-      if (found.decidedAt + DECISION_RETENTION_MS <= nowMs) {
-        decisions.delete(key);
-        return null;
-      }
-      return found;
+      return getActiveDecisionForKey(uid, deviceId, sessionId, nowMs);
     },
 
     listDecisionsForUid(uid, nowMs = Date.now()) {
+      const uidMap = decisionsByUid.get(uid);
+      if (!uidMap) return [];
       const result: SessionDecision[] = [];
-      for (const [key, item] of decisions.entries()) {
+      for (const [key, item] of uidMap.entries()) {
         if (item.decidedAt + DECISION_RETENTION_MS <= nowMs) {
-          decisions.delete(key);
+          uidMap.delete(key);
           continue;
         }
-        if (item.uid === uid) {
-          result.push(item);
-        }
+        result.push(item);
+      }
+      if (uidMap.size === 0) {
+        decisionsByUid.delete(uid);
       }
       return result;
     },
 
-    addSseClient({ uid, deviceId, sessionId, res }) {
-      if (clients.size >= MAX_SSE_CLIENTS_GLOBAL) return false;
+    canAddSseClient(uid) {
+      if (clients.size >= MAX_SECURITY_SSE_CLIENTS_GLOBAL) return false;
       const uidCount = uidClientCounts.get(uid) ?? 0;
-      if (uidCount >= MAX_SSE_CLIENTS_PER_UID) return false;
+      return uidCount < MAX_SECURITY_SSE_CLIENTS_PER_UID;
+    },
+
+    addSseClient({ uid, deviceId, sessionId, res }) {
+      if (clients.size >= MAX_SECURITY_SSE_CLIENTS_GLOBAL) return false;
+      const uidCount = uidClientCounts.get(uid) ?? 0;
+      if (uidCount >= MAX_SECURITY_SSE_CLIENTS_PER_UID) return false;
 
       const onDisconnect = () => removeClient(client);
       const client: SecuritySseClient = {
@@ -454,8 +649,16 @@ export function createSecurityAlertRegistry(): SecurityAlertRegistry {
 
       try {
         res.write(encodeSecuritySse({ type: 'connected', deviceId, sessionId }));
-        // Immediately notify if this session was already revoked before SSE connected.
-        const existing = decisions.get(sessionKey(uid, deviceId, sessionId));
+        // Immediately notify if this session or device (wildcard '*') was already revoked before SSE connected.
+        const nowMs = Date.now();
+        const exact = getActiveDecisionForKey(uid, deviceId, sessionId, nowMs);
+        const wildcard = getActiveDecisionForKey(uid, deviceId, '*', nowMs);
+        const existing =
+          exact?.action === 'revoke'
+            ? exact
+            : wildcard?.action === 'revoke'
+              ? wildcard
+              : (exact ?? wildcard);
         if (existing) {
           res.write(
             encodeSecuritySse({
@@ -498,9 +701,12 @@ export function createSecurityAlertRegistry(): SecurityAlertRegistry {
           }
         }
       }
-      sentAlerts.clear();
-      consumedNonces.clear();
-      decisions.clear();
+      sentAlertsByUid.clear();
+      consumedNoncesByUid.clear();
+      nonceOwnerMap.clear();
+      decisionsByUid.clear();
+      emailTimestampsByUid.clear();
+      emailTimestampsByRecipient.clear();
     },
   };
 }

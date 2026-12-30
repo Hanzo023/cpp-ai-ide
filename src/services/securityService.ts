@@ -8,7 +8,7 @@ import {
   query,
   setDoc,
 } from 'firebase/firestore';
-import { resolveApiUrl } from '@/services/apiClient';
+import { resolveTrustedAppApiUrl } from '@/services/apiClient';
 import { getFirebaseIdToken } from '@/services/authService';
 import {
   detectDevicePlatform,
@@ -350,7 +350,7 @@ export async function fetchServerSecurityStatus(
   signal?: AbortSignal
 ): Promise<ServerSecurityStatus> {
   try {
-    const res = await fetch(resolveApiUrl('/api/security/status'), {
+    const res = await fetch(resolveTrustedAppApiUrl('/api/security/status'), {
       method: 'GET',
       cache: 'no-store',
       signal,
@@ -383,7 +383,7 @@ export async function triggerServerLoginAlert(params: {
   try {
     const token = await getFirebaseIdToken();
     if (!token) return { emailSent: false, reason: 'missing_token' };
-    const res = await fetch(resolveApiUrl('/api/security/login-alert'), {
+    const res = await fetch(resolveTrustedAppApiUrl('/api/security/login-alert'), {
       method: 'POST',
       cache: 'no-store',
       headers: {
@@ -418,7 +418,7 @@ export async function notifyServerRevokeDevice(
   try {
     const token = await getFirebaseIdToken();
     if (!token) return;
-    await fetch(resolveApiUrl('/api/security/revoke-device'), {
+    await fetch(resolveTrustedAppApiUrl('/api/security/revoke-device'), {
       method: 'POST',
       cache: 'no-store',
       headers: {
@@ -440,7 +440,7 @@ export async function notifyServerApproveDevice(
   try {
     const token = await getFirebaseIdToken();
     if (!token) return;
-    await fetch(resolveApiUrl('/api/security/approve-device'), {
+    await fetch(resolveTrustedAppApiUrl('/api/security/approve-device'), {
       method: 'POST',
       cache: 'no-store',
       headers: {
@@ -461,7 +461,7 @@ export async function fetchServerSessionStatus(
   try {
     const token = await getFirebaseIdToken();
     if (!token) return { decision: null, allDecisions: [] };
-    const url = resolveApiUrl(
+    const url = resolveTrustedAppApiUrl(
       `/api/security/session-status?deviceId=${encodeURIComponent(deviceId)}&sessionId=${encodeURIComponent(sessionId)}`
     );
     const res = await fetch(url, {
@@ -513,7 +513,7 @@ export function subscribeServerSecurityEvents(
     if (disposed || !token) return;
 
     controller = new AbortController();
-    const url = resolveApiUrl(
+    const url = resolveTrustedAppApiUrl(
       `/api/security/events?deviceId=${encodeURIComponent(deviceId)}&sessionId=${encodeURIComponent(sessionId)}`
     );
 

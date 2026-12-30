@@ -178,6 +178,58 @@ export function reconcileMergedBootstrap(
   return { action: 'diverged_no_delete', signature: localSig, hasBaseline: false };
 }
 
+export interface IncomingRemoteMergeResult {
+  mergedFiles: WorkspaceFile[];
+  changedCount: number;
+  skippedDirtyPaths: string[];
+  latestOriginLabel: string;
+}
+
+/**
+ * Purely merges incoming remote sync records into local workspace files while
+ * strictly preserving any locally `isDirty` files so unsaved edits are never
+ * silently overwritten by background listeners or sync cycles.
+ */
+export function mergeIncomingRemoteFiles(
+  localFiles: WorkspaceFile[],
+  remoteFiles: SyncFileRecord[],
+  localDeviceId: string
+): IncomingRemoteMergeResult {
+  const localByPath = new Map<string, WorkspaceFile>();
+  for (const lf of localFiles) {
+    localByPath.set(normalizeSyncFilePath(lf.path || lf.name), lf);
+  }
+
+  let changedCount = 0;
+  let latestOriginLabel = 'another device';
+  const skippedDirtyPaths: string[] = [];
+  const mergedByPath = new Map<string, WorkspaceFile>(localByPath);
+
+  for (const rf of remoteFiles) {
+    if (rf.deleted || rf.updatedByDeviceId === localDeviceId) continue;
+    const key = normalizeSyncFilePath(rf.path || rf.name);
+    const existing = localByPath.get(key);
+    if (existing?.isDirty) {
+      if (rf.content !== existing.content && rf.updatedAt > existing.updatedAt) {
+        skippedDirtyPaths.push(existing.path || existing.name);
+      }
+      continue;
+    }
+    if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
+      mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
+      changedCount += 1;
+      if (rf.originDeviceLabel) latestOriginLabel = rf.originDeviceLabel;
+    }
+  }
+
+  return {
+    mergedFiles: Array.from(mergedByPath.values()),
+    changedCount,
+    skippedDirtyPaths,
+    latestOriginLabel,
+  };
+}
+
 function hashQuick(input: string): string {
   let h = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -874,7 +926,7 @@ export function useCloudSync({
   sessionId,
 }: UseCloudSyncOptions): UseCloudSyncResult {
   const configured = isSyncConfigured();
-  const localDeviceId = useMemo(() => getOrCreateLocalDeviceId(), []);
+  const localDeviceId = useMemo(() => getOrCreateLocalDeviceId(uid), [uid]);
 
   const [device, setDevice] = useState<DeviceRecord | null>(null);
   const [allDevices, setAllDevices] = useState<DeviceRecord[]>([]);
@@ -1203,31 +1255,15 @@ export function useCloudSync({
       const activeRemote = remoteFiles.filter((r) => !r.deleted);
       if (activeRemote.length === 0) return;
 
-      const localList = filesRef.current;
-      const localByPath = new Map<string, WorkspaceFile>();
-      for (const lf of localList) {
-        localByPath.set(normalizeSyncFilePath(lf.path || lf.name), lf);
-      }
+      const { mergedFiles, changedCount, latestOriginLabel } = mergeIncomingRemoteFiles(
+        filesRef.current,
+        activeRemote,
+        localDeviceId
+      );
 
-      // Only pull automatically when another device wrote new/newer content.
-      let changedFromRemote = 0;
-      let latestOriginLabel = 'another device';
-      const mergedByPath = new Map<string, WorkspaceFile>(localByPath);
+      if (changedCount === 0) return;
 
-      for (const rf of activeRemote) {
-        if (rf.updatedByDeviceId === localDeviceId) continue;
-        const key = normalizeSyncFilePath(rf.path || rf.name);
-        const existing = localByPath.get(key);
-        if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
-          mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
-          changedFromRemote += 1;
-          if (rf.originDeviceLabel) latestOriginLabel = rf.originDeviceLabel;
-        }
-      }
-
-      if (changedFromRemote === 0) return;
-
-      const nextRecords = Array.from(mergedByPath.values()).map((wf) =>
+      const nextRecords = mergedFiles.map((wf) =>
         workspaceFileToSyncRecord(wf, localDeviceId, deviceRef.current?.label)
       );
       void applyRemoteSafely(nextRecords, gen, capturedUid, true).then(() => {
@@ -1235,7 +1271,7 @@ export function useCloudSync({
         const now = Date.now();
         setLastSyncedAt(now);
         setLastRemoteSyncNotice({
-          count: changedFromRemote,
+          count: changedCount,
           fromLabel: latestOriginLabel,
           at: now,
         });
@@ -1292,33 +1328,21 @@ export function useCloudSync({
       if (isContextStale(gen, capturedUid)) return;
 
       let effectiveFiles = filesRef.current;
-      const localByPath = new Map<string, WorkspaceFile>();
-      for (const lf of effectiveFiles) {
-        localByPath.set((lf.path || lf.name).trim().replace(/\\/g, '/').toLowerCase(), lf);
-      }
+      const { mergedFiles, changedCount } = mergeIncomingRemoteFiles(
+        effectiveFiles,
+        remoteFiles,
+        activeDevice.id
+      );
 
-      let pulledCount = 0;
-      const mergedByPath = new Map<string, WorkspaceFile>(localByPath);
-      for (const rf of remoteFiles) {
-        if (rf.deleted || rf.updatedByDeviceId === activeDevice.id) continue;
-        const key = (rf.path || rf.name).trim().replace(/\\/g, '/').toLowerCase();
-        const existing = localByPath.get(key);
-        if (!existing || (rf.content !== existing.content && rf.updatedAt > existing.updatedAt)) {
-          mergedByPath.set(key, syncRecordToWorkspaceFile(rf));
-          pulledCount += 1;
-        }
-      }
-
-      if (pulledCount > 0) {
-        const mergedList = Array.from(mergedByPath.values());
+      if (changedCount > 0) {
         await applyRemoteSafely(
-          mergedList.map((wf) => workspaceFileToSyncRecord(wf, activeDevice.id, activeDevice.label)),
+          mergedFiles.map((wf) => workspaceFileToSyncRecord(wf, activeDevice.id, activeDevice.label)),
           gen,
           capturedUid,
           true
         );
         if (isContextStale(gen, capturedUid)) return;
-        effectiveFiles = mergedList;
+        effectiveFiles = mergedFiles;
       }
 
       await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, effectiveFiles, {
@@ -1720,7 +1744,7 @@ export function useCloudSync({
         }
       }
     },
-    [uid, configured, isContextStale, applyRemoteSafely]
+    [uid, configured, localDeviceId, isContextStale, applyRemoteSafely]
   );
 
   const splitFile = useCallback(

@@ -377,7 +377,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   if (adminUnlockError) setAdminUnlockError(null);
                 }}
                 placeholder="Enter admin unlock password..."
-                autoComplete="current-password"
+                autoComplete="off"
                 className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
               />
               <button
@@ -454,6 +454,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
               data-testid="vault-key-input"
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
+              autoComplete="off"
               placeholder={`Paste ${aiSettings.provider} API key...`}
               className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
             />

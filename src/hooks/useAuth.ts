@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  getAuthRememberMePreference,
   isAuthConfigured,
   isNativeCapacitor,
   mapAuthError,
+  reauthenticateWithPasswordOrGoogle,
+  reloadCurrentUser,
   requestPasswordReset,
+  resendVerificationEmail,
+  setAuthPersistenceMode,
   signInWithEmail,
   signInWithGoogle,
   signOutCurrentUser,
@@ -15,14 +20,20 @@ import {
 
 export interface UseAuthResult {
   user: AuthUser | null;
+  isEmailVerified: boolean;
   loading: boolean;
   configured: boolean;
   isNative: boolean;
   error: string | null;
+  rememberMe: boolean;
+  setRememberMe: (next: boolean) => void;
   signIn: (email: string, password: string) => Promise<boolean>;
   signUp: (email: string, password: string) => Promise<boolean>;
   signInGoogle: () => Promise<boolean>;
   resetPassword: (email: string) => Promise<boolean>;
+  resendVerification: () => Promise<boolean>;
+  refreshVerification: () => Promise<boolean>;
+  reauthenticate: (password?: string) => Promise<boolean>;
   updateDisplayName: (displayName: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   clearError: () => void;
@@ -34,6 +45,7 @@ export function useAuth(): UseAuthResult {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState<boolean>(configured);
   const [error, setError] = useState<string | null>(null);
+  const [rememberMe, setRememberMeState] = useState<boolean>(() => getAuthRememberMePreference());
 
   useEffect(() => {
     if (!configured) {
@@ -51,46 +63,93 @@ export function useAuth(): UseAuthResult {
     setError(null);
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string): Promise<boolean> => {
-    setError(null);
-    try {
-      const next = await signInWithEmail(email, password);
-      setUser(next);
-      return true;
-    } catch (err) {
-      setError(mapAuthError(err));
-      return false;
-    }
+  const setRememberMe = useCallback((next: boolean) => {
+    const normalized = Boolean(next);
+    setRememberMeState(normalized);
+    void setAuthPersistenceMode(normalized);
   }, []);
 
-  const signUp = useCallback(async (email: string, password: string): Promise<boolean> => {
-    setError(null);
-    try {
-      const next = await signUpWithEmail(email, password);
-      setUser(next);
-      return true;
-    } catch (err) {
-      setError(mapAuthError(err));
-      return false;
-    }
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setError(null);
+      try {
+        const next = await signInWithEmail(email, password, rememberMe);
+        setUser(next);
+        return true;
+      } catch (err) {
+        setError(mapAuthError(err));
+        return false;
+      }
+    },
+    [rememberMe]
+  );
+
+  const signUp = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setError(null);
+      try {
+        const next = await signUpWithEmail(email, password, rememberMe);
+        setUser(next);
+        return true;
+      } catch (err) {
+        setError(mapAuthError(err));
+        return false;
+      }
+    },
+    [rememberMe]
+  );
 
   const signInGoogle = useCallback(async (): Promise<boolean> => {
     setError(null);
     try {
-      const next = await signInWithGoogle();
+      const next = await signInWithGoogle(rememberMe);
       setUser(next);
       return true;
     } catch (err) {
       setError(mapAuthError(err));
       return false;
     }
-  }, []);
+  }, [rememberMe]);
 
   const resetPassword = useCallback(async (email: string): Promise<boolean> => {
     setError(null);
     try {
       await requestPasswordReset(email);
+      return true;
+    } catch (err) {
+      setError(mapAuthError(err));
+      return false;
+    }
+  }, []);
+
+  const resendVerification = useCallback(async (): Promise<boolean> => {
+    setError(null);
+    try {
+      await resendVerificationEmail();
+      return true;
+    } catch (err) {
+      setError(mapAuthError(err));
+      return false;
+    }
+  }, []);
+
+  const refreshVerification = useCallback(async (): Promise<boolean> => {
+    setError(null);
+    try {
+      const refreshed = await reloadCurrentUser();
+      setUser(refreshed);
+      return Boolean(refreshed?.emailVerified);
+    } catch (err) {
+      setError(mapAuthError(err));
+      return false;
+    }
+  }, []);
+
+  const reauthenticate = useCallback(async (password?: string): Promise<boolean> => {
+    setError(null);
+    try {
+      const refreshed = await reauthenticateWithPasswordOrGoogle(password);
+      setUser(refreshed);
       return true;
     } catch (err) {
       setError(mapAuthError(err));
@@ -122,14 +181,20 @@ export function useAuth(): UseAuthResult {
 
   return {
     user,
+    isEmailVerified: Boolean(user?.emailVerified),
     loading,
     configured,
     isNative,
     error,
+    rememberMe,
+    setRememberMe,
     signIn,
     signUp,
     signInGoogle,
     resetPassword,
+    resendVerification,
+    refreshVerification,
+    reauthenticate,
     updateDisplayName,
     signOut,
     clearError,

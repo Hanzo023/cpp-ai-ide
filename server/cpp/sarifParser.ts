@@ -248,6 +248,18 @@ export function sanitizeDiagnosticText(text: string, workDir?: string): string {
   return out;
 }
 
+const NESTED_SARIF_START_RE = /\{\s*"(?:\$schema|version|runs)"/;
+
+function findFirstNonWhitespaceChar(text: string, fromOffset: number): string | undefined {
+  for (let i = fromOffset; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== ' ' && ch !== '\t' && ch !== '\r' && ch !== '\n') {
+      return ch;
+    }
+  }
+  return undefined;
+}
+
 function scanSarifJsonSpans(rawOutput: string): SarifScanResult {
   const validSpans: SarifJsonSpan[] = [];
   const malformedSpans: TextSpan[] = [];
@@ -256,6 +268,12 @@ function scanSarifJsonSpans(rawOutput: string): SarifScanResult {
   while (searchFrom < rawOutput.length) {
     const start = rawOutput.indexOf('{', searchFrom);
     if (start === -1) break;
+
+    // Valid SARIF JSON objects always open with a quoted key; skip non-JSON braces in O(1).
+    if (findFirstNonWhitespaceChar(rawOutput, start + 1) !== '"') {
+      searchFrom = start + 1;
+      continue;
+    }
 
     let depth = 0;
     let inString = false;
@@ -300,8 +318,10 @@ function scanSarifJsonSpans(rawOutput: string): SarifScanResult {
     }
 
     const candidate = rawOutput.slice(start, end);
+    let parsedValidJson = false;
     try {
       const parsed = JSON.parse(candidate) as SarifLog;
+      parsedValidJson = true;
       if (parsed && typeof parsed === 'object' && Array.isArray(parsed.runs)) {
         validSpans.push({ start, end, parsed });
         searchFrom = end;
@@ -314,7 +334,17 @@ function scanSarifJsonSpans(rawOutput: string): SarifScanResult {
         continue;
       }
     }
-    searchFrom = start + 1;
+
+    // Avoid O(n^2) rescanning: skip the entire balanced block unless a malformed non-JSON span
+    // actually embeds a top-level SARIF key starter further inside.
+    if (!parsedValidJson && (candidate.includes('"runs"') || /sarif/i.test(candidate))) {
+      const nestedMatch = NESTED_SARIF_START_RE.exec(candidate.slice(1));
+      if (nestedMatch) {
+        searchFrom = start + 1 + nestedMatch.index;
+        continue;
+      }
+    }
+    searchFrom = end;
   }
 
   return { validSpans, malformedSpans };
@@ -401,6 +431,18 @@ export function sanitizeSarifObject(sarif: SarifLog, workDir?: string): SarifLog
                 workDir
               );
               delete phys.artifactLocation.uriBaseId;
+            }
+            if (phys?.contextRegion?.snippet?.text) {
+              phys.contextRegion.snippet.text = sanitizeDiagnosticText(
+                phys.contextRegion.snippet.text,
+                workDir
+              );
+            }
+            if (phys?.region?.snippet?.text) {
+              phys.region.snippet.text = sanitizeDiagnosticText(
+                phys.region.snippet.text,
+                workDir
+              );
             }
           }
         }

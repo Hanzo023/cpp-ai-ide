@@ -61,8 +61,10 @@ COPY server ./server
 COPY sandbox/unix_sandbox.sh ./sandbox/unix_sandbox.sh
 
 RUN mkdir -p /app/workspace \
- && chmod +x /app/sandbox/unix_sandbox.sh \
- && chown -R sandbox:sandbox /app/dist /app/workspace /app/sandbox
+ && chown -R root:root /app/dist /app/sandbox /app/server /app/shared \
+ && chmod -R a-w /app/dist /app/sandbox /app/server /app/shared \
+ && chmod 0755 /app/sandbox/unix_sandbox.sh \
+ && chown -R sandbox:sandbox /app/workspace
 
 ENV NODE_ENV=production \
     PORT=3001 \

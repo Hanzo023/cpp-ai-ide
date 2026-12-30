@@ -57,6 +57,21 @@ interface AiRailProps {
   isMobile?: boolean;
 }
 
+export const MAX_AI_ATTACHMENTS = 5;
+export const MAX_AI_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === 'function') {
+    const chunkSize = 0x8000;
+    const chunks: string[] = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(chunks.join(''));
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
 const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string }>> = {
   gemini: GEMINI_MODELS.map(({ value, label }) => ({ value, label })),
   anthropic: [
@@ -256,6 +271,7 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
   const [includeTerminal, setIncludeTerminal] = useState(false);
   const [attachments, setAttachments] = useState<AIAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [watchdogExpanded, setWatchdogExpanded] = useState(false);
   const [adminPassword, setAdminPassword] = useState('');
@@ -361,15 +377,38 @@ export const AiRail: React.FC<AiRailProps> = ({
   const handleAttachFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList) return;
+    setAttachmentError(null);
+
+    const remainingSlots = Math.max(0, MAX_AI_ATTACHMENTS - attachments.length);
+    const warnings: string[] = [];
     const loaded: AIAttachment[] = [];
+
+    if (remainingSlots === 0) {
+      setAttachmentError(`Maximum ${MAX_AI_ATTACHMENTS} attachments allowed per message.`);
+      e.target.value = '';
+      return;
+    }
+
     for (const file of Array.from(fileList)) {
+      if (loaded.length >= remainingSlots) {
+        warnings.push(`Maximum ${MAX_AI_ATTACHMENTS} attachments allowed per message.`);
+        break;
+      }
+      if (file.size > MAX_AI_ATTACHMENT_BYTES) {
+        warnings.push(
+          `"${file.name}" exceeds the ${Math.round(MAX_AI_ATTACHMENT_BYTES / (1024 * 1024))} MB attachment limit.`
+        );
+        continue;
+      }
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
+      if (bytes.byteLength > MAX_AI_ATTACHMENT_BYTES) {
+        warnings.push(
+          `"${file.name}" exceeds the ${Math.round(MAX_AI_ATTACHMENT_BYTES / (1024 * 1024))} MB attachment limit.`
+        );
+        continue;
       }
-      const dataBase64 = btoa(binary);
+      const dataBase64 = uint8ArrayToBase64(bytes);
       const isText =
         file.type.startsWith('text/') ||
         /\.(cpp|cc|h|hpp|c|py|js|ts|sql|html|md|json|txt|pseudo)$/i.test(file.name);
@@ -377,16 +416,23 @@ export const AiRail: React.FC<AiRailProps> = ({
         name: file.name,
         mimeType: file.type || 'text/plain',
         dataBase64,
-        textPreview: isText ? await file.text() : undefined,
+        textPreview: isText ? new TextDecoder('utf-8').decode(bytes) : undefined,
       });
     }
+
     e.target.value = '';
-    setAttachments((prev) => [...prev, ...loaded]);
+    if (warnings.length > 0) {
+      setAttachmentError(warnings[0]);
+    }
+    if (loaded.length > 0) {
+      setAttachments((prev) => [...prev, ...loaded].slice(0, MAX_AI_ATTACHMENTS));
+    }
   };
 
   const handleClearChat = useCallback(async () => {
     setPrompt('');
     setAttachments([]);
+    setAttachmentError(null);
     setExpandedThoughts({});
     if (ai.isStreaming) {
       ai.stopStream();
@@ -426,6 +472,7 @@ export const AiRail: React.FC<AiRailProps> = ({
     const currentAttachments = attachments;
     setPrompt('');
     setAttachments([]);
+    setAttachmentError(null);
     await ai.sendMessage(trimmed, {
       includeFile,
       selection: includeSelection ? selection : undefined,
@@ -964,7 +1011,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       if (unlockError) setUnlockError(null);
                     }}
                     placeholder="Admin unlock password..."
-                    autoComplete="current-password"
+                    autoComplete="off"
                     className="v3-vesper-field min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-xs"
                   />
                   <button
@@ -1243,14 +1290,33 @@ export const AiRail: React.FC<AiRailProps> = ({
                   type="button"
                   aria-label={`Remove ${att.name}`}
                   className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 items-center justify-center hover:text-[var(--text-primary)]"
-                  onClick={() =>
-                    setAttachments((prev) => prev.filter((_, i) => i !== idx))
-                  }
+                  onClick={() => {
+                    setAttachments((prev) => prev.filter((_, i) => i !== idx));
+                    if (attachmentError) setAttachmentError(null);
+                  }}
                 >
                   <X className="h-3 w-3" strokeWidth={1.75} />
                 </button>
               </span>
             ))}
+          </div>
+        )}
+
+        {attachmentError && (
+          <div
+            role="alert"
+            data-testid="ai-attachment-error"
+            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1 text-[11px] text-[var(--status-error)]"
+          >
+            <span className="min-w-0 flex-1 break-words">{attachmentError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss attachment warning"
+              onClick={() => setAttachmentError(null)}
+              className="shrink-0 opacity-80 hover:opacity-100"
+            >
+              <X className="h-3 w-3" strokeWidth={1.75} />
+            </button>
           </div>
         )}
 
