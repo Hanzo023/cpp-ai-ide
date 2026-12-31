@@ -913,6 +913,23 @@ export function createR2StorageService(
     }
 
     const indexed = await readIndexMap(config, safeUid);
+    if (!indexed.found) {
+      const prefix = userBackupPrefix(safeUid);
+      for (const obj of existingObjects) {
+        if (!obj.key.startsWith(prefix) || !obj.key.endsWith('.json.gz')) continue;
+        const existingId = obj.key.slice(prefix.length, -'.json.gz'.length);
+        if (!BACKUP_ID_RE.test(existingId)) continue;
+        const parsedTime = obj.lastModified ? Date.parse(obj.lastModified) : createdAt;
+        indexed.map.set(existingId, {
+          id: existingId,
+          label: `Backup ${existingId.slice(0, 8)}`,
+          createdAt: Number.isFinite(parsedTime) ? parsedTime : createdAt,
+          fileCount: 0,
+          rawBytes: obj.size,
+          compressedBytes: obj.size,
+        });
+      }
+    }
     indexed.map.set(id, summary);
     await writeIndexList(config, safeUid, Array.from(indexed.map.values()));
 

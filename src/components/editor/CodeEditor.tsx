@@ -754,6 +754,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       options: {
         isWholeLine: false,
         glyphMarginClassName: 'debug-breakpoint-glyph',
+        glyphMarginHoverMessage: {
+          value: '**Breakpoint** — click gutter to remove',
+        },
       },
     }));
 

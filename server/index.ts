@@ -538,6 +538,59 @@ function isAdminUnlockedForRequest(req: Request, config: ServerConfig): boolean 
   return verifyAdminUnlockToken(token, config.adminSessionSecret).valid;
 }
 
+const OWNER_BYPASS_COOKIE_NAME = 'cpp_owner_bypass';
+const OWNER_BYPASS_TTL_SEC = 3600;
+
+function signOwnerBypassToken(secret: string, nowSec: number = Math.floor(Date.now() / 1000)): string {
+  const exp = nowSec + OWNER_BYPASS_TTL_SEC;
+  const payload = `owner.${exp}`;
+  const sig = crypto.createHmac('sha256', secret).update(payload, 'utf8').digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyOwnerBypassToken(token: string | undefined, secret: string): boolean {
+  if (!token || !secret) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'owner') return false;
+  const exp = Number.parseInt(parts[1], 10);
+  if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return false;
+  const payload = `${parts[0]}.${parts[1]}`;
+  const expected = crypto.createHmac('sha256', secret).update(payload, 'utf8').digest();
+  let actual: Buffer;
+  try {
+    actual = Buffer.from(parts[2], 'base64url');
+  } catch {
+    return false;
+  }
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function buildOwnerBypassCookie(token: string, maxAgeSec: number, secure: boolean): string {
+  const parts = [
+    `${OWNER_BYPASS_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (maxAgeSec <= 0) {
+    parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  }
+  if (secure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function isOwnerBypassCookieValid(
+  req: http.IncomingMessage,
+  config: { securityActionSecret: string }
+): boolean {
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[OWNER_BYPASS_COOKIE_NAME];
+  return verifyOwnerBypassToken(token, config.securityActionSecret);
+}
+
 function extractAiAuthHeaders(req: Request): AiRequestAuthHeaders {
   return {
     providerApiKey: req.header('x-provider-api-key'),
@@ -647,6 +700,7 @@ export interface CreateAppResult {
 }
 
 const appCleanupRegistry = new WeakMap<Express, () => void>();
+const appMaintenanceRegistry = new WeakMap<Express, () => boolean>();
 
 export function createApp(overrides?: Partial<FullServerConfig>): Express {
   const config = loadServerConfig(overrides);
@@ -724,7 +778,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   );
 
   const defaultJsonParser = express.json({ limit: '2mb' });
-  const r2BackupJsonParser = express.json({ limit: '12mb' });
+  const r2BackupJsonParser = express.json({ limit: '21mb' });
   app.use((req, res, next) => {
     if (req.method === 'POST' && req.path === '/api/storage/r2/backups') {
       next();
@@ -789,6 +843,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   let activeR2Transfers = 0;
 
   app.use('/api', rateLimiter.handler);
+  appMaintenanceRegistry.set(app, () => announcementHub.getMaintenance().enabled);
   appCleanupRegistry.set(app, () => {
     clearInterval(announcementKeepaliveTimer);
     rateLimiter.dispose();
@@ -881,14 +936,26 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     asyncHandler(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       if (!checkAnnouncementOrigin(req, res, config)) return;
+      const secureCookie = isSecureRequest(req, trustProxy);
       const token = extractBearerToken(req);
       if (!token) {
+        res.setHeader('Set-Cookie', buildOwnerBypassCookie('', 0, secureCookie));
         res.json({ canAnnounce: false });
         return;
       }
       const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
       const canAnnounce = verified.ok && isConfiguredOwner(verified, config);
-      if (!canAnnounce) {
+      if (canAnnounce) {
+        res.setHeader(
+          'Set-Cookie',
+          buildOwnerBypassCookie(
+            signOwnerBypassToken(config.securityActionSecret),
+            OWNER_BYPASS_TTL_SEC,
+            secureCookie
+          )
+        );
+      } else {
+        res.setHeader('Set-Cookie', buildOwnerBypassCookie('', 0, secureCookie));
         // Operator-only diagnostic (server logs): generic reason, never the token, email, or UID.
         const ownerConfigured = Boolean(config.ownerGoogleEmail || config.ownerFirebaseUid);
         console.warn(
@@ -1060,6 +1127,14 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       if (!process.env.VITEST && r2Storage.isConfigured()) {
         persistedToCloud = await r2Storage.writeSystemMaintenance(state);
       }
+      res.setHeader(
+        'Set-Cookie',
+        buildOwnerBypassCookie(
+          signOwnerBypassToken(config.securityActionSecret),
+          OWNER_BYPASS_TTL_SEC,
+          isSecureRequest(req, trustProxy)
+        )
+      );
       res.status(200).json({
         maintenance: state,
         persisted: {
@@ -1088,6 +1163,10 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       subPath.startsWith('/maintenance') ||
       subPath.startsWith('/security')
     ) {
+      next();
+      return;
+    }
+    if (isOwnerBypassCookieValid(req, config)) {
       next();
       return;
     }
@@ -2413,7 +2492,8 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
 export function attachWebSockets(
   server: http.Server,
-  overrides?: Partial<ServerConfig>
+  overrides?: Partial<ServerConfig>,
+  options?: { isMaintenanceActive?: () => boolean }
 ): { close: () => Promise<void> } {
   const config = loadServerConfig(overrides);
   const trustProxyHops = getTrustProxyHops(config);
@@ -3059,6 +3139,12 @@ export function attachWebSockets(
       return;
     }
 
+    if (options?.isMaintenanceActive?.() && !isOwnerBypassCookieValid(req, config)) {
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     const clientIp = resolveWsClientIp(req);
     if (
       activeWsGlobalCount >= MAX_WS_CLIENTS_GLOBAL ||
@@ -3106,7 +3192,9 @@ export function createHttpServer(overrides?: Partial<FullServerConfig>): {
   const config = loadServerConfig(overrides);
   const app = createApp(config);
   const server = http.createServer(app);
-  const wsController = attachWebSockets(server, config);
+  const wsController = attachWebSockets(server, config, {
+    isMaintenanceActive: () => appMaintenanceRegistry.get(app)?.() ?? false,
+  });
 
   return {
     app,

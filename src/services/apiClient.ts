@@ -23,6 +23,7 @@ import type {
   WorkspaceFile,
   WorkspaceFileInput,
 } from '@shared/types';
+import { getFirebaseIdToken } from './authService';
 
 const BACKEND_URL_STORAGE_KEY = 'cpp_studio_backend_url';
 // Default hosted backend for the standalone Android APK, where relative /api URLs have no server.
@@ -331,6 +332,37 @@ function assertTrustedCredentialTarget(url: string): void {
   }
 }
 
+function hasAuthorizationHeader(headers?: HeadersInit): boolean {
+  if (!headers) return false;
+  if (headers instanceof Headers) {
+    return headers.has('authorization');
+  }
+  if (Array.isArray(headers)) {
+    return headers.some(([k, v]) => k.toLowerCase() === 'authorization' && String(v ?? '').trim().length > 0);
+  }
+  return Object.entries(headers).some(
+    ([k, v]) => k.toLowerCase() === 'authorization' && String(v ?? '').trim().length > 0
+  );
+}
+
+async function resolveOptionalAuthHeader(
+  targetUrl: string,
+  existingHeaders?: HeadersInit
+): Promise<Record<string, string>> {
+  if (!isTrustedCredentialTargetUrl(targetUrl) || hasAuthorizationHeader(existingHeaders)) {
+    return {};
+  }
+  try {
+    const token = await getFirebaseIdToken(false);
+    if (token?.trim()) {
+      return { Authorization: `Bearer ${token.trim()}` };
+    }
+  } catch {
+    // Non-fatal when Firebase Auth is unconfigured or unavailable
+  }
+  return {};
+}
+
 async function fetchJson<T>(
   path: string,
   init?: RequestInit,
@@ -340,11 +372,13 @@ async function fetchJson<T>(
   if (options?.requireTrustedCredentialTarget || hasCredentialHeaders(init?.headers)) {
     assertTrustedCredentialTarget(targetUrl);
   }
+  const authHeader = await resolveOptionalAuthHeader(targetUrl, init?.headers);
   const response = await fetch(targetUrl, {
     credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeader,
       ...(init?.headers ?? {}),
     },
   });
@@ -510,11 +544,13 @@ export async function* streamAiResponse(
   apiKey: string | null,
   signal?: AbortSignal
 ): AsyncGenerator<AIStreamEvent> {
+  const targetUrl = resolveApiUrl('/api/ai/stream');
+  const authHeader = await resolveOptionalAuthHeader(targetUrl);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
+    ...authHeader,
   };
-  const targetUrl = resolveApiUrl('/api/ai/stream');
   if (apiKey && apiKey.trim()) {
     assertTrustedCredentialTarget(targetUrl);
     headers['x-provider-api-key'] = apiKey.trim();
@@ -590,11 +626,13 @@ export async function* streamAgentRepair(
   apiKey: string | null,
   signal?: AbortSignal
 ): AsyncGenerator<AgentRepairEvent> {
+  const targetUrl = resolveApiUrl('/api/ai/agent-repair');
+  const authHeader = await resolveOptionalAuthHeader(targetUrl);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
+    ...authHeader,
   };
-  const targetUrl = resolveApiUrl('/api/ai/agent-repair');
   if (apiKey && apiKey.trim()) {
     assertTrustedCredentialTarget(targetUrl);
     headers['x-provider-api-key'] = apiKey.trim();

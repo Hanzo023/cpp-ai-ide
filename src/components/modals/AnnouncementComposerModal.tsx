@@ -137,10 +137,11 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
   const dialogPanelRef = useRef<HTMLDivElement | null>(null);
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const busyRef = useRef(busy);
+  const isAnyBusy = busy || maintenanceBusy;
+  const busyRef = useRef(isAnyBusy);
   const onCloseRef = useRef(onClose);
 
-  busyRef.current = busy;
+  busyRef.current = isAnyBusy;
   onCloseRef.current = onClose;
 
   useEffect(() => {
@@ -270,7 +271,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
         type="button"
         aria-label="Close announcement composer"
         tabIndex={-1}
-        disabled={busy}
+        disabled={isAnyBusy}
         className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
         onClick={onClose}
       />
@@ -312,7 +313,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             type="button"
             aria-label="Close announcement composer"
             data-testid="announcement-composer-close-btn"
-            disabled={busy}
+            disabled={isAnyBusy}
             onClick={onClose}
             className="v3-glass-btn inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-50 md:h-8 md:min-h-0 md:w-8 md:min-w-0"
           >
@@ -407,18 +408,28 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                     aria-checked={maintenance.enabled}
                     aria-label="Toggle site maintenance mode"
                     data-testid="maintenance-mode-toggle"
-                    disabled={busy || maintenanceBusy}
+                    disabled={isAnyBusy}
                     onClick={() => {
-                      void onToggleMaintenance(!maintenance.enabled, maintenanceDraftMsg);
+                      void onToggleMaintenance(!maintenance.enabled, maintenanceDraftMsg).catch(
+                        () => {}
+                      );
                     }}
-                    className={`v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-warning)] disabled:cursor-not-allowed disabled:opacity-50 ${
-                      maintenance.enabled ? 'is-checked' : ''
-                    }`}
+                    style={
+                      maintenance.enabled
+                        ? {
+                            backgroundColor: 'var(--status-warning)',
+                            borderColor: 'var(--status-warning)',
+                          }
+                        : undefined
+                    }
+                    className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-warning)] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span
                       aria-hidden="true"
-                      className={`v3-glass-switch-thumb pointer-events-none block h-5 w-5 rounded-full transition-transform duration-150 ${
-                        maintenance.enabled ? 'translate-x-5' : 'translate-x-0'
+                      className={`pointer-events-none inline-block h-[18px] w-[18px] rounded-full shadow-sm transition-transform duration-150 ease-out ${
+                        maintenance.enabled
+                          ? 'translate-x-5 bg-[#0b1220]'
+                          : 'translate-x-0 bg-[var(--text-secondary)]'
                       }`}
                     />
                   </button>
@@ -453,12 +464,11 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                         type="button"
                         data-testid="maintenance-save-msg-btn"
                         disabled={
-                          busy ||
-                          maintenanceBusy ||
+                          isAnyBusy ||
                           maintenanceDraftMsg.trim() === maintenance.message.trim()
                         }
                         onClick={() => {
-                          void onToggleMaintenance(true, maintenanceDraftMsg);
+                          void onToggleMaintenance(true, maintenanceDraftMsg).catch(() => {});
                         }}
                         className="v3-glass-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
                       >

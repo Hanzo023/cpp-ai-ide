@@ -520,7 +520,8 @@ describe('announcement hub', () => {
     expect(first.announcement).not.toHaveProperty('author');
     expect(first.announcement).not.toHaveProperty('photoURL');
     expect(isValidAnnouncementPayload(first.announcement)).toBe(true);
-    expect(client.chunks[1]).toBe(
+    expect(client.chunks[1]).toContain('event: maintenance\n');
+    expect(client.chunks[2]).toBe(
       `event: announcement\ndata: ${JSON.stringify([first.announcement])}\n\n`
     );
 

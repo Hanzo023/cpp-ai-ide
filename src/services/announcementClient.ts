@@ -173,6 +173,7 @@ export async function updateMaintenanceMode(
   }
   const response = await fetch(resolveTrustedAppApiUrl('/api/maintenance'), {
     method: 'PUT',
+    credentials: 'include',
     cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
@@ -283,6 +284,7 @@ export async function checkCanAnnounceDetailed(
   try {
     const response = await fetch(resolveTrustedAppApiUrl('/api/announcements/capabilities'), {
       method: 'GET',
+      credentials: 'include',
       cache: 'no-store',
       headers: {
         Authorization: `Bearer ${idToken}`,

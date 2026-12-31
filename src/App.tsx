@@ -432,7 +432,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   });
   const lastRemoteSyncAtRef = useRef<number | null>(null);
 
-  const authGateActive = false;
+
 
   useEffect(() => {
     if (!announcements.canAnnounce && announceModalOpen) {
@@ -726,11 +726,10 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     setWhatsNewForcedOpen(true);
   }, []);
 
-  const syncMergeModalOpen = !authGateActive && cloudSync.shouldPromptMerge;
+  const syncMergeModalOpen = cloudSync.shouldPromptMerge;
   const whatsNewModalOpen =
     whatsNewForcedOpen ||
-    (!authGateActive &&
-      !settingsOpen &&
+    (!settingsOpen &&
       !cloudSync.shouldPromptMerge &&
       hasUnreadUpdates &&
       !isAutomatedWebdriver);
@@ -799,7 +798,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   // Global clipboard screenshot paste (ignores plain-text pastes so Monaco/inputs behave normally)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (authGateActive || importOpen) return;
+      if (importOpen) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of Array.from(items)) {
@@ -815,7 +814,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [authGateActive, importOpen, openImportModal]);
+  }, [importOpen, openImportModal]);
 
   const handleCheckImportedSyntax = useCallback(
     async (code: string, language: SupportedLanguageId): Promise<SyntaxCheckPreviewResult> => {
@@ -1036,7 +1035,6 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (authGateActive) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const consume = () => {
@@ -1116,7 +1114,6 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   }, [
     ai,
     announceModalOpen,
-    authGateActive,
     authModalOpen,
     compiler.diagnostics,
     compiler.foreignDiagnostics,
@@ -1141,25 +1138,25 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
 
   const handleShellDragEnter = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (authGateActive || importOpen) return;
+      if (importOpen) return;
       const types = Array.from(e.dataTransfer?.types ?? []);
       if (!types.includes('Files') && !types.includes('text/uri-list')) return;
       e.preventDefault();
       dragDepthRef.current += 1;
       setIsDragOverShell(true);
     },
-    [authGateActive, importOpen]
+    [importOpen]
   );
 
   const handleShellDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (authGateActive || importOpen) return;
+      if (importOpen) return;
       const types = Array.from(e.dataTransfer?.types ?? []);
       if (!types.includes('Files') && !types.includes('text/uri-list')) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     },
-    [authGateActive, importOpen]
+    [importOpen]
   );
 
   const handleShellDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -1173,7 +1170,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     (e: React.DragEvent<HTMLDivElement>) => {
       dragDepthRef.current = 0;
       setIsDragOverShell(false);
-      if (authGateActive || importOpen) return;
+      if (importOpen) return;
 
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (files.length > 0) {
@@ -1190,7 +1187,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         openImportModal({ driveUrl });
       }
     },
-    [authGateActive, importOpen, openImportModal]
+    [importOpen, openImportModal]
   );
 
   const isDebugActive =

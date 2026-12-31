@@ -953,9 +953,7 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
 
     try {
       res.write(encodeAnnouncementEvent(getActive()));
-      if (maintenanceState.enabled) {
-        res.write(encodeMaintenanceEvent(getMaintenance()));
-      }
+      res.write(encodeMaintenanceEvent(getMaintenance()));
     } catch {
       removeClient(client);
     }

@@ -104,6 +104,19 @@ describe('Persistent Site Maintenance Mode', () => {
 
     const hub3 = createAnnouncementHub({ maintenanceFilePath: maintFile });
     expect(hub3.getMaintenance().enabled).toBe(false);
+    // Reconnecting SSE clients must receive maintenance=false so lock screens clear
+    const reconnectChunks: string[] = [];
+    hub3.addClient('127.0.0.1', {
+      write: (chunk) => reconnectChunks.push(chunk),
+      end: () => {},
+      on: () => {},
+      off: () => {},
+    });
+    expect(
+      reconnectChunks.some(
+        (c) => c.startsWith('event: maintenance\n') && c.includes('"enabled":false')
+      )
+    ).toBe(true);
     hub3.dispose();
   });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BuildMode,
   CapabilitiesResponse,
@@ -226,13 +226,19 @@ export function useDebugger({
   const [status, setStatus] = useState<DebugStatus>('idle');
   const [snapshots, setSnapshots] = useState<StepSnapshot[]>([]);
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  const [breakpoints, setBreakpoints] = useState<number[]>([]);
+  const [breakpointsByFile, setBreakpointsByFile] = useState<Record<string, number[]>>({});
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<CompilerDiagnostic[]>([]);
   const [exitMessage, setExitMessage] = useState<string | null>(null);
   const [stdout, setStdout] = useState<string>('');
   const [stderr, setStderr] = useState<string>('');
+
+  const activeFileKey = activeFile?.id ?? activeFile?.path ?? activeFile?.name ?? null;
+  const breakpoints = useMemo(
+    () => (activeFileKey ? (breakpointsByFile[activeFileKey] ?? []) : []),
+    [activeFileKey, breakpointsByFile]
+  );
 
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -601,17 +607,24 @@ export function useDebugger({
     return () => clearInterval(timer);
   }, [currentStepIndex, isPlaying, status]);
 
-  const toggleBreakpoint = useCallback((line: number) => {
-    const prev = breakpointsRef.current;
-    const next = prev.includes(line)
-      ? prev.filter((l) => l !== line)
-      : [...prev, line].sort((a, b) => a - b);
-    breakpointsRef.current = next;
-    setBreakpoints(next);
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'set_breakpoints', lines: next }));
-    }
-  }, []);
+  const toggleBreakpoint = useCallback(
+    (line: number) => {
+      if (!activeFileKey) return;
+      const prev = breakpointsRef.current;
+      const next = prev.includes(line)
+        ? prev.filter((l) => l !== line)
+        : [...prev, line].sort((a, b) => a - b);
+      breakpointsRef.current = next;
+      setBreakpointsByFile((curr) => ({
+        ...curr,
+        [activeFileKey]: next,
+      }));
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'set_breakpoints', lines: next }));
+      }
+    },
+    [activeFileKey]
+  );
 
   const sendDebugStdin = useCallback((data: string) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
