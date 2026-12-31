@@ -31,8 +31,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
     "@capacitor/core": "^8.6.0",
-    "@fontsource/ibm-plex-sans": "^6.0.2",
-    "@fontsource/jetbrains-mono": "^6.0.2",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@fontsource/newsreader": "^6.0.3",
+    "@fontsource/schibsted-grotesk": "^6.0.2",
     "@google/genai": "^3.6.1",
     "@monaco-editor/react": "^4.7.0",
     "clsx": "^2.1.1",

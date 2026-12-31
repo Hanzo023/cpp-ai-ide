@@ -59,7 +59,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <div className="v3-glass-modal v3-panel-enter relative z-10 w-full max-w-md rounded-[14px] border border-[var(--border-raised)] p-6 shadow-overlay">
           <div className="mb-3 flex items-center gap-2.5 text-[var(--status-error)]">
             <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={1.75} />
-            <h1 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h1 className="font-serif text-[22px] font-medium tracking-[-0.015em] text-[var(--text-primary)]">
               Workbench Recovery Mode
             </h1>
           </div>
@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             A component failed to render cleanly. Your workspace files in IndexedDB or local disk
             were not discarded.
           </p>
-          <pre className="mb-4 max-h-32 overflow-auto rounded-lg border border-[color-mix(in_srgb,var(--status-error)_30%,var(--border-subtle))] bg-[rgba(227,232,240,0.84)] p-2.5 font-mono text-[11px] text-[var(--status-error)] dark:bg-[rgba(9,16,28,0.55)]">
+          <pre className="mb-4 max-h-32 overflow-auto rounded-lg border border-[color-mix(in_srgb,var(--status-error)_30%,var(--border-subtle))] bg-[rgba(227,232,240,0.84)] p-2.5 font-mono text-[12px] text-[var(--status-error)] dark:bg-[rgba(9,16,28,0.55)]">
             {this.state.errorMessage}
           </pre>
           <div className="flex flex-wrap items-center gap-2">

@@ -181,21 +181,21 @@ const SyncDeleteConfirmModal: React.FC<SyncDeleteConfirmModalProps> = ({
             </div>
           </div>
 
-          <ul className="v3-glass-subpanel max-h-36 divide-y divide-[var(--glass-modal-divider)] overflow-y-auto rounded-md font-mono text-[11px]">
+          <ul className="v3-glass-subpanel max-h-36 divide-y divide-[var(--glass-modal-divider)] overflow-y-auto rounded-md font-mono text-[12px]">
             {request.items.map((item) => (
               <li
                 key={item.path || item.id}
                 className="flex items-center justify-between gap-2 px-2.5 py-1.5"
               >
                 <span className="truncate text-[var(--text-primary)]">{item.path || item.name}</span>
-                <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
+                <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
                   {STATUS_META[item.status].label}
                 </span>
               </li>
             ))}
           </ul>
 
-          <p className="text-[11px] leading-4 text-[var(--text-muted)]">
+          <p className="text-[12px] leading-4 text-[var(--text-muted)]">
             A restore snapshot is saved first. This cannot be undone directly.
           </p>
         </div>
@@ -475,7 +475,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
             />
           </div>
 
-          <div className="v3-glass-segmented inline-flex shrink-0 items-center gap-0.5 rounded-md p-0.5 text-[11px]">
+          <div className="v3-glass-segmented inline-flex shrink-0 items-center gap-0.5 rounded-md p-0.5 text-[12px]">
             {FILTER_OPTIONS.map((opt) => {
               const active = filter === opt.id;
               const badge =
@@ -500,7 +500,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 >
                   <span>{opt.label}</span>
                   {badge > 0 && (
-                    <span className="font-mono text-[10px] tabular-nums opacity-75">{badge}</span>
+                    <span className="font-mono text-[11px] tabular-nums opacity-75">{badge}</span>
                   )}
                 </button>
               );
@@ -508,7 +508,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+        <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
           <span className="tabular-nums">
             {selectedItems.length > 0
               ? `${selectedItems.length} of ${overviewItems.length} selected`
@@ -590,7 +590,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                     </label>
 
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] ${statusMeta.className}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[11.5px] ${statusMeta.className}`}
                     >
                       <span
                         aria-hidden="true"
@@ -658,18 +658,18 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                     >
                       {item.localFile && (
                         <div className="v3-glass-subpanel rounded-md p-2">
-                          <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                          <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                             <span>This Device</span>
                             <span className="font-mono tabular-nums">{item.localSize} B</span>
                           </div>
-                          <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-4 text-[var(--text-secondary)]">
+                          <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] leading-4 text-[var(--text-secondary)]">
                             {truncatePreview(item.localFile.content, 6, 320) || '(empty)'}
                           </pre>
                         </div>
                       )}
                       {item.cloudFile && (
                         <div className="v3-glass-subpanel rounded-md p-2">
-                          <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                          <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                             <span>
                               Cloud
                               {item.cloudUpdatedBy ? ` · ${item.cloudUpdatedBy}` : ''}
@@ -678,7 +678,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                               {item.cloudUpdatedAt ? formatRelativeTime(item.cloudUpdatedAt) : `${item.cloudSize} B`}
                             </span>
                           </div>
-                          <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-4 text-[var(--text-secondary)]">
+                          <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] leading-4 text-[var(--text-secondary)]">
                             {truncatePreview(item.cloudFile.content, 6, 320) || '(empty)'}
                           </pre>
                         </div>
@@ -759,7 +759,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 data-testid="sync-send-device-menu"
                 className="v3-glass-popover v3-panel-enter absolute bottom-full left-0 z-50 mb-1.5 w-60 max-w-[calc(100vw-32px)] rounded-lg p-1.5 text-xs"
               >
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Send {selectedLocalPaths.length > 0 ? `${selectedLocalPaths.length} selected` : 'workspace'} to
                 </div>
                 <button
@@ -783,13 +783,13 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                       <DevicePlatformTile platform={dev.platform} />
                       <span className="truncate font-medium">{dev.label}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
                       {dev.platform}
                     </span>
                   </button>
                 ))}
                 {otherDevices.length === 0 && (
-                  <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+                  <div className="px-2 py-1.5 text-[12px] text-[var(--text-muted)]">
                     Sign in on another device to target it directly.
                   </div>
                 )}
@@ -842,7 +842,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 data-testid="sync-delete-scope-menu"
                 className="v3-glass-popover v3-panel-enter absolute bottom-full right-0 z-50 mb-1.5 w-56 max-w-[calc(100vw-32px)] rounded-lg p-1.5 text-xs"
               >
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Delete {selectedItems.length} selected
                 </div>
                 <button
@@ -860,7 +860,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                   <CloudOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" />
                   <div className="min-w-0">
                     <div className="font-medium">Remove from Cloud only</div>
-                    <div className="text-[10.5px] text-[var(--text-muted)]">
+                    <div className="text-[11.5px] text-[var(--text-muted)]">
                       Keep local copy on this device
                     </div>
                   </div>
@@ -874,7 +874,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                   <Trash2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <div className="min-w-0">
                     <div className="font-medium">Delete Local &amp; Cloud</div>
-                    <div className="text-[10.5px] opacity-80">
+                    <div className="text-[11.5px] opacity-80">
                       Remove from this device and server
                     </div>
                   </div>

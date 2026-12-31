@@ -52,7 +52,7 @@ interface CommandPaletteProps {
 const renderShortcut = (keys: string[]) => (
   <span className="hidden shrink-0 items-center gap-0.5 sm:inline-flex">
     {keys.map((key) => (
-      <kbd key={key} className="vesper-kbd text-[10px]">
+      <kbd key={key} className="vesper-kbd text-[11px]">
         {key}
       </kbd>
     ))}
@@ -112,7 +112,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     'flex min-h-[44px] md:min-h-[34px] cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-xs text-[var(--text-primary)] transition-all hover:bg-[var(--glass-hover-bg)] aria-selected:border-[var(--glass-pill-border)] aria-selected:bg-[var(--glass-pill-bg)] aria-selected:shadow-[var(--glass-pill-glow)]';
 
   const groupHeadingClass =
-    '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--text-muted)]';
+    '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--text-muted)]';
 
   return (
     <div
@@ -247,7 +247,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                   <span className="font-mono">{f.name}</span>
                 </span>
-                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
+                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
                   {f.language}
                 </span>
               </Command.Item>
@@ -266,7 +266,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>Language: {lang.name}</span>
-                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
+                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
                   {lang.executable ? lang.runtime : 'Highlight-Only'}
                 </span>
               </Command.Item>
@@ -282,7 +282,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>C++ Standard: {std.label}</span>
-                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
+                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
                   {std.flag}
                 </span>
               </Command.Item>
@@ -295,7 +295,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>Pseudocode Dialect: {d.name}</span>
-                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
+                <span className="rounded border border-[var(--border-subtle)] bg-[rgba(236,242,250,0.6)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.5)]">
                   {d.badge}
                 </span>
               </Command.Item>

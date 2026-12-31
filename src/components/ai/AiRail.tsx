@@ -107,7 +107,7 @@ function renderFormattedLine(
       return (
         <code
           key={idx}
-          className="rounded border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.06)]"
+          className="rounded border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.06)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -121,7 +121,7 @@ function renderFormattedLine(
           key={idx}
           type="button"
           onClick={() => onJumpToLine(lineNum)}
-          className="mx-0.5 inline-flex items-center rounded bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[11px] text-[var(--accent)] hover:underline"
+          className="mx-0.5 inline-flex items-center rounded bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[12px] text-[var(--accent)] hover:underline"
         >
           {part}
         </button>
@@ -170,7 +170,7 @@ const MarkdownMessageBody: React.FC<{
               key={segIdx}
               className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] dark:bg-[rgba(9,16,28,0.6)]"
             >
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.65)] px-2.5 py-1 font-mono text-[10px] text-[var(--text-muted)] dark:bg-[rgba(16,23,34,0.52)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.65)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] dark:bg-[rgba(16,23,34,0.52)]">
                 <span>{lang}</span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -204,7 +204,7 @@ const MarkdownMessageBody: React.FC<{
                   </button>
                 </div>
               </div>
-              <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-5 text-[var(--text-primary)]">
+              <pre className="overflow-x-auto p-2.5 font-mono text-[12px] leading-5 text-[var(--text-primary)]">
                 {codeBody}
               </pre>
             </div>
@@ -284,6 +284,7 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [agentConfigOpen, setAgentConfigOpen] = useState(false);
   const [agentStdin, setAgentStdin] = useState('');
   const [agentExpectedOutput, setAgentExpectedOutput] = useState('');
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const clearNoticeTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -511,23 +512,23 @@ export const AiRail: React.FC<AiRailProps> = ({
   const renderApiKeyGuideCard = () => (
     <div
       data-testid="api-key-guide-card"
-      className="overflow-hidden rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] text-[11px] leading-4 text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]"
+      className="overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12.5px] leading-5 text-[var(--text-secondary)]"
     >
       <button
         type="button"
         data-testid="api-key-guide-toggle"
         aria-expanded={keyGuideExpanded}
         onClick={() => setKeyGuideExpanded((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
       >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+        <span className="flex min-w-0 items-center gap-2">
+          <KeyRound className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.7} />
           <span className="truncate">How to get a free Gemini API key (30s)</span>
         </span>
         {keyGuideExpanded ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+          <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
         ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
         )}
       </button>
       {keyGuideExpanded && (
@@ -563,7 +564,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
             </li>
           </ol>
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[11px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[12px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
             <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
             Treat your API key like a password — anyone with it can spend your quota. Your key is
             encrypted locally on this device with rotating{' '}
@@ -609,6 +610,75 @@ export const AiRail: React.FC<AiRailProps> = ({
   const activeModelFullLabel =
     modelChoices.find((m) => m.value === ai.settings.model)?.label ?? ai.settings.model;
   const activeModelShortLabel = activeModelFullLabel.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const activeModeShortLabel =
+    agentMode === 'agent_repair' ? 'Auto-Fix' : agentMode === 'socratic_tutor' ? 'Tutor' : 'Chat';
+
+  const renderAdminKeyLockBar = (inStream: boolean) =>
+    adminKeyLocked ? (
+      <div
+        data-testid="admin-key-lock-bar"
+        className={inStream ? 'w-full' : 'shrink-0 border-b border-[var(--border-subtle)] px-3 py-2'}
+      >
+        <div className="space-y-2.5 rounded-[10px] border border-[color-mix(in_srgb,var(--status-warning)_32%,var(--border-subtle))] bg-[var(--bg-surface)] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="admin-lock-expand-btn"
+              aria-expanded={adminLockExpanded}
+              onClick={() => setAdminLockExpanded((prev) => !prev)}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12.5px] font-semibold text-[var(--status-warning)]"
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Admin Key Locked</span>
+              {adminLockExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="admin-use-own-key-btn"
+              onClick={openKeyVaultSettings}
+              className="vesper-top-pill vesper-top-pill-btn h-7 shrink-0 rounded-[6px] px-2.5 text-[12px] font-medium text-[var(--text-primary)]"
+            >
+              Use My Own Key
+            </button>
+          </div>
+          {adminLockExpanded && (
+            <>
+              <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-2">
+                <input
+                  type="password"
+                  data-testid="admin-unlock-password-input"
+                  value={adminPassword}
+                  onChange={(e) => {
+                    setAdminPassword(e.target.value);
+                    if (unlockError) setUnlockError(null);
+                  }}
+                  placeholder="Admin unlock password..."
+                  autoComplete="off"
+                  className="v3-vesper-field min-w-0 flex-1 rounded-[6px] border px-2.5 py-1.5 font-sans text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:h-[34px] md:text-[13px]"
+                />
+                <button
+                  type="submit"
+                  data-testid="admin-unlock-submit-btn"
+                  disabled={unlockBusy || !adminPassword}
+                  className="v3-run-btn inline-flex h-9 shrink-0 items-center rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-3.5 text-[12.5px] font-semibold text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45 md:h-[34px]"
+                >
+                  {unlockBusy ? 'Unlocking...' : 'Unlock'}
+                </button>
+              </form>
+              {unlockError && (
+                <div role="alert" className="text-[12px] text-[var(--status-error)]">
+                  {unlockError}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    ) : null;
 
   return (
     <aside
@@ -617,19 +687,20 @@ export const AiRail: React.FC<AiRailProps> = ({
       onPointerEnter={refreshVaultKeyStatus}
       className="v3-glass-chrome v3-panel-enter relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-xl lg:border lg:border-[var(--glass-border)]"
     >
-      {/* Non-Blocking Watchdog Status Strip */}
+      {/* Non-Blocking Watchdog Status Strip (Desktop only; merged into compact top bar on mobile) */}
+      {!isMobile && (
       <div
         data-testid="watchdog-strip"
-        className={`flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1 text-[11px] md:min-h-[34px] md:px-3 md:py-1.5 ${
+        className={`flex min-h-[34px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5 text-[12.5px] md:min-h-[38px] ${
           ai.watchdogStatus === 'alert' && ai.watchdogAlert
             ? 'bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] text-[var(--status-warning)]'
-            : 'bg-transparent text-[var(--text-muted)]'
+            : 'bg-transparent text-[var(--text-secondary)]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
             <>
-              <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span className="truncate font-medium">
                 L{ai.watchdogAlert.line}: {ai.watchdogAlert.title}
               </span>
@@ -640,8 +711,8 @@ export const AiRail: React.FC<AiRailProps> = ({
                 aria-hidden="true"
                 className="v3-watchdog-dot inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--status-success)]"
               />
-              <ShieldCheck className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
-              <span className="truncate">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
+              <span className="truncate font-medium">
                 {ai.watchdogStatus === 'checking' ? 'Watchdog: Checking...' : 'Watchdog: Clean'}
               </span>
             </>
@@ -656,7 +727,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 onJumpToLine(ai.watchdogAlert!.line);
                 setWatchdogExpanded((prev) => !prev);
               }}
-              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] md:px-1.5"
+              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] md:px-1.5"
             >
               View
             </button>
@@ -666,7 +737,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 setWatchdogExpanded(false);
                 ai.dismissWatchdog();
               }}
-              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[10px] md:px-1.5"
+              className="vesper-icon-ghost h-6 px-2 py-0.5 text-[11px] md:px-1.5"
             >
               Dismiss
             </button>
@@ -679,7 +750,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="ai-lock-admin-btn"
                 onClick={() => void ai.lockAdminKey()}
                 title="Lock server admin API key"
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
               >
                 <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
                 <span>Lock</span>
@@ -706,7 +777,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       ? 'Using Browser Vault key (click to configure)'
                       : 'Configure API key in .env or Settings'
               }
-              className="inline-flex h-6 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.60)] px-2 py-0.5 font-mono text-[10px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
+              className="inline-flex h-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
             >
               {adminKeyLocked ? (
                 <span className="text-[var(--status-warning)]">Locked</span>
@@ -721,18 +792,104 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {watchdogExpanded && ai.watchdogAlert && (
         <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.56)] px-3 py-2 text-xs text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.45)]">
           <div className="mb-1 font-medium text-[var(--text-primary)]">
             {ai.watchdogAlert.title} (Line {ai.watchdogAlert.line})
           </div>
-          <p className="text-[11px] leading-4">{ai.watchdogAlert.explanation}</p>
+          <p className="text-[12px] leading-4">{ai.watchdogAlert.explanation}</p>
         </div>
       )}
 
-      {/* Compact Responsive Header (Zero Wrapping/Overflow on Mobile & 340px Rail) */}
-      <div className="shrink-0 space-y-1.5 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.52)] px-2.5 py-2 dark:bg-[rgba(14,24,42,0.36)] md:space-y-2 md:px-3 md:py-2.5">
+      {/* Compact Single-Row Mobile Bar / Full Multi-Row Desktop Header */}
+      <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60">
+        {isMobile ? (
+          <div className="flex min-h-[48px] items-center gap-1.5 px-2.5 py-1.5">
+            <button
+              type="button"
+              data-testid="ai-threads-btn"
+              onClick={() => setDrawerOpen(true)}
+              aria-label={`Threads (${ai.threads.length})`}
+              className="vesper-top-pill vesper-top-pill-btn inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium text-[var(--text-primary)]"
+            >
+              <History className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              <span className="tabular-nums">{ai.threads.length}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="ai-clear-chat-btn"
+              title="Clear active chat (/clear)"
+              aria-label="Clear active chat"
+              disabled={messages.length === 0 && !ai.isStreaming}
+              onClick={() => void handleClearChat()}
+              className="vesper-icon-ghost inline-flex h-9 w-9 shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              data-testid="ai-mobile-controls-toggle"
+              aria-expanded={mobileControlsOpen}
+              onClick={() => setMobileControlsOpen((prev) => !prev)}
+              className={`vesper-top-pill vesper-top-pill-btn inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-1.5 px-2.5 text-[12.5px] font-medium ${
+                mobileControlsOpen ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={1.75} />
+                <span className="truncate">
+                  {activeModelShortLabel.replace(/^Gemini\s+/i, '')} · {activeModeShortLabel}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform ${
+                  mobileControlsOpen ? 'rotate-180' : ''
+                }`}
+                strokeWidth={1.75}
+              />
+            </button>
+
+            <button
+              type="button"
+              data-testid="ai-key-source-pill"
+              onClick={() => {
+                if (ai.watchdogStatus === 'alert' && ai.watchdogAlert) {
+                  onJumpToLine(ai.watchdogAlert.line);
+                  setWatchdogExpanded((prev) => !prev);
+                } else if (adminKeyLocked) {
+                  setAdminLockExpanded(true);
+                  setMobileControlsOpen(false);
+                } else if (usingEnvKey && onRefreshCapabilities) {
+                  onRefreshCapabilities();
+                } else {
+                  onOpenAiSettings?.();
+                }
+              }}
+              aria-label={adminKeyLocked ? 'Admin key locked' : 'API key status'}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11.5px] font-medium"
+            >
+              {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-[var(--status-warning)]" strokeWidth={1.8} />
+              ) : adminKeyLocked ? (
+                <span className="text-[var(--status-warning)]">Locked</span>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${
+                    usingEnvKey || ai.settings.keySource === 'vault'
+                      ? 'bg-[var(--status-success)]'
+                      : 'bg-[var(--text-muted)]'
+                  }`}
+                />
+              )}
+            </button>
+          </div>
+        ) : (
+        <div className="space-y-2 px-3 py-2.5">
         {/* Row 1: Threads + Clear on left, Close pinned right */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -740,9 +897,9 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ai-threads-btn"
               onClick={() => setDrawerOpen(true)}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px] font-medium text-[var(--text-primary)] md:h-7"
+              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium text-[var(--text-primary)] md:h-[30px]"
             >
-              <History className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              <History className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               <span>Threads ({ai.threads.length})</span>
             </button>
 
@@ -753,28 +910,39 @@ export const AiRail: React.FC<AiRailProps> = ({
               aria-label="Clear active chat"
               disabled={messages.length === 0 && !ai.isStreaming}
               onClick={() => void handleClearChat()}
-              className="vesper-icon-ghost inline-flex h-8 min-w-[32px] items-center justify-center gap-1 whitespace-nowrap px-2 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:min-w-0"
+              className="vesper-icon-ghost inline-flex h-8 min-w-[32px] items-center justify-center gap-1 whitespace-nowrap px-2 text-[12.5px] font-medium disabled:cursor-not-allowed disabled:opacity-40 md:h-[30px] md:min-w-0"
             >
-              <Trash2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span className="hidden md:inline">Clear</span>
             </button>
           </div>
 
-          {!isMobile && (
-            <button
-              type="button"
-              title="Collapse AI Rail (Ctrl+Shift+A)"
-              aria-label="Collapse AI Rail"
-              onClick={onCollapseRail}
-              className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
-            >
-              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-            </button>
-          )}
+          <button
+            type="button"
+            title="Collapse AI Rail (Ctrl+Shift+A)"
+            aria-label="Collapse AI Rail"
+            onClick={onCollapseRail}
+            className="vesper-icon-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
         </div>
+        </div>
+        )}
+
+        {/* Collapsible Model/Mode Controls (Always visible on desktop; toggled on mobile so chat stays wide open) */}
+        {(!isMobile || mobileControlsOpen) && (
+        <div
+          data-testid="ai-controls-panel"
+          className={`space-y-2 px-3 ${
+            isMobile
+              ? 'max-h-[45dvh] overflow-y-auto border-t border-[var(--border-subtle)] py-2.5'
+              : 'pb-2.5'
+          }`}
+        >
 
         {/* Row 2: Single-line Model Dropdown Pill (flex-1) + Low|Med|High Segmented Pill */}
-        <div className="flex items-center gap-1.5 md:gap-2">
+        <div className="flex items-center gap-2">
           <div ref={modelMenuRef} className="relative min-w-0 flex-1">
             <button
               type="button"
@@ -783,13 +951,13 @@ export const AiRail: React.FC<AiRailProps> = ({
               aria-expanded={modelMenuOpen}
               data-testid="ai-model-trigger"
               onClick={() => setModelMenuOpen((prev) => !prev)}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 w-full min-w-0 items-center justify-between gap-1.5 px-2.5 md:h-7"
+              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 w-full min-w-0 items-center justify-between gap-1.5 px-2.5 md:h-[30px]"
             >
-              <span className="truncate text-[11px] font-medium leading-none text-[var(--text-primary)]">
+              <span className="truncate text-[12.5px] font-medium leading-none text-[var(--text-primary)]">
                 {activeModelShortLabel}
               </span>
               <ChevronDown
-                className={`h-3 w-3 shrink-0 text-[var(--text-muted)] transition-transform ${
+                className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform ${
                   modelMenuOpen ? 'rotate-180' : ''
                 }`}
                 strokeWidth={1.75}
@@ -830,7 +998,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         ai.updateSettings({ model: m.value, modelCustomized: true });
                         setModelMenuOpen(false);
                       }}
-                      className={`flex min-h-[44px] md:min-h-[30px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-all ${
+                      className={`flex min-h-[44px] md:min-h-[30px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12px] transition-all ${
                         selected
                           ? 'v3-active-pill font-medium text-[var(--text-primary)]'
                           : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -853,7 +1021,7 @@ export const AiRail: React.FC<AiRailProps> = ({
           <div
             role="group"
             aria-label="Thinking Level"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]"
           >
             {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => {
               const active = ai.settings.thinkingLevel === lvl;
@@ -864,7 +1032,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid={`thinking-level-${lvl}`}
                   aria-pressed={active}
                   onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
-                  className={`h-7 rounded-md border px-2 font-medium capitalize transition-all md:h-[22px] md:px-1.5 ${
+                  className={`h-7 rounded-[5px] border px-2 font-medium capitalize transition-colors md:h-[24px] md:px-1.5 ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -877,77 +1045,84 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         </div>
 
-        {/* Row 3: Agent Mode Segmented Selector + Socratic Language Pill */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
+        {/* Row 3: Fixed 3-Column Mode Selector (Prevents Overflow into Language Toggle) */}
+        <div className="space-y-1.5">
           <div
             role="group"
             aria-label="AI Assistant Mode"
             data-testid="ai-mode-selector"
-            className="inline-flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
+            className="grid w-full grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12px]"
           >
             {(
               [
-                { id: 'chat', label: 'Chat', shortLabel: 'Chat', Icon: MessageSquare },
-                { id: 'agent_repair', label: 'Auto-Fix Agent', shortLabel: 'Auto-Fix', Icon: Wrench },
-                { id: 'socratic_tutor', label: 'Socratic Tutor', shortLabel: 'Tutor', Icon: GraduationCap },
+                { id: 'chat', label: 'Chat', title: 'Chat', Icon: MessageSquare },
+                { id: 'agent_repair', label: 'Auto-Fix', title: 'Auto-Fix Agent', Icon: Wrench },
+                { id: 'socratic_tutor', label: 'Tutor', title: 'Socratic Tutor', Icon: GraduationCap },
               ] as const
-            ).map(({ id, label, shortLabel, Icon }) => {
+            ).map(({ id, label, title, Icon }) => {
               const active = agentMode === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  title={title}
                   data-testid={`agent-mode-${id}`}
                   aria-pressed={active}
                   onClick={() => ai.updateSettings({ agentMode: id })}
-                  className={`inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md border px-1.5 font-medium transition-all md:h-[24px] ${
+                  className={`inline-flex h-8 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-[5px] border px-1.5 font-medium transition-colors md:h-[28px] ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                  <span className="truncate sm:hidden">{shortLabel}</span>
-                  <span className="hidden truncate sm:inline">{label}</span>
+                  <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                  <span className="truncate">{label}</span>
                 </button>
               );
             })}
           </div>
 
           {agentMode === 'socratic_tutor' && (
-            <div
-              role="group"
-              aria-label="Tutor Explanation Language"
-              data-testid="socratic-language-toggle"
-              className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.52)] p-0.5 text-[10px] dark:bg-[rgba(255,255,255,0.035)]"
-            >
-              {(
-                [
-                  { id: 'en', label: 'EN' },
-                  { id: 'km', label: 'ខ្មែរ' },
-                ] as const
-              ).map(({ id, label }) => {
-                const active = explanationLanguage === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    data-testid={`socratic-lang-${id}`}
-                    aria-pressed={active}
-                    onClick={() => ai.updateSettings({ explanationLanguage: id })}
-                    className={`h-7 rounded-md border px-2 font-medium transition-all md:h-[24px] ${
-                      active
-                        ? 'v3-active-pill text-[var(--text-primary)]'
-                        : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                Tutor Language
+              </span>
+              <div
+                role="group"
+                aria-label="Tutor Explanation Language"
+                data-testid="socratic-language-toggle"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12px]"
+              >
+                {(
+                  [
+                    { id: 'en', label: 'EN' },
+                    { id: 'km', label: 'ខ្មែរ' },
+                  ] as const
+                ).map(({ id, label }) => {
+                  const active = explanationLanguage === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={`socratic-lang-${id}`}
+                      aria-pressed={active}
+                      onClick={() => ai.updateSettings({ explanationLanguage: id })}
+                      className={`h-7 rounded-[5px] border px-2.5 font-medium transition-colors md:h-[24px] ${
+                        active
+                          ? 'v3-active-pill text-[var(--text-primary)]'
+                          : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
+        </div>
+        )}
       </div>
 
       {/* Paid-tier billing notice for Gemini 4 Carbon / Neon */}
@@ -956,7 +1131,7 @@ export const AiRail: React.FC<AiRailProps> = ({
           <div
             role="note"
             data-testid="gemini-paid-tier-warning"
-            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] leading-snug text-[var(--status-warning)]"
+            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] px-3 py-2 text-[12px] leading-snug text-[var(--status-warning)]"
             style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, transparent)' }}
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
@@ -967,87 +1142,24 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-      {/* Compact Collapsible Admin Key Locked Bar (Never Blocks Chat Stream on Mobile) */}
-      {adminKeyLocked && (
-        <div
-          data-testid="admin-key-lock-bar"
-          className="shrink-0 border-b border-[var(--border-subtle)] px-2.5 py-2 md:px-3"
-        >
-          <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--status-warning)_28%,var(--glass-border))] bg-[rgba(224,231,241,0.72)] px-2.5 py-2 shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.55)]">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                data-testid="admin-lock-expand-btn"
-                aria-expanded={adminLockExpanded}
-                onClick={() => setAdminLockExpanded((prev) => !prev)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-semibold text-[var(--status-warning)]"
-              >
-                <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span className="truncate">Admin Key Locked</span>
-                {adminLockExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} />
-                )}
-              </button>
-              <button
-                type="button"
-                data-testid="admin-use-own-key-btn"
-                onClick={openKeyVaultSettings}
-                className="vesper-top-pill vesper-top-pill-btn h-7 shrink-0 rounded-md px-2 text-[11px] font-medium text-[var(--text-primary)] md:h-6"
-              >
-                Use My Own Key
-              </button>
-            </div>
-            {adminLockExpanded && (
-              <>
-                <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
-                  <input
-                    type="password"
-                    data-testid="admin-unlock-password-input"
-                    value={adminPassword}
-                    onChange={(e) => {
-                      setAdminPassword(e.target.value);
-                      if (unlockError) setUnlockError(null);
-                    }}
-                    placeholder="Admin unlock password..."
-                    autoComplete="off"
-                    className="v3-vesper-field min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-xs"
-                  />
-                  <button
-                    type="submit"
-                    data-testid="admin-unlock-submit-btn"
-                    disabled={unlockBusy || !adminPassword}
-                    className="v3-run-btn inline-flex h-9 shrink-0 items-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] disabled:cursor-not-allowed disabled:opacity-45 md:h-[30px]"
-                  >
-                    {unlockBusy ? 'Unlocking...' : 'Unlock'}
-                  </button>
-                </form>
-                {unlockError && (
-                  <div role="alert" className="text-[11px] text-[var(--status-error)]">
-                    {unlockError}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Admin Key Locked Bar: pinned on desktop, inside scroll stream on mobile so chat stays readable */}
+      {!isMobile && renderAdminKeyLockBar(false)}
 
       {/* Streaming Chat Stream */}
       <div
         data-testid="ai-message-stream"
         className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5 md:space-y-3 md:p-3"
       >
+        {isMobile && renderAdminKeyLockBar(true)}
         {/* Collapsible Gemini API Key Guide lives INSIDE the scroll stream so it never blocks AI replies */}
         {needsApiKey && renderApiKeyGuideCard()}
         {messages.length === 0 && (
-          <div className="rounded-xl border border-[var(--glass-border)] bg-[rgba(224,231,241,0.68)] p-3.5 text-xs text-[var(--text-secondary)] shadow-[var(--glass-specular)] dark:bg-[rgba(14,24,42,0.52)]">
-            <div className="mb-1.5 flex items-center gap-2">
+          <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-[var(--text-secondary)]">
+            <div className="mb-2 flex items-center gap-2.5">
               <svg
                 viewBox="0 0 24 24"
-                width="20"
-                height="20"
+                width="22"
+                height="22"
                 fill="none"
                 aria-hidden="true"
                 className="shrink-0 text-[var(--accent)]"
@@ -1075,9 +1187,11 @@ export const AiRail: React.FC<AiRailProps> = ({
                   fillOpacity="0.85"
                 />
               </svg>
-              <span className="font-semibold text-[var(--text-primary)]">AI Compiler Copilot</span>
+              <span className="font-serif text-[19px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+                AI Compiler Copilot
+              </span>
             </div>
-            <p className="text-[11px] leading-5">
+            <p className="text-[13.5px] leading-[1.6]">
               Ask about C++23 semantics, compiler diagnostics, pointers, or request a
               hash-verified diff edit. Context chips below control what gets sent.
             </p>
@@ -1098,7 +1212,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   : 'border-[var(--glass-border)] bg-[rgba(220,228,239,0.62)] dark:bg-[rgba(14,24,42,0.50)]'
               }`}
             >
-              <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                 <span className="font-semibold uppercase tracking-wider">
                   {isUser ? 'You' : 'Assistant'}
                 </span>
@@ -1107,7 +1221,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {msg.contextLabels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="rounded border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.04)]"
+                        className="rounded border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.04)]"
                       >
                         {lbl}
                       </span>
@@ -1128,7 +1242,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         [msg.id]: !thoughtOpen,
                       }))
                     }
-                    className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left font-mono text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     {thoughtOpen ? (
                       <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />
@@ -1138,7 +1252,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     <span>{msg.isStreaming ? 'Thinking...' : 'Thought Process'}</span>
                   </button>
                   {thoughtOpen && (
-                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2.5 py-2 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
+                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2.5 py-2 font-mono text-[12px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
                       {msg.thought}
                     </pre>
                   )}
@@ -1164,7 +1278,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 !msg.content &&
                 !msg.thought &&
                 !(msg.agentTrace && msg.agentTrace.length > 0) && (
-                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  <div className="font-mono text-[12px] text-[var(--text-muted)]">
                     Streaming response...
                   </div>
                 )}
@@ -1220,16 +1334,16 @@ export const AiRail: React.FC<AiRailProps> = ({
       {/* Pinned Composer */}
       <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.42)] px-2.5 py-2 dark:bg-[rgba(14,24,42,0.30)] md:px-3 md:py-2.5">
         {/* Context Pills */}
-        <div className="mb-1.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:mb-2 md:flex-wrap">
+        <div className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-wrap">
           {activeFile && (
             <button
               type="button"
               data-testid="ctx-pill-file"
               onClick={() => setIncludeFile((p) => !p)}
-              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-all md:h-auto ${
+              className={`h-7 shrink-0 rounded-[6px] border px-2.5 py-0.5 font-mono text-[12px] font-medium transition-colors md:h-auto md:py-1 ${
                 includeFile
                   ? 'v3-active-pill text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               @{activeFile.name}
@@ -1240,10 +1354,10 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-selection"
               onClick={() => setIncludeSelection((p) => !p)}
-              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all md:h-auto ${
+              className={`h-7 shrink-0 rounded-[6px] border px-2.5 py-0.5 font-mono text-[12px] font-medium tabular-nums transition-colors md:h-auto md:py-1 ${
                 includeSelection
                   ? 'v3-active-pill text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               + Selection (L{selection.startLine}–{selection.endLine})
@@ -1253,10 +1367,10 @@ export const AiRail: React.FC<AiRailProps> = ({
             type="button"
             data-testid="ctx-pill-errors"
             onClick={() => setIncludeDiagnostics((p) => !p)}
-            className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-all md:h-auto ${
+            className={`h-7 shrink-0 rounded-[6px] border px-2.5 py-0.5 font-mono text-[12px] font-medium tabular-nums transition-colors md:h-auto md:py-1 ${
               includeDiagnostics
                 ? 'v3-active-pill text-[var(--accent)]'
-                : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             + Errors ({diagnosticCount})
@@ -1266,10 +1380,10 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ctx-pill-terminal"
               onClick={() => setIncludeTerminal((p) => !p)}
-              className={`h-7 shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-all md:h-auto ${
+              className={`h-7 shrink-0 rounded-[6px] border px-2.5 py-0.5 font-mono text-[12px] font-medium transition-colors md:h-auto md:py-1 ${
                 includeTerminal
                   ? 'v3-active-pill text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[rgba(218,226,237,0.50)] text-[var(--text-muted)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.03)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               + Terminal
@@ -1283,7 +1397,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             {attachments.map((att, idx) => (
               <span
                 key={`${att.name}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.05)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.05)]"
               >
                 <span className="max-w-[120px] truncate">{att.name}</span>
                 <button
@@ -1306,7 +1420,7 @@ export const AiRail: React.FC<AiRailProps> = ({
           <div
             role="alert"
             data-testid="ai-attachment-error"
-            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1 text-[11px] text-[var(--status-error)]"
+            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1 text-[12px] text-[var(--status-error)]"
           >
             <span className="min-w-0 flex-1 break-words">{attachmentError}</span>
             <button
@@ -1326,7 +1440,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             role="status"
             aria-live="polite"
             data-testid="ai-clear-notice"
-            className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.5)]"
+            className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.5)]"
           >
             <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <span>{clearNotice}</span>
@@ -1343,15 +1457,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid="agent-io-toggle"
                   aria-expanded={agentConfigOpen}
                   onClick={() => setAgentConfigOpen((prev) => !prev)}
-                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px]">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
                     <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                     <span>Test Stdin / Expected Output (optional)</span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     {(agentStdin.length > 0 || agentExpectedOutput.length > 0) && (
-                      <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.65)] px-1 py-0.5 font-mono text-[9px] leading-none text-[var(--accent)] dark:bg-[#09090b]">
+                      <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.65)] px-1 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)] dark:bg-[#09090b]">
                         Configured
                       </span>
                     )}
@@ -1365,7 +1479,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 {agentConfigOpen && (
                   <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] p-2 sm:grid-cols-2">
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
                         Test Stdin
                       </span>
                       <textarea
@@ -1374,11 +1488,11 @@ export const AiRail: React.FC<AiRailProps> = ({
                         value={agentStdin}
                         onChange={(e) => setAgentStdin(e.target.value)}
                         placeholder="Optional stdin..."
-                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
                         Expected Output
                       </span>
                       <textarea
@@ -1387,7 +1501,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         value={agentExpectedOutput}
                         onChange={(e) => setAgentExpectedOutput(e.target.value)}
                         placeholder="Optional expected stdout..."
-                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                        className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--vesper-field-bg)] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
                     </label>
                   </div>
@@ -1396,7 +1510,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             ) : (
               <div
                 data-testid="agent-cpp-only-notice"
-                className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] dark:bg-[#121215]"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] px-2.5 py-1.5 text-[12px] text-[var(--text-muted)] dark:bg-[#121215]"
               >
                 Auto-Fix Agent requires an active C or C++ file (.cpp / .c).
               </div>
@@ -1404,8 +1518,8 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-        {/* Composer Input Box */}
-        <div className="v3-composer-box relative flex flex-col gap-1.5 rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] p-2.5 shadow-[var(--glass-specular)]">
+        {/* Composer Input Box: compact single-row on mobile to maximize chat height */}
+        <div className={`v3-composer-box relative rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] shadow-[var(--glass-specular)] ${isMobile ? 'flex flex-col gap-1 p-1.5' : 'flex flex-col gap-1.5 p-2.5'}`}>
           {slashSuggestions.length > 0 && (
             <div
               role="listbox"
@@ -1423,7 +1537,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     aria-selected={selected}
                     data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
                     onClick={() => void handleClearChat()}
-                    className={`flex min-h-[44px] md:min-h-0 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-all ${
+                    className={`flex min-h-[44px] md:min-h-0 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12px] transition-all ${
                       selected
                         ? 'v3-active-pill'
                         : 'border-transparent hover:bg-[var(--glass-hover-bg)]'
@@ -1439,81 +1553,115 @@ export const AiRail: React.FC<AiRailProps> = ({
             </div>
           )}
 
-          <textarea
-            rows={2}
-            data-testid="ai-composer-input"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Tab' && slashSuggestions.length === 1) {
-                e.preventDefault();
-                setPrompt(slashSuggestions[0].command);
-                return;
-              }
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={
-              agentMode === 'agent_repair'
-                ? 'Optional repair goal (or press Enter to auto-fix & verify)...'
-                : agentMode === 'socratic_tutor'
-                  ? explanationLanguage === 'km'
-                    ? 'សួរសំណួរអំពីកូដរបស់អ្នក (Socratic Tutor)...'
-                    : 'Ask for a hint or conceptual walkthrough (Socratic Tutor)...'
-                  : 'Ask AI, describe an edit, or type /clear... (Enter to send)'
-            }
-            className="max-h-32 w-full resize-none bg-transparent text-[16px] md:text-[13px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-          />
-
-          <div className="flex items-center justify-between pt-0.5">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Attach image, PDF, or source file"
-                aria-label="Attach file"
-                onClick={() => fileInputRef.current?.click()}
-                className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
-              >
-                <Paperclip className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept="image/*,.pdf,.txt,.md,.cpp,.cc,.h,.hpp,.c,.py,.js,.ts,.sql,.html"
-                className="hidden"
-                onChange={handleAttachFiles}
-              />
-            </div>
-
-            {ai.isStreaming ? (
-              <button
-                type="button"
-                data-testid="ai-stop-btn"
-                onClick={ai.stopStream}
-                className="v3-run-btn v3-run-btn-active inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-3 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
-              >
-                <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
-                <span>Stop</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="ai-send-btn"
-                disabled={agentMode === 'agent_repair' ? !isCppOrCFile : !prompt.trim()}
-                onClick={() => void handleSend()}
-                className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.26)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {agentMode === 'agent_repair' ? (
-                  <Wrench className="h-3 w-3" strokeWidth={1.75} />
-                ) : (
-                  <Send className="h-3 w-3" strokeWidth={1.75} />
-                )}
-                <span>{agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}</span>
-              </button>
+          <div className={isMobile ? 'flex items-end gap-1.5' : 'flex flex-col gap-1.5'}>
+            {isMobile && (
+              <div className="flex shrink-0 items-center">
+                <button
+                  type="button"
+                  title="Attach image, PDF, or source file"
+                  aria-label="Attach file"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="vesper-icon-ghost inline-flex h-[44px] w-[44px] items-center justify-center"
+                >
+                  <Paperclip className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
             )}
+
+            <textarea
+              rows={isMobile ? 1 : 2}
+              data-testid="ai-composer-input"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab' && slashSuggestions.length === 1) {
+                  e.preventDefault();
+                  setPrompt(slashSuggestions[0].command);
+                  return;
+                }
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder={
+                agentMode === 'agent_repair'
+                  ? isMobile
+                    ? 'Repair goal (optional)...'
+                    : 'Optional repair goal (or press Enter to auto-fix & verify)...'
+                  : agentMode === 'socratic_tutor'
+                    ? explanationLanguage === 'km'
+                      ? 'សួរសំណួរអំពីកូដរបស់អ្នក...'
+                      : isMobile
+                        ? 'Ask for a hint...'
+                        : 'Ask for a hint or conceptual walkthrough (Socratic Tutor)...'
+                    : isMobile
+                      ? 'Ask AI or /clear...'
+                      : 'Ask AI, describe an edit, or type /clear... (Enter to send)'
+              }
+              className={`w-full resize-none bg-transparent font-sans text-[16px] leading-[1.45] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-[13.5px] md:leading-[1.55] ${
+                isMobile ? 'max-h-28 min-h-[44px] min-w-0 flex-1 py-2.5' : 'max-h-32'
+              }`}
+            />
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/*,.pdf,.txt,.md,.cpp,.cc,.h,.hpp,.c,.py,.js,.ts,.sql,.html"
+              className="hidden"
+              onChange={handleAttachFiles}
+            />
+
+            <div className={isMobile ? 'flex shrink-0 items-center' : 'flex items-center justify-between pt-0.5'}>
+              {!isMobile && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Attach image, PDF, or source file"
+                    aria-label="Attach file"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="vesper-icon-ghost inline-flex h-8 w-8 items-center justify-center"
+                  >
+                    <Paperclip className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                </div>
+              )}
+
+              {ai.isStreaming ? (
+                <button
+                  type="button"
+                  data-testid="ai-stop-btn"
+                  onClick={ai.stopStream}
+                  className={`v3-run-btn v3-run-btn-active inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--status-error)] bg-[var(--status-error)] text-[13px] font-medium text-[var(--accent-fg)] ${
+                    isMobile ? 'h-[44px] min-w-[44px] px-3' : 'h-8 px-3.5'
+                  }`}
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="ai-send-btn"
+                  disabled={agentMode === 'agent_repair' ? !isCppOrCFile : !prompt.trim()}
+                  onClick={() => void handleSend()}
+                  aria-label={agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
+                  className={`v3-run-btn inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isMobile ? 'h-[44px] min-w-[44px] px-3' : 'h-8 px-3.5'
+                  }`}
+                >
+                  {agentMode === 'agent_repair' ? (
+                    <Wrench className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span className={isMobile && agentMode !== 'agent_repair' ? 'sr-only' : ''}>
+                    {agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

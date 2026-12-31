@@ -97,7 +97,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
             backgroundColor: `color-mix(in srgb, ${config.tokenVar} 12%, var(--bg-surface))`,
             borderColor: `color-mix(in srgb, ${config.tokenVar} 45%, var(--border-subtle))`,
           }}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider leading-none"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider leading-none"
         >
           <Icon className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
           <span>{config.label}</span>
@@ -113,7 +113,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
         {remaining && (
           <span
             data-testid="announcement-banner-countdown"
-            className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[var(--text-secondary)]"
+            className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[var(--text-secondary)]"
           >
             {remaining}
           </span>

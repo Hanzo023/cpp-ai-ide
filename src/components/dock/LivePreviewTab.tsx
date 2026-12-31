@@ -193,7 +193,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
                 aria-pressed={active}
                 data-testid={`preview-preset-${item.id}`}
                 onClick={() => setPreset(item.id)}
-                className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2.5 md:px-2 font-mono text-[11px] font-medium tabular-nums transition-all ${
+                className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2.5 md:px-2 font-mono text-[12px] font-medium tabular-nums transition-all ${
                   active
                     ? 'v3-active-pill text-[var(--text-primary)]'
                     : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -211,7 +211,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
             data-testid="preview-console-toggle"
             aria-pressed={showConsole}
             onClick={() => setShowConsole((prev) => !prev)}
-            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-md border px-2.5 md:px-2 text-[11px] font-medium transition-all ${
+            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-md border px-2.5 md:px-2 text-[12px] font-medium transition-all ${
               showConsole
                 ? 'v3-active-pill text-[var(--text-primary)]'
                 : 'border-[var(--border-subtle)] bg-[rgba(222,230,240,0.66)] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]'
@@ -270,8 +270,8 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
 
       {/* Mini Preview Console (zero backdrop-filter behind log output) */}
       {showConsole && (
-        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] p-2.5 font-mono text-[11px] dark:bg-[rgba(9,16,28,0.58)]">
-          <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] p-2.5 font-mono text-[12px] dark:bg-[rgba(9,16,28,0.58)]">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <span>Preview Console</span>
             <button
               type="button"

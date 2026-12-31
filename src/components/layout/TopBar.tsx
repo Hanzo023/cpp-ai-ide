@@ -276,7 +276,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           if (items.length === 0) return null;
           return (
             <div key={cat.id} className="mb-2 last:mb-0">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 {cat.title}
               </div>
               {items.map((lang) => {
@@ -306,7 +306,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       )}
                       <span className="truncate font-medium">{lang.name}</span>
                     </div>
-                    <span className="justify-self-end whitespace-nowrap text-right font-mono text-[10px] text-[var(--text-muted)]">
+                    <span className="justify-self-end whitespace-nowrap text-right font-mono text-[11px] text-[var(--text-muted)]">
                       {!lang.executable
                         ? 'Highlight'
                         : cap && !cap.available && lang.requiresServerToolchain
@@ -395,7 +395,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={() => setCppMenuOpen((prev) => !prev)}
               className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5"
             >
-              <span className="whitespace-nowrap font-mono text-[11px] font-medium leading-none text-[var(--text-primary)]">
+              <span className="whitespace-nowrap font-mono text-[12px] font-medium leading-none text-[var(--text-primary)]">
                 {CPP_STANDARDS.find((std) => std.id === cppStandard)?.label ?? cppStandard}
               </span>
               <ChevronDown
@@ -463,7 +463,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {activeLanguage === 'pseudocode' && (
           <div className="vesper-top-pill relative hidden sm:inline-flex h-8 max-w-[160px] shrink-0 items-center gap-1.5 px-2.5">
-            <span className="pointer-events-none truncate text-[11px] font-medium leading-none text-[var(--text-primary)]">
+            <span className="pointer-events-none truncate text-[12px] font-medium leading-none text-[var(--text-primary)]">
               {PSEUDOCODE_DIALECTS.find((d) => d.id === pseudocodeDialect)?.name ?? pseudocodeDialect}
             </span>
             <ChevronDown
@@ -545,7 +545,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="build-mode-toggle"
             role="group"
             aria-label="C++ Build Scope"
-            className="vesper-top-pill hidden lg:inline-flex h-8 shrink-0 items-center gap-0.5 p-0.5 text-[11px]"
+            className="vesper-top-pill hidden lg:inline-flex h-8 shrink-0 items-center gap-0.5 p-0.5 text-[12px]"
           >
             {(['single', 'multi'] as BuildMode[]).map((mode) => (
               <button
@@ -574,7 +574,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="runtime-badge"
             onClick={() => setRuntimePopoverOpen((prev) => !prev)}
-            className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Server className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <span>{runtimeLabel}</span>
@@ -586,11 +586,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[var(--text-primary)]">Environment</span>
-                <span className="v3-active-pill rounded-md border px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                <span className="v3-active-pill rounded-md border px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
                   {runtimeLabel}
                 </span>
               </div>
-              <div className="mb-2 text-[11px] text-[var(--text-secondary)]">
+              <div className="mb-2 text-[12px] text-[var(--text-secondary)]">
                 Storage:{' '}
                 <span className="font-mono text-[var(--text-primary)]">
                   {storageMode === 'disk' ? 'Local Disk (workspace/)' : 'Browser IndexedDB'}
@@ -602,7 +602,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   .map((cap) => (
                     <div
                       key={cap.id}
-                      className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                      className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-[var(--glass-hover-bg)]"
                     >
                       <span className="font-mono text-[var(--text-primary)]">{cap.id}</span>
                       <span
@@ -627,7 +627,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="problems-badge"
           title="Open Problems Dock"
           onClick={onClickProblems}
-          className="vesper-top-pill vesper-top-pill-btn hidden md:inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 font-mono text-[11px] tabular-nums"
+          className="vesper-top-pill vesper-top-pill-btn hidden md:inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 font-mono text-[12px] tabular-nums"
         >
           <span className={errorCount > 0 ? 'text-[var(--status-error)]' : 'text-[var(--text-secondary)]'}>
             {errorCount}E
@@ -636,7 +636,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             {warningCount}W
           </span>
           {foreignCount > 0 && (
-            <span className="rounded bg-[var(--diag-foreign-bg)] px-1 text-[10px] font-medium text-[var(--diag-foreign)]">
+            <span className="rounded bg-[var(--diag-foreign-bg)] px-1 text-[11px] font-medium text-[var(--diag-foreign)]">
               {foreignCount}F
             </span>
           )}
@@ -686,7 +686,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           ) : (
             <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           )}
-          {focusMode && <span className="text-[11px] font-medium">Exit Focus</span>}
+          {focusMode && <span className="text-[12px] font-medium">Exit Focus</span>}
         </button>
 
         {/* Audio Cues Mute/Unmute Toggle */}
@@ -752,7 +752,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   backgroundColor: 'color-mix(in srgb, var(--status-warning) 14%, transparent)',
                   color: 'var(--status-warning)',
                 }}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold transition-colors duration-150 hover:opacity-90"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[12px] font-semibold transition-colors duration-150 hover:opacity-90"
               >
                 <span
                   aria-hidden="true"
@@ -822,7 +822,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }`}
               />
             </span>
-            <span className="hidden xl:inline text-[11px]">Sync</span>
+            <span className="hidden xl:inline text-[12px]">Sync</span>
           </button>
         )}
 
@@ -894,7 +894,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         {authUser.displayName || 'Signed In'}
                       </div>
                       {authUser.email && (
-                        <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                        <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
                           {authUser.email}
                         </div>
                       )}
@@ -922,7 +922,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                               borderColor:
                                 'color-mix(in srgb, var(--status-warning) 50%, var(--border-subtle))',
                             }}
-                            className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full border px-1 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-warning)]"
+                            className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border px-1 font-mono text-[11px] font-semibold leading-none tabular-nums text-[var(--status-warning)]"
                           >
                             {pendingSecurityAlertCount}
                           </span>
@@ -1033,7 +1033,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
                   Workbench Actions
                 </div>
-                <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                <div className="truncate font-mono text-[12px] text-[var(--text-secondary)]">
                   {runtimeLabel} · {storageMode === 'disk' ? 'Disk' : 'IndexedDB'}
                 </div>
               </div>
@@ -1130,7 +1130,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <span className="truncate">Step Debug &amp; Memory</span>
                   </span>
                   {stepUnavailableVisual && (
-                    <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
                       {stepDebugAvailability.state === 'missing_gdb'
                         ? 'No GDB'
                         : stepDebugAvailability.state === 'missing_compiler'
@@ -1175,7 +1175,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <AlertCircle className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
                   <span>Problems &amp; Diagnostics</span>
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {errorCount}E · {warningCount}W · {foreignCount}F
                 </span>
               </button>
@@ -1221,7 +1221,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   )}
                   <span>Color Theme</span>
                 </span>
-                <span className="text-[11px] capitalize text-[var(--text-secondary)]">{theme}</span>
+                <span className="text-[12px] capitalize text-[var(--text-secondary)]">{theme}</span>
               </button>
 
               {onToggleSolidMode && (
@@ -1232,7 +1232,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
                 >
                   <span>Surface Mode</span>
-                  <span className="text-[11px] text-[var(--text-secondary)]">
+                  <span className="text-[12px] text-[var(--text-secondary)]">
                     {solidMode ? 'Solid' : 'Soft Glass'}
                   </span>
                 </button>
@@ -1265,7 +1265,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <span>Cloud Sync Panel</span>
                   </span>
                   {syncModifiedCount > 0 && (
-                    <span className="font-mono text-[10px] tabular-nums text-[var(--status-warning)]">
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--status-warning)]">
                       {syncModifiedCount} pending
                     </span>
                   )}
@@ -1307,7 +1307,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         borderColor:
                           'color-mix(in srgb, var(--status-warning) 50%, var(--border-subtle))',
                       }}
-                      className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full border px-1.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-warning)]"
+                      className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full border px-1.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--status-warning)]"
                     >
                       {pendingSecurityAlertCount}
                     </span>
@@ -1332,7 +1332,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     </span>
                   </span>
                   {(hasActiveAnnouncement || maintenanceEnabled) && (
-                    <span className="shrink-0 font-mono text-[10px] text-[var(--status-warning)]">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--status-warning)]">
                       {maintenanceEnabled ? 'Locked' : 'Live'}
                     </span>
                   )}
@@ -1352,7 +1352,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <LogOut className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
                     <span className="truncate">Sign Out</span>
                   </span>
-                  <span className="max-w-[140px] truncate font-mono text-[10px] text-[var(--text-muted)]">
+                  <span className="max-w-[140px] truncate font-mono text-[11px] text-[var(--text-muted)]">
                     {authUser.email || authUser.displayName}
                   </span>
                 </button>

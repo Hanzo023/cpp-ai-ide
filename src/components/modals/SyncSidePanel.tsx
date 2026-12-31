@@ -139,7 +139,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
         <span className="font-medium">{statusPillLabel}</span>
         {!readyPillText && !cloudSync?.syncing && !cloudSync?.syncError && cloudSync?.lastSyncedAt && (
-          <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+          <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
             &middot; {formatRelativeTime(cloudSync.lastSyncedAt)}
           </span>
         )}
@@ -196,7 +196,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div className="inline-flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
               <Cloud className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
               <span className="truncate font-medium text-[var(--text-primary)]">{deviceLabel}</span>
@@ -207,7 +207,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
 
             <div className="inline-flex items-center gap-1.5 lg:hidden">
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
-              <span className="truncate text-[11px] text-[var(--text-secondary)]">
+              <span className="truncate text-[12px] text-[var(--text-secondary)]">
                 {statusPillLabel}
               </span>
             </div>

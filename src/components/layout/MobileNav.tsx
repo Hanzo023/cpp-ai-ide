@@ -50,7 +50,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               data-testid={`mobile-nav-${id}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(id)}
-              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border text-[11px] font-medium transition-all ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border text-[12px] font-medium transition-all ${
                 active
                   ? 'v3-active-pill text-[var(--accent)]'
                   : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -63,7 +63,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 <Icon className="h-4 w-4" strokeWidth={1.75} />
                 {showProblemBadge && (
                   <span
-                    className={`ml-1 rounded px-1 font-mono text-[10px] leading-3 tabular-nums ${
+                    className={`ml-1 rounded px-1 font-mono text-[11px] leading-3 tabular-nums ${
                       problemCount > 0
                         ? 'bg-[var(--status-error)] text-[var(--accent-fg)]'
                         : 'bg-[var(--diag-foreign)] text-[var(--accent-fg)]'

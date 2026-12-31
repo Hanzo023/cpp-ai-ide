@@ -53,7 +53,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
           </div>
 
           <span
-            className="mb-3 inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide"
+            className="mb-3 inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-0.5 font-mono text-[12px] font-medium uppercase tracking-wide"
             style={{
               borderColor: 'color-mix(in srgb, var(--status-warning) 30%, transparent)',
               backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)',
@@ -67,11 +67,11 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
             {checkingOwner ? 'CHECKING' : 'MAINTENANCE'}
           </span>
 
-          <h1 className="text-[22px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
+          <h1 className="font-serif text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
             {checkingOwner ? 'Verifying owner access' : 'Site under maintenance'}
           </h1>
 
-          <p className="mt-2 max-w-[40ch] text-[14px] leading-[1.5] text-[var(--text-secondary)]">
+          <p className="mt-2 max-w-[40ch] text-[14.5px] leading-[1.55] text-[var(--text-secondary)]">
             {checkingOwner
               ? 'One moment while we confirm your workspace permissions.'
               : maintenance.message}
@@ -99,7 +99,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
             {isSignedIn ? (
               <div className="flex flex-col items-center gap-2 pt-1">
                 {userEmail && (
-                  <p className="max-w-full truncate text-[11px] text-[var(--text-muted)]">
+                  <p className="max-w-full truncate text-[12px] text-[var(--text-muted)]">
                     Signed in as {userEmail}
                   </p>
                 )}

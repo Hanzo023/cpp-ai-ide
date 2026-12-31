@@ -48,75 +48,75 @@ colors:
     comment: "#525D6D"
 typography:
   display-lg:
-    fontFamily: "Source Serif 4, Newsreader, Georgia, serif"
+    fontFamily: "Newsreader, Georgia, serif"
     fontSize: "3rem"
-    fontWeight: 600
+    fontWeight: 500
     lineHeight: 1.1
     letterSpacing: "-0.025em"
   display-md:
-    fontFamily: "Source Serif 4, Newsreader, Georgia, serif"
+    fontFamily: "Newsreader, Georgia, serif"
     fontSize: "2.25rem"
-    fontWeight: 600
+    fontWeight: 500
     lineHeight: 1.15
     letterSpacing: "-0.02em"
   heading-1:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1.75rem"
     fontWeight: 600
     lineHeight: 1.25
     letterSpacing: "-0.02em"
   heading-2:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1.375rem"
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: "-0.015em"
   heading-3:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.01em"
   body-editorial:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1.125rem"
     fontWeight: 400
     lineHeight: 1.65
     letterSpacing: "0em"
   body-lg:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.55
     letterSpacing: "0em"
   body-md:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
-    fontSize: "0.875rem"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "0.90625rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
   ui-compact:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 500
-    lineHeight: 1.4
+    lineHeight: 1.45
     letterSpacing: "0em"
   label-md:
-    fontFamily: "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontFamily: "Schibsted Grotesk, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.35
     letterSpacing: "0.01em"
     fontFeature: '"tnum" 1'
   code-md:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
-    fontSize: "0.875rem"
+    fontFamily: "IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "0.9375rem"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.6
     letterSpacing: "0em"
     fontFeature: '"tnum" 1, "zero" 1'
   code-sm:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.45
@@ -306,9 +306,9 @@ Tokens follow a three-tier discipline: base values live in the YAML header above
 
 Use three coordinated roles and never ship bare `Inter` with system defaults as your sole typographic decision:
 
-1. **Editorial Display (`display-lg`, `display-md`):** `Source Serif 4` (fallback `Newsreader`, `Georgia`, `serif`) for marketing sites, essays, and monograph landing pages. Disable serif display inside dense app shells, dashboards, and IDE/notebook panes—use `heading-1` in `IBM Plex Sans` there instead.
-2. **Product & UI Sans (`heading-*`, `body-*`, `ui-compact`, `label-md`):** `IBM Plex Sans` with metric-compatible fallbacks so font swaps minimize layout shift. Load variable fonts with `font-display: swap` and preload only the primary above-the-fold weight. Note that full `font-feature-settings` and glyph sets are more reliable via npm packages or self-hosted files than default Google Fonts subsets.
-3. **Code & Technical Data (`code-md`, `code-sm`):** `JetBrains Mono` with OpenType `"tnum" 1, "zero" 1` (tabular numerals and slashed zero) for source code, memory addresses, compiler diagnostics, numeric table columns, and timestamps. Expose programming ligatures (`<=`, `!=`, `::`, `->`) as a user-toggleable setting in C++ editors rather than forcing them on by default.
+1. **Editorial Display (`display-lg`, `display-md`, modal titles):** `Newsreader` (optical sizing enabled, weights 400/500/600 + 400 italic, fallback `Georgia`, `serif`) for auth, maintenance, recovery, release-note, settings section, and export titles. Keep dense toolbars, file trees, and code panes in `Schibsted Grotesk` + `IBM Plex Mono`.
+2. **Product & UI Sans (`heading-*`, `body-*`, `ui-compact`, `label-md`):** `Schibsted Grotesk` (weights 400/500/600/700 + 400 italic) bundled via `@fontsource/schibsted-grotesk` so typography stays warm, sharp, and fully self-hosted under CSP `font-src 'self' data:`.
+3. **Code & Technical Data (`code-md`, `code-sm`):** `IBM Plex Mono` (weights 400/500/600/700 + 400 italic for syntax comments) with OpenType `"tnum" 1, "zero" 1` for source code, memory addresses, compiler diagnostics, numeric table columns, and timestamps. Default editor size is `15px` (`1.6` line-height) with programming ligatures disabled by default.
 
 ### Sizing & Fluidity Rules
 

@@ -366,7 +366,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                           Maintenance Mode
                         </span>
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
+                          className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider"
                           style={
                             maintenance.enabled
                               ? {
@@ -439,11 +439,11 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="maintenance-message-input"
-                      className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                     >
                       Lock Screen Message
                     </label>
-                    <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                       {maintenanceDraftMsg.length}/{MAINTENANCE_MAX_MESSAGE_LENGTH}
                     </span>
                   </div>
@@ -478,13 +478,13 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                     )}
                   </div>
                   {maintenancePersistedCloud === false && (
-                    <p className="text-[11px] text-[var(--text-muted)]">
+                    <p className="text-[12px] text-[var(--text-muted)]">
                       Saved locally — cloud persistence (Backblaze B2) wasn&apos;t reachable on this
                       server yet.
                     </p>
                   )}
                   {maintenancePersistedCloud === true && (
-                    <p className="text-[11px] text-[var(--status-success)]">
+                    <p className="text-[12px] text-[var(--status-success)]">
                       Persisted to Backblaze B2 — stays active across Render rebuilds.
                     </p>
                   )}
@@ -501,10 +501,10 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                       Active
                     </span>
-                    <span className="v3-glass-badge inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                    <span className="v3-glass-badge inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                       <span className="flex items-center gap-0.5" aria-hidden="true">
                         {Array.from({ length: ANNOUNCEMENT_MAX_ACTIVE }, (_, i) => i + 1).map(
                           (slotNumber) => (
@@ -564,7 +564,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                                   backgroundColor: `color-mix(in srgb, ${meta.tokenVar} 12%, var(--bg-surface))`,
                                   borderColor: `color-mix(in srgb, ${meta.tokenVar} 38%, var(--border-subtle))`,
                                 }}
-                                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider leading-none"
+                                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider leading-none"
                               >
                                 <span
                                   aria-hidden="true"
@@ -575,13 +575,13 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                                 <span>{meta.label}</span>
                               </span>
                               {remaining && (
-                                <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                                <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                                   <Clock className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
                                   {remaining}
                                 </span>
                               )}
                               {!item.dismissible && (
-                                <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                                <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                                   <Pin className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
                                   Pinned
                                 </span>
@@ -637,14 +637,14 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
               className="v3-glass-subpanel space-y-2.5 rounded-xl border border-dashed border-[var(--border-strong)] p-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <span className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Live Preview
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                     {selectedTtl.shortLabel}
                   </span>
-                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                     {dismissible ? 'Dismissible' : 'Pinned'}
                   </span>
                 </div>
@@ -664,7 +664,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       backgroundColor: `color-mix(in srgb, ${selectedSeverity.tokenVar} 12%, var(--bg-surface))`,
                       borderColor: `color-mix(in srgb, ${selectedSeverity.tokenVar} 45%, var(--border-subtle))`,
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider leading-none"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider leading-none"
                   >
                     <SelectedIcon className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                     <span>{selectedSeverity.label}</span>
@@ -679,7 +679,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   </span>
 
                   {previewCountdown && (
-                    <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                       {previewCountdown}
                     </span>
                   )}
@@ -736,7 +736,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
 
             {/* Severity Selector Cards */}
             <fieldset className="space-y-2 border-0 p-0">
-              <legend className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              <legend className="block text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 Severity
               </legend>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -795,7 +795,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                         >
                           {opt.label}
                         </span>
-                        <span className="block truncate text-[10px] leading-tight text-[var(--text-muted)]">
+                        <span className="block truncate text-[11px] leading-tight text-[var(--text-muted)]">
                           {opt.hint}
                         </span>
                       </div>
@@ -807,7 +807,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
 
             {/* Segmented Duration Control */}
             <fieldset className="space-y-2 border-0 p-0">
-              <legend className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              <legend className="block text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 Auto-clear after
               </legend>
               <div className="v3-glass-segmented grid w-full grid-cols-3 gap-1 rounded-lg p-1 sm:grid-cols-5">
@@ -921,7 +921,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   Queue full · remove an active banner
                 </span>
               ) : (
-                <span className="font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-[12px] tabular-nums">
                   {remainingSlots} of {ANNOUNCEMENT_MAX_ACTIVE} slots open
                 </span>
               )}

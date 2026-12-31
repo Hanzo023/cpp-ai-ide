@@ -299,15 +299,22 @@ body,
   overflow: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14.5px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.font-serif {
+  font-family: 'Newsreader', Georgia, serif;
+  font-optical-sizing: auto;
 }
 
 code,
 pre,
 .font-mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-feature-settings: 'tnum' 1, 'zero' 1;
 }
 
@@ -385,6 +392,26 @@ pre,
   height: 10px !important;
   margin-left: 4px;
   margin-top: 5px;
+}
+
+/* Red dot before the line number highlighting compiler error lines */
+.diag-error-glyph {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.diag-error-glyph::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background-color: #ef4444;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #ef4444 24%, transparent);
+}
+
+.diag-error-line {
+  background-color: color-mix(in srgb, var(--status-error) 10%, transparent);
 }
 
 .asm-highlight-line {
@@ -1405,21 +1432,21 @@ html.reduced-motion .v3-vesper-field {
 }
 
 @layer components {
-  /* Drafting Slate keyboard shortcut cap (3px xs radius, tabular JetBrains Mono) */
+  /* Drafting Slate keyboard shortcut cap (3px xs radius, tabular IBM Plex Mono) */
   .vesper-kbd {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 20px;
-    height: 20px;
-    padding: 0px 4px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0px 5px;
     border-radius: var(--radius-xs);
     border: 1px solid var(--vesper-kbd-border);
     background: var(--vesper-kbd-bg);
     box-shadow: var(--vesper-kbd-shadow);
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-feature-settings: 'tnum' 1, 'zero' 1;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 500;
     line-height: 1;
     color: var(--text-primary);
@@ -1580,7 +1607,7 @@ select option:checked {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: var(--shadow-sm) !important;
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .dark [data-sonner-toaster] [data-sonner-toast],

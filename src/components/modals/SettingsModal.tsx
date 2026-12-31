@@ -300,7 +300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] px-4 pr-14 md:h-14 md:px-4 md:pr-4">
             <Settings2 className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.85} />
             <div className="min-w-0">
-              <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                 Settings
               </h2>
             </div>
@@ -312,7 +312,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             {NAV_GROUPS.map((group) => (
               <div key={group.heading} className="contents md:block md:space-y-0.5">
-                <div className="hidden px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)] md:block">
+                <div className="hidden px-2.5 pb-1 text-[12px] font-medium text-[var(--text-muted)] md:block">
                   {group.heading}
                 </div>
                 {group.items.map((item) => {
@@ -391,7 +391,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="size-7 shrink-0 rounded-full border border-[var(--glass-border-highlight)] object-cover"
                   />
                 ) : (
-                  <span className="v3-glass-badge inline-flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold text-[var(--accent)]">
+                  <span className="v3-glass-badge inline-flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold text-[var(--accent)]">
                     {userInitials}
                   </span>
                 )}
@@ -399,7 +399,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                     {authUser.displayName || resolvedEmail?.split('@')[0] || 'Signed In'}
                   </div>
-                  <div className="truncate font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  <div className="truncate font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                     {resolvedEmail || 'Cloud account'}
                   </div>
                 </div>
@@ -428,7 +428,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Right Pane: Sticky Section Header + Independent Contained Scroller */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="v3-glass-modal-header shrink-0 border-b border-[var(--glass-modal-divider)] px-4 py-3 md:flex md:h-16 md:flex-col md:justify-center md:px-7 md:pr-16">
-            <h3 className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]">
+            <h3 className="truncate font-serif text-[22px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
               {activeNav.title}
             </h3>
             <p className="truncate text-xs leading-relaxed text-[var(--text-secondary)]">

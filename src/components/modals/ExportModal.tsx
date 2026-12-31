@@ -197,7 +197,7 @@ const SwitchRow: React.FC<SwitchRowProps> = ({ label, description, checked, onCh
     <div className="min-w-0">
       <div className="text-[12px] font-medium text-[var(--text-primary)]">{label}</div>
       {description && (
-        <div className="text-[11px] text-[var(--text-secondary)]">{description}</div>
+        <div className="text-[12px] text-[var(--text-secondary)]">{description}</div>
       )}
     </div>
     <button
@@ -512,10 +512,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <Download className="h-4 w-4" strokeWidth={1.8} />
               </div>
               <div className="min-w-0">
-                <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                   Export Studio
                 </h2>
-                <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                <p className="truncate text-[12px] text-[var(--text-secondary)]">
                   Local downloads &amp; Docs
                 </p>
               </div>
@@ -564,7 +564,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       {item.title}
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)]">
+                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                     {item.ext}
                   </span>
                 </button>
@@ -575,10 +575,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {/* Live Output Preview (desktop rail footer) */}
           <div className="mt-auto hidden flex-col gap-2 border-t border-[var(--border-subtle)] p-3 md:flex">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              <span className="text-[12px] font-medium text-[var(--text-secondary)]">
                 Live preview
               </span>
-              <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+              <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                 {selectedFiles.length === 0
                   ? '0 B'
                   : `${format === 'raw' ? '' : '~'}${formatBytes(metrics.estimatedBytes)}`}
@@ -586,7 +586,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
 
             {format === 'zip' ? (
-              <div className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[10px]">
+              <div className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[11px]">
                 <div className="mb-1.5 flex items-center gap-1.5 text-[var(--accent)]">
                   <FolderArchive className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                   <span className="truncate font-medium">{resolvedOutputName}</span>
@@ -618,14 +618,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             ) : (
               <div
-                className={`overflow-hidden rounded-[8px] border p-2.5 font-mono text-[9.5px] leading-[1.45] transition-colors ${
+                className={`overflow-hidden rounded-[8px] border p-2.5 font-mono text-[11.5px] leading-[1.45] transition-colors ${
                   (format === 'pdf' || format === 'docx') && forceLightTheme
                     ? 'border-[#D1D7E0] bg-[#FFFFFF] text-[#14181F]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                 }`}
               >
                 <div
-                  className={`mb-1.5 flex items-center justify-between border-b pb-1 text-[9.5px] font-semibold ${
+                  className={`mb-1.5 flex items-center justify-between border-b pb-1 text-[11.5px] font-semibold ${
                     (format === 'pdf' || format === 'docx') && forceLightTheme
                       ? 'border-[#E4E8EE] text-[#0E5A64]'
                       : 'border-[var(--border-subtle)] text-[var(--accent)]'
@@ -664,7 +664,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
                 {(format === 'pdf' || format === 'docx') && includeCompilerOutput && (
                   <div
-                    className={`mt-2 flex items-center gap-1 rounded-[4px] border px-1.5 py-1 text-[9px] ${
+                    className={`mt-2 flex items-center gap-1 rounded-[4px] border px-1.5 py-1 text-[11px] ${
                       forceLightTheme
                         ? 'border-[#D1D7E0] bg-[#F7F8FA] text-[#4A5463]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
@@ -681,7 +681,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
               <span>
                 {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'}
               </span>
@@ -696,10 +696,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                <h3 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
                   {activeFormatMeta.title}
                 </h3>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} ·{' '}
                   {format === 'raw' ? '' : '~'}
                   {formatBytes(metrics.estimatedBytes)}
@@ -748,12 +748,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   aria-invalid={filenameError ? 'true' : 'false'}
                   className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:py-1.5 md:text-[13px]"
                 />
-                <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[11px] font-medium text-[var(--text-secondary)] md:py-1.5">
+                <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[12px] font-medium text-[var(--text-secondary)] md:py-1.5">
                   {extensionBadge}
                 </span>
               </div>
               {filenameError && (
-                <p role="alert" className="text-[11px] text-[var(--status-error)]">
+                <p role="alert" className="text-[12px] text-[var(--status-error)]">
                   {filenameError}
                 </p>
               )}
@@ -766,7 +766,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <span className="text-[12px] font-medium text-[var(--text-secondary)]">
                     Files to include
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                     {selectedFiles.length} / {availableFiles.length}
                   </span>
                 </div>
@@ -776,7 +776,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="export-select-all-btn"
                     disabled={availableFiles.length === 0}
                     onClick={handleSelectAll}
-                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
                   >
                     Select all
                   </button>
@@ -785,7 +785,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="export-select-active-btn"
                     disabled={!activeFile}
                     onClick={handleSelectActiveOnly}
-                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
                   >
                     Active only
                   </button>
@@ -794,7 +794,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
               <div className="max-h-40 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
                 {availableFiles.length === 0 ? (
-                  <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
+                  <div className="px-3 py-2.5 text-[12px] text-[var(--text-muted)]">
                     No workspace files available.
                   </div>
                 ) : (
@@ -823,11 +823,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           {file.path}
                         </span>
                         {isActive && (
-                          <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--accent)]">
+                          <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                             active
                           </span>
                         )}
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <span className="shrink-0 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                           {formatBytes(bytes)}
                         </span>
                       </label>
@@ -871,7 +871,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div className="text-[12px] font-medium text-[var(--text-primary)]">
                   Send to Google Docs
                 </div>
-                <div className="text-[11px] text-[var(--text-secondary)]">
+                <div className="text-[12px] text-[var(--text-secondary)]">
                   Copies formatted code &amp; output — paste straight into a Doc with Ctrl+V.
                 </div>
               </div>
@@ -924,7 +924,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {/* Footer */}
           <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
-            <span className="hidden min-w-0 truncate font-mono text-[11px] text-[var(--text-muted)] sm:inline">
+            <span className="hidden min-w-0 truncate font-mono text-[12px] text-[var(--text-muted)] sm:inline">
               {selectedFiles.length === 0 ? 'Select at least one file' : resolvedOutputName}
             </span>
             <div className="ml-auto flex shrink-0 items-center gap-2">

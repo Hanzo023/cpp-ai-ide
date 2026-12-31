@@ -75,7 +75,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             <button
               type="button"
               onClick={onToggleBatchDrawer}
-              className="flex min-h-[44px] md:min-h-0 items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="flex min-h-[44px] md:min-h-0 items-center gap-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <ChevronDown className="h-3.5 w-3.5" />
               <span>Pre-filled Batch Stdin (Sent on Run)</span>
@@ -83,7 +83,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             <button
               type="button"
               onClick={() => onChangeBatchStdin('')}
-              className="min-h-[44px] md:min-h-0 px-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="min-h-[44px] md:min-h-0 px-2 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               Clear stdin
             </button>
@@ -106,7 +106,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         <button
           type="button"
           onClick={onToggleBatchDrawer}
-          className="flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-left text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          className="flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-left text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
         >
           <ChevronRight className="h-3 w-3" />
           <span>Batch stdin configured ({batchStdin.split('\n').length} line(s))</span>
@@ -157,7 +157,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               </span>
             </div>
 
-            <div className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-sans text-[11px] text-[var(--text-muted)] md:flex">
+            <div className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-sans text-[12px] text-[var(--text-muted)] md:flex">
               <span className="inline-flex items-center gap-1">
                 <kbd className="vesper-kbd">Ctrl</kbd>
                 <span>+</span>
@@ -171,7 +171,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 <span className="ml-1">Files</span>
               </span>
             </div>
-            <span className="font-sans text-[11px] text-[var(--text-muted)] md:hidden">
+            <span className="font-sans text-[12px] text-[var(--text-muted)] md:hidden">
               Tap Run to compile &amp; execute.
             </span>
 
@@ -180,7 +180,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 data-testid="idle-batch-stdin-btn"
                 onClick={onToggleBatchDrawer}
-                className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 md:px-2.5 font-sans text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="v3-interactive inline-flex min-h-[44px] md:min-h-0 md:h-7 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 md:px-2.5 font-sans text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 Input (stdin)
               </button>
@@ -211,7 +211,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         {exitCode !== null && (
           <div
             data-testid="console-exit-summary"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-[12px]"
           >
             <div className="flex items-center gap-2 font-mono tabular-nums">
               <span
@@ -233,7 +233,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 data-testid="ask-ai-explain-btn"
                 onClick={() => onAskAiExplain(stderr || `Program exited with code ${exitCode}`)}
-                className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 font-sans text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
+                className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
               >
                 <Wrench className="h-3 w-3 text-[var(--accent)]" />
                 <span>Ask AI to Explain</span>
@@ -278,7 +278,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           <button
             type="submit"
             data-testid="interactive-stdin-send-btn"
-            className="v3-run-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 font-sans text-[11px] font-medium text-[var(--accent-fg)] md:h-7 md:min-h-0 md:px-2.5"
+            className="v3-run-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 font-sans text-[12px] font-medium text-[var(--accent-fg)] md:h-7 md:min-h-0 md:px-2.5"
           >
             <span>Send</span>
             <CornerDownLeft className="h-3 w-3" strokeWidth={1.75} />

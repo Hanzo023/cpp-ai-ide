@@ -90,14 +90,14 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         <div className="v3-glass-modal-header flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="v3-active-pill inline-flex items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums text-[var(--text-primary)]">
+              <span className="v3-active-pill inline-flex items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[12px] font-medium leading-none tabular-nums text-[var(--text-primary)]">
                 v{entry.version}
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+              <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                 {entry.date}
               </span>
             </div>
-            <h2 className="mt-1.5 text-sm font-semibold leading-5 text-[var(--text-primary)]">
+            <h2 className="mt-1.5 font-serif text-[20px] font-medium leading-snug tracking-[-0.015em] text-[var(--text-primary)]">
               {entry.title}
             </h2>
           </div>
@@ -128,7 +128,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 >
                   <span
                     style={meta.style}
-                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.className}`}
+                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none ${meta.className}`}
                   >
                     <Icon className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
                     <span>{meta.label}</span>
@@ -138,7 +138,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                       {item.text}
                     </div>
                     {item.detail && (
-                      <p className="mt-1 text-[11px] leading-4 text-[var(--text-secondary)]">
+                      <p className="mt-1 text-[12px] leading-4 text-[var(--text-secondary)]">
                         {item.detail}
                       </p>
                     )}

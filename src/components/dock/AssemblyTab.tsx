@@ -47,7 +47,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.55)] px-2.5 py-1.5 dark:bg-[rgba(16,23,34,0.45)]">
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Segmented -O0 | -O2 Toggle */}
-          <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.5)] p-0.5 text-[11px] dark:bg-[rgba(9,16,28,0.45)]">
+          <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.5)] p-0.5 text-[12px] dark:bg-[rgba(9,16,28,0.45)]">
             {(['O0', 'O2'] as const).map((opt) => {
               const active = optimization === opt;
               return (
@@ -57,7 +57,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
                   data-testid={`asm-opt-${opt}`}
                   aria-pressed={active}
                   onClick={() => void handleLoad(opt)}
-                  className={`min-h-[44px] rounded-md border px-2.5 font-mono text-[11px] font-medium tabular-nums transition-all md:h-[22px] md:min-h-0 md:px-2 ${
+                  className={`min-h-[44px] rounded-md border px-2.5 font-mono text-[12px] font-medium tabular-nums transition-all md:h-[22px] md:min-h-0 md:px-2 ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -71,7 +71,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
 
           {/* Clean Hide Directives Pill Toggle */}
           <label
-            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-all md:h-6 md:min-h-0 md:px-2 ${
+            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-all md:h-6 md:min-h-0 md:px-2 ${
               hideDirectives
                 ? 'v3-active-pill text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -93,7 +93,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
           data-testid="asm-refresh-btn"
           disabled={loading}
           onClick={() => void handleLoad(optimization)}
-          className="v3-interactive inline-flex min-h-[44px] items-center gap-1.5 rounded-md border bg-[rgba(244,248,252,0.62)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] disabled:opacity-50 dark:bg-[rgba(210,232,255,0.06)] md:h-6 md:min-h-0 md:px-2"
+          className="v3-interactive inline-flex min-h-[44px] items-center gap-1.5 rounded-md border bg-[rgba(244,248,252,0.62)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] disabled:opacity-50 dark:bg-[rgba(210,232,255,0.06)] md:h-6 md:min-h-0 md:px-2"
         >
           <RefreshCw
             className={`h-3 w-3 shrink-0 ${loading ? 'animate-spin text-[var(--accent)]' : ''}`}
@@ -149,7 +149,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
               </span>
             </div>
 
-            <p className="max-w-md font-sans text-[11px] text-[var(--text-muted)]">
+            <p className="max-w-md font-sans text-[12px] text-[var(--text-muted)]">
               Compile C/C++ to inspect optimized Intel x86-64 instructions.
             </p>
 
@@ -199,7 +199,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
                   <span className="w-11 shrink-0 select-none text-right">
                     {sourceLine ? (
                       <span
-                        className={`inline-flex items-center justify-center rounded border px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                        className={`inline-flex items-center justify-center rounded border px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                           isSynced
                             ? 'border-[color-mix(in_srgb,var(--accent)_52%,transparent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--accent)]'
                             : 'border-[var(--border-subtle)] bg-[rgba(236,242,250,0.65)] text-[var(--text-muted)] dark:bg-[rgba(16,23,34,0.6)]'

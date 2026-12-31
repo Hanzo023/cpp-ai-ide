@@ -381,7 +381,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   const [layout, setLayout] = useState<StoredLayout>(readLayout);
   const [fontSize, setFontSize] = useState<number>(() => {
     const n = Number(localStorage.getItem(FONT_SIZE_KEY));
-    return Number.isFinite(n) && n >= 12 && n <= 20 ? n : 14;
+    return Number.isFinite(n) && n >= 12 && n <= 22 ? n : 15;
   });
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440

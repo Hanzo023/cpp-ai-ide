@@ -248,7 +248,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 data-testid={`dock-tab-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`v3-interactive relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] md:text-[11.5px] font-medium ${
+                className={`v3-interactive relative inline-flex min-h-[44px] md:min-h-0 md:h-[30px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[12px] md:text-[12.5px] font-medium ${
                   active
                     ? 'v3-active-pill border text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -261,7 +261,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 <span>{label}</span>
                 {badge !== undefined && (
                   <span
-                    className={`rounded px-1 font-mono text-[10px] leading-4 tabular-nums ${
+                    className={`rounded px-1 font-mono text-[11px] leading-4 tabular-nums ${
                       badgeKind === 'error'
                         ? 'bg-[var(--status-error)] text-[var(--accent-fg)]'
                         : badgeKind === 'foreign'
@@ -288,7 +288,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           {exitCode !== null && (
             <span
               data-testid="dock-status-badge"
-              className="hidden sm:inline-flex shrink-0 items-center overflow-hidden rounded-full border border-[var(--border-subtle)] font-mono text-[10px] leading-none tabular-nums"
+              className="hidden sm:inline-flex shrink-0 items-center overflow-hidden rounded-full border border-[var(--border-subtle)] font-mono text-[11px] leading-none tabular-nums"
             >
               <span
                 className={`inline-flex items-center gap-1 px-2 py-1 font-medium ${
@@ -327,7 +327,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 aria-pressed={showBatchDrawer}
                 title="Pre-filled stdin sent when program starts"
                 onClick={() => setShowBatchDrawer((prev) => !prev)}
-                className={`inline-flex min-h-[44px] min-w-[40px] sm:min-w-0 md:min-h-0 md:h-7 md:w-7 2xl:w-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 md:px-0 2xl:px-2 text-[11px] font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] min-w-[40px] sm:min-w-0 md:min-h-0 md:h-7 md:w-7 2xl:w-auto shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 md:px-0 2xl:px-2 text-[12px] font-medium transition-colors ${
                   showBatchDrawer
                     ? 'border-[var(--accent)] bg-[var(--bg-active-row)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

@@ -95,7 +95,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                 ? 'Firebase Auth / Firestore environment keys are absent. Files remain saved locally.'
                 : 'Sign in from Account to save selected files to cloud, push directly to another device, or restore snapshots.'}
             </p>
-            <div className="flex items-start gap-2 text-[11px] text-[var(--text-muted)]">
+            <div className="flex items-start gap-2 text-[12px] text-[var(--text-muted)]">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span>Encrypted Vault API keys stay local and are never uploaded to Firestore.</span>
             </div>
@@ -249,7 +249,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
               <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                 {activeDevice?.label ?? 'This Device'}
               </div>
-              <div className="truncate font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+              <div className="truncate font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                 {activeDevice?.platform ?? 'Web'}
                 {authUserEmail ? ` · ${authUserEmail}` : ''} &middot; Last synced{' '}
                 {formatRelativeTime(cloudSync?.lastSyncedAt ?? null)}
@@ -327,7 +327,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                   <DevicePlatformTile platform={dev.platform} />
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[var(--text-primary)]">{dev.label}</div>
-                    <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    <div className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                       {dev.platform} &middot; {dev.fileCount}{' '}
                       {dev.fileCount === 1 ? 'file' : 'files'} &middot;{' '}
                       {dev.syncMode === 'merged' ? 'Merged' : 'Separate'} &middot;{' '}
@@ -342,7 +342,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                     disabled={cloudSync?.syncing || Boolean(deviceBusyId)}
                     data-testid={`pull-device-btn-${dev.id}`}
                     onClick={() => void handlePullFromDevice(dev.id, dev.label)}
-                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-45 md:min-h-[28px]"
+                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
                   >
                     <CloudDownload className="h-3 w-3 text-[var(--accent)]" />
                     <span>{pulling ? 'Pulling...' : `Pull from ${dev.label}`}</span>
@@ -352,7 +352,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                     disabled={cloudSync?.syncing || Boolean(deviceBusyId) || localFiles.length === 0}
                     data-testid={`send-device-btn-${dev.id}`}
                     onClick={() => void handleSendWorkspaceToDevice(dev.id)}
-                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-45 md:min-h-[28px]"
+                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
                   >
                     <Send className="h-3 w-3 text-[var(--accent)]" />
                     <span>{sending ? 'Sending...' : 'Send files'}</span>
@@ -395,7 +395,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
             >
               <div className="min-w-0">
                 <div className="truncate font-medium text-[var(--text-primary)]">{snap.label}</div>
-                <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                <div className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                   {formatShortDate(snap.createdAt)} &middot; {snap.entries.length}{' '}
                   {snap.entries.length === 1 ? 'file' : 'files'} &middot; {snap.targetScope}
                 </div>

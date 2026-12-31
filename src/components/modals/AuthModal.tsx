@@ -318,10 +318,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {/* Brand Row + Optional Close (never rendered in gate or verification state) */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[11px] font-semibold text-[var(--accent)]">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[12px] font-semibold text-[var(--accent)]">
                         C++
                       </span>
-                      <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                         C++ AI Studio
                       </span>
                     </div>
@@ -338,9 +338,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     )}
                   </div>
 
-                  {/* Heading-2 in IBM Plex Sans (Drafting Slate: no single-word accent, no all-caps eyebrow) */}
-                  <div className="space-y-1">
-                    <h2 className="text-[22px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
+                  {/* Display Serif heading in Newsreader (Drafting Monograph) */}
+                  <div className="space-y-1.5">
+                    <h2 className="font-serif text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
                       {verificationPending
                         ? 'Verify your email'
                         : mode === 'signin'
@@ -349,7 +349,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             ? 'Create your account'
                             : 'Reset your password'}
                     </h2>
-                    <p className="text-[14px] leading-[1.5] text-[var(--text-secondary)]">{subtitle}</p>
+                    <p className="text-[14.5px] leading-[1.55] text-[var(--text-secondary)]">{subtitle}</p>
                   </div>
 
                   {verificationPending ? (
@@ -360,7 +360,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           <MailCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" />
                           <span>Verification Required</span>
                         </div>
-                        <p className="text-[11.5px] leading-5 text-[var(--text-secondary)]">
+                        <p className="text-[12.5px] leading-5 text-[var(--text-secondary)]">
                           We sent a verification link to{' '}
                           <strong
                             data-testid="auth-verification-email"
@@ -377,7 +377,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <div
                           role="alert"
                           data-testid="auth-error-banner"
-                          className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[11px] text-[var(--status-error)]"
+                          className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-error)]"
                         >
                           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>{displayedError}</span>
@@ -389,7 +389,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           role="status"
                           aria-live="polite"
                           data-testid="auth-verification-status"
-                          className="flex items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]/80 px-2.5 py-2 text-[11px] text-[var(--text-primary)]"
+                          className="flex items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]/80 px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
                         >
                           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                           <span>{verificationStatusMessage}</span>
@@ -458,7 +458,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 data-testid={`auth-tab-${tab.id}`}
                                 disabled={busy}
                                 onClick={() => switchMode(tab.id)}
-                                className={`min-h-[44px] rounded px-3 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
+                                className={`min-h-[44px] rounded px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
                                   active
                                     ? 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                                     : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -483,7 +483,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               <div className="font-medium text-[var(--text-primary)]">
                                 Firebase Auth is not configured
                               </div>
-                              <div className="mt-0.5 text-[11px]">
+                              <div className="mt-0.5 text-[12px]">
                                 Add <code className="font-mono">VITE_FIREBASE_API_KEY</code>,{' '}
                                 <code className="font-mono">VITE_FIREBASE_AUTH_DOMAIN</code>, and{' '}
                                 <code className="font-mono">VITE_FIREBASE_PROJECT_ID</code> to
@@ -511,7 +511,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               <div className="font-medium text-[var(--text-primary)]">
                                 Session ended remotely
                               </div>
-                              <div className="mt-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                              <div className="mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">
                                 {notice}
                               </div>
                             </div>
@@ -538,7 +538,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               borderColor:
                                 'color-mix(in srgb, var(--status-warning) 48%, var(--border-subtle))',
                             }}
-                            className="flex items-start gap-2 rounded-md border p-2.5 text-[11px] leading-4 text-[var(--text-secondary)]"
+                            className="flex items-start gap-2 rounded-md border p-2.5 text-[12px] leading-4 text-[var(--text-secondary)]"
                           >
                             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
                             <div className="min-w-0 space-y-1">
@@ -563,7 +563,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           <div className="space-y-1.5">
                             <label
                               htmlFor="auth-email-input"
-                              className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                              className="block text-[12px] font-medium text-[var(--text-secondary)]"
                             >
                               Email
                             </label>
@@ -591,7 +591,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               <div className="flex items-center justify-between gap-2">
                                 <label
                                   htmlFor="auth-password-input"
-                                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                                  className="block text-[12px] font-medium text-[var(--text-secondary)]"
                                 >
                                   Password
                                 </label>
@@ -601,7 +601,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     data-testid="auth-forgot-link"
                                     disabled={busy}
                                     onClick={() => switchMode('forgot')}
-                                    className="min-h-[32px] text-[11px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
+                                    className="min-h-[32px] text-[12px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
                                   >
                                     Forgot password?
                                   </button>
@@ -646,7 +646,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             <div className="space-y-1.5">
                               <label
                                 htmlFor="auth-confirm-password-input"
-                                className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                                className="block text-[12px] font-medium text-[var(--text-secondary)]"
                               >
                                 Confirm Password
                               </label>
@@ -670,7 +670,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           {mode !== 'forgot' && (
                             <label
                               htmlFor="auth-remember-me-toggle"
-                              className="flex cursor-pointer items-start gap-2 rounded-md px-0.5 py-0.5 text-[11px] text-[var(--text-secondary)] select-none"
+                              className="flex cursor-pointer items-start gap-2 rounded-md px-0.5 py-0.5 text-[12px] text-[var(--text-secondary)] select-none"
                             >
                               <input
                                 id="auth-remember-me-toggle"
@@ -696,7 +696,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             <div
                               role="alert"
                               data-testid="auth-error-banner"
-                              className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[11px] text-[var(--status-error)]"
+                              className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-error)]"
                             >
                               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                               <span>{displayedError}</span>
@@ -706,7 +706,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           {resetSent && (
                             <div
                               data-testid="auth-reset-success"
-                              className="flex items-start gap-2 rounded-md border border-[var(--status-success)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[11px] text-[var(--status-success)]"
+                              className="flex items-start gap-2 rounded-md border border-[var(--status-success)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-success)]"
                             >
                               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                               <span>
@@ -764,7 +764,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 <span>Continue with Google</span>
                               </button>
                               {isNative && (
-                                <p className="text-[11px] text-[var(--text-muted)]">
+                                <p className="text-[12px] text-[var(--text-muted)]">
                                   Google popup sign-in is disabled inside the Android APK WebView.
                                   Use Email &amp; Password above, or open the web app in your mobile
                                   browser.
@@ -772,7 +772,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               )}
                             </div>
 
-                            <div className="border-t border-[var(--border-subtle)] pt-3 text-center text-[11px] text-[var(--text-secondary)]">
+                            <div className="border-t border-[var(--border-subtle)] pt-3 text-center text-[12px] text-[var(--text-secondary)]">
                               {mode === 'signin' ? (
                                 <>
                                   New to C++ AI Studio?{' '}

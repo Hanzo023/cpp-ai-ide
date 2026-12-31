@@ -110,7 +110,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
       <div
         key={`${v.name}-${v.address ?? ''}`}
         data-testid={`debug-var-${v.name}`}
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-2 py-1 font-mono text-[11px] tabular-nums transition-colors duration-150 ${
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-2 py-1 font-mono text-[12px] tabular-nums transition-colors duration-150 ${
           isChanged
             ? 'border-[color-mix(in_srgb,var(--accent)_52%,transparent)] bg-[var(--bg-active-row)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
             : 'border-[var(--border-subtle)] bg-[rgba(244,248,252,0.52)] text-[var(--text-secondary)] dark:bg-[rgba(16,23,34,0.44)]'
@@ -118,12 +118,12 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="font-semibold text-[var(--text-primary)]">{v.name}</span>
-          <span className="text-[10px] text-[var(--text-muted)]">{v.type}</span>
-          {v.address && <span className="text-[10px] text-[var(--text-muted)]">@{v.address}</span>}
+          <span className="text-[11px] text-[var(--text-muted)]">{v.type}</span>
+          {v.address && <span className="text-[11px] text-[var(--text-muted)]">@{v.address}</span>}
         </div>
         <div className="flex items-center gap-1.5">
           {isChanged && v.previousValue !== undefined && (
-            <span className="text-[10px] text-[var(--text-muted)] line-through">
+            <span className="text-[11px] text-[var(--text-muted)] line-through">
               {v.previousValue}
             </span>
           )}
@@ -137,7 +137,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
             {v.value}
           </span>
           {v.isPointer && v.pointsTo && (
-            <span className="rounded border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1 text-[10px] text-[var(--accent)]">
+            <span className="rounded border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1 text-[11px] text-[var(--accent)]">
               → {v.pointsTo}
             </span>
           )}
@@ -204,11 +204,11 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           </span>
         </div>
 
-        <p className="max-w-md font-sans text-[11px] text-[var(--text-muted)]">
+        <p className="max-w-md font-sans text-[12px] text-[var(--text-muted)]">
           Trace stack frames, pointers, and line-by-line state.
         </p>
 
-        <div className="hidden items-center justify-center gap-1 font-sans text-[11px] text-[var(--text-muted)] md:flex">
+        <div className="hidden items-center justify-center gap-1 font-sans text-[12px] text-[var(--text-muted)] md:flex">
           <kbd className="vesper-kbd">Ctrl</kbd>
           <span>+</span>
           <kbd className="vesper-kbd">Shift</kbd>
@@ -289,7 +289,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
             data-testid="vcr-play-btn"
             disabled={totalSteps <= 1}
             onClick={togglePlay}
-            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:opacity-40 md:h-6 md:min-h-0 md:px-2"
+            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:opacity-40 md:h-6 md:min-h-0 md:px-2"
           >
             {isPlaying ? (
               <Pause className="h-3 w-3" strokeWidth={1.75} />
@@ -340,7 +340,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
             </div>
           )}
 
-          <span className="ml-1 inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.62)] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)] dark:bg-[rgba(9,16,28,0.48)]">
+          <span className="ml-1 inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.62)] px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)] dark:bg-[rgba(9,16,28,0.48)]">
             Step {totalSteps > 0 ? currentStepIndex + 1 : 0} / {totalSteps}
             {currentSnapshot ? ` · L${currentSnapshot.line}` : ''}
           </span>
@@ -354,7 +354,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               data-testid="gdb-step-over-btn"
               disabled={status !== 'paused'}
               onClick={() => void stepOver()}
-              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.62)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.06)] md:h-6 md:min-h-0 md:px-2"
+              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.62)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.06)] md:h-6 md:min-h-0 md:px-2"
             >
               <span>Step Over</span>
             </button>
@@ -363,7 +363,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               data-testid="gdb-step-into-btn"
               disabled={status !== 'paused'}
               onClick={() => void stepInto()}
-              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
+              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
             >
               <span>Into</span>
             </button>
@@ -372,7 +372,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               data-testid="gdb-step-out-btn"
               disabled={status !== 'paused'}
               onClick={() => void stepOut()}
-              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
+              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
             >
               <span>Out</span>
             </button>
@@ -381,7 +381,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               data-testid="gdb-continue-btn"
               disabled={status !== 'paused'}
               onClick={() => void continueExec()}
-              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
+              className="v3-interactive inline-flex min-h-[44px] items-center gap-1 rounded-md border bg-[rgba(244,248,252,0.45)] px-2.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40 dark:bg-[rgba(210,232,255,0.04)] md:h-6 md:min-h-0 md:px-2"
             >
               <FastForward className="h-3 w-3" strokeWidth={1.75} />
               <span>Continue</span>
@@ -390,7 +390,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               type="button"
               data-testid="gdb-stop-btn"
               onClick={() => void stopDebug()}
-              className="vesper-icon-ghost inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--status-error)] hover:text-[var(--accent-fg)] hover:brightness-110 md:h-6 md:min-h-0 md:px-2"
+              className="vesper-icon-ghost inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-2.5 text-[12px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--status-error)] hover:text-[var(--accent-fg)] hover:brightness-110 md:h-6 md:min-h-0 md:px-2"
             >
               <Square className="h-2.5 w-2.5 fill-current" />
               <span>Stop</span>
@@ -404,7 +404,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               disabled={startBlocked}
               title={startBtnTitle}
               onClick={onStartDebug}
-              className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:opacity-45 md:h-6 md:min-h-0 md:px-2"
+              className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:opacity-45 md:h-6 md:min-h-0 md:px-2"
             >
               <StepForward className="h-3 w-3" strokeWidth={1.75} />
               <span>{startBtnLabel}</span>
@@ -423,7 +423,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           }}
           className="vesper-stdin-bar flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5 text-xs"
         >
-          <span className="font-mono text-[11px] text-[var(--status-warning)]">
+          <span className="font-mono text-[12px] text-[var(--status-warning)]">
             {waitingPrompt ? waitingPrompt : 'Program waiting for stdin:'}
           </span>
           <input
@@ -436,7 +436,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
           />
           <button
             type="submit"
-            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[11px] font-medium text-[var(--accent-fg)] md:h-6 md:min-h-0 md:px-2"
+            className="v3-run-btn inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-[var(--accent-fg)] md:h-6 md:min-h-0 md:px-2"
           >
             <span>Send</span>
             <CornerDownLeft className="h-3 w-3" strokeWidth={1.75} />
@@ -457,7 +457,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
                   key={`${d.fileName ?? 'diag'}-${d.line}-${d.column}-${idx}`}
                   type="button"
                   onClick={() => onJumpToLine?.(d.line, d.fileName)}
-                  className="flex w-full items-start gap-2 rounded-md border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.72)] px-2 py-1 text-left font-mono text-[11px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(9,16,28,0.55)]"
+                  className="flex w-full items-start gap-2 rounded-md border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.72)] px-2 py-1 text-left font-mono text-[12px] transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(9,16,28,0.55)]"
                 >
                   <span
                     className={
@@ -480,7 +480,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
       {exitMessage && !error && (
         <div
           data-testid="step-memory-exit-banner"
-          className="shrink-0 border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.48)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] dark:bg-[rgba(16,23,34,0.42)]"
+          className="shrink-0 border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.48)] px-3 py-1.5 font-mono text-[12px] text-[var(--text-secondary)] dark:bg-[rgba(16,23,34,0.42)]"
         >
           {exitMessage}
         </div>
@@ -497,9 +497,9 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {/* Call Stack Frames */}
           <section className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.50)] p-2.5 dark:bg-[rgba(16,23,34,0.40)]">
-            <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               <span>Call Stack Frames</span>
-              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.55)] px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.45)]">
+              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.55)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.45)]">
                 {currentSnapshot?.callStack.length ?? 0}
               </span>
             </h3>
@@ -520,7 +520,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
                       <span className="font-semibold text-[var(--text-primary)]">
                         #{frame.level} {frame.functionName}()
                       </span>
-                      <span className="rounded border border-[color-mix(in_srgb,var(--accent)_32%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-[var(--accent)]">
+                      <span className="rounded border border-[color-mix(in_srgb,var(--accent)_32%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-[var(--accent)]">
                         {frame.fileName ? `${frame.fileName}:` : 'L'}
                         {frame.line}
                       </span>
@@ -529,7 +529,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
                       {frame.arguments.map(renderVariableChip)}
                       {frame.locals.map(renderVariableChip)}
                       {frame.arguments.length === 0 && frame.locals.length === 0 && (
-                        <div className="text-[11px] text-[var(--text-muted)]">No locals in frame.</div>
+                        <div className="text-[12px] text-[var(--text-muted)]">No locals in frame.</div>
                       )}
                     </div>
                   </div>
@@ -540,9 +540,9 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
 
           {/* Heap Allocations & Output Snapshot */}
           <section className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.50)] p-2.5 dark:bg-[rgba(16,23,34,0.40)]">
-            <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               <span>Heap &amp; Step Stdout</span>
-              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.55)] px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.45)]">
+              <span className="rounded border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.55)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[rgba(9,16,28,0.45)]">
                 {currentSnapshot?.heap.length ?? 0} blocks
               </span>
             </h3>
@@ -554,7 +554,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
                   return (
                     <div
                       key={block.address}
-                      className={`rounded-md border p-2 font-mono text-[11px] tabular-nums transition-colors ${
+                      className={`rounded-md border p-2 font-mono text-[12px] tabular-nums transition-colors ${
                         leakWarning
                           ? 'border-[color-mix(in_srgb,var(--status-error)_55%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)]'
                           : 'border-[var(--border-subtle)] bg-[rgba(255,255,255,0.58)] dark:bg-[rgba(9,16,28,0.48)]'
@@ -591,7 +591,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
 
             {displayedStdout && (
               <div className="mb-3 last:mb-0">
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {isScrubbingHistory ? `Stdout at Step ${currentStepIndex + 1}` : 'Output (stdout)'}
                 </div>
                 <pre
@@ -605,7 +605,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
 
             {stderr && (
               <div>
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--status-error)]">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--status-error)]">
                   Debug Stderr
                 </div>
                 <pre

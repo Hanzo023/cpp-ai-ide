@@ -250,7 +250,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           <button
             type="button"
             onClick={() => setActionMessage(null)}
-            className="text-[11px] underline hover:opacity-80"
+            className="text-[12px] underline hover:opacity-80"
           >
             Dismiss
           </button>
@@ -282,7 +282,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   <div className="truncate font-medium text-[var(--text-primary)]">
                     {alert.deviceLabel} ({alert.platform})
                   </div>
-                  <div className="truncate text-[11px] text-[var(--text-secondary)]">
+                  <div className="truncate text-[12px] text-[var(--text-secondary)]">
                     {alert.userAgentSummary}
                     {alert.ipMasked ? ` · ${alert.ipMasked}` : ''} &middot;{' '}
                     {formatRelativeTime(alert.createdAt)}
@@ -343,7 +343,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </span>
                 <span
                   data-testid="account-email-verified-badge"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
                     authUser.emailVerified
                       ? 'border-[var(--status-success)]/40 text-[var(--status-success)]'
                       : 'border-[var(--status-warning)]/40 text-[var(--status-warning)]'
@@ -362,7 +362,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   <span>{authUser.emailVerified ? 'Verified Email' : 'Unverified Email'}</span>
                 </span>
               </div>
-              <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+              <div className="truncate font-mono text-[12px] text-[var(--text-secondary)]">
                 {authUser.email || authUser.uid}
                 {providerSummary ? ` · ${providerSummary}` : ''}
               </div>
@@ -444,7 +444,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                     ? 'email login alerts'
                     : 'in-app security banners'}
                 </div>
-                <p className="text-[11px] leading-4 text-[var(--text-secondary)]">
+                <p className="text-[12px] leading-4 text-[var(--text-secondary)]">
                   Turning off sign-in alerts reduces visibility into unauthorized logins. Confirm
                   your identity to apply this change.
                 </p>
@@ -475,7 +475,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               <div
                 role="alert"
                 data-testid="account-reauth-error"
-                className="text-[11px] text-[var(--status-error)]"
+                className="text-[12px] text-[var(--status-error)]"
               >
                 {reauthError}
               </div>
@@ -517,7 +517,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           {deviceSecurity?.serverStatus.emailConfigured ? (
             <span
               data-testid="account-mail-status-ready"
-              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium text-[var(--status-success)]"
+              className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-medium text-[var(--status-success)]"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-success)]" />
               <span>
@@ -527,7 +527,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           ) : (
             <span
               data-testid="account-mail-status-unconfigured"
-              className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[var(--status-warning)]"
+              className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[var(--status-warning)]"
               title="Set SMTP_USER + SMTP_PASS (Google App Password) or RESEND_API_KEY in server .env / Render"
             >
               <AlertTriangle className="h-3 w-3" />
@@ -547,7 +547,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               disabled={deviceSecurity?.busy}
               data-testid="account-revoke-all-btn"
               onClick={() => void handleRevokeAllOthers()}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2.5 py-1 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
             >
               <LogOut className="h-3 w-3" />
               <span>Sign Out Others</span>
@@ -580,25 +580,25 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           {dev.label}
                         </span>
                         {isCurrent && (
-                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--accent)]">
+                          <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">
                             This device
                           </span>
                         )}
                         {isRevoked ? (
-                          <span className="font-mono text-[10px] font-medium text-[var(--status-error)]">
+                          <span className="font-mono text-[11px] font-medium text-[var(--status-error)]">
                             Signed out
                           </span>
                         ) : dev.trusted ? (
-                          <span className="font-mono text-[10px] text-[var(--status-success)]">
+                          <span className="font-mono text-[11px] text-[var(--status-success)]">
                             Trusted
                           </span>
                         ) : !isCurrent ? (
-                          <span className="font-mono text-[10px] text-[var(--status-warning)]">
+                          <span className="font-mono text-[11px] text-[var(--status-warning)]">
                             Unverified
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-[var(--text-muted)]">
                         <span>{dev.userAgentSummary || dev.platform}</span>
                         <span>&middot;</span>
                         <span className="font-mono tabular-nums">
@@ -618,7 +618,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           disabled={deviceSecurity?.busy}
                           data-testid={`session-trust-btn-${dev.id}`}
                           onClick={() => void handleApproveOne(dev.id, dev.label, dev.sessionId)}
-                          className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium disabled:opacity-50 md:min-h-[26px]"
+                          className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium disabled:opacity-50 md:min-h-[26px]"
                         >
                           <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
                           <span>Trust</span>
@@ -629,7 +629,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                         disabled={deviceSecurity?.busy}
                         data-testid={`session-revoke-btn-${dev.id}`}
                         onClick={() => void handleRevokeOne(dev.id, dev.label, dev.sessionId)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2 py-1 font-mono text-[11.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
                       >
                         <LogOut className="h-3 w-3" />
                         <span>Revoke</span>

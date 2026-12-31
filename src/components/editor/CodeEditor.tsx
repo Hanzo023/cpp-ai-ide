@@ -343,6 +343,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     [files]
   );
   const foreignDecoIdsRef = useRef<string[]>([]);
+  const errorDecoIdsRef = useRef<string[]>([]);
   const debugDecoIdsRef = useRef<string[]>([]);
   const breakpointDecoIdsRef = useRef<string[]>([]);
   const asmDecoIdsRef = useRef<string[]>([]);
@@ -617,6 +618,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       }),
     ];
 
+    // Re-measure glyph advances once self-hosted webfonts finish loading so cursors/selections align.
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        monacoInstance.editor.remeasureFonts();
+        editor.layout();
+      });
+    }
+
     tryApplyPendingJump();
   };
 
@@ -661,6 +670,38 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     }));
 
     monacoApi.editor.setModelMarkers(model, 'workbench-compiler', markers);
+
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    const errorsByLine = new Map<number, string[]>();
+    for (const d of relevant) {
+      if (d.severity !== 'error') continue;
+      const lineNum = Math.max(1, d.line);
+      const list = errorsByLine.get(lineNum) ?? [];
+      list.push(d.ruleId ? `[${d.ruleId}] ${d.message}` : d.message);
+      errorsByLine.set(lineNum, list);
+    }
+
+    const errorDecos: monaco.editor.IModelDeltaDecoration[] = Array.from(
+      errorsByLine.entries()
+    ).map(([lineNum, messages]) => ({
+      range: new monacoApi.Range(lineNum, 1, lineNum, 1),
+      options: {
+        isWholeLine: true,
+        className: 'diag-error-line',
+        glyphMarginClassName: 'diag-error-glyph',
+        glyphMarginHoverMessage: {
+          value: `**Error (Line ${lineNum})**\n\n${messages.map((m) => `- ${m}`).join('\n')}`,
+        },
+        overviewRuler: {
+          color: '#ef4444',
+          position: monacoApi.editor.OverviewRulerLane.Right,
+        },
+      },
+    }));
+
+    errorDecoIdsRef.current = editor.deltaDecorations(errorDecoIdsRef.current, errorDecos);
   }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, filePathsKey]);
 
   // Sync Violet Foreign Syntax decorations
@@ -778,6 +819,18 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     tryApplyPendingJump();
   }, [jumpTarget, activeFile?.id, activeFile?.path, tryApplyPendingJump]);
 
+  const hasErrorDiagnostics = useMemo(() => {
+    const activeId = activeFile?.id;
+    const activePath = activeFile?.path || activeFile?.name;
+    return diagnostics.some((d) => {
+      if (d.severity !== 'error') return false;
+      if (!d.fileName || !activeId) return true;
+      const matched = findBestMatchingFile(d.fileName, files);
+      if (matched) return matched.id === activeId;
+      return normalizeRelPath(d.fileName) === normalizeRelPath(activePath || '');
+    });
+  }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, files]);
+
   const primaryForeign = foreignDiagnostics[0] ?? null;
   const primaryForeignTarget = primaryForeign
     ? getLanguageDefinition(primaryForeign.detectedLanguage)
@@ -868,7 +921,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 rounded border border-[var(--diag-foreign)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--diag-foreign)]">
+            <span className="shrink-0 rounded border border-[var(--diag-foreign)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--diag-foreign)]">
               Foreign Syntax
             </span>
             <span className="truncate text-[var(--text-primary)]">
@@ -880,7 +933,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="banner-switch-language-btn"
               onClick={() => onSwitchLanguage(primaryForeign.detectedLanguage)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--diag-foreign)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--diag-foreign)] px-2 text-[12px] font-medium text-[var(--accent-fg)] hover:opacity-90"
             >
               <ArrowRightLeft className="h-3 w-3" />
               <span>Switch to {primaryForeignTarget.name}</span>
@@ -891,7 +944,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               onClick={() =>
                 onConvertWithAi(primaryForeign.detectedLanguage, primaryForeign.selectedLanguage)
               }
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
               <Wrench className="h-3 w-3 text-[var(--accent)]" />
               <span>Convert with AI</span>
@@ -907,7 +960,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(15,23,42,0.10)] bg-[#d9e0ea] px-3 py-1.5 text-xs dark:border-[rgba(210,232,255,0.12)] dark:bg-[#0e1726]"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+            <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
               Diff Preview
             </span>
             <span className="truncate font-mono text-[var(--text-primary)]">
@@ -919,7 +972,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="diff-banner-accept-btn"
               onClick={() => onAcceptDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2 text-[11px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2 text-[12px] font-medium text-[var(--accent-fg)] hover:opacity-90"
             >
               <Check className="h-3 w-3" />
               <span>Accept</span>
@@ -928,7 +981,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="diff-banner-reject-btn"
               onClick={() => onRejectDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
             >
               <X className="h-3 w-3" />
               <span>Reject</span>
@@ -936,7 +989,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             <button
               type="button"
               onClick={onCloseDiffPreview}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
               Close
             </button>
@@ -968,7 +1021,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                     readOnly: true,
                     renderSideBySide: !isMobileViewport,
                     fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
-                    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                    fontFamily: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
                     minimap: { enabled: false },
                     scrollBeyondLastLine: false,
                     automaticLayout: true,
@@ -996,15 +1049,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 }
                 options={{
                   fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
-                  lineHeight: isMobileViewport ? 22 : Math.round(fontSize * 1.55),
-                  fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
-                  fontLigatures: true,
+                  lineHeight: isMobileViewport ? 24 : Math.round(fontSize * 1.6),
+                  fontFamily: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+                  fontLigatures: false,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,
                   automaticLayout: true,
                   tabSize: 4,
                   insertSpaces: true,
-                  glyphMargin: !isMobileViewport,
+                  glyphMargin: !isMobileViewport || hasErrorDiagnostics,
                   folding: !isMobileViewport,
                   lineNumbersMinChars: isCompactViewport ? 3 : 4,
                   wordWrap: isCompactViewport ? 'on' : 'off',

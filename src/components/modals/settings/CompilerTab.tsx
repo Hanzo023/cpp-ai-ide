@@ -130,7 +130,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
             <button
               type="button"
               onClick={onRefreshCapabilities}
-              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[11px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[12px]"
             >
               <RefreshCw className="h-3 w-3 shrink-0" />
               <span>Re-probe</span>
@@ -184,7 +184,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] tabular-nums leading-tight ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums leading-tight ${
                     available
                       ? ''
                       : 'v3-glass-badge text-[var(--text-muted)]'

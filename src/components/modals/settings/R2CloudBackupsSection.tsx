@@ -181,7 +181,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
           onClick={() => void loadBackups()}
           disabled={loading || Boolean(busyAction)}
           data-testid="r2-refresh-btn"
-          className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:opacity-50 md:min-h-[28px]"
+          className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:opacity-50 md:min-h-[28px]"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -201,10 +201,10 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
               <span>Backblaze B2 free 10 GB tier is ready to connect (no card required)</span>
             </div>
             <p className="leading-4 text-[var(--text-secondary)]">
-              Add <code className="font-mono text-[11px]">B2_ENDPOINT</code>,{' '}
-              <code className="font-mono text-[11px]">B2_ACCESS_KEY_ID</code>,{' '}
-              <code className="font-mono text-[11px]">B2_SECRET_ACCESS_KEY</code>, and{' '}
-              <code className="font-mono text-[11px]">B2_BUCKET_NAME</code> in Render Environment to
+              Add <code className="font-mono text-[12px]">B2_ENDPOINT</code>,{' '}
+              <code className="font-mono text-[12px]">B2_ACCESS_KEY_ID</code>,{' '}
+              <code className="font-mono text-[12px]">B2_SECRET_ACCESS_KEY</code>, and{' '}
+              <code className="font-mono text-[12px]">B2_BUCKET_NAME</code> in Render Environment to
               enable private-bucket workspace backups (hard-capped at 9.5 GB to stay free).
             </p>
           </div>
@@ -218,7 +218,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                     {formatStorageBytes(status.usedBytes)} / {formatStorageBytes(status.userQuotaBytes)} used
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--status-success)]/15 px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--status-success)]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--status-success)]/15 px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--status-success)]">
                   <ShieldCheck className="h-3 w-3" />
                   Always-Free 10 GB · 9.5 GB Cap
                 </span>
@@ -229,7 +229,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                   style={{ width: `${usedPct}%` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] text-[var(--text-muted)]">
                 <span>
                   {status.backupCount} / {status.maxBackupsPerUser} backups saved
                 </span>
@@ -270,7 +270,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
             </form>
 
             {backups.length === 0 ? (
-              <div className="py-1 text-[11px] text-[var(--text-muted)]">
+              <div className="py-1 text-[12px] text-[var(--text-muted)]">
                 No cloud backups saved yet. Backups are gzipped, per-account isolated, and exclude
                 sensitive secret files (.env, .pem, .key).
               </div>
@@ -289,7 +289,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                         <div className="truncate font-medium text-[var(--text-primary)]">
                           {bk.label}
                         </div>
-                        <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <div className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                           {formatShortDate(bk.createdAt)} &middot; {bk.fileCount}{' '}
                           {bk.fileCount === 1 ? 'file' : 'files'} &middot;{' '}
                           {formatStorageBytes(bk.compressedBytes)} gzip
@@ -302,7 +302,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                             disabled={Boolean(busyAction)}
                             data-testid={`r2-restore-btn-${bk.id}`}
                             onClick={() => void handleRestore(bk)}
-                            className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-50 md:min-h-[28px]"
+                            className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium disabled:opacity-50 md:min-h-[28px]"
                           >
                             {restoring ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -318,7 +318,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                           data-testid={`r2-delete-btn-${bk.id}`}
                           onClick={() => void handleDelete(bk)}
                           aria-label={`Delete backup ${bk.label}`}
-                          className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--status-error)] disabled:opacity-50 md:min-h-[28px]"
+                          className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-[var(--status-error)] disabled:opacity-50 md:min-h-[28px]"
                         >
                           {deleting ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -338,7 +338,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
         {feedback && (
           <div
             role="status"
-            className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] ${
+            className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-[12px] ${
               feedback.kind === 'error'
                 ? 'border-[var(--status-error)]/30 bg-[var(--status-error)]/10 text-[var(--status-error)]'
                 : 'border-[var(--status-success)]/30 bg-[var(--status-success)]/10 text-[var(--status-success)]'

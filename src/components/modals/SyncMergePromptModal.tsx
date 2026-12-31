@@ -51,7 +51,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
           {/* Detected Devices */}
           {otherDevices.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="text-[12px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                 Synced devices
               </div>
               <ul className="v3-glass-subpanel divide-y divide-[var(--glass-modal-divider)] rounded-lg">
@@ -64,13 +64,13 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
                       <div className="truncate font-medium text-[var(--text-primary)]">
                         {dev.label}
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">{dev.platform}</div>
+                      <div className="text-[12px] text-[var(--text-muted)]">{dev.platform}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
+                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                         {dev.fileCount} {dev.fileCount === 1 ? 'file' : 'files'}
                       </span>
-                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                         {dev.syncMode === 'merged' ? 'Merged' : 'Separate'}
                       </span>
                     </div>
@@ -96,7 +96,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
               )}
               <div className="min-w-0">
                 <div className="text-xs font-semibold">Merge files across devices</div>
-                <div className="mt-0.5 text-[11px] leading-4 opacity-90">
+                <div className="mt-0.5 text-[12px] leading-4 opacity-90">
                   Keep one shared workspace synced automatically. Conflicts stay safe with a
                   pre-merge backup snapshot.
                 </div>
@@ -113,7 +113,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
               <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               <div className="min-w-0">
                 <div className="text-xs font-semibold">Keep this device separate</div>
-                <div className="mt-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                <div className="mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">
                   Store this device&apos;s files in its own cloud bucket. Pull or merge individual
                   files later if you want.
                 </div>
@@ -122,7 +122,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
           </div>
 
           {/* Safety & Ask-Once Guarantee */}
-          <div className="v3-glass-subpanel flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] leading-4 text-[var(--text-secondary)]">
+          <div className="v3-glass-subpanel flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] leading-4 text-[var(--text-secondary)]">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <div>
               <span className="font-medium text-[var(--text-primary)]">

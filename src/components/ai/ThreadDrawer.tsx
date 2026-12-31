@@ -65,7 +65,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
             onClick={() => {
               void onCreateThread().then(() => onClose());
             }}
-            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 md:px-2 text-[11px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
           >
             <MessageSquarePlus className="h-3 w-3" strokeWidth={1.75} />
             <span>New</span>
@@ -147,7 +147,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
                     <div className="truncate font-medium text-[var(--text-primary)]">
                       {thread.title}
                     </div>
-                    <div className="truncate text-[10px] text-[var(--text-muted)]">
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">
                       {thread.messages.length} message(s) ·{' '}
                       {new Date(thread.updatedAt).toLocaleDateString()}
                     </div>

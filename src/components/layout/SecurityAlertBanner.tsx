@@ -49,7 +49,7 @@ export const SecurityAlertBanner: React.FC<SecurityAlertBannerProps> = ({
             backgroundColor: 'color-mix(in srgb, var(--status-warning) 14%, var(--bg-surface))',
             borderColor: 'color-mix(in srgb, var(--status-warning) 48%, var(--border-subtle))',
           }}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider leading-none"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider leading-none"
         >
           <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
           <span>New Sign-In</span>
@@ -63,7 +63,7 @@ export const SecurityAlertBanner: React.FC<SecurityAlertBannerProps> = ({
             {latestAlert.deviceLabel}
           </span>
           {metaParts.length > 0 && (
-            <span className="ml-1.5 text-[11px] text-[var(--text-secondary)]">
+            <span className="ml-1.5 text-[12px] text-[var(--text-secondary)]">
               {metaParts.join(' · ')}
             </span>
           )}

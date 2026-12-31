@@ -285,7 +285,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
         action={
           <span
             style={envStatusBadge.style}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] font-medium ${
               envStatusBadge.style ? '' : 'v3-glass-badge text-[var(--text-secondary)]'
             }`}
           >
@@ -361,7 +361,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                         modelCustomized: false,
                       })
                     }
-                    className="min-h-[32px] text-[11px] font-medium text-[var(--accent)] hover:underline md:min-h-0"
+                    className="min-h-[32px] text-[12px] font-medium text-[var(--accent)] hover:underline md:min-h-0"
                   >
                     Use .env ({capabilities.aiDefaults.geminiModel})
                   </button>
@@ -422,7 +422,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 data-testid="settings-lock-admin-btn"
                 onClick={() => void onLockAdminKey()}
                 title="Lock server admin key"
-                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[11px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[12px]"
               >
                 <Lock className="h-3 w-3" />
                 <span>Lock</span>
@@ -434,7 +434,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 data-testid="sync-env-btn"
                 onClick={onRefreshCapabilities}
                 title="Re-read .env from server"
-                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[11px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[12px]"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Sync .env</span>
@@ -531,7 +531,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 <span className="text-sm font-medium text-[var(--text-primary)]">
                   Local Browser Vault
                 </span>
-                <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-[var(--text-secondary)]">
+                <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-[var(--text-secondary)]">
                   <span
                     aria-hidden="true"
                     className={`size-1.5 rounded-full ${
@@ -572,7 +572,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             data-testid="vault-master-key-rotation"
             className="v3-glass-subpanel flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs"
           >
-            <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+            <div className="flex min-w-0 items-center gap-2 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
               <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span className="truncate">
                 Non-extractable master key &middot; Rotated {formatShortDate(masterKeyCreatedAt)}{' '}
@@ -582,14 +582,14 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             {masterRotateFeedback ? (
               <span
                 data-testid="vault-rotate-feedback"
-                className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--status-success)_38%,var(--glass-border))] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--status-success)]"
+                className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--status-success)_38%,var(--glass-border))] px-2 py-0.5 font-mono text-[11.5px] font-medium text-[var(--status-success)]"
                 style={{ backgroundColor: 'color-mix(in srgb, var(--status-success) 10%, transparent)' }}
               >
                 <Check className="h-3 w-3 shrink-0" />
                 <span>{masterRotateFeedback}</span>
               </span>
             ) : (
-              <span className="v3-glass-badge rounded-full px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-muted)]">
+              <span className="v3-glass-badge rounded-full px-2 py-0.5 font-mono text-[11.5px] font-medium text-[var(--text-muted)]">
                 AES-GCM-256
               </span>
             )}
@@ -720,7 +720,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                             {entry.label}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
                               entry.active
                                 ? 'border-[color-mix(in_srgb,var(--status-success)_38%,var(--glass-border))] text-[var(--status-success)]'
                                 : 'v3-glass-badge text-[var(--text-muted)]'
@@ -743,7 +743,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                             <span>{entry.active ? 'Active' : 'Standby'}</span>
                           </span>
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <div className="mt-0.5 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                           Updated {formatRelativeTime(entry.updatedAt)}
                         </div>
                       </div>
@@ -837,7 +837,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
           <div className="space-y-3 border-t border-[var(--glass-modal-divider)] px-4 py-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
             <ol className="space-y-2">
               <li className="flex items-start gap-2.5">
-                <span className="v3-glass-badge mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                <span className="v3-glass-badge mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                   1
                 </span>
                 <span>
@@ -846,7 +846,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent)] hover:underline"
+                    className="inline-flex items-center gap-1 font-mono text-[12px] text-[var(--accent)] hover:underline"
                   >
                     <span>aistudio.google.com/apikey</span>
                     <ExternalLink className="h-3 w-3" />
@@ -855,7 +855,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <span className="v3-glass-badge mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                <span className="v3-glass-badge mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                   2
                 </span>
                 <span>
@@ -865,7 +865,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 </span>
               </li>
             </ol>
-            <div className="v3-glass-subpanel flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            <div className="v3-glass-subpanel flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] leading-relaxed text-[var(--text-muted)]">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span>
                 Stored only in this browser&apos;s AES-256-GCM Vault — never synced to Firestore.

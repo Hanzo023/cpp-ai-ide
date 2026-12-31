@@ -130,7 +130,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               onChange={(e) => onSetFontSize(Number(e.target.value))}
               className="v3-glass-field min-h-[44px] rounded-lg px-3 py-1.5 font-mono text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px]"
             >
-              {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
+              {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => (
                 <option key={sz} value={sz}>
                   {sz}px
                 </option>
@@ -188,7 +188,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 type="button"
                 data-testid="settings-preview-chime-btn"
                 onClick={() => playUiSound('pass', true)}
-                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
               >
                 <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" />
                 <span>Chime</span>
@@ -198,7 +198,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                   type="button"
                   data-testid="preview-login-btn"
                   onClick={onPreviewLogin}
-                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
                 >
                   <span>Preview Login</span>
                 </button>
