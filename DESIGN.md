@@ -397,7 +397,7 @@ Select one archetype per product surface—never stamp three identical centered 
 | **Editorial / Marketing** | Single column capped at `1200px`; hero opens with the most characteristic artifact of the product + 1 headline + 1 primary CTA | Alternate band width, alignment, and subtle surface shifts (`canvas` vs `surface`). Avoid repeating identical 3-column card rows |
 | **Documentation / Reading** | 3-column rail: collapsible nav (`260px`), prose (`65ch` default cap), sticky outline (`200px`); collapses cleanly below `1024px` | Flat reading plane on `canvas`; `1px` hairlines separate major sections; code blocks use `surface-subtle` |
 | **SaaS Dashboard / Ledger** | Persistent left rail or compact `48px` top bar, primary filter bar, comparison tables first, summary KPIs compact at top | Borders over shadows; tabular numerals right-aligned in every numeric column; no decorative fake sparklines |
-| **Interactive C++ / Wasm Notebook & IDE** | Full-bleed `100dvh` flex/grid shell: compact `48px` command bar, collapsible file/outline rail, scrollable notebook canvas (`min-width: 0`) OR resizable split panes (Source, Diagnostics/StdOut, Assembly/Plot/Memory Inspector) | Dense `13px` chrome, `14px` code; hairline dividers only; panes scroll independently inside fixed chrome without shifting sibling panes |
+| **Interactive C++ / Wasm Notebook & IDE** | Full-bleed `100dvh` flex/grid shell: compact `48px` command bar, collapsible file/outline rail, scrollable notebook canvas (`min-width: 0`) OR resizable split panes (Source, Diagnostics/StdOut, Assembly/Plot/Memory Inspector) | Dense `13px` chrome, `15px` code; hairline dividers only; panes scroll independently inside fixed chrome without shifting sibling panes |
 
 ## Elevation & Depth
 

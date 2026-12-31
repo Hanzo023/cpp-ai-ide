@@ -1,6 +1,6 @@
 # System & Compiler Architecture — Ground-Up Rebuild (`C++ AI Studio`)
 
-**Architectural thesis:** A **unified, capability-probed workbench** (**`v3.0.0`**, `engines.node >=24.0.0`) built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, **Gate B1 zero-setup polyglot checkers (`server/checkers/` + `shared/pseudocode/analyzer.ts`)**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, **V3 Soft Glass workbench + Vesper Ice-Glass login + Soft Slate Paper Daylight Light mode**, **restored AI Rail with hash-verified Diff Preview (`3825f34`)**, **Firebase Auth gate + Firestore cross-device sync (`70e56b0`, `2d05980`)**, **zero-token PDF/DOCX/OCR File Upload Card importer**, **unified PDF + DOCX + ZIP export**, and an **Android-only Capacitor offline wrapper**.
+**Architectural thesis:** A **unified, capability-probed workbench** (**`v3.3.8`**, `engines.node >=24.0.0`) built around **real GCC (`g++ 16.2.0`) + GDB/MI (`18.1`)** inside an **OS-enforced execution sandbox**, **Gate B1 zero-setup polyglot checkers (`server/checkers/` + `shared/pseudocode/analyzer.ts`)**, an **all-language `LanguageRunner` + Cross-Language Mismatch Detector (`detectForeignLanguageSyntax`)**, the **Drafting Slate design system** (self-hosted `Schibsted Grotesk`, `Newsreader`, and `IBM Plex Mono`), **restored AI Rail with hash-verified Diff Preview (`3825f34`)**, **Firebase Auth gate + Firestore cross-device sync (`70e56b0`, `2d05980`)**, **zero-token PDF/DOCX/OCR File Upload Card importer**, **Two-Pane Split Export Studio (PDF + DOCX + ZIP)**, and an **Android-only Capacitor offline wrapper**.
 
 ---
 
@@ -78,7 +78,7 @@ g++ -std=c++23 -fsyntax-only -fdiagnostics-format=sarif-stderr <files...>
 ### 2.5 Real Step-by-Step Debugger (`gdb -q -i=mi` on `WS /ws/debug`)
 Replaces the scrapped AST VM for C/C++ using real `gdb -q -i=mi` against `g++ -std=<std> -g -O0` (with WinLibs `mingw64\bin` in `PATH` or `-static` so DLLs resolve cleanly):
 - Drives `-gdb-set mi-async off`, `-break-insert` (validated multi-file breakpoints from `890d93b`), `-exec-run`, `-exec-next`, `-exec-step`, `-exec-finish`, `-exec-continue`, `-gdb-exit`.
-- **`stopWaiter` race guard (`9b6d197`):** `runExecAndAwaitStop` captures `myWaiter` before `await sendMiCommand(miExecCmd)` and only sets `inferiorRunning = true` / calls `armStdinWatcher()` if `stopWaiter === myWaiter` on resume — preventing same-chunk `^running` + `*stopped` records from marking a stopped inferior as running.
+- **`stopWaiter` race guard & unbuffered newline preservation:** `runExecAndAwaitStop` captures `myWaiter` before `await sendMiCommand(miExecCmd)` and only sets `inferiorRunning = true` / calls `armStdinWatcher()` if `stopWaiter === myWaiter` on resume — preventing same-chunk `^running` + `*stopped` records from marking a stopped inferior as running. `handleParsedLine` normalizes trailing `\r` and preserves empty lines (standalone `"\n"` chunks emitted by `_IONBF` `std::endl`) as inferior stdout while `inferiorRunning` is `true`, keeping **Step & Memory** stdout aligned with **Console**.
 - Captures `-stack-list-frames`, `-stack-list-locals --simple-values`, `-stack-list-arguments --simple-values`, and bounded pointer dereferences via `-data-evaluate-expression`.
 - Client computes frame-over-frame diffs (`changedVariables[]`) for Python-Tutor-style **delta highlighting**. Limit 1 active debug session per client, 60s idle TTL, full process-tree cleanup on WS close.
 
@@ -213,9 +213,10 @@ Consolidated behind one Export dialog/menu (zero duplicated navbar/tree/editor b
 - **Formatted PDF (`jspdf`, dynamic `import('jspdf')`)**: A4 line-numbered code export with header metadata (`fileName`, `language`, standard, date, page numbers) and optional compiler output appendix.
 - **Microsoft Word (`.docx` via dynamic `import('docx')`)**: Genuine OOXML `.docx` (`Document`, `Packer`, line-numbered `Table`, header metadata) compatible with Word, Google Docs, and academic submission portals.
 
-### 5.6 V3 UI System, Preferences & Web Audio Cues
-- **Visual Design (`v3.0.0`):** Ships **V3 Soft Glass** workbench styling, **Vesper Ice-Glass** sign-in (`AuthModal.tsx`), and **Soft Slate Paper** Daylight Light mode.
+### 5.6 Drafting Slate UI System, Preferences & Web Audio Cues
+- **Visual Design (`v3.3.8`):** Ships the flat **Drafting Slate** Dark (`#0F1216` / `#161B22` / `#1F2630`, `#4EB6C2` primary) and Light (`#F7F8FA` / `#FFFFFF` / `#EEF1F4`, `#0E5A64` primary) design system with self-hosted `@fontsource` fonts (**`Schibsted Grotesk`**, **`Newsreader`**, **`IBM Plex Mono`**), zero blur/aurora chrome, and CSP-safe local bundling.
 - **Preferences & Audio (`src/hooks/useUiPreferences.ts`, `src/services/uiAudio.ts`):** Client-side UI preference persistence and optional Web Audio interaction cues.
+- **Deploy Filtering (`render.yaml`):** Configures `buildFilter.ignoredPaths` (`*.md`, `**/*.md`) so Markdown-only commits do not trigger Docker redeploys.
 
 ### 5.7 Server & CSP Hardening
 - **No unauthenticated local bridge (`local-cpp-bridge.mjs` deleted):** Single local server (`127.0.0.1:3001`), strict origin allowlist (`http://localhost:5173`, `http://127.0.0.1:3001`, `ALLOWED_ORIGIN`), `express.json({ limit: '2mb' })`, rate limiting + compile concurrency semaphore (`max 2` concurrent `g++` jobs in 512 MB Docker).

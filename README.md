@@ -3,7 +3,7 @@
 A browser-based **C++ and polyglot IDE** powered by real **GCC (`g++`/`gcc`)**, **SARIF 2.1.0 diagnostics**, a **closed-loop compiler-verified AI repair agent**, **bilingual Socratic Tutor mode (English & Khmer)**, **GDB/MI step debugging**, **Intel x86-64 assembly inspection**, and **OS-enforced sandboxed execution** — with an offline-capable **Android APK** build via Capacitor.
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-cpp--ai--ide--docker.onrender.com-0ea5e9?style=for-the-badge)](https://cpp-ai-ide-docker.onrender.com)
-[![Version](https://img.shields.io/badge/Version-v3.3.2-10b981?style=for-the-badge)](./package.json)
+[![Version](https://img.shields.io/badge/Version-v3.3.8-10b981?style=for-the-badge)](./package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-zinc.svg?style=for-the-badge)](./LICENSE)
 
 ---
@@ -138,7 +138,8 @@ Standard coding assistants make it trivial for introductory CS students to paste
 - **Structured SARIF Diagnostics:** Parses GCC SARIF 2.1.0 diagnostics into inline Monaco squiggles, the **Problems** tab, and structured context for the AI repair loop and Socratic tutor.
 - **Closed-Loop Auto-Fix Agent (`POST /api/ai/agent-repair`):** Iteratively compiles, executes in the OS sandbox, checks exit codes and expected stdout, patches via `SEARCH/REPLACE`, and streams live `AgentTraceStep` events to `AgentTraceTimeline`.
 - **Socratic Tutor (`EN | ខ្មែរ`) & AI Chat (`POST /api/ai/stream`):** Supports Gemini, Anthropic, OpenAI, and local Ollama endpoints with SHA-256-guarded Diff Previews and an encrypted client-side API key vault.
-- **Real GDB/MI Debugger:** Step-over, step-into, step-out, continue, validated multi-file breakpoints, call stack frames, local variable inspection, and frame-over-frame delta highlighting over `/ws/debug`. Uses `-gdb-set mi-async off` and a `stopWaiter` identity guard (`server/cpp/gdbMiSession.ts`) to prevent `^running` + `*stopped` race conditions.
+- **Real GDB/MI Debugger:** Step-over, step-into, step-out, continue, validated multi-file breakpoints, call stack frames, local variable inspection, and frame-over-frame delta highlighting over `/ws/debug`. Uses `-gdb-set mi-async off`, a `stopWaiter` identity guard, and standalone-newline preservation for `_IONBF` unbuffered `std::endl` chunks (`server/cpp/gdbMiSession.ts`) so **Step & Memory** output matches **Console**.
+- **Compiler Error Gutter Dots:** Highlights every line with compiler errors via a centered red dot (`.diag-error-glyph`) just before the line number, a subtle line wash (`.diag-error-line`), overview-ruler markers, and line-grouped hover tooltips — including auto-showing the mobile gutter when errors are present.
 - **Intel Assembly View:** On-demand `-S -masm=intel -fverbose-asm` output mapped to source lines.
 - **OS-Enforced Sandboxing:** Windows Job Objects (`sandbox/win32_sandbox.cpp`) on Windows and `sandbox/unix_sandbox.sh` (`timeout --foreground`, `ulimit`, non-root `sandbox` user) on Linux/Docker.
 
@@ -153,10 +154,10 @@ Standard coding assistants make it trivial for introductory CS students to paste
 - **Cross-Language Mismatch Detector:** Deterministically flags unmistakable foreign syntax (e.g., Python `def foo():` inside a `.cpp` file) after stripping comments and strings, offering a 1-click **Switch Language** action.
 - **Omni-Dialect Pseudocode:** Runs offline in a Web Worker with full step-by-step memory snapshots across 5 dialects: **Universal**, **Textbook (`ACCEPT`/`DISPLAY`)**, **Cambridge IGCSE / A-Level**, **French Algorithme (`LIRE`/`AFFICHER`)**, and **IB / AP CSP**.
 
-### 3. Exports, Themes & Mobile Support
-- **Unified Export Modal:** Export single files or multi-file selections to **PDF** (`.pdf`), **Word** (`.docx`), **Workspace Archive** (`.zip`), or **Raw Source**.
-- **Themes & Layout:** Obsidian Dark and Daylight Light themes, resizable/collapsible File Rail, Bottom Dock, and AI Rail, horizontal wheel/auto-scrolling tab bars, and Focus/Zen mode (`Ctrl+\`).
-- **Mobile & Tablet Ready:** Responsive mobile navigation, soft-keyboard-aware Monaco sizing, touch-friendly **Batch stdin** / **Input (stdin)** controls (44px hit targets, 16px input font below `lg`, capped dock/drawer heights, 250ms debounced stdin auto-focus), and a Capacitor **Android APK** project.
+### 3. Design System, Exports & Mobile Support
+- **Drafting Slate Typography & Theme:** Self-hosted **`Schibsted Grotesk`** (UI sans, `400–700` + italic), **`Newsreader`** (editorial serif display headings), and **`IBM Plex Mono`** (`400–700` + italic comments, tabular numerals, `15px` default editor size, ligatures off by default) bundled via `@fontsource` under CSP `font-src 'self' data:`. Ships flat **Drafting Slate** Dark (`#0F1216` / `#4EB6C2`) and Light (`#F7F8FA` / `#0E5A64`) themes with zero leftover neon glow or blur chrome.
+- **Two-Pane Split Export Studio:** Export single files or multi-file selections to **PDF** (`.pdf`), **Word** (`.docx`), **Workspace Archive** (`.zip`), or **Raw Source** with a live preview pane.
+- **Responsive Layout & Mobile Ergonomics:** Resizable/collapsible File Rail (`Local Disk` / `Sandbox` switcher), Bottom Dock, and AI Rail with Focus/Zen mode (`Ctrl+\`). On phones (`< 768px`), the AI Rail collapses into a sleek `48px` header bar with an expandable controls drawer, moves the `Admin Key Locked` bar into the scroll stream, and uses a compact single-row composer with `44×44px` touch targets. Includes a Capacitor **Android APK** project.
 
 ---
 
@@ -203,7 +204,7 @@ docker build --build-arg INSTALL_POLYGLOT_TOOLCHAINS=true -t cpp-ai-studio-polyg
 ```
 
 ### Render
-[`render.yaml`](./render.yaml) is preconfigured for Render Docker deployment with `/api/health` checks, `PUBLIC_CLOUD_MODE=true`, `ALLOW_LOCAL_ENDPOINTS=false`, and `MAX_CONCURRENT_COMPILES=2`.
+[`render.yaml`](./render.yaml) is preconfigured for Render Docker deployment with `/api/health` checks, `PUBLIC_CLOUD_MODE=true`, `ALLOW_LOCAL_ENDPOINTS=false`, `MAX_CONCURRENT_COMPILES=2`, and `buildFilter.ignoredPaths` (`*.md`, `**/*.md`) so docs-only commits skip auto-deploy while any code or config change still redeploys.
 
 ### Key Environment Variables (from [`.env.example`](./.env.example))
 
@@ -293,7 +294,7 @@ cpp-ai-ide/
 └── render.yaml      # Render Docker Blueprint
 ```
 
-For deeper design notes, see [`ARCHITECTURE.md`](./ARCHITECTURE.md) and [`UI-SPEC.md`](./UI-SPEC.md).
+For deeper design notes, see [`DESIGN.md`](./DESIGN.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), and [`UI-SPEC.md`](./UI-SPEC.md).
 
 ---
 

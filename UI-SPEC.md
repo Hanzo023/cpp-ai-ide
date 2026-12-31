@@ -1,6 +1,6 @@
 # UI-SPEC.md — C++ Compiler Workbench Design Specification
 
-> **Status**: Implemented Specification (synced to `2d05980`, v`2.1.0`)
+> **Status**: Implemented Specification (synced to **v3.3.8** — Drafting Slate design system; see [DESIGN.md](./DESIGN.md) for canonical tokens)
 > **Platforms**: Desktop Web (`>=1024px`), Tablet (`768px–1023px`), Mobile Web (`360px–767px`), and **Android APK** (`android/` via Capacitor 8.6.3; no standalone iOS app — iPhone/iPad uses Safari web app)
 > **AI UI Status**: **Restored in `3825f34`** and updated through `2d05980` (Gemini 3.5/3.8 defaults + Gemini 4 lineup, rotating/local key vault, Firebase Auth gate, Firestore cross-device sync, zero-token File Upload Card importer, show-once What's New notice). This spec describes the active **3-pane + bottom dock** workbench.
 
@@ -23,42 +23,44 @@ This product is a **high-density developer compiler workbench and introspective 
 
 **Hard Rule**: **Zero hardcoded hex colors (`bg-[#0...]`, `text-white`, `border-white`) in TSX components.** Every surface, border, text tier, and diagnostic color MUST resolve from semantic CSS custom properties in `src/index.css` and synchronize immediately with Monaco (`workbench-dark` / `workbench-light`).
 
-### 2.1 Color & Surface Tokens (`src/index.css`)
+### 2.1 Color & Surface Tokens (`src/index.css` — Drafting Slate)
 
-| Token | Obsidian Dark (Default) | Daylight Light | Usage |
+| Token | Drafting Slate Dark (Default) | Drafting Slate Light | Usage |
 |---|---|---|---|
-| `--bg-canvas` | `#09090b` | `#ffffff` | Primary editor background & root app shell |
-| `--bg-surface` | `#111113` | `#f8fafc` | Docked panels (File Rail, Bottom Dock, Header, Modals) |
-| `--bg-elevated` | `#18181b` | `#f1f5f9` | Inputs, nested cards, popovers, active tab/pill |
-| `--bg-hover` | `#27272a` | `#e2e8f0` | List row hover, icon button hover |
-| `--bg-active-row` | `rgba(14, 165, 233, 0.12)` | `rgba(2, 132, 199, 0.10)` | Active file row, active diagnostic/debug line |
-| `--border-subtle` | `rgba(255, 255, 255, 0.08)` | `rgba(15, 23, 42, 0.09)` | `1px solid` pane dividers, card edges, table rules |
-| `--border-strong` | `rgba(255, 255, 255, 0.16)` | `rgba(15, 23, 42, 0.18)` | Focused inputs, active splitter handle, modal frames |
-| `--text-primary` | `#f4f4f5` | `#0f172a` | Body copy, headings, active tabs (min contrast >= 12:1) |
-| `--text-secondary` | `#a1a1aa` | `#475569` | Labels, metadata, inactive tabs (min contrast >= 4.5:1) |
-| `--text-muted` | `#71717a` | `#64748b` | Placeholders, disabled labels, line-number gutters |
-| `--accent` | `#0ea5e9` | `#0284c7` | Primary CTA (`Run`), active tab indicator, focus ring |
-| `--accent-fg` | `#ffffff` | `#ffffff` | Text/icon on solid `--accent` / error buttons |
-| `--status-success` | `#22c55e` | `#16a34a` | `exit: 0`, local disk synced, saved indicator |
-| `--status-warning` | `#eab308` | `#ca8a04` | Compiler warnings, unsaved dirty dot |
-| `--status-error` | `#ef4444` | `#dc2626` | Compiler errors, runtime crashes, memory leaks, `Stop` |
-| `--diag-foreign` | `#a855f7` | `#9333ea` | Cross-language mismatch wavy underlines, ruler ticks, `Foreign Syntax` pill ONLY |
-| `--diag-foreign-bg` | `rgba(168, 85, 247, 0.14)` | `rgba(147, 51, 234, 0.10)` | Subtle row/line tint for foreign-language mismatch diagnostics |
-| `--diff-add-bg` | `rgba(34, 197, 94, 0.14)` | `rgba(22, 163, 74, 0.12)` | AI diff preview additions (`DiffEditor` / `DiffProposalCard`, restored in `3825f34`) |
-| `--diff-del-bg` | `rgba(239, 68, 68, 0.14)` | `rgba(220, 38, 38, 0.12)` | AI diff preview removals (`DiffEditor` / `DiffProposalCard`, restored in `3825f34`) |
-| `--shadow-overlay` | `0 8px 24px rgba(0, 0, 0, 0.28)` | `0 8px 24px rgba(15, 23, 42, 0.10)` | Floating modal/drawer/popover elevation (`shadow-overlay`) |
-
-> **Scope Guard for `--diag-foreign`**: Violet is reserved exclusively for semantic cross-language syntax markers (`foreign_syntax`), keeping it visually unmistakable from Red (`--status-error`) compiler errors and Yellow (`--status-warning`) warnings without introducing purple surface gradients or blobs.
+| `--bg-canvas` | `#0F1216` | `#F7F8FA` | Primary editor background & root app shell |
+| `--bg-surface` | `#161B22` | `#FFFFFF` | Docked panels (File Rail, Bottom Dock, Header, Modals) |
+| `--bg-elevated` | `#1F2630` | `#EEF1F4` | Inputs, nested cards, popovers, active tab/pill |
+| `--bg-hover` | `#252E3B` | `#E4E8EE` | List row hover, icon button hover |
+| `--bg-active-row` | `rgba(78, 182, 194, 0.12)` | `#E3F0F2` | Active file row, active diagnostic/debug line |
+| `--border-subtle` | `#2C3542` | `#D1D7E0` | `1px solid` pane dividers, card edges, table rules |
+| `--border-strong` | `#6B7A8E` | `#788392` | Focused inputs, active splitter handle, modal frames |
+| `--text-primary` | `#E6EBF2` | `#14181F` | Body copy, headings, active tabs (min contrast >= 12:1) |
+| `--text-secondary` | `#96A3B5` | `#4A5463` | Labels, metadata, inactive tabs (min contrast >= 4.5:1) |
+| `--text-muted` | `#7C8A9E` | `#525D6D` | Placeholders, disabled labels, line-number gutters |
+| `--accent` | `#4EB6C2` | `#0E5A64` | Primary CTA (`Run`), active tab indicator, focus ring |
+| `--accent-fg` | `#071A1D` | `#FFFFFF` | Text/icon on solid `--accent` buttons |
+| `--ochre-accent` | `#B44318` | `#B44318` | Breakpoint glyph marker & editorial accents |
+| `--status-success` | `#5AC47D` | `#166534` | `exit: 0`, local disk synced, saved indicator |
+| `--status-warning` | `#E8B24B` | `#8A4B08` | Compiler warnings, unsaved dirty dot |
+| `--status-error` | `#F28076` | `#B42318` | Compiler errors, runtime crashes, memory leaks, `Stop` |
+| `--diag-foreign` | `#B44318` | `#B44318` | Cross-language mismatch wavy underlines, ruler ticks, `Foreign Syntax` pill |
+| `--diag-foreign-bg` | `rgba(180, 67, 24, 0.12)` | `#F9ECE7` | Subtle row/line tint for foreign-language mismatch diagnostics |
+| `--diff-add-bg` | `rgba(90, 196, 125, 0.12)` | `#E8F3EC` | AI diff preview additions (`DiffEditor` / `DiffProposalCard`) |
+| `--diff-del-bg` | `rgba(242, 128, 118, 0.12)` | `#FBEAE8` | AI diff preview removals (`DiffEditor` / `DiffProposalCard`) |
+| `--shadow-overlay` | `0 4px 16px rgba(0, 0, 0, 0.48)` | `0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12)` | Floating modal/drawer/popover elevation (`shadow-overlay`) |
 
 ### 2.2 Typography, Density & Geometry Scale
 
-- **UI Sans**: `'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (`-webkit-font-smoothing: antialiased`).
-- **Code & Telemetry Mono**: `'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace` with `font-variant-numeric: tabular-nums` enforced on line numbers, execution timings, memory addresses, step counters, and problem tables.
-- **Modular Type Scale**:
-  - `10px–11px` (`leading-4`): Micro badges, keyboard shortcut chips (`kbd`), table headers.
-  - `12px` (`leading-4`): Panel headers, file tree rows, status telemetry, toolbar controls.
-  - `13px` (`leading-5`): Settings labels, command palette items.
-  - `14px` default (user-configurable `12–20px` in Settings): Monaco editor code; `16px` minimum on `input[type='text|password|url|search']` and `textarea:not(.inputarea)` below `768px` (`src/index.css:202-211`) to prevent browser auto-zoom without breaking Monaco's `.inputarea` sizing.
+- **Display Serif (`.font-serif`)**: `'Newsreader', Georgia, serif` (optical sizing enabled, weights `400`, `400 italic`, `500`, `600`) for modal/auth/recovery/section/FileRail titles.
+- **UI Sans (`font-sans`)**: `'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (weights `400`, `400 italic`, `500`, `600`, `700`; `-webkit-font-smoothing: antialiased`).
+- **Code & Telemetry Mono (`font-mono`)**: `'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace` (weights `400`, `400 italic` for syntax comments, `500`, `600`, `700`; `"tnum" 1, "zero" 1`).
+- **Modular Type Scale** (Tailwind `tailwind.config.js` + component floor):
+  - `11px` floor: Micro badges, extension pills, compact counters (no `9px–10px` text in `src/`).
+  - `11.5px–12px`: `.vesper-kbd` shortcut caps (`22px` tall), sub-labels, context chips.
+  - `13px` (`text-xs`): Compact IDE chrome, toolbar buttons, status telemetry, editor tabs.
+  - `14.5px` (`text-sm` / `body`): Body copy, descriptions, form labels.
+  - `15px` default (user-configurable `12–22px` in Settings, `1.6x` line-height, ligatures off by default): Monaco editor code; `16px` minimum on `input[type='text|password|url|search']` and `textarea:not(.inputarea)` below `768px`.
+  - All three families are self-hosted via `@fontsource` (CSP `font-src 'self' data:`) and Monaco calls `remeasureFonts()` on `document.fonts.ready`.
 - **Spatial Grid (Strict `4px` / `8px` Increments)**:
   - Header height: `40px` desktop (`h-10`); `min-h-[56px] py-1.5` mobile with `44px` touch targets (`TopBar.tsx:249`).
   - Row height (file tree / diagnostics): `28px` desktop (`44px` minimum hit area on `<768px`).
@@ -139,15 +141,16 @@ Desktop (`40px`) keeps controls cleanly clustered into 3 regions:
 
 ### 4.2 Left File Rail (`src/components/layout/FileRail.tsx`)
 
-- **Header**: `FILES` + Storage Mode Pill (`Disk: workspace/` | `Browser: IndexedDB`) + 3 compact icon actions: `New File`, `Upload / Open`, `Export...` (routes to the unified Export dialog).
-- **File List**: Rows with extension badge, truncated filename, dirty indicator (`•`), and hover/focus actions (`Rename`, `Delete` with non-blocking confirmation).
-- **Browser Sandbox vs Local Disk**: Explicit storage badge indicates whether edits write to `workspace/` on disk (available in `Local PC` mode when `diskAvailable`) or browser `IndexedDB` (default in `Cloud Docker` / `Browser-Only`).
+- **Header**: `Files` in `Newsreader` (`18px`) + tabular file count + 3 crisp `17px` icon actions (`New File`, `Upload / Open`, `Export...`).
+- **Stacked Storage Switcher**: `Folder workspace/` or `Browser IndexedDB` line (`16px` `HardDrive`/`Database` icon + `IBM Plex Mono` path) above a full-width **`Local Disk` | `Sandbox`** toggle (shown when `diskAvailable`).
+- **File List**: `Schibsted Grotesk` `13.5px` filenames (`font-medium` on active), `17px` icons (accent-colored on the active row only), subtle left accent bar (`2.5px`) + `--bg-active-row` tint without boxy outlines, dirty dot (`•`), persistent extension badge until hover, and `Rename` / `Delete` actions.
 
 ### 4.3 Center Multi-Tab Editor (`src/components/editor/CodeEditor.tsx`)
 
 - **Scrollable Tab Bar**: Open file tabs with dirty dot, close `×`, **horizontal mouse-wheel scrolling** (`onWheel` translates vertical wheel delta to `scrollLeft`, `5e00470`), **auto-reveal of the active tab** inside the tab strip (`be98580`), and `+` new file button (`untitled_N.cpp`).
 - **Completion Ergonomics**: `acceptSuggestionOnEnter: 'off'` and `acceptSuggestionOnCommitCharacter: false` (`e9ef34d`) so `Tab` accepts suggestions while `Enter` inserts newlines; `!inSnippetMode` guard preserves snippet tabstop jumps.
-- **No Floating Occlusion**: Inline Monaco squiggles (`Error`/`Warning`) from SARIF 2.1.0 only — no bottom-right floating error banner occluding code.
+- **No Floating Occlusion**: Inline Monaco squiggles (`Error`/`Warning`) from SARIF 2.1.0 plus centered **red error dots** (`.diag-error-glyph`, `#ef4444`) just before the line number with `.diag-error-line` translucent wash and line-grouped hover tooltips — auto-enabling the mobile gutter when errors are present.
+- **Tab Chrome**: Flat Drafting Slate semantic tokens (`--bg-surface`, `--bg-elevated`, `--border-subtle`, `--accent` indicator bar) with `Schibsted Grotesk` `13px` labels.
 - **Cross-Language Mismatch Highlighting (`--diag-foreign`)**: Distinct **Violet wavy underline** via Monaco `deltaDecorations` + overview ruler tick + subtle `--diag-foreign-bg` line highlight, with 1-click **`Switch to <Detected Lang>`** action in `Problems`.
 - **Bidirectional Sync**: Active debug step highlights the executing line (`debug-active-line`); hovering/clicking an instruction in `Assembly` highlights its corresponding source line (`asm-highlight-line`).
 
@@ -166,10 +169,12 @@ Core tabs (`Console`, `Problems`, `Step & Memory`, `Assembly`) plus contextual l
 | **SQL Results** *(contextual: `sql`)* | `SqlResultsTab.tsx` | Tabular query result grid (`tabular-nums`, sticky column headers, multi-statement support, row count + ms). | Falls back to in-browser `sql.js` WASM worker offline. |
 | **Live Preview** *(contextual: `html`)* | `LivePreviewTab.tsx` | Strictly sandboxed `<iframe sandbox="allow-scripts">` with viewport presets (`Fit | 375px | 768px | 1280px`) and `ResizeObserver` proportional scaling. | Never zooms the outer workbench shell. |
 
-### 4.5 Right AI Rail *(Restored in `3825f34`)*
+### 4.5 Right AI Rail
 
-The Right AI Rail (`340px` desktop default, `280–520px` drag range; `320px` tablet slide-over drawer; `AI` tab in mobile 4-tab nav) is **active** (`src/components/ai/{AiRail,DiffProposalCard,ThreadDrawer}.tsx`, `src/hooks/useAiAssistant.ts`):
-- **Model Lineup (`shared/geminiModels.ts`, `5bca894`, `45ec101`, `70e56b0`)**: Defaults to **`gemini-3.5-flash-lite`** (fast chat & watchdog) alongside **`gemini-3.8-flash`** (balanced) and the **Gemini 4 lineup** (`gemini-4-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, with pay-as-you-go notices for Neon/Carbon), plus Anthropic, OpenAI, and optional local Ollama.
+The Right AI Rail (`340px` desktop default, `280–520px` drag range; `360px` tablet slide-over drawer; `AI` tab in mobile 4-tab nav) uses Drafting Slate tokens and zero-overlap responsive controls (`src/components/ai/{AiRail,DiffProposalCard,ThreadDrawer}.tsx`, `src/hooks/useAiAssistant.ts`):
+- **Mode & Language Controls**: Fixed `grid-cols-3` segmented mode bar (**`Chat` | `Auto-Fix` | `Tutor`**) with `min-w-0 overflow-hidden` and full `title` tooltips; when Socratic Tutor is active, **`Tutor Language` (`EN | ខ្មែរ`)** renders on its own dedicated row so labels never collide at narrow rail widths.
+- **Mobile Height Protection (`< 768px`)**: Merges the Watchdog indicator into a single `48px` top bar with a **`Model · Mode ▾`** toggle (`ai-mobile-controls-toggle`, opening a `max-h-[45dvh]` scrollable panel), moves the `Admin Key Locked` bar inside `ai-message-stream`, and switches the composer to a compact single-row `[Attach] [textarea rows=1] [Send]` layout (`44×44px` touch targets) so the chat stream stays readable even with the soft keyboard open.
+- **Model Lineup (`shared/geminiModels.ts`)**: Defaults to **`gemini-3.5-flash-lite`** (fast chat & watchdog) alongside **`gemini-3.8-flash`** (balanced) and the **Gemini 4 lineup** (`gemini-4-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, with pay-as-you-go notices for Neon/Carbon), plus Anthropic, OpenAI, and optional local Ollama.
 - **Diff Preview Workflow**: Proposed `SEARCH/REPLACE` patches are hash-verified (`computeSha256`) and previewed inline in Monaco **`DiffEditor`** (`diffPreview` state in `src/App.tsx`) with explicit **Accept / Reject** controls preserving `Ctrl+Z` undo.
 - **Inline Triggers**: `ProblemsTab` (`Fix with AI` / `Convert with AI`), `ConsoleTab` (`Explain with AI`), and `CodeEditor` (`Convert with AI`) route into the AI Rail and switch tablet/mobile focus cleanly.
 
