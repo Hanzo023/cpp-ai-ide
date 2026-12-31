@@ -6,6 +6,11 @@ services:
     dockerContext: .
     healthCheckPath: /api/health
     autoDeploy: true
+    buildFilter:
+      # Skip auto-deploy when only Markdown files change; any other file still triggers a deploy.
+      ignoredPaths:
+        - "*.md"
+        - "**/*.md"
     envVars:
       # Render injects PORT automatically at runtime (e.g., 10000); do not hardcode PORT here.
       - key: NODE_ENV
