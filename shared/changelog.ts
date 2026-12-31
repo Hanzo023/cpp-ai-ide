@@ -36,10 +36,16 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
     id: '2026-12-30-v3-3-8-web-security-hardening',
     version: '3.3.8',
     date: '2027-01-01',
-    title: 'Security Hardening Update: Strict CSP, Sandbox Isolation & Verified Accounts',
+    title: 'Security & Storage Upgrade: Strict CSP, Sandbox Isolation & 10 GB Cloudflare R2',
     summary:
-      'Comprehensive full-stack security upgrade enforcing HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access with password safety notices, per-account local vault isolation, and persistent live announcements across Render rebuilds.',
+      'Comprehensive full-stack security & storage upgrade adding Cloudflare R2 Always-Free 10 GB workspace backups (hard-capped at 9.5 GB), enforced HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access, per-account vault isolation, and persistent live announcements across Render rebuilds.',
     items: [
+      {
+        kind: 'new',
+        text: 'Cloudflare R2 Always-Free 10 GB cloud workspace backups ($0 egress)',
+        detail:
+          'Back up and restore gzipped multi-file workspaces directly in Settings -> Sync & Devices without hitting Firestore 1 MiB document limits, with per-account isolation, sensitive-file exclusion, and a hard 9.5 GB Always-Free safety cap.',
+      },
       {
         kind: 'security',
         text: 'Enforced HTTP security headers, strict CSP without unsafe-inline, and tightened CORS',
@@ -68,7 +74,7 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
         kind: 'fix',
         text: 'Persistent live announcements across Render rebuilds',
         detail:
-          'Added zero-service-account Firestore persistence and automatic owner re-hydration so active site announcements survive Render redeploys and container restarts.',
+          'Added Cloudflare R2, Firestore, and owner auto-restore persistence so active site announcements survive Render redeploys and container restarts with zero service account required.',
       },
     ],
   },

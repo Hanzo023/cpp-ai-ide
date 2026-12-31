@@ -59,6 +59,7 @@ export interface SettingsModalProps {
   cloudSync?: UseCloudSyncResult;
   authUserEmail?: string | null;
   localFiles?: WorkspaceFile[];
+  onRestoreWorkspaceFiles?: (files: WorkspaceFile[]) => Promise<void>;
   hasUnreadUpdates?: boolean;
   onMarkUpdatesSeen?: () => void;
   onOpenWhatsNew?: () => void;
@@ -188,6 +189,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   cloudSync,
   authUserEmail,
   localFiles = [],
+  onRestoreWorkspaceFiles,
   hasUnreadUpdates = false,
   onMarkUpdatesSeen,
   onOpenWhatsNew,
@@ -493,6 +495,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 cloudSync={cloudSync}
                 authUserEmail={resolvedEmail}
                 localFiles={localFiles}
+                onRestoreWorkspaceFiles={onRestoreWorkspaceFiles}
                 onOpenSyncPanel={onOpenSyncPanel}
               />
             )}

@@ -58,6 +58,10 @@ import {
   sendNewDeviceAlertEmail,
 } from './security/emailTransport';
 import {
+  createR2StorageService,
+  R2StorageError,
+} from './storage/r2StorageService';
+import {
   createSecurityActionToken,
   createSecurityAlertRegistry,
   maskClientIp,
@@ -688,7 +692,15 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     })
   );
 
-  app.use(express.json({ limit: '2mb' }));
+  const defaultJsonParser = express.json({ limit: '2mb' });
+  const r2BackupJsonParser = express.json({ limit: '12mb' });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/storage/r2/backups') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   const rateLimiter = createRateLimiter(config);
   const unlockRateLimiter = createUnlockRateLimiter();
@@ -698,11 +710,26 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   const securityActionLimiter = createSimpleRateLimiter(30, 60_000);
   const driveImportLimiter = createSimpleRateLimiter(10, 60_000);
   const repairAgentLimiter = createSimpleRateLimiter(10, 60_000);
+  const r2ReadLimiter = createSimpleRateLimiter(30, 60_000);
+  const r2WriteLimiter = createSimpleRateLimiter(10, 60_000);
+  const r2Storage = createR2StorageService();
   const announcementHub = createAnnouncementHub({
     dataFilePath: process.env.ANNOUNCEMENTS_DATA_FILE?.trim() || undefined,
   });
-  if (config.firebaseProjectId && !process.env.VITEST) {
-    void announcementHub.hydrateFromFirestore(config.firebaseProjectId).catch(() => {});
+  if (!process.env.VITEST) {
+    if (r2Storage.isConfigured()) {
+      void r2Storage
+        .readSystemAnnouncements()
+        .then((items) => {
+          if (items && items.length > 0) {
+            announcementHub.restore(items);
+          }
+        })
+        .catch(() => {});
+    }
+    if (config.firebaseProjectId) {
+      void announcementHub.hydrateFromFirestore(config.firebaseProjectId).catch(() => {});
+    }
   }
   const securityRegistry = createSecurityAlertRegistry();
   const firebaseTokenVerifier = createFirebaseTokenVerifier();
@@ -714,6 +741,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   let activeDriveImports = 0;
   let activeRepairAgents = 0;
+  let activeR2Transfers = 0;
 
   app.use('/api', rateLimiter.handler);
   appCleanupRegistry.set(app, () => {
@@ -726,6 +754,8 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     securityActionLimiter.dispose();
     driveImportLimiter.dispose();
     repairAgentLimiter.dispose();
+    r2ReadLimiter.dispose();
+    r2WriteLimiter.dispose();
     announcementHub.dispose();
     securityRegistry.dispose();
   });
@@ -844,12 +874,17 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         res.status(409).json({ error: result.error });
         return;
       }
-      if (config.firebaseProjectId && !process.env.VITEST) {
-        void syncAnnouncementToFirestore(
-          config.firebaseProjectId,
-          idToken,
-          result.announcement
-        ).catch(() => {});
+      if (!process.env.VITEST) {
+        if (r2Storage.isConfigured()) {
+          void r2Storage.writeSystemAnnouncements(result.announcements).catch(() => {});
+        }
+        if (config.firebaseProjectId) {
+          void syncAnnouncementToFirestore(
+            config.firebaseProjectId,
+            idToken,
+            result.announcement
+          ).catch(() => {});
+        }
       }
       res.status(200).json({
         announcement: result.announcement,
@@ -876,9 +911,14 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         return;
       }
       const result = announcementHub.restore(rawItems);
-      if (result.restored > 0 && config.firebaseProjectId && !process.env.VITEST) {
-        for (const item of result.announcements) {
-          void syncAnnouncementToFirestore(config.firebaseProjectId, idToken, item).catch(() => {});
+      if (result.restored > 0 && !process.env.VITEST) {
+        if (r2Storage.isConfigured()) {
+          void r2Storage.writeSystemAnnouncements(result.announcements).catch(() => {});
+        }
+        if (config.firebaseProjectId) {
+          for (const item of result.announcements) {
+            void syncAnnouncementToFirestore(config.firebaseProjectId, idToken, item).catch(() => {});
+          }
         }
       }
       res.status(200).json({
@@ -907,10 +947,16 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         res.status(404).json({ error: 'Announcement not found.' });
         return;
       }
-      if (config.firebaseProjectId && !process.env.VITEST) {
-        void deleteAnnouncementFromFirestore(config.firebaseProjectId, idToken, id).catch(() => {});
+      const nextActive = announcementHub.getActive();
+      if (!process.env.VITEST) {
+        if (r2Storage.isConfigured()) {
+          void r2Storage.writeSystemAnnouncements(nextActive).catch(() => {});
+        }
+        if (config.firebaseProjectId) {
+          void deleteAnnouncementFromFirestore(config.firebaseProjectId, idToken, id).catch(() => {});
+        }
       }
-      res.status(200).json({ ok: true, announcements: announcementHub.getActive() });
+      res.status(200).json({ ok: true, announcements: nextActive });
     })
   );
 
@@ -924,10 +970,15 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       if (!idToken) return;
       const prevIds = announcementHub.getActive().map((a) => a.id);
       announcementHub.clear();
-      if (config.firebaseProjectId && !process.env.VITEST) {
-        void clearAnnouncementsInFirestore(config.firebaseProjectId, idToken, prevIds).catch(
-          () => {}
-        );
+      if (!process.env.VITEST) {
+        if (r2Storage.isConfigured()) {
+          void r2Storage.writeSystemAnnouncements([]).catch(() => {});
+        }
+        if (config.firebaseProjectId) {
+          void clearAnnouncementsInFirestore(config.firebaseProjectId, idToken, prevIds).catch(
+            () => {}
+          );
+        }
       }
       res.status(200).json({ ok: true, announcements: [] });
     })
@@ -1359,6 +1410,135 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       });
       if (!accepted && !res.writableEnded) {
         res.end();
+      }
+    })
+  );
+
+  // ---------------------------------------------------------------------------
+  // Cloudflare R2 (10 GB Always-Free Tier) Cloud Workspace Backups
+  // ---------------------------------------------------------------------------
+  const handleR2Error = (res: Response, err: unknown) => {
+    if (err instanceof R2StorageError) {
+      res.status(err.statusCode).json({
+        error: redactSecrets(err.message),
+        code: err.code,
+      });
+      return;
+    }
+    res.status(502).json({
+      error: 'Cloudflare R2 storage operation failed.',
+      code: 'R2_STORAGE_ERROR',
+    });
+  };
+
+  app.get(
+    '/api/storage/r2/status',
+    r2ReadLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      try {
+        const status = await r2Storage.getUserStatus(user.uid);
+        res.json(status);
+      } catch (err) {
+        handleR2Error(res, err);
+      }
+    })
+  );
+
+  app.get(
+    '/api/storage/r2/backups',
+    r2ReadLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      try {
+        const result = await r2Storage.listUserBackups(user.uid);
+        res.json(result);
+      } catch (err) {
+        handleR2Error(res, err);
+      }
+    })
+  );
+
+  app.post(
+    '/api/storage/r2/backups',
+    r2WriteLimiter.handler,
+    r2BackupJsonParser,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      if (activeR2Transfers >= 4) {
+        res.status(429).json({
+          error: 'Too many concurrent cloud storage transfers. Retry in a moment.',
+          code: 'R2_BUSY',
+        });
+        return;
+      }
+      activeR2Transfers += 1;
+      try {
+        const body = (req.body ?? {}) as { label?: unknown; files?: unknown };
+        const result = await r2Storage.createUserBackup(user.uid, {
+          label: body.label,
+          files: body.files,
+        });
+        res.status(201).json(result);
+      } catch (err) {
+        handleR2Error(res, err);
+      } finally {
+        activeR2Transfers = Math.max(0, activeR2Transfers - 1);
+      }
+    })
+  );
+
+  app.get(
+    '/api/storage/r2/backups/:id',
+    r2ReadLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      if (activeR2Transfers >= 4) {
+        res.status(429).json({
+          error: 'Too many concurrent cloud storage transfers. Retry in a moment.',
+          code: 'R2_BUSY',
+        });
+        return;
+      }
+      activeR2Transfers += 1;
+      try {
+        const backupId = typeof req.params.id === 'string' ? req.params.id : '';
+        const backup = await r2Storage.getUserBackup(user.uid, backupId);
+        res.json({ backup });
+      } catch (err) {
+        handleR2Error(res, err);
+      } finally {
+        activeR2Transfers = Math.max(0, activeR2Transfers - 1);
+      }
+    })
+  );
+
+  app.delete(
+    '/api/storage/r2/backups/:id',
+    r2WriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const user = await requireVerifiedFirebaseUser(req, res);
+      if (!user) return;
+      try {
+        const backupId = typeof req.params.id === 'string' ? req.params.id : '';
+        const result = await r2Storage.deleteUserBackup(user.uid, backupId);
+        res.json(result);
+      } catch (err) {
+        handleR2Error(res, err);
       }
     })
   );

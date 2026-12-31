@@ -1614,6 +1614,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onResetPassword={auth.resetPassword}
         deviceSecurity={deviceSecurity}
         localFiles={workspace.files}
+        onRestoreWorkspaceFiles={workspace.applySyncedFiles}
         hasUnreadUpdates={hasUnreadUpdates}
         onMarkUpdatesSeen={markUpdatesSeen}
         onOpenWhatsNew={openWhatsNew}

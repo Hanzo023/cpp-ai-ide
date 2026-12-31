@@ -25,11 +25,13 @@ import {
   formatShortDate,
 } from './SettingsPrimitives';
 import { SyncFileBrowser } from './SyncFileBrowser';
+import { R2CloudBackupsSection } from './R2CloudBackupsSection';
 
 export interface SyncDevicesTabProps {
   cloudSync?: UseCloudSyncResult;
   authUserEmail?: string | null;
   localFiles: WorkspaceFile[];
+  onRestoreWorkspaceFiles?: (files: WorkspaceFile[]) => Promise<void>;
   onOpenSyncPanel?: () => void;
 }
 
@@ -37,6 +39,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
   cloudSync,
   authUserEmail,
   localFiles,
+  onRestoreWorkspaceFiles,
   onOpenSyncPanel,
 }) => {
   const [deviceLabelInput, setDeviceLabelInput] = useState(cloudSync?.device?.label ?? '');
@@ -411,6 +414,11 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
           ))
         )}
       </SettingsSection>
+      {/* 5. Cloudflare R2 (10 GB Always-Free Tier) Cloud Workspace Backups */}
+      <R2CloudBackupsSection
+        localFiles={localFiles}
+        onRestoreWorkspaceFiles={onRestoreWorkspaceFiles}
+      />
     </div>
   );
 };
