@@ -104,10 +104,73 @@ describe('Cloudflare R2 Always-Free 10 GB Storage Service', () => {
       R2_USER_QUOTA_MB: '999999', // must clamp to 9.5 GB Always-Free safety cap
     });
     expect(loaded).not.toBeNull();
+    expect(loaded?.provider).toBe('cloudflare-r2');
     expect(loaded?.bucketName).toBe('cpp-studio-free');
     expect(loaded?.totalCapacityBytes).toBe(R2_FREE_TIER_CAPACITY_BYTES);
     expect(loaded?.freeTierSafeCapBytes).toBe(R2_FREE_TIER_SAFE_CAP_BYTES);
     expect(loaded?.userQuotaBytes).toBe(R2_FREE_TIER_SAFE_CAP_BYTES);
+  });
+
+  it('loads Backblaze B2 config, rejects non-B2 endpoints (SSRF guard), and signs virtual-hosted SigV4 requests with B2 region', () => {
+    expect(
+      loadR2StorageConfig({
+        B2_ENDPOINT: 'https://evil.example.com',
+        B2_ACCESS_KEY_ID: '004keyid123',
+        B2_SECRET_ACCESS_KEY: 'K004secretkey123',
+        B2_BUCKET_NAME: 'cpp-ai-studio-b2',
+      })
+    ).toBeNull();
+
+    expect(
+      loadR2StorageConfig({
+        B2_ENDPOINT: 'http://s3.us-west-004.backblazeb2.com',
+        B2_ACCESS_KEY_ID: '004keyid123',
+        B2_SECRET_ACCESS_KEY: 'K004secretkey123',
+        B2_BUCKET_NAME: 'cpp-ai-studio-b2',
+      })
+    ).toBeNull();
+
+    const loaded = loadR2StorageConfig({
+      B2_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com',
+      B2_ACCESS_KEY_ID: '004keyid123',
+      B2_SECRET_ACCESS_KEY: 'K004secretkey123',
+      B2_BUCKET_NAME: 'CPP-AI-Studio-B2',
+      B2_USER_QUOTA_MB: '256',
+    });
+    expect(loaded).not.toBeNull();
+    expect(loaded?.provider).toBe('backblaze-b2');
+    expect(loaded?.region).toBe('us-west-004');
+    expect(loaded?.endpointOrigin).toBe('https://s3.us-west-004.backblazeb2.com');
+    expect(loaded?.bucketName).toBe('cpp-ai-studio-b2');
+    expect(loaded?.useVirtualHostedStyle).toBe(true);
+    expect(loaded?.userQuotaBytes).toBe(256 * 1024 * 1024);
+
+    const fixedDate = new Date('2026-12-31T04:15:00.000Z');
+    const signedPut = signR2Request({
+      config: loaded!,
+      method: 'PUT',
+      key: 'users/uid_1/backups/bk_test1234.json.gz',
+      body: Buffer.from('hello b2'),
+      contentType: 'application/gzip',
+      date: fixedDate,
+    });
+    expect(signedPut.url).toBe(
+      'https://cpp-ai-studio-b2.s3.us-west-004.backblazeb2.com/users/uid_1/backups/bk_test1234.json.gz'
+    );
+    expect(signedPut.headers.Authorization).toContain(
+      'AWS4-HMAC-SHA256 Credential=004keyid123/20261231/us-west-004/s3/aws4_request'
+    );
+
+    const signedList = signR2Request({
+      config: loaded!,
+      method: 'GET',
+      key: '',
+      query: { 'list-type': '2', prefix: 'users/uid_1/backups/' },
+      date: fixedDate,
+    });
+    expect(signedList.url).toBe(
+      'https://cpp-ai-studio-b2.s3.us-west-004.backblazeb2.com/?list-type=2&prefix=users%2Fuid_1%2Fbackups%2F'
+    );
   });
 
   it('produces deterministic AWS4-HMAC-SHA256 SigV4 headers for Cloudflare R2 auto/s3 scope', () => {
@@ -273,17 +336,29 @@ describe('Cloudflare R2 Always-Free 10 GB Storage Service', () => {
 
     const prevAccess = process.env.R2_ACCESS_KEY_ID;
     const prevSecret = process.env.R2_SECRET_ACCESS_KEY;
+    const prevB2Access = process.env.B2_ACCESS_KEY_ID;
+    const prevB2Secret = process.env.B2_SECRET_ACCESS_KEY;
     process.env.R2_ACCESS_KEY_ID = 'r2_live_access_key_999999';
     process.env.R2_SECRET_ACCESS_KEY = 'r2_live_secret_key_888888';
+    process.env.B2_ACCESS_KEY_ID = 'b2_live_access_key_777777';
+    process.env.B2_SECRET_ACCESS_KEY = 'b2_live_secret_key_666666';
     try {
-      const scrubbed = redactSecrets('err r2_live_access_key_999999 and r2_live_secret_key_888888');
+      const scrubbed = redactSecrets(
+        'err r2_live_access_key_999999 r2_live_secret_key_888888 b2_live_access_key_777777 b2_live_secret_key_666666'
+      );
       expect(scrubbed).not.toContain('r2_live_access_key_999999');
       expect(scrubbed).not.toContain('r2_live_secret_key_888888');
+      expect(scrubbed).not.toContain('b2_live_access_key_777777');
+      expect(scrubbed).not.toContain('b2_live_secret_key_666666');
     } finally {
       if (prevAccess === undefined) delete process.env.R2_ACCESS_KEY_ID;
       else process.env.R2_ACCESS_KEY_ID = prevAccess;
       if (prevSecret === undefined) delete process.env.R2_SECRET_ACCESS_KEY;
       else process.env.R2_SECRET_ACCESS_KEY = prevSecret;
+      if (prevB2Access === undefined) delete process.env.B2_ACCESS_KEY_ID;
+      else process.env.B2_ACCESS_KEY_ID = prevB2Access;
+      if (prevB2Secret === undefined) delete process.env.B2_SECRET_ACCESS_KEY;
+      else process.env.B2_SECRET_ACCESS_KEY = prevB2Secret;
     }
   });
 

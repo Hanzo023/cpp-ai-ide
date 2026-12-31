@@ -36,15 +36,21 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
     id: '2026-12-30-v3-3-8-web-security-hardening',
     version: '3.3.8',
     date: '2027-01-01',
-    title: 'Security & Storage Upgrade: Strict CSP, Sandbox Isolation & 10 GB Cloudflare R2',
+    title: 'Security & Storage Upgrade: Strict CSP, Sandbox Isolation & 10 GB Backblaze B2',
     summary:
-      'Comprehensive full-stack security & storage upgrade adding Cloudflare R2 Always-Free 10 GB workspace backups (hard-capped at 9.5 GB), enforced HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access, per-account vault isolation, and persistent live announcements across Render rebuilds.',
+      'Comprehensive full-stack security, storage & UI upgrade adding Backblaze B2 free 10 GB workspace backups (no card required for private buckets, hard-capped at 9.5 GB), redesigned Settings / AI Vault & Broadcast Announcement modals, enforced HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access, per-account vault isolation, and persistent live announcements across Render rebuilds.',
     items: [
       {
         kind: 'new',
-        text: 'Cloudflare R2 Always-Free 10 GB cloud workspace backups ($0 egress)',
+        text: 'Backblaze B2 free 10 GB cloud workspace backups (no card required)',
         detail:
-          'Back up and restore gzipped multi-file workspaces directly in Settings -> Sync & Devices without hitting Firestore 1 MiB document limits, with per-account isolation, sensitive-file exclusion, and a hard 9.5 GB Always-Free safety cap.',
+          'Back up and restore gzipped multi-file workspaces directly in Settings -> Sync & Devices without hitting Firestore 1 MiB document limits, using private S3-compatible B2 buckets with per-account isolation, sensitive-file exclusion, and a hard 9.5 GB safety cap.',
+      },
+      {
+        kind: 'improved',
+        text: 'Redesigned Settings, AI & Vault, and Broadcast Announcement modals',
+        detail:
+          'Upgraded both modals with elevated layered cards, concentric hairline borders, segmented controls, masked inline API key slots with quick copy/reveal/delete actions, a live announcement banner preview, severity selector cards, tactile pill switches, and full dark/light + mobile ergonomics.',
       },
       {
         kind: 'security',
@@ -74,7 +80,7 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
         kind: 'fix',
         text: 'Persistent live announcements across Render rebuilds',
         detail:
-          'Added Cloudflare R2, Firestore, and owner auto-restore persistence so active site announcements survive Render redeploys and container restarts with zero service account required.',
+          'Added Backblaze B2 (S3-compatible), Firestore, and owner auto-restore persistence so active site announcements survive Render redeploys and container restarts with zero service account required.',
       },
     ],
   },

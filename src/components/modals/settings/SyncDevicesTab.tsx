@@ -414,7 +414,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
           ))
         )}
       </SettingsSection>
-      {/* 5. Cloudflare R2 (10 GB Always-Free Tier) Cloud Workspace Backups */}
+      {/* 5. Backblaze B2 (10 GB Free Tier, No Card Required) Cloud Workspace Backups */}
       <R2CloudBackupsSection
         localFiles={localFiles}
         onRestoreWorkspaceFiles={onRestoreWorkspaceFiles}

@@ -89,6 +89,7 @@ interface TopBarProps {
   pendingSecurityAlertCount?: number;
   canAnnounce?: boolean;
   hasActiveAnnouncement?: boolean;
+  maintenanceEnabled?: boolean;
   onOpenAnnounce?: () => void;
   audioEnabled?: boolean;
   onToggleAudio?: () => void;
@@ -142,6 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   pendingSecurityAlertCount = 0,
   canAnnounce = false,
   hasActiveAnnouncement = false,
+  maintenanceEnabled = false,
   onOpenAnnounce,
   audioEnabled = true,
   onToggleAudio,
@@ -736,24 +738,46 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </button>
 
-        {/* Owner-only Announce shortcut (lg+; tablet/mobile keep the menu entries) */}
+        {/* Owner-only Announce & Maintenance shortcut (lg+; tablet/mobile keep the menu entries) */}
         {authUser && canAnnounce && onOpenAnnounce && (
-          <button
-            type="button"
-            data-testid="top-announce-btn"
-            title="Send announcement"
-            aria-label="Send announcement"
-            onClick={onOpenAnnounce}
-            className="vesper-icon-well relative hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center"
-          >
-            <Megaphone className="h-3.5 w-3.5" strokeWidth={1.75} />
-            {hasActiveAnnouncement && (
-              <span
-                aria-hidden="true"
-                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
-              />
+          <div className="hidden lg:inline-flex shrink-0 items-center gap-1.5">
+            {maintenanceEnabled && (
+              <button
+                type="button"
+                data-testid="top-maintenance-active-btn"
+                title="Maintenance mode is ON — click to manage or turn off"
+                onClick={onOpenAnnounce}
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--status-warning) 45%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--status-warning) 14%, transparent)',
+                  color: 'var(--status-warning)',
+                }}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold transition-colors duration-150 hover:opacity-90"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
+                />
+                <span>Maintenance ON</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              data-testid="top-announce-btn"
+              title="Announcements & Maintenance Mode"
+              aria-label="Announcements and maintenance mode"
+              onClick={onOpenAnnounce}
+              className="vesper-icon-well relative inline-flex h-8 w-8 shrink-0 items-center justify-center"
+            >
+              <Megaphone className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {(hasActiveAnnouncement || maintenanceEnabled) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
+                />
+              )}
+            </button>
+          </div>
         )}
 
         {/* Cloud Sync Floating Side Panel Trigger */}
@@ -1304,11 +1328,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Megaphone className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                    <span className="truncate">Announce</span>
+                    <span className="truncate">
+                      {maintenanceEnabled ? 'Maintenance ON' : 'Announce / Maintenance'}
+                    </span>
                   </span>
-                  {hasActiveAnnouncement && (
+                  {(hasActiveAnnouncement || maintenanceEnabled) && (
                     <span className="shrink-0 font-mono text-[10px] text-[var(--status-warning)]">
-                      Live
+                      {maintenanceEnabled ? 'Locked' : 'Live'}
                     </span>
                   )}
                 </button>

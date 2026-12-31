@@ -3,15 +3,15 @@ import { resolveTrustedAppApiUrl } from './apiClient';
 import { getFirebaseIdToken } from './authService';
 
 // =============================================================================
-// Cloudflare R2 (10 GB Always-Free Tier) Client Helper
+// Cloud Backup Storage Client Helper (Backblaze B2 / S3-Compatible Free Tier)
 // =============================================================================
 // Always targets the trusted app origin (`resolveTrustedAppApiUrl`) and sends
-// the verified user's Firebase Bearer token. Never touches R2 credentials or
+// the verified user's Firebase Bearer token. Never touches storage credentials or
 // CryptoVault API keys.
 
 export interface R2StorageStatusDto {
   configured: boolean;
-  provider: 'cloudflare-r2';
+  provider: 'backblaze-b2' | 'cloudflare-r2';
   freeTierProtected: boolean;
   totalCapacityBytes: number;
   freeTierSafeCapBytes: number;
@@ -49,7 +49,7 @@ export interface R2BackupPayloadDto extends R2BackupSummaryDto {
 async function getAuthHeaders(includeJson = false): Promise<Record<string, string>> {
   const token = await getFirebaseIdToken();
   if (!token) {
-    throw new Error('Sign in with a verified email to access Cloudflare R2 cloud backups.');
+    throw new Error('Sign in with a verified email to access cloud workspace backups.');
   }
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -69,7 +69,7 @@ async function parseError(res: Response): Promise<string> {
   } catch {
     // ignore parse failure
   }
-  return `Cloudflare R2 request failed (HTTP ${res.status}).`;
+  return `Cloud backup request failed (HTTP ${res.status}).`;
 }
 
 export function formatStorageBytes(bytes: number): string {

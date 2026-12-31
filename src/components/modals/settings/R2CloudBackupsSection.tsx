@@ -53,7 +53,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
       if (!mountedRef.current || signal?.aborted) return;
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Unable to reach Cloudflare R2 storage.',
+        text: err instanceof Error ? err.message : 'Unable to reach cloud backup storage.',
       });
     } finally {
       if (mountedRef.current && !signal?.aborted) {
@@ -87,15 +87,16 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
         res.skippedSensitiveCount > 0
           ? ` (${res.skippedSensitiveCount} sensitive file${res.skippedSensitiveCount === 1 ? '' : 's'} excluded)`
           : '';
+      const providerName = status?.provider === 'cloudflare-r2' ? 'Cloudflare R2' : 'Backblaze B2';
       setFeedback({
         kind: 'success',
-        text: `Backed up ${res.backup.fileCount} file${res.backup.fileCount === 1 ? '' : 's'} (${formatStorageBytes(res.backup.compressedBytes)} gzipped) to Cloudflare R2${skippedNote}.`,
+        text: `Backed up ${res.backup.fileCount} file${res.backup.fileCount === 1 ? '' : 's'} (${formatStorageBytes(res.backup.compressedBytes)} gzipped) to ${providerName}${skippedNote}.`,
       });
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Cloudflare R2 backup failed.',
+        text: err instanceof Error ? err.message : 'Cloud backup failed.',
       });
     } finally {
       if (mountedRef.current) setBusyAction(null);
@@ -122,15 +123,16 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
       }));
       await onRestoreWorkspaceFiles(restored);
       if (!mountedRef.current) return;
+      const providerName = status?.provider === 'cloudflare-r2' ? 'Cloudflare R2' : 'Backblaze B2';
       setFeedback({
         kind: 'success',
-        text: `Restored "${payload.label}" (${restored.length} file${restored.length === 1 ? '' : 's'}) from Cloudflare R2.`,
+        text: `Restored "${payload.label}" (${restored.length} file${restored.length === 1 ? '' : 's'}) from ${providerName}.`,
       });
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to restore backup from Cloudflare R2.',
+        text: err instanceof Error ? err.message : 'Failed to restore backup from cloud storage.',
       });
     } finally {
       if (mountedRef.current) setBusyAction(null);
@@ -148,13 +150,13 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
       setBackups((prev) => prev.filter((item) => item.id !== backup.id));
       setFeedback({
         kind: 'success',
-        text: `Deleted R2 backup "${backup.label}".`,
+        text: `Deleted cloud backup "${backup.label}".`,
       });
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to delete Cloudflare R2 backup.',
+        text: err instanceof Error ? err.message : 'Failed to delete cloud backup.',
       });
     } finally {
       if (mountedRef.current) setBusyAction(null);
@@ -166,10 +168,12 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
       ? Math.min(100, Math.round((status.usedBytes / status.userQuotaBytes) * 1000) / 10)
       : 0;
 
+  const providerName = status?.provider === 'cloudflare-r2' ? 'Cloudflare R2' : 'Backblaze B2';
+
   return (
     <SettingsSection
-      title="Cloudflare R2 Storage (10 GB Always-Free Tier)"
-      description="Gzipped lossless workspace backups that bypass Firestore's 1 MiB document ceiling with a hard 9.5 GB Always-Free safety cap ($0 egress)."
+      title={`${providerName} Storage (10 GB Free Tier)`}
+      description="Gzipped lossless workspace backups that bypass Firestore's 1 MiB document ceiling with a hard 9.5 GB free-tier safety cap (no card required for private B2 buckets)."
       testId="r2-storage-section"
       action={
         <button
@@ -177,7 +181,7 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
           onClick={() => void loadBackups()}
           disabled={loading || Boolean(busyAction)}
           data-testid="r2-refresh-btn"
-          className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium disabled:opacity-50 md:min-h-[26px]"
+          className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:opacity-50 md:min-h-[28px]"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -188,26 +192,25 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
         {loading && !status ? (
           <div className="flex items-center gap-2 text-[var(--text-muted)]">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span>Checking Cloudflare R2 storage status…</span>
+            <span>Checking cloud backup storage status…</span>
           </div>
         ) : !status?.configured ? (
-          <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3">
+          <div className="v3-glass-subpanel space-y-2 rounded-xl p-3">
             <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
               <Database className="h-4 w-4 text-[var(--accent)]" />
-              <span>Cloudflare R2 Always-Free 10 GB tier is ready to connect</span>
+              <span>Backblaze B2 free 10 GB tier is ready to connect (no card required)</span>
             </div>
             <p className="leading-4 text-[var(--text-secondary)]">
-              Add <code className="font-mono text-[11px]">R2_ACCOUNT_ID</code>,{' '}
-              <code className="font-mono text-[11px]">R2_ACCESS_KEY_ID</code>,{' '}
-              <code className="font-mono text-[11px]">R2_SECRET_ACCESS_KEY</code>, and{' '}
-              <code className="font-mono text-[11px]">R2_BUCKET_NAME</code> in Render Environment to
-              enable 10 GB Always-Free workspace backups (hard-capped at 9.5 GB to prevent paid
-              overages).
+              Add <code className="font-mono text-[11px]">B2_ENDPOINT</code>,{' '}
+              <code className="font-mono text-[11px]">B2_ACCESS_KEY_ID</code>,{' '}
+              <code className="font-mono text-[11px]">B2_SECRET_ACCESS_KEY</code>, and{' '}
+              <code className="font-mono text-[11px]">B2_BUCKET_NAME</code> in Render Environment to
+              enable private-bucket workspace backups (hard-capped at 9.5 GB to stay free).
             </p>
           </div>
         ) : (
           <>
-            <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3">
+            <div className="v3-glass-subpanel space-y-1.5 rounded-xl p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                   <HardDrive className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -245,13 +248,13 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                 maxLength={120}
                 placeholder="Optional backup label (e.g., Before Friday refactor)"
                 data-testid="r2-backup-label-input"
-                className="v3-glass-field min-h-[40px] min-w-[200px] flex-1 rounded-md px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+                className="v3-glass-field min-h-[44px] min-w-[200px] flex-1 rounded-lg px-3 py-1 text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px] md:text-xs"
               />
               <button
                 type="submit"
                 disabled={localFiles.length === 0 || Boolean(busyAction)}
                 data-testid="r2-create-backup-btn"
-                className="v3-glass-btn inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[30px]"
+                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:opacity-50 md:min-h-[32px]"
               >
                 {busyAction === 'create' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -268,8 +271,8 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
 
             {backups.length === 0 ? (
               <div className="py-1 text-[11px] text-[var(--text-muted)]">
-                No Cloudflare R2 backups saved yet. Backups are gzipped, per-account isolated, and
-                exclude sensitive secret files (.env, .pem, .key).
+                No cloud backups saved yet. Backups are gzipped, per-account isolated, and exclude
+                sensitive secret files (.env, .pem, .key).
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">

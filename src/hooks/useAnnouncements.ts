@@ -6,18 +6,25 @@ import {
   type AnnouncementPayload,
 } from '@shared/announcements';
 import {
+  DEFAULT_MAINTENANCE_STATE,
+  type MaintenanceState,
+} from '@shared/maintenance';
+import {
   checkCanAnnounce,
   clearAnnouncement,
   clearOwnerAnnouncementsInFirestore,
   deleteAnnouncementById,
   deleteOwnerAnnouncementFromFirestore,
   fetchActiveAnnouncements,
+  fetchMaintenanceStatus,
   isAnnouncementsRuntimeEnabled,
   loadOwnerAnnouncementsFromFirestore,
   publishAnnouncement,
   restoreAnnouncements,
   saveOwnerAnnouncementToFirestore,
   subscribeAnnouncements,
+  updateMaintenanceMode,
+  type MaintenanceUpdateResponse,
 } from '@/services/announcementClient';
 import { getFirebaseIdToken, type AuthUser } from '@/services/authService';
 import { playUiSound } from '@/services/uiAudio';
@@ -77,12 +84,21 @@ export interface UseAnnouncementsResult {
   count: number;
   isFull: boolean;
   canAnnounce: boolean;
+  capabilityResolved: boolean;
+  maintenance: MaintenanceState;
+  maintenanceBusy: boolean;
+  maintenancePersistedCloud: boolean | null;
   busy: boolean;
   error: string | null;
   dismissAnnouncement: (id: string) => void;
   sendAnnouncement: (draft: AnnouncementDraft) => Promise<AnnouncementPayload>;
   removeAnnouncement: (id: string) => Promise<void>;
   clearAllAnnouncements: () => Promise<void>;
+  setMaintenanceMode: (
+    enabled: boolean,
+    message?: string
+  ) => Promise<MaintenanceUpdateResponse>;
+  refreshMaintenanceStatus: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -98,10 +114,15 @@ export function useAnnouncements(
     enabled ? readDismissedAnnouncementIds() : []
   );
   const [canAnnounce, setCanAnnounce] = useState(false);
+  const [capabilityResolved, setCapabilityResolved] = useState(false);
+  const [maintenance, setMaintenance] = useState<MaintenanceState>(DEFAULT_MAINTENANCE_STATE);
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [maintenancePersistedCloud, setMaintenancePersistedCloud] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const initialLoadDoneRef = useRef(false);
+  const maintenanceSseSeenRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const dismissedIdsRef = useRef<string[]>(dismissedIds);
   const audioEnabledRef = useRef(audioEnabled);
@@ -152,9 +173,23 @@ export function useAnnouncements(
       applyIncoming(initial, true);
     });
 
-    const unsubscribe = subscribeAnnouncements((incoming) => {
-      applyIncoming(incoming, false);
+    void fetchMaintenanceStatus(controller.signal).then((initialMaint) => {
+      if (controller.signal.aborted || !active || !initialMaint) return;
+      if (maintenanceSseSeenRef.current) return;
+      setMaintenance(initialMaint);
     });
+
+    const unsubscribe = subscribeAnnouncements(
+      (incoming) => {
+        applyIncoming(incoming, false);
+      },
+      undefined,
+      (incomingMaint) => {
+        if (!active) return;
+        maintenanceSseSeenRef.current = true;
+        setMaintenance(incomingMaint);
+      }
+    );
 
     return () => {
       active = false;
@@ -199,15 +234,21 @@ export function useAnnouncements(
 
     if (!enabled || !authUid || !authEmailVerified || !authHasGoogle) {
       autoRestoredForUidRef.current = null;
+      setCapabilityResolved(true);
       return;
     }
 
+    setCapabilityResolved(false);
     let cancelled = false;
     const controller = new AbortController();
 
     void (async () => {
       const idToken = await getFirebaseIdToken(false);
-      if (cancelled || capabilityReqIdRef.current !== reqId || !idToken) {
+      if (cancelled || capabilityReqIdRef.current !== reqId) {
+        return;
+      }
+      if (!idToken) {
+        setCapabilityResolved(true);
         return;
       }
       const allowed = await checkCanAnnounce(idToken, controller.signal);
@@ -215,6 +256,7 @@ export function useAnnouncements(
         return;
       }
       setCanAnnounce(allowed);
+      setCapabilityResolved(true);
     })();
 
     return () => {
@@ -369,6 +411,42 @@ export function useAnnouncements(
     }
   }, [authUid, canAnnounce]);
 
+  const setMaintenanceMode = useCallback(
+    async (nextEnabled: boolean, message?: string): Promise<MaintenanceUpdateResponse> => {
+      setError(null);
+      setMaintenanceBusy(true);
+      try {
+        const idToken = await getFirebaseIdToken(false);
+        if (!idToken) {
+          throw new Error('Sign in with your verified Google owner account to toggle maintenance.');
+        }
+        const res = await updateMaintenanceMode(idToken, { enabled: nextEnabled, message });
+        maintenanceSseSeenRef.current = true;
+        setMaintenance(res.maintenance);
+        setMaintenancePersistedCloud(res.persisted ? res.persisted.cloud : null);
+        return res;
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Failed to update maintenance mode.';
+        setError(msg);
+        throw err instanceof Error ? err : new Error(msg);
+      } finally {
+        setMaintenanceBusy(false);
+      }
+    },
+    []
+  );
+
+  const refreshMaintenanceStatus = useCallback(async () => {
+    const latest = await fetchMaintenanceStatus();
+    if (latest) {
+      maintenanceSseSeenRef.current = true;
+      setMaintenance(latest);
+    }
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
 
   // Newest first for display; non-dismissible items can never be hidden.
@@ -391,12 +469,18 @@ export function useAnnouncements(
     count: announcements.length,
     isFull: announcements.length >= ANNOUNCEMENT_MAX_ACTIVE,
     canAnnounce: enabled && canAnnounce,
+    capabilityResolved,
+    maintenance,
+    maintenanceBusy,
+    maintenancePersistedCloud,
     busy,
     error,
     dismissAnnouncement,
     sendAnnouncement,
     removeAnnouncement,
     clearAllAnnouncements,
+    setMaintenanceMode,
+    refreshMaintenanceStatus,
     clearError,
   };
 }

@@ -67,17 +67,19 @@ services:
         generateValue: true
       - key: TRUST_PROXY
         value: "1"
-      # Optional Cloudflare R2 (Always-Free 10 GB / $0 egress) cloud workspace backups & announcement persistence
-      # Hard-capped at 9.5 GB in code so the bucket never spills into paid R2 overage.
-      - key: R2_ACCOUNT_ID
+      # Optional Backblaze B2 (10 GB Free Tier, no card required for private buckets) cloud workspace backups & announcement persistence
+      # Hard-capped at 9.5 GB in code so the bucket never spills into paid overage.
+      - key: B2_ENDPOINT
         sync: false
-      - key: R2_ACCESS_KEY_ID
+      - key: B2_REGION
         sync: false
-      - key: R2_SECRET_ACCESS_KEY
+      - key: B2_ACCESS_KEY_ID
         sync: false
-      - key: R2_BUCKET_NAME
+      - key: B2_SECRET_ACCESS_KEY
         sync: false
-      - key: R2_USER_QUOTA_MB
+      - key: B2_BUCKET_NAME
+        sync: false
+      - key: B2_USER_QUOTA_MB
         value: "512"
       # Public GitHub repo slug used at Docker build time to populate News & Updates from commits.
       # (Optional build-time GIT_CHANGELOG_TOKEN can be set only for private repos or higher API limits.)

@@ -2,7 +2,8 @@ import type React from 'react';
 import { Globe, Monitor, Smartphone, Tablet } from 'lucide-react';
 
 // =============================================================================
-// Settings UI Primitives — Dense Softglass Workbench Controls (UI-SPEC.md)
+// Settings UI Primitives — 21st.dev Layered Concentric Workbench Controls
+// L1 modal shell -> L2 rounded-xl card / inset track -> L3 raised active thumb
 // =============================================================================
 
 export interface SettingsSectionProps {
@@ -20,19 +21,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   children,
   testId,
 }) => (
-  <section data-testid={testId} className="space-y-2">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  <section data-testid={testId} className="space-y-2.5">
+    <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
       <div className="min-w-0">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+        <h3 className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
           {title}
         </h3>
         {description && (
-          <p className="mt-0.5 text-xs leading-4 text-[var(--text-secondary)]">{description}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {description}
+          </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    <div className="divide-y divide-[var(--glass-modal-divider)] border-y border-[var(--glass-modal-divider)]">
+    <div className="v3-glass-card overflow-hidden rounded-xl px-4 divide-y divide-[var(--glass-modal-divider)]">
       {children}
     </div>
   </section>
@@ -52,19 +55,21 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   className = '',
 }) => (
   <div
-    className={`flex min-h-[52px] flex-wrap items-center justify-between gap-3 py-3 ${className}`}
+    className={`flex min-h-[56px] flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
   >
     <div className="min-w-0 flex-1">
-      <div className="text-[13px] font-medium leading-snug text-[var(--text-primary)]">
+      <div className="text-sm font-medium leading-snug text-[var(--text-primary)]">
         {label}
       </div>
       {description && (
-        <div className="mt-0.5 text-xs leading-4 text-[var(--text-secondary)]">
+        <div className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
           {description}
         </div>
       )}
     </div>
-    <div className="flex shrink-0 items-center gap-2">{control}</div>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+      {control}
+    </div>
   </div>
 );
 
@@ -101,13 +106,13 @@ export const SettingsSwitchRow: React.FC<SettingsSwitchRowProps> = ({
           disabled={disabled}
           data-testid={testId}
           onClick={onToggle}
-          className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+          className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:cursor-not-allowed disabled:opacity-50 md:before:hidden"
         >
           <span
-            className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform ${
+            className={`inline-block h-[18px] w-[18px] rounded-full shadow-sm transition-transform duration-150 ease-out ${
               checked
                 ? 'translate-x-5 bg-[var(--accent-fg)]'
-                : 'translate-x-1 bg-[var(--text-secondary)]'
+                : 'translate-x-0 bg-[var(--text-secondary)]'
             }`}
           />
         </button>
@@ -127,6 +132,7 @@ export interface SettingsSegmentedProps<T extends string> {
   value: T;
   options: Array<SettingsSegmentedOption<T>>;
   disabled?: boolean;
+  ariaLabel?: string;
   onChange: (value: T) => void;
 }
 
@@ -134,20 +140,25 @@ export function SettingsSegmented<T extends string>({
   value,
   options,
   disabled = false,
+  ariaLabel,
   onChange,
 }: SettingsSegmentedProps<T>): React.ReactElement {
   return (
-    <div className="v3-glass-segmented inline-flex gap-0.5 rounded-md p-0.5 text-xs">
+    <fieldset
+      aria-label={ariaLabel}
+      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg p-1 text-xs"
+    >
       {options.map((opt) => {
         const active = value === opt.id;
         return (
           <button
             key={opt.id}
             type="button"
+            aria-pressed={active}
             disabled={disabled}
             data-testid={opt.testId}
             onClick={() => onChange(opt.id)}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded border px-2.5 py-1 font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[26px] ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
               active
                 ? 'v3-glass-segmented-active text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
@@ -158,7 +169,7 @@ export function SettingsSegmented<T extends string>({
           </button>
         );
       })}
-    </div>
+    </fieldset>
   );
 }
 
@@ -177,13 +188,16 @@ export const DevicePlatformTile: React.FC<{ platform: string; active?: boolean }
           : Globe;
 
   return (
-    <Icon
+    <span
       aria-hidden="true"
-      className={`h-4 w-4 shrink-0 ${
-        active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
+        active
+          ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--glass-border))] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-[var(--accent)]'
+          : 'v3-glass-badge text-[var(--text-muted)]'
       }`}
-      strokeWidth={1.75}
-    />
+    >
+      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+    </span>
   );
 };
 

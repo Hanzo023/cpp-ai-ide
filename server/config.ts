@@ -919,6 +919,8 @@ export function redactSecrets(text: string, extraSecrets?: Array<string | undefi
     process.env.GMAIL_SMTP_APP_PASSWORD,
     process.env.RESEND_API_KEY,
     process.env.SECURITY_ACTION_SECRET,
+    process.env.B2_ACCESS_KEY_ID,
+    process.env.B2_SECRET_ACCESS_KEY,
     process.env.R2_ACCESS_KEY_ID,
     process.env.R2_SECRET_ACCESS_KEY,
     ...(extraSecrets ?? []),

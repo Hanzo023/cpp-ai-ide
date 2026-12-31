@@ -23,6 +23,7 @@ import { ResizableSplitter } from '@/components/layout/ResizableSplitter';
 import { SecurityAlertBanner } from '@/components/layout/SecurityAlertBanner';
 import { TopBar } from '@/components/layout/TopBar';
 import { AuthModal } from '@/components/modals/AuthModal';
+import { MaintenanceScreen } from '@/components/modals/MaintenanceScreen';
 import { CommandPalette } from '@/components/modals/CommandPalette';
 import { ExportModal } from '@/components/modals/ExportModal';
 import { ImportFileModal, type SyntaxCheckPreviewResult } from '@/components/modals/ImportFileModal';
@@ -31,7 +32,7 @@ import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
 import { SyncSidePanel } from '@/components/modals/SyncSidePanel';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
-import { useAnnouncements, type UseAnnouncementsResult } from '@/hooks/useAnnouncements';
+import { isEligibleOwnerCandidate, useAnnouncements, type UseAnnouncementsResult } from '@/hooks/useAnnouncements';
 import { useAuth, type UseAuthResult } from '@/hooks/useAuth';
 import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
@@ -233,6 +234,7 @@ export const App: React.FC = () => {
     audioEnabled: uiPrefs.audioEnabled,
   });
   const [revokedNotice, setRevokedNotice] = useState<string | null>(() => consumeRevokedNotice());
+  const [ownerAuthRequested, setOwnerAuthRequested] = useState(false);
 
   // Synchronously scope IndexedDB by verified UID before AuthenticatedWorkbench mounts
   const lastScopedUidRef = useRef<string | null | undefined>(undefined);
@@ -269,6 +271,41 @@ export const App: React.FC = () => {
     setStorageScopeUid(null);
     await auth.signOut();
   }, [auth]);
+
+  // Clear owner login override once signed in
+  useEffect(() => {
+    if (isVerifiedSession && ownerAuthRequested) {
+      setOwnerAuthRequested(false);
+    }
+  }, [isVerifiedSession, ownerAuthRequested]);
+
+  const maintenanceActive = announcements.enabled && announcements.maintenance.enabled;
+  const checkingOwnerAccess =
+    maintenanceActive &&
+    isVerifiedSession &&
+    isEligibleOwnerCandidate(auth.user) &&
+    !announcements.capabilityResolved;
+  const isOwnerBypass =
+    isVerifiedSession && announcements.canAnnounce;
+
+  // Show maintenance lock screen to all non-owners (signed-out or signed-in) whenever active.
+  // Owners can sign in via the discreet "Owner Sign In" button to disable maintenance.
+  if (maintenanceActive && !isOwnerBypass && !ownerAuthRequested) {
+    return (
+      <>
+        <Toaster theme={themeState.theme} position="bottom-right" />
+        <MaintenanceScreen
+          maintenance={announcements.maintenance}
+          checkingOwner={checkingOwnerAccess}
+          isSignedIn={isVerifiedSession}
+          userEmail={auth.user?.email ?? null}
+          onRetry={announcements.refreshMaintenanceStatus}
+          onOwnerSignIn={auth.configured ? () => setOwnerAuthRequested(true) : undefined}
+          onSignOut={isVerifiedSession ? handleGateSignOut : undefined}
+        />
+      </>
+    );
+  }
 
   if (authGateActive) {
     return (
@@ -1372,6 +1409,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         pendingSecurityAlertCount={deviceSecurity.pendingAlerts.length}
         canAnnounce={announcements.enabled && announcements.canAnnounce}
         hasActiveAnnouncement={announcements.count > 0}
+        maintenanceEnabled={announcements.enabled && announcements.maintenance.enabled}
         onOpenAnnounce={() => setAnnounceModalOpen(true)}
         audioEnabled={uiPrefs.audioEnabled}
         onToggleAudio={() => {
@@ -1709,6 +1747,28 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
             busy={announcements.busy}
             error={announcements.error}
             onClearError={announcements.clearError}
+            maintenance={announcements.maintenance}
+            maintenanceBusy={announcements.maintenanceBusy}
+            maintenancePersistedCloud={announcements.maintenancePersistedCloud}
+            onToggleMaintenance={async (nextEnabled, msg) => {
+              try {
+                const res = await announcements.setMaintenanceMode(nextEnabled, msg);
+                if (nextEnabled) {
+                  toast.success(
+                    res.persisted?.cloud
+                      ? 'Maintenance mode ON (saved to Backblaze B2).'
+                      : 'Maintenance mode ON.'
+                  );
+                } else {
+                  toast.success('Maintenance mode OFF — site is open to everyone.');
+                }
+              } catch (err) {
+                toast.error(
+                  err instanceof Error ? err.message : 'Failed to update maintenance mode.'
+                );
+                throw err;
+              }
+            }}
             onSend={async (draft) => {
               try {
                 await announcements.sendAnnouncement(draft);

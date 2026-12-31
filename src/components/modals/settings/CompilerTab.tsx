@@ -76,6 +76,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
           description={`Flag passed to ${gppLabel}`}
           control={
             <SettingsSegmented<CppStandard>
+              ariaLabel="Default C++ standard"
               value={cppStandard}
               onChange={onSetCppStandard}
               options={CPP_STANDARDS.map((std) => ({
@@ -91,6 +92,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
           description="Compile active entry file or link all .cpp/.c units"
           control={
             <SettingsSegmented<BuildMode>
+              ariaLabel="C/C++ build scope"
               value={buildMode}
               onChange={onSetBuildMode}
               options={[
@@ -109,7 +111,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
               aria-label="Pseudocode Dialect"
               value={pseudocodeDialect}
               onChange={(e) => onSetPseudocodeDialect(e.target.value as PseudocodeDialectId)}
-              className="v3-glass-field min-h-[44px] rounded-md px-2.5 py-1.5 text-xs md:min-h-[30px]"
+              className="v3-glass-field min-h-[44px] rounded-lg px-3 py-1.5 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px]"
             >
               {PSEUDOCODE_DIALECTS.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -128,7 +130,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
             <button
               type="button"
               onClick={onRefreshCapabilities}
-              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium md:min-h-[26px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[11px]"
             >
               <RefreshCw className="h-3 w-3 shrink-0" />
               <span>Re-probe</span>
@@ -182,7 +184,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] leading-tight ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] tabular-nums leading-tight ${
                     available
                       ? ''
                       : 'v3-glass-badge text-[var(--text-muted)]'
@@ -190,7 +192,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`size-1.5 rounded-full ${
                       available ? 'bg-[var(--status-success)]' : 'bg-[var(--text-muted)]'
                     }`}
                   />

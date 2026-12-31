@@ -8,6 +8,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { WebSocket, WebSocketServer } from 'ws';
 import { encodeSseEvent } from '../shared/sseParser';
 import { validateAnnouncementDraft } from '../shared/announcements';
+import { validateMaintenanceUpdate } from '../shared/maintenance';
 import type {
   AdminUnlockStatusResponse,
   AgentRepairEvent,
@@ -715,6 +716,9 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   const r2Storage = createR2StorageService();
   const announcementHub = createAnnouncementHub({
     dataFilePath: process.env.ANNOUNCEMENTS_DATA_FILE?.trim() || undefined,
+    maintenanceFilePath:
+      process.env.MAINTENANCE_DATA_FILE?.trim() ||
+      (!process.env.VITEST ? path.join(process.cwd(), '.runtime', 'maintenance.json') : undefined),
   });
   if (!process.env.VITEST) {
     if (r2Storage.isConfigured()) {
@@ -723,6 +727,17 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         .then((items) => {
           if (items && items.length > 0) {
             announcementHub.restore(items);
+          }
+        })
+        .catch(() => {});
+      void r2Storage
+        .readSystemMaintenance()
+        .then((persistedState) => {
+          if (!persistedState) return;
+          const current = announcementHub.getMaintenance();
+          // Cloud state (Backblaze B2) wins across container rebuilds unless local disk is strictly newer
+          if (persistedState.updatedAt >= current.updatedAt) {
+            announcementHub.setMaintenance(persistedState);
           }
         })
         .catch(() => {});
@@ -983,6 +998,88 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       res.status(200).json({ ok: true, announcements: [] });
     })
   );
+
+  // ---------------------------------------------------------------------------
+  // Persistent Site Maintenance Mode (Owner-Only Toggle, B2 + Disk Persistence)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/maintenance/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!checkAnnouncementOrigin(req, res, config)) return;
+    res.json({ maintenance: announcementHub.getMaintenance() });
+  });
+
+  app.put(
+    '/api/maintenance',
+    announcementWriteLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      const idToken = await requireOwnerGoogleAuth(req, res);
+      if (!idToken) return;
+      const validated = validateMaintenanceUpdate(req.body);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const { state, persistedToDisk } = announcementHub.setMaintenance({
+        enabled: validated.draft.enabled,
+        message: validated.draft.message,
+      });
+      let persistedToCloud = false;
+      if (!process.env.VITEST && r2Storage.isConfigured()) {
+        persistedToCloud = await r2Storage.writeSystemMaintenance(state);
+      }
+      res.status(200).json({
+        maintenance: state,
+        persisted: {
+          disk: persistedToDisk,
+          cloud: persistedToCloud,
+          cloudConfigured: r2Storage.isConfigured(),
+        },
+      });
+    })
+  );
+
+  // Enforce site maintenance mode across compute/AI/workspace/storage APIs for non-owners.
+  // Health, capabilities, announcements, maintenance, and security endpoints remain open
+  // so Render health checks pass and the owner can always sign in and turn maintenance off.
+  app.use('/api', async (req, res, next) => {
+    const maintenance = announcementHub.getMaintenance();
+    if (!maintenance.enabled) {
+      next();
+      return;
+    }
+    const subPath = req.path || '';
+    if (
+      subPath === '/health' ||
+      subPath === '/capabilities' ||
+      subPath.startsWith('/announcements') ||
+      subPath.startsWith('/maintenance') ||
+      subPath.startsWith('/security')
+    ) {
+      next();
+      return;
+    }
+    const token = extractBearerToken(req);
+    if (token) {
+      try {
+        const verified = await firebaseTokenVerifier.verify(token, config.firebaseProjectId);
+        if (verified.ok && isConfiguredOwner(verified, config)) {
+          next();
+          return;
+        }
+      } catch {
+        // Fall through to 503 maintenance response
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(503).json({
+      error: maintenance.message,
+      code: 'SITE_UNDER_MAINTENANCE',
+      maintenance,
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // Device Security Alerts (Gmail Login Alerts & Remote Session Revocation)
@@ -1415,7 +1512,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   );
 
   // ---------------------------------------------------------------------------
-  // Cloudflare R2 (10 GB Always-Free Tier) Cloud Workspace Backups
+  // Backblaze B2 (Primary, No Card Required) / S3-Compatible Cloud Backups
   // ---------------------------------------------------------------------------
   const handleR2Error = (res: Response, err: unknown) => {
     if (err instanceof R2StorageError) {
@@ -1426,7 +1523,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       return;
     }
     res.status(502).json({
-      error: 'Cloudflare R2 storage operation failed.',
+      error: 'Cloud backup storage operation failed.',
       code: 'R2_STORAGE_ERROR',
     });
   };

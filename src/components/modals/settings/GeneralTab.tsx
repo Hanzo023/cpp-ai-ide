@@ -99,6 +99,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           description="Applies to workbench chrome and Monaco Editor"
           control={
             <SettingsSegmented<ThemeMode>
+              ariaLabel="Color theme"
               value={theme}
               onChange={onSetTheme}
               options={[
@@ -127,7 +128,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               aria-label="Editor font size"
               value={fontSize}
               onChange={(e) => onSetFontSize(Number(e.target.value))}
-              className="v3-glass-field min-h-[44px] rounded-md px-2.5 py-1.5 font-mono text-xs md:min-h-[30px]"
+              className="v3-glass-field min-h-[44px] rounded-lg px-3 py-1.5 font-mono text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px]"
             >
               {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
                 <option key={sz} value={sz}>
@@ -147,6 +148,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           }
           control={
             <SettingsSegmented<StorageMode>
+              ariaLabel="Workspace storage"
               value={storageMode}
               disabled={!diskAvailable}
               onChange={onSetStorageMode}
@@ -186,7 +188,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 type="button"
                 data-testid="settings-preview-chime-btn"
                 onClick={() => playUiSound('pass', true)}
-                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 text-[11px] font-medium md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
               >
                 <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" />
                 <span>Chime</span>
@@ -196,7 +198,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                   type="button"
                   data-testid="preview-login-btn"
                   onClick={onPreviewLogin}
-                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 text-[11px] font-medium md:min-h-[28px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
                 >
                   <span>Preview Login</span>
                 </button>
@@ -214,14 +216,14 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
       </SettingsSection>
 
       <SettingsSection title="Remote Runner">
-        <div className="space-y-2 py-3">
+        <div className="space-y-2.5 py-3.5">
           <label
             htmlFor="settings-backend-url-input"
-            className="block text-[13px] font-medium text-[var(--text-primary)]"
+            className="block text-sm font-medium text-[var(--text-primary)]"
           >
             Backend Server URL Override
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
               id="settings-backend-url-input"
               type="url"
@@ -231,12 +233,12 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 if (backendError) setBackendError(null);
               }}
               placeholder="https://your-docker-runner.example.com"
-              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[32px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-lg px-3 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[34px] md:text-xs"
             />
             <button
               type="button"
               onClick={handleSaveBackendUrl}
-              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium md:min-h-[32px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[34px]"
             >
               {backendSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
               <span>Save</span>
@@ -246,12 +248,13 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
             <div
               role="alert"
               data-testid="settings-backend-url-error"
-              className="text-xs text-[var(--status-error)]"
+              className="rounded-lg border border-[color-mix(in_srgb,var(--status-error)_45%,var(--glass-border))] px-3 py-2 text-xs text-[var(--status-error)]"
+              style={{ backgroundColor: 'color-mix(in srgb, var(--status-error) 10%, transparent)' }}
             >
               {backendError}
             </div>
           )}
-          <p className="text-[11px] text-[var(--text-muted)]">
+          <p className="text-xs leading-relaxed text-[var(--text-muted)]">
             Only <code className="font-mono">https://</code> or loopback{' '}
             <code className="font-mono">http://localhost</code> /{' '}
             <code className="font-mono">http://127.0.0.1</code> URLs are accepted. Account security

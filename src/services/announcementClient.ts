@@ -13,6 +13,11 @@ import {
   type AnnouncementDraft,
   type AnnouncementPayload,
 } from '@shared/announcements';
+import {
+  DEFAULT_MAINTENANCE_STATE,
+  isValidMaintenanceState,
+  type MaintenanceState,
+} from '@shared/maintenance';
 import { resolveTrustedAppApiUrl } from './apiClient';
 import { isNativeCapacitor } from './authService';
 import { getSyncFirestore, toFirestoreDocId } from './syncService';
@@ -117,9 +122,92 @@ export async function fetchActiveAnnouncements(
   }
 }
 
+export function parseMaintenanceSseData(raw: string): {
+  valid: boolean;
+  maintenance: MaintenanceState | null;
+} {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidMaintenanceState(parsed)) {
+      return { valid: false, maintenance: null };
+    }
+    return { valid: true, maintenance: parsed };
+  } catch {
+    return { valid: false, maintenance: null };
+  }
+}
+
+export async function fetchMaintenanceStatus(
+  signal?: AbortSignal
+): Promise<MaintenanceState | null> {
+  if (!isAnnouncementsRuntimeEnabled()) return null;
+  try {
+    const response = await fetch(resolveTrustedAppApiUrl('/api/maintenance/status'), {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { maintenance?: unknown };
+    return isValidMaintenanceState(data.maintenance) ? data.maintenance : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface MaintenanceUpdateResponse {
+  maintenance: MaintenanceState;
+  persisted?: {
+    disk: boolean;
+    cloud: boolean;
+    cloudConfigured: boolean;
+  };
+}
+
+export async function updateMaintenanceMode(
+  idToken: string,
+  payload: { enabled: boolean; message?: string }
+): Promise<MaintenanceUpdateResponse> {
+  if (!isAnnouncementsRuntimeEnabled()) {
+    throw new Error('Maintenance controls are disabled in this build.');
+  }
+  const response = await fetch(resolveTrustedAppApiUrl('/api/maintenance'), {
+    method: 'PUT',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  const data = (await response.json()) as {
+    maintenance?: unknown;
+    persisted?: { disk?: unknown; cloud?: unknown; cloudConfigured?: unknown };
+  };
+  if (!isValidMaintenanceState(data.maintenance)) {
+    throw new Error('Server returned an invalid maintenance state.');
+  }
+  return {
+    maintenance: data.maintenance,
+    persisted: data.persisted
+      ? {
+          disk: data.persisted.disk === true,
+          cloud: data.persisted.cloud === true,
+          cloudConfigured: data.persisted.cloudConfigured === true,
+        }
+      : undefined,
+  };
+}
+
+export { DEFAULT_MAINTENANCE_STATE };
+
 export function subscribeAnnouncements(
   onUpdate: (announcements: AnnouncementPayload[]) => void,
-  onError?: () => void
+  onError?: () => void,
+  onMaintenance?: (maintenance: MaintenanceState) => void
 ): () => void {
   if (!isAnnouncementsRuntimeEnabled() || typeof EventSource === 'undefined') {
     return () => {};
@@ -134,6 +222,7 @@ export function subscribeAnnouncements(
     closed = true;
     if (source) {
       source.removeEventListener('announcement', handleAnnouncement as EventListener);
+      source.removeEventListener('maintenance', handleMaintenance as EventListener);
       source.onopen = null;
       source.onerror = null;
       source.close();
@@ -149,12 +238,21 @@ export function subscribeAnnouncements(
     onUpdate(parsed.announcements);
   };
 
+  const handleMaintenance = (event: MessageEvent<string>) => {
+    if (closed) return;
+    errorCount = 0;
+    const parsed = parseMaintenanceSseData(event.data);
+    if (!parsed.valid || !parsed.maintenance) return;
+    onMaintenance?.(parsed.maintenance);
+  };
+
   try {
     source = new EventSource(resolveTrustedAppApiUrl('/api/announcements/stream'));
     source.onopen = () => {
       errorCount = 0;
     };
     source.addEventListener('announcement', handleAnnouncement as EventListener);
+    source.addEventListener('maintenance', handleMaintenance as EventListener);
     source.onerror = () => {
       if (closed) return;
       errorCount += 1;

@@ -9,6 +9,13 @@ import {
   isValidAnnouncementPayload,
   sanitizeAnnouncementMessage,
 } from '../../shared/announcements';
+import {
+  DEFAULT_MAINTENANCE_MESSAGE,
+  DEFAULT_MAINTENANCE_STATE,
+  isValidMaintenanceState,
+  sanitizeMaintenanceMessage,
+  type MaintenanceState,
+} from '../../shared/maintenance';
 
 // =============================================================================
 // Render-Only Live Announcements — Token Verification, Persistence & SSE Hub
@@ -373,6 +380,7 @@ export interface AnnouncementHubOptions {
   maxActive?: number;
   now?: () => number;
   dataFilePath?: string;
+  maintenanceFilePath?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -394,6 +402,12 @@ export interface AnnouncementHub {
     firebaseProjectId: string,
     options?: { fetchImpl?: typeof fetch }
   ) => Promise<HydrateFromFirestoreResult>;
+  getMaintenance: () => MaintenanceState;
+  setMaintenance: (next: {
+    enabled: boolean;
+    message?: string;
+    updatedAt?: number;
+  }) => { state: MaintenanceState; persistedToDisk: boolean };
   remove: (id: string) => boolean;
   clear: () => void;
   addClient: (ip: string, res: SseClientResponse) => boolean;
@@ -566,6 +580,10 @@ function encodeAnnouncementEvent(payload: AnnouncementPayload[]): string {
   return `event: announcement\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 
+function encodeMaintenanceEvent(state: MaintenanceState): string {
+  return `event: maintenance\ndata: ${JSON.stringify(state)}\n\n`;
+}
+
 function sanitizeRestorablePayloads(
   items: unknown[],
   nowMs: number,
@@ -602,10 +620,12 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
   const maxActive = options?.maxActive ?? ANNOUNCEMENT_MAX_ACTIVE;
   const now = options?.now ?? Date.now;
   const dataFilePath = options?.dataFilePath?.trim() || undefined;
+  const maintenanceFilePath = options?.maintenanceFilePath?.trim() || undefined;
   const defaultFetchImpl = options?.fetchImpl ?? globalThis.fetch;
 
   // Ordered oldest-first, capped at `maxActive`.
   let activeList: AnnouncementPayload[] = [];
+  let maintenanceState: MaintenanceState = { ...DEFAULT_MAINTENANCE_STATE };
   const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const clients = new Set<ConnectedClient>();
@@ -621,6 +641,20 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
       fs.renameSync(tmpPath, dataFilePath);
     } catch {
       // Never break live announcements if disk persistence fails
+    }
+  }
+
+  function persistMaintenanceToDisk(): boolean {
+    if (!maintenanceFilePath) return false;
+    try {
+      const dir = path.dirname(maintenanceFilePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${maintenanceFilePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(maintenanceState, null, 2), 'utf8');
+      fs.renameSync(tmpPath, maintenanceFilePath);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -794,6 +828,46 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     }
   }
 
+  // Load any persisted maintenance mode state from disk on startup
+  if (maintenanceFilePath) {
+    try {
+      if (fs.existsSync(maintenanceFilePath)) {
+        const rawText = fs.readFileSync(maintenanceFilePath, 'utf8');
+        const parsed: unknown = JSON.parse(rawText);
+        if (isValidMaintenanceState(parsed)) {
+          maintenanceState = { ...parsed };
+        }
+      }
+    } catch {
+      // Ignore corrupt/unreadable maintenance file on startup
+    }
+  }
+
+  function getMaintenance(): MaintenanceState {
+    return { ...maintenanceState };
+  }
+
+  function setMaintenance(next: {
+    enabled: boolean;
+    message?: string;
+    updatedAt?: number;
+  }): { state: MaintenanceState; persistedToDisk: boolean } {
+    const cleaned =
+      typeof next.message === 'string' ? sanitizeMaintenanceMessage(next.message) : '';
+    const updatedAt =
+      typeof next.updatedAt === 'number' && Number.isFinite(next.updatedAt) && next.updatedAt >= 0
+        ? next.updatedAt
+        : now();
+    maintenanceState = {
+      enabled: Boolean(next.enabled),
+      message: cleaned.length > 0 ? cleaned : DEFAULT_MAINTENANCE_MESSAGE,
+      updatedAt,
+    };
+    const persistedToDisk = persistMaintenanceToDisk();
+    broadcastRaw(encodeMaintenanceEvent(maintenanceState));
+    return { state: { ...maintenanceState }, persistedToDisk };
+  }
+
   function getActive(nowMs: number = now()): AnnouncementPayload[] {
     if (pruneExpired(nowMs)) {
       broadcastActive();
@@ -879,6 +953,9 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
 
     try {
       res.write(encodeAnnouncementEvent(getActive()));
+      if (maintenanceState.enabled) {
+        res.write(encodeMaintenanceEvent(getMaintenance()));
+      }
     } catch {
       removeClient(client);
     }
@@ -910,6 +987,8 @@ export function createAnnouncementHub(options?: AnnouncementHubOptions): Announc
     publish,
     restore,
     hydrateFromFirestore,
+    getMaintenance,
+    setMaintenance,
     remove,
     clear: clearInternal,
     addClient,

@@ -2,22 +2,26 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import type { AnnouncementPayload } from '../../shared/announcements';
 import { ANNOUNCEMENT_MAX_ACTIVE, isAnnouncementExpired, isValidAnnouncementPayload } from '../../shared/announcements';
+import { isValidMaintenanceState, type MaintenanceState } from '../../shared/maintenance';
 import type { SupportedLanguageId } from '../../shared/types';
 
 // =============================================================================
-// Cloudflare R2 (10 GB Free Tier) S3-Compatible Storage Service
+// Backblaze B2 (Primary, No Card Required) & Cloudflare R2 S3-Compatible Storage
 // =============================================================================
 // Zero external npm dependencies: uses Node built-in `node:crypto`, `node:zlib`,
 // and global `fetch` with AWS Signature Version 4 (`AWS4-HMAC-SHA256`).
 //
 // Security invariants:
-// - R2 credentials live strictly server-side (never exposed to browser bundles).
+// - Storage credentials live strictly server-side (never exposed to browser bundles).
+// - Backblaze B2 endpoints are strictly allowlisted to `https://s3.<region>.backblazeb2.com`.
 // - Every user backup key is forcibly scoped under `users/<verifiedUid>/backups/`.
 // - Secret filenames (.env, *.pem, *.key, *.p12, *.pfx) and traversal paths are
 //   rejected before compression/upload.
-// - Per-user quota & single-object size caps protect the 10 GB R2 tier.
+// - Per-user quota & single-object size caps protect the 10 GB free tier.
 
-export const R2_FREE_TIER_CAPACITY_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB (Cloudflare R2 Always-Free tier)
+export type StorageProviderId = 'backblaze-b2' | 'cloudflare-r2';
+
+export const R2_FREE_TIER_CAPACITY_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB (Free tier)
 export const R2_FREE_TIER_SAFE_CAP_BYTES = Math.floor(9.5 * 1024 * 1024 * 1024); // 9.5 GiB hard safety stop to prevent paid overage
 export const R2_DEFAULT_USER_QUOTA_BYTES = 512 * 1024 * 1024; // 512 MiB default per-user quota
 export const R2_MAX_USER_QUOTA_BYTES = R2_FREE_TIER_SAFE_CAP_BYTES;
@@ -27,14 +31,21 @@ export const R2_MAX_BACKUP_COMPRESSED_BYTES = 10 * 1024 * 1024; // 10 MiB gzippe
 export const R2_MAX_BACKUPS_PER_USER = 100;
 export const R2_REQUEST_TIMEOUT_MS = 15_000;
 export const R2_SYSTEM_ANNOUNCEMENTS_KEY = 'system/announcements.json';
+export const R2_SYSTEM_MAINTENANCE_KEY = 'system/maintenance.json';
 
 const ACCOUNT_ID_RE = /^[a-f0-9]{16,64}$/i;
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const B2_ENDPOINT_HOST_RE = /^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i;
+const REGION_RE = /^[a-z0-9-]{2,32}$/i;
 const UID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const BACKUP_ID_RE = /^[A-Za-z0-9_-]{8,96}$/;
 const SENSITIVE_FILE_RE = /(?:^|\/)(?:\.env(?:\.[^/]+)?|[^/]+\.(?:pem|key|p12|pfx))$/i;
 
 export interface R2StorageConfig {
+  provider?: StorageProviderId;
+  endpointOrigin?: string;
+  region?: string;
+  useVirtualHostedStyle?: boolean;
   accountId: string;
   accessKeyId: string;
   secretAccessKey: string;
@@ -69,7 +80,7 @@ export interface R2BackupPayload extends R2BackupSummary {
 
 export interface R2StorageStatus {
   configured: boolean;
-  provider: 'cloudflare-r2';
+  provider: StorageProviderId;
   freeTierProtected: boolean;
   totalCapacityBytes: number;
   freeTierSafeCapBytes: number;
@@ -104,7 +115,79 @@ export class R2StorageError extends Error {
   }
 }
 
+function resolveQuotaBytes(rawQuotaEnv: string | undefined): number {
+  const rawQuotaMb = Number.parseInt((rawQuotaEnv ?? '').trim(), 10);
+  return Number.isFinite(rawQuotaMb) && rawQuotaMb >= 16
+    ? Math.min(R2_MAX_USER_QUOTA_BYTES, rawQuotaMb * 1024 * 1024)
+    : R2_DEFAULT_USER_QUOTA_BYTES;
+}
+
+function getProviderLabel(config: R2StorageConfig | null | undefined): string {
+  if (!config) return 'Cloud backup';
+  return config.provider === 'cloudflare-r2' ? 'Cloudflare R2' : 'Backblaze B2';
+}
+
+function normalizeB2Endpoint(rawEndpoint: string): { origin: string; region: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawEndpoint.trim());
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    (parsed.pathname !== '/' && parsed.pathname !== '') ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    return null;
+  }
+  const match = B2_ENDPOINT_HOST_RE.exec(parsed.hostname);
+  if (!match) {
+    return null;
+  }
+  return {
+    origin: `https://${parsed.hostname.toLowerCase()}`,
+    region: match[1].toLowerCase(),
+  };
+}
+
 export function loadR2StorageConfig(env: NodeJS.ProcessEnv = process.env): R2StorageConfig | null {
+  // Prefer Backblaze B2 (10 GB free tier, no credit card required for private buckets)
+  const b2EndpointRaw = (env.B2_ENDPOINT ?? '').trim();
+  const b2AccessKeyId = (env.B2_ACCESS_KEY_ID ?? '').trim();
+  const b2SecretAccessKey = (env.B2_SECRET_ACCESS_KEY ?? '').trim();
+  const b2BucketName = (env.B2_BUCKET_NAME ?? '').trim().toLowerCase();
+
+  if (b2EndpointRaw || b2AccessKeyId || b2SecretAccessKey || b2BucketName) {
+    if (!b2EndpointRaw || !b2AccessKeyId || !b2SecretAccessKey || !b2BucketName) {
+      return null;
+    }
+    const endpoint = normalizeB2Endpoint(b2EndpointRaw);
+    if (!endpoint || !BUCKET_NAME_RE.test(b2BucketName)) {
+      return null;
+    }
+    const rawRegion = (env.B2_REGION ?? '').trim().toLowerCase();
+    const region = rawRegion && REGION_RE.test(rawRegion) ? rawRegion : endpoint.region;
+    return {
+      provider: 'backblaze-b2',
+      endpointOrigin: endpoint.origin,
+      region,
+      useVirtualHostedStyle: true,
+      accountId: '',
+      accessKeyId: b2AccessKeyId,
+      secretAccessKey: b2SecretAccessKey,
+      bucketName: b2BucketName,
+      userQuotaBytes: resolveQuotaBytes(env.B2_USER_QUOTA_MB ?? env.R2_USER_QUOTA_MB),
+      totalCapacityBytes: R2_FREE_TIER_CAPACITY_BYTES,
+      freeTierSafeCapBytes: R2_FREE_TIER_SAFE_CAP_BYTES,
+    };
+  }
+
+  // Legacy fallback: Cloudflare R2
   const accountId = (env.R2_ACCOUNT_ID ?? '').trim();
   const accessKeyId = (env.R2_ACCESS_KEY_ID ?? '').trim();
   const secretAccessKey = (env.R2_SECRET_ACCESS_KEY ?? '').trim();
@@ -117,18 +200,16 @@ export function loadR2StorageConfig(env: NodeJS.ProcessEnv = process.env): R2Sto
     return null;
   }
 
-  const rawQuotaMb = Number.parseInt((env.R2_USER_QUOTA_MB ?? '').trim(), 10);
-  const quotaBytes =
-    Number.isFinite(rawQuotaMb) && rawQuotaMb >= 16
-      ? Math.min(R2_MAX_USER_QUOTA_BYTES, rawQuotaMb * 1024 * 1024)
-      : R2_DEFAULT_USER_QUOTA_BYTES;
-
   return {
+    provider: 'cloudflare-r2',
+    endpointOrigin: `https://${accountId}.r2.cloudflarestorage.com`,
+    region: 'auto',
+    useVirtualHostedStyle: false,
     accountId,
     accessKeyId,
     secretAccessKey,
     bucketName,
-    userQuotaBytes: quotaBytes,
+    userQuotaBytes: resolveQuotaBytes(env.R2_USER_QUOTA_MB),
     totalCapacityBytes: R2_FREE_TIER_CAPACITY_BYTES,
     freeTierSafeCapBytes: R2_FREE_TIER_SAFE_CAP_BYTES,
   };
@@ -140,11 +221,14 @@ function rfc3986Encode(value: string): string {
   );
 }
 
-function encodeObjectPath(bucketName: string, key: string): string {
+function encodeObjectPath(bucketName: string, key: string, virtualHosted = false): string {
   const segments = key
     .split('/')
     .filter((seg) => seg.length > 0)
     .map((seg) => rfc3986Encode(seg));
+  if (virtualHosted) {
+    return segments.length > 0 ? `/${segments.join('/')}` : '/';
+  }
   return `/${rfc3986Encode(bucketName)}${segments.length > 0 ? `/${segments.join('/')}` : ''}`;
 }
 
@@ -177,11 +261,16 @@ export function signR2Request(params: {
   const { config, method, key = '', query = {}, body = Buffer.alloc(0), contentType } = params;
   const date = params.date ?? new Date();
   const { amzDate, dateStamp } = formatAmzDate(date);
-  const endpointOrigin =
-    params.endpointOriginOverride ?? `https://${config.accountId}.r2.cloudflarestorage.com`;
-  const parsedOrigin = new URL(endpointOrigin);
-  const host = parsedOrigin.host;
-  const canonicalUri = encodeObjectPath(config.bucketName, key);
+  const baseOrigin =
+    params.endpointOriginOverride ??
+    config.endpointOrigin ??
+    `https://${config.accountId}.r2.cloudflarestorage.com`;
+  const parsedOrigin = new URL(baseOrigin);
+  const useVirtualHosted = Boolean(config.useVirtualHostedStyle && !params.endpointOriginOverride);
+  const host = useVirtualHosted ? `${config.bucketName}.${parsedOrigin.host}` : parsedOrigin.host;
+  const originWithHost = useVirtualHosted ? `${parsedOrigin.protocol}//${host}` : parsedOrigin.origin;
+  const canonicalUri = encodeObjectPath(config.bucketName, key, useVirtualHosted);
+  const signingRegion = (config.region ?? 'auto').trim().toLowerCase() || 'auto';
 
   const queryPairs = Object.entries(query)
     .sort(([aKey, aVal], [bKey, bVal]) =>
@@ -215,7 +304,7 @@ export function signR2Request(params: {
     payloadHash,
   ].join('\n');
 
-  const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+  const credentialScope = `${dateStamp}/${signingRegion}/s3/aws4_request`;
   const stringToSign = [
     'AWS4-HMAC-SHA256',
     amzDate,
@@ -224,7 +313,7 @@ export function signR2Request(params: {
   ].join('\n');
 
   const kDate = hmacSha256(`AWS4${config.secretAccessKey}`, dateStamp);
-  const kRegion = hmacSha256(kDate, 'auto');
+  const kRegion = hmacSha256(kDate, signingRegion);
   const kService = hmacSha256(kRegion, 's3');
   const kSigning = hmacSha256(kService, 'aws4_request');
   const signature = crypto
@@ -245,7 +334,7 @@ export function signR2Request(params: {
     requestHeaders['Content-Type'] = contentType;
   }
 
-  const url = `${parsedOrigin.origin}${canonicalUri}${canonicalQueryString ? `?${canonicalQueryString}` : ''}`;
+  const url = `${originWithHost}${canonicalUri}${canonicalQueryString ? `?${canonicalQueryString}` : ''}`;
   return { url, headers: requestHeaders };
 }
 
@@ -418,6 +507,8 @@ export interface R2StorageService {
   deleteUserBackup: (uid: string, backupId: string) => Promise<{ deleted: boolean; status: R2StorageStatus }>;
   readSystemAnnouncements: () => Promise<AnnouncementPayload[] | null>;
   writeSystemAnnouncements: (items: AnnouncementPayload[]) => Promise<boolean>;
+  readSystemMaintenance: () => Promise<MaintenanceState | null>;
+  writeSystemMaintenance: (state: MaintenanceState) => Promise<boolean>;
 }
 
 export function createR2StorageService(
@@ -484,7 +575,7 @@ export function createR2StorageService(
         signal: controller.signal,
       });
     } catch {
-      throw new R2StorageError('Cloudflare R2 storage request failed.', 502, 'R2_TRANSPORT_ERROR');
+      throw new R2StorageError(`${getProviderLabel(params.config)} storage request failed.`, 502, 'R2_TRANSPORT_ERROR');
     } finally {
       clearTimeout(timer);
     }
@@ -508,7 +599,7 @@ export function createR2StorageService(
       const res = await r2Fetch({ config, method: 'GET', key: '', query });
       if (!res.ok) {
         throw new R2StorageError(
-          `Cloudflare R2 list failed (HTTP ${res.status}).`,
+          `${getProviderLabel(config)} list failed (HTTP ${res.status}).`,
           502,
           'R2_LIST_FAILED'
         );
@@ -533,7 +624,7 @@ export function createR2StorageService(
     if (res.status === 404) return null;
     if (!res.ok) {
       throw new R2StorageError(
-        `Cloudflare R2 read failed (HTTP ${res.status}).`,
+        `${getProviderLabel(config)} read failed (HTTP ${res.status}).`,
         502,
         'R2_READ_FAILED'
       );
@@ -550,7 +641,7 @@ export function createR2StorageService(
     const res = await r2Fetch({ config, method: 'PUT', key, body, contentType });
     if (!res.ok) {
       throw new R2StorageError(
-        `Cloudflare R2 write failed (HTTP ${res.status}).`,
+        `${getProviderLabel(config)} write failed (HTTP ${res.status}).`,
         502,
         'R2_WRITE_FAILED'
       );
@@ -561,7 +652,7 @@ export function createR2StorageService(
     const res = await r2Fetch({ config, method: 'DELETE', key });
     if (res.status !== 204 && res.status !== 200 && res.status !== 404) {
       throw new R2StorageError(
-        `Cloudflare R2 delete failed (HTTP ${res.status}).`,
+        `${getProviderLabel(config)} delete failed (HTTP ${res.status}).`,
         502,
         'R2_DELETE_FAILED'
       );
@@ -590,7 +681,7 @@ export function createR2StorageService(
     if (!config) {
       return {
         configured: false,
-        provider: 'cloudflare-r2',
+        provider: 'backblaze-b2',
         freeTierProtected: true,
         totalCapacityBytes: R2_FREE_TIER_CAPACITY_BYTES,
         freeTierSafeCapBytes: R2_FREE_TIER_SAFE_CAP_BYTES,
@@ -604,7 +695,7 @@ export function createR2StorageService(
     }
     return {
       configured: true,
-      provider: 'cloudflare-r2',
+      provider: config.provider ?? 'cloudflare-r2',
       freeTierProtected: true,
       totalCapacityBytes: config.totalCapacityBytes,
       freeTierSafeCapBytes: config.freeTierSafeCapBytes,
@@ -737,7 +828,7 @@ export function createR2StorageService(
   ): Promise<{ backup: R2BackupSummary; status: R2StorageStatus; skippedSensitiveCount: number }> {
     const config = getActiveConfig();
     if (!config) {
-      throw new R2StorageError('Cloudflare R2 storage is not configured.', 503, 'R2_NOT_CONFIGURED');
+      throw new R2StorageError('Cloud backup storage is not configured.', 503, 'R2_NOT_CONFIGURED');
     }
 
     const safeUid = assertValidUid(uid);
@@ -780,24 +871,24 @@ export function createR2StorageService(
     const currentStatus = buildStatus(config, existingObjects);
     if (currentStatus.backupCount >= R2_MAX_BACKUPS_PER_USER) {
       throw new R2StorageError(
-        `Maximum of ${R2_MAX_BACKUPS_PER_USER} R2 backups reached. Delete an older backup first.`,
+        `Maximum of ${R2_MAX_BACKUPS_PER_USER} cloud backups reached. Delete an older backup first.`,
         409,
         'BACKUP_LIMIT_REACHED'
       );
     }
     if (currentStatus.usedBytes + compressed.byteLength > config.userQuotaBytes) {
       throw new R2StorageError(
-        'Cloudflare R2 per-user storage quota exceeded. Delete older backups to free space.',
+        `${getProviderLabel(config)} per-user storage quota exceeded. Delete older backups to free space.`,
         413,
         'QUOTA_EXCEEDED'
       );
     }
 
-    // Hard Always-Free Tier Guardrail: never allow total bucket usage past 9.5 GiB (below 10 GB free tier)
+    // Hard Free Tier Guardrail: never allow total bucket usage past 9.5 GiB (below 10 GB free tier)
     const totalBucketBytes = await getBucketUsedBytes(config);
     if (totalBucketBytes + compressed.byteLength > config.freeTierSafeCapBytes) {
       throw new R2StorageError(
-        'Cloudflare R2 Always-Free 10 GB safety cap (9.5 GB) reached. Delete older backups to stay free.',
+        `${getProviderLabel(config)} 10 GB free-tier safety cap (9.5 GB) reached. Delete older backups to stay free.`,
         413,
         'FREE_TIER_CAP_REACHED'
       );
@@ -836,7 +927,7 @@ export function createR2StorageService(
   async function getUserBackup(uid: string, backupId: string): Promise<R2BackupPayload> {
     const config = getActiveConfig();
     if (!config) {
-      throw new R2StorageError('Cloudflare R2 storage is not configured.', 503, 'R2_NOT_CONFIGURED');
+      throw new R2StorageError('Cloud backup storage is not configured.', 503, 'R2_NOT_CONFIGURED');
     }
 
     const safeUid = assertValidUid(uid);
@@ -888,7 +979,7 @@ export function createR2StorageService(
   ): Promise<{ deleted: boolean; status: R2StorageStatus }> {
     const config = getActiveConfig();
     if (!config) {
-      throw new R2StorageError('Cloudflare R2 storage is not configured.', 503, 'R2_NOT_CONFIGURED');
+      throw new R2StorageError('Cloud backup storage is not configured.', 503, 'R2_NOT_CONFIGURED');
     }
 
     const safeUid = assertValidUid(uid);
@@ -953,6 +1044,35 @@ export function createR2StorageService(
     }
   }
 
+  async function readSystemMaintenance(): Promise<MaintenanceState | null> {
+    const config = getActiveConfig();
+    if (!config) return null;
+    try {
+      const raw = await getObjectBytes(config, R2_SYSTEM_MAINTENANCE_KEY, 16 * 1024);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw.toString('utf8'));
+      return isValidMaintenanceState(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeSystemMaintenance(state: MaintenanceState): Promise<boolean> {
+    const config = getActiveConfig();
+    if (!config || !isValidMaintenanceState(state)) return false;
+    try {
+      await putObjectBytes(
+        config,
+        R2_SYSTEM_MAINTENANCE_KEY,
+        Buffer.from(JSON.stringify(state), 'utf8'),
+        'application/json'
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     isConfigured: () => getActiveConfig() !== null,
     getConfig: getActiveConfig,
@@ -963,5 +1083,7 @@ export function createR2StorageService(
     deleteUserBackup,
     readSystemAnnouncements,
     writeSystemAnnouncements,
+    readSystemMaintenance,
+    writeSystemMaintenance,
   };
 }
