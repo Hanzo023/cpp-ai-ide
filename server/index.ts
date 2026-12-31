@@ -494,7 +494,7 @@ function buildDefaultCsp(
       "script-src 'self' 'wasm-unsafe-eval' blob: https://apis.google.com",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://lh3.googleusercontent.com",
+      "img-src 'self' data: blob: https://lh3.googleusercontent.com https://www.google.com",
       "worker-src 'self' blob:",
       "frame-src 'self' blob: https://*.firebaseapp.com https://accounts.google.com",
       `connect-src ${connectSources}`,
