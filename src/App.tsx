@@ -487,6 +487,41 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     };
   }, [refreshCapabilities]);
 
+  // Auto-recover when the backend was transiently unreachable (e.g., Render deploy rollover)
+  useEffect(() => {
+    if (!capabilitiesResolved || capabilities !== null) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    const controller = new AbortController();
+    const delays = [2000, 4000, 8000, 15000];
+    let attempt = 0;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = delays[Math.min(attempt, delays.length - 1)];
+      attempt += 1;
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        void fetchCapabilities(true, controller.signal)
+          .then((fresh) => {
+            if (cancelled || controller.signal.aborted) return;
+            lastCapSyncRef.current = Date.now();
+            setCapabilities(fresh);
+          })
+          .catch(() => {
+            scheduleNext();
+          });
+      }, delay);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [capabilitiesResolved, capabilities]);
+
   useEffect(() => {
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));

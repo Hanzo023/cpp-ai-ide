@@ -56,3 +56,16 @@ jobs:
 
       - name: Run Unit & Integration Tests
         run: npm test
+
+      - name: Verify End-to-End Step Debugger (GDB/MI)
+        run: |
+          PORT=3099 HOST=127.0.0.1 PUBLIC_CLOUD_MODE=true npx tsx server/index.ts &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3099/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          node scripts/verify-step-debug.mjs http://127.0.0.1:3099

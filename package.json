@@ -25,6 +25,7 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
+    "verify:debug": "node scripts/verify-step-debug.mjs",
     "eval": "tsx evals/run_eval.ts"
   },
   "dependencies": {

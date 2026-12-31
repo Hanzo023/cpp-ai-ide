@@ -10,7 +10,7 @@ import {
   type MaintenanceState,
 } from '@shared/maintenance';
 import {
-  checkCanAnnounce,
+  checkCanAnnounceDetailed,
   clearAnnouncement,
   clearOwnerAnnouncementsInFirestore,
   deleteAnnouncementById,
@@ -240,9 +240,21 @@ export function useAnnouncements(
 
     setCapabilityResolved(false);
     let cancelled = false;
+    let resolvedAllowed = false;
+    let retryTimer: number | null = null;
     const controller = new AbortController();
+    const retryDelaysMs = [2000, 4000, 8000, 15000, 15000];
+    let retryAttempt = 0;
 
-    void (async () => {
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const probe = async () => {
+      if (cancelled || capabilityReqIdRef.current !== reqId) return;
       const idToken = await getFirebaseIdToken(false);
       if (cancelled || capabilityReqIdRef.current !== reqId) {
         return;
@@ -251,17 +263,45 @@ export function useAnnouncements(
         setCapabilityResolved(true);
         return;
       }
-      const allowed = await checkCanAnnounce(idToken, controller.signal);
+      const result = await checkCanAnnounceDetailed(idToken, controller.signal);
       if (cancelled || capabilityReqIdRef.current !== reqId) {
         return;
       }
-      setCanAnnounce(allowed);
+      if (result.status === 'transient_error' && retryAttempt < retryDelaysMs.length) {
+        const delay = retryDelaysMs[retryAttempt];
+        retryAttempt += 1;
+        setCapabilityResolved(true);
+        clearRetry();
+        retryTimer = window.setTimeout(() => {
+          void probe();
+        }, delay);
+        return;
+      }
+      resolvedAllowed = result.canAnnounce;
+      setCanAnnounce(result.canAnnounce);
       setCapabilityResolved(true);
-    })();
+    };
+
+    const onReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (cancelled || capabilityReqIdRef.current !== reqId) return;
+      if (!resolvedAllowed && retryAttempt > 0) {
+        retryAttempt = 0;
+        clearRetry();
+        void probe();
+      }
+    };
+
+    void probe();
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
 
     return () => {
       cancelled = true;
+      clearRetry();
       controller.abort();
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
     };
   }, [enabled, authUid, authEmailVerified, authHasGoogle]);
 

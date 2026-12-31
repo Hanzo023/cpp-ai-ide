@@ -269,11 +269,17 @@ export function subscribeAnnouncements(
   return cleanup;
 }
 
-export async function checkCanAnnounce(
+export type CanAnnounceCheckResult =
+  | { status: 'ok'; canAnnounce: boolean }
+  | { status: 'transient_error'; canAnnounce: false };
+
+export async function checkCanAnnounceDetailed(
   idToken: string,
   signal?: AbortSignal
-): Promise<boolean> {
-  if (!isAnnouncementsRuntimeEnabled() || !idToken.trim()) return false;
+): Promise<CanAnnounceCheckResult> {
+  if (!isAnnouncementsRuntimeEnabled() || !idToken.trim()) {
+    return { status: 'ok', canAnnounce: false };
+  }
   try {
     const response = await fetch(resolveTrustedAppApiUrl('/api/announcements/capabilities'), {
       method: 'GET',
@@ -283,12 +289,28 @@ export async function checkCanAnnounce(
       },
       signal,
     });
-    if (!response.ok) return false;
+    if (response.status >= 500 || response.status === 429) {
+      return { status: 'transient_error', canAnnounce: false };
+    }
+    if (!response.ok) {
+      return { status: 'ok', canAnnounce: false };
+    }
     const data = (await response.json()) as { canAnnounce?: unknown };
-    return data.canAnnounce === true;
+    return { status: 'ok', canAnnounce: data.canAnnounce === true };
   } catch {
-    return false;
+    if (signal?.aborted) {
+      return { status: 'ok', canAnnounce: false };
+    }
+    return { status: 'transient_error', canAnnounce: false };
   }
+}
+
+export async function checkCanAnnounce(
+  idToken: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const result = await checkCanAnnounceDetailed(idToken, signal);
+  return result.canAnnounce;
 }
 
 export async function publishAnnouncement(

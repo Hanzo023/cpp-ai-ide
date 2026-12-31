@@ -440,9 +440,35 @@ export function isSecureRequest(
   return rightmostProto === 'https';
 }
 
-function buildDefaultCsp(publicCloudMode: boolean): string {
+function buildDefaultCsp(
+  publicCloudMode: boolean,
+  publicAppUrl?: string,
+  allowedOrigins?: string[]
+): string {
+  const extraOrigins = new Set<string>();
+  const addOrigin = (raw: string | undefined) => {
+    if (!raw || raw.includes('*')) return;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:') {
+        extraOrigins.add(parsed.origin);
+        extraOrigins.add(`wss://${parsed.host}`);
+      } else if (parsed.protocol === 'http:' && !publicCloudMode) {
+        extraOrigins.add(parsed.origin);
+        extraOrigins.add(`ws://${parsed.host}`);
+      }
+    } catch {
+      // ignore invalid origin
+    }
+  };
+  addOrigin(publicAppUrl);
+  for (const origin of allowedOrigins ?? []) {
+    addOrigin(origin);
+  }
+
   const connectSources = [
     "'self'",
+    ...Array.from(extraOrigins),
     'https://*.googleapis.com',
     'https://*.firebaseio.com',
     'wss://*.firebaseio.com',
@@ -640,7 +666,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   // ---------------------------------------------------------------------------
   // HTTP Security Headers Middleware (BEFORE CORS, rate-limiting, and routes)
   // ---------------------------------------------------------------------------
-  const defaultCsp = buildDefaultCsp(config.publicCloudMode);
+  const defaultCsp = buildDefaultCsp(
+    config.publicCloudMode,
+    config.publicAppUrl,
+    config.allowedOrigins
+  );
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
