@@ -839,10 +839,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   return (
     <div
       data-testid="code-editor-pane"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border border-[rgba(15,23,42,0.10)] bg-[#e3e8f0] shadow-[inset_0_1px_0_rgba(255,255,255,0.40)] dark:border-[rgba(210,232,255,0.14)] dark:bg-[#0b1220] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
     >
-      {/* Recessed Translucent Tab Strip (44px mobile / 34px desktop) */}
-      <div className="flex h-11 md:h-[34px] shrink-0 items-center justify-between border-b border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.36)] dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(16,23,34,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+      {/* Flat Drafting Slate Tab Strip (44px mobile / 36px desktop) */}
+      <div className="flex h-11 md:h-[36px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div
           ref={tabBarRef}
           data-testid="editor-tabs"
@@ -855,16 +855,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 key={tab.id}
                 ref={active ? activeTabRef : undefined}
                 data-testid={`editor-tab-${tab.name}`}
-                className={`group relative flex h-11 md:h-[26px] max-w-[220px] md:max-w-[188px] shrink-0 items-center gap-1 md:rounded-[6px] pl-2.5 pr-1 md:pr-1.5 text-xs transition-colors ${
+                className={`group relative flex h-11 md:h-[28px] max-w-[220px] md:max-w-[200px] shrink-0 items-center gap-1 md:rounded-[6px] pl-2.5 pr-1 md:pr-1.5 text-[13px] transition-colors ${
                   active
-                    ? 'border-r border-[rgba(15,23,42,0.10)] bg-[rgba(235,240,247,0.88)] text-[#1e293b] shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.45)] md:border md:border-[rgba(15,23,42,0.12)] dark:border-r-[rgba(210,232,255,0.14)] dark:bg-[#132038] dark:text-[#eef4fb] dark:shadow-[0_1px_4px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(226,240,255,0.18)] md:dark:border-[#38bdf8]/30'
-                    : 'bg-transparent text-[#475569] hover:bg-[#c8d2e0]/65 hover:text-[#1e293b] md:border md:border-transparent dark:text-[#7e95b5] dark:hover:bg-[#1a2942]/65 dark:hover:text-[#dce8f4]'
+                    ? 'border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] md:border md:border-[var(--border-subtle)]'
+                    : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:border md:border-transparent'
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-[#0369a1] dark:bg-[#38bdf8] dark:shadow-[0_0_8px_rgba(56,189,248,0.55)]"
+                    className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-[var(--accent)]"
                   />
                 )}
                 <button
@@ -872,7 +872,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   onClick={() => onSelectTab(tab.id)}
                   className="flex min-h-[44px] md:min-h-0 min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
-                  <span className="truncate font-mono text-xs">{tab.name}</span>
+                  <span className={`truncate font-sans text-[13px] ${active ? 'font-medium' : 'font-normal'}`}>
+                    {tab.name}
+                  </span>
                   {tab.isDirty && (
                     <span
                       title="Unsaved changes"
@@ -885,9 +887,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   aria-label={`Close ${tab.name}`}
                   data-testid={`close-tab-${tab.name}`}
                   onClick={() => onCloseTab(tab.id)}
-                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-4 md:w-4 shrink-0 items-center justify-center rounded text-[#5c6b80] transition-colors hover:bg-[#c3cddc]/80 hover:text-[#1e293b] dark:text-[#6f86a8] dark:hover:bg-[#233657] dark:hover:text-[#eef4fb]"
+                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-5 md:w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
-                  <X className="h-3 w-3" strokeWidth={1.75} />
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
               </div>
             );
@@ -897,9 +899,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             title="New File"
             aria-label="New tab file"
             onClick={onCreateNewTab}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[#5c6b80] transition-colors hover:border-[rgba(15,23,42,0.12)] hover:bg-[#c8d2e0]/65 hover:text-[#1e293b] dark:text-[#6f86a8] dark:hover:border-[#d2e8ff]/15 dark:hover:bg-[#1a2942]/80 dark:hover:text-[#dce8f4]"
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
@@ -908,9 +910,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           title="Toggle Symbol Quick-Keys Bar"
           aria-label="Toggle Symbol Quick-Keys"
           onClick={() => setShowSymbolBar((prev) => !prev)}
-          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[rgba(15,23,42,0.10)] text-[#475569] hover:bg-[#c8d2e0]/65 dark:border-[rgba(210,232,255,0.12)] dark:text-[#9cb1ce] dark:hover:bg-[#1a2942]/65 md:hidden"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
         >
-          <Keyboard className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <Keyboard className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
 
@@ -957,7 +959,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {diffPreview && (
         <div
           data-testid="diff-editor-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(15,23,42,0.10)] bg-[#d9e0ea] px-3 py-1.5 text-xs dark:border-[rgba(210,232,255,0.12)] dark:bg-[#0e1726]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
             <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
@@ -1097,7 +1099,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
         <div
           data-testid="mobile-symbol-bar"
-          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[rgba(15,23,42,0.10)] bg-[rgba(214,222,234,0.92)] px-2 py-0.5 dark:border-[rgba(210,232,255,0.12)] dark:bg-[rgba(9,16,28,0.94)] md:hidden"
+          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 md:hidden"
         >
           {MOBILE_SYMBOL_KEYS.map((key) => (
             <button
@@ -1113,7 +1115,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 ]);
                 editor.focus();
               }}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[rgba(15,23,42,0.12)] bg-[rgba(235,240,247,0.90)] px-2 font-mono text-xs font-medium text-[#1e293b] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)] active:bg-[#c3cddc] dark:border-[#d2e8ff]/15 dark:bg-[#132038] dark:text-[#dce8f4] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:active:bg-[#1d3050]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] active:bg-[var(--bg-hover)]"
             >
               {key.label}
             </button>

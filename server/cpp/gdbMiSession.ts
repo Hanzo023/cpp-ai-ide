@@ -648,8 +648,16 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
   };
 
   const handleParsedLine = (line: string) => {
-    if (!line) return;
-    if (isMiPrompt(line)) {
+    const cleanLine = line.replace(/\r$/, '');
+    if (!cleanLine) {
+      // With unbufferedStdout (_IONBF), `std::endl` / `'\n'` often arrives as its own
+      // chunk after the preceding text was already flushed. Preserve it while inferior runs.
+      if (inferiorRunning) {
+        pushInferiorStdout('\n');
+      }
+      return;
+    }
+    if (isMiPrompt(cleanLine)) {
       if (!readyReceived) {
         readyReceived = true;
         if (readyWaiter) {
@@ -662,11 +670,11 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
       return;
     }
 
-    const parsed = parseMiLine(line);
+    const parsed = parseMiLine(cleanLine);
     if (!parsed) {
       // Any non-MI line emitted while inferior is running is target stdout.
       if (inferiorRunning) {
-        pushInferiorStdout(line + '\n');
+        pushInferiorStdout(cleanLine + '\n');
       }
       return;
     }
@@ -709,14 +717,14 @@ export async function startDebugSession(options: DebugSessionOptions): Promise<G
         }
       } else if (inferiorRunning && !KNOWN_MI_EXEC_CLASSES.has(parsed.recordClass)) {
         // Inferior stdout lines like `*done` or `*result` match the MI exec regex; forward them.
-        pushInferiorStdout(line + '\n');
+        pushInferiorStdout(cleanLine + '\n');
       }
       return;
     }
 
     if (parsed.kind === 'notify' && inferiorRunning && !isKnownMiNotifyClass(parsed.recordClass)) {
       // Inferior stdout lines like `=result` match the MI notify regex; forward them.
-      pushInferiorStdout(line + '\n');
+      pushInferiorStdout(cleanLine + '\n');
     }
   };
 

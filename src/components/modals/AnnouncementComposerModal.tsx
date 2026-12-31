@@ -428,7 +428,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       aria-hidden="true"
                       className={`pointer-events-none inline-block h-[18px] w-[18px] rounded-full shadow-sm transition-transform duration-150 ease-out ${
                         maintenance.enabled
-                          ? 'translate-x-5 bg-[#0b1220]'
+                          ? 'translate-x-5 bg-[var(--accent-fg)]'
                           : 'translate-x-0 bg-[var(--text-secondary)]'
                       }`}
                     />
