@@ -7,7 +7,10 @@ import {
   Download,
   ExternalLink,
   FileCode,
+  FileSpreadsheet,
   FileText,
+  FolderArchive,
+  Terminal,
   X,
 } from 'lucide-react';
 import type { ExportFormat, WorkspaceFile } from '@shared/types';
@@ -25,9 +28,10 @@ interface ExportModalProps {
   };
 }
 
-const FORMAT_CARDS: Array<{
+const FORMAT_ITEMS: Array<{
   id: ExportFormat;
   title: string;
+  shortTitle: string;
   ext: string;
   desc: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -35,29 +39,33 @@ const FORMAT_CARDS: Array<{
   {
     id: 'pdf',
     title: 'PDF Document',
+    shortTitle: 'PDF',
     ext: '.pdf',
-    desc: 'A4 print-safe source & output',
+    desc: 'Print-ready A4 document with formatted source code and optional compiler output.',
     icon: FileText,
   },
   {
     id: 'docx',
-    title: 'Word / Google Docs',
+    title: 'Word Document',
+    shortTitle: 'DOCX',
     ext: '.docx',
-    desc: 'Structured OOXML code table',
-    icon: FileText,
+    desc: 'Editable OOXML document that opens cleanly in Microsoft Word and Google Docs.',
+    icon: FileSpreadsheet,
   },
   {
     id: 'zip',
     title: 'Workspace ZIP',
+    shortTitle: 'ZIP',
     ext: '.zip',
-    desc: 'Selected files in archive',
+    desc: 'Compressed archive preserving all selected files and folder paths.',
     icon: Archive,
   },
   {
     id: 'raw',
     title: 'Raw Source File',
+    shortTitle: 'Source',
     ext: 'src',
-    desc: 'Direct plain-text download',
+    desc: 'Direct plain-text download of your C++ source file(s) without formatting wrappers.',
     icon: FileCode,
   },
 ];
@@ -89,6 +97,36 @@ function getExtensionBadge(
     return 'raw';
   }
   return `.${format}`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getByteSize(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function estimateOutputBytes(
+  format: ExportFormat,
+  rawBytes: number,
+  fileCount: number,
+  includeOutputBytes: number
+): number {
+  if (fileCount === 0) return 0;
+  const contentBytes = rawBytes + includeOutputBytes;
+  switch (format) {
+    case 'pdf':
+      return Math.max(3200, Math.round(contentBytes * 2.1 + 2400 * fileCount));
+    case 'docx':
+      return Math.max(4800, Math.round(contentBytes * 1.45 + 3600));
+    case 'zip':
+      return Math.max(256, Math.round(rawBytes * 0.58 + 140 * fileCount));
+    case 'raw':
+      return rawBytes;
+  }
 }
 
 function escapeHtml(text: string): string {
@@ -146,6 +184,42 @@ function buildGoogleDocsRichPayload(
   htmlParts.push('</div>');
   return { html: htmlParts.join(''), plain: plainParts.join('\n') };
 }
+
+interface SwitchRowProps {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}
+
+const SwitchRow: React.FC<SwitchRowProps> = ({ label, description, checked, onChange }) => (
+  <div className="flex items-center justify-between gap-3 py-2.5">
+    <div className="min-w-0">
+      <div className="text-[12px] font-medium text-[var(--text-primary)]">{label}</div>
+      {description && (
+        <div className="text-[11px] text-[var(--text-secondary)]">{description}</div>
+      )}
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 ${
+        checked
+          ? 'border-[var(--accent)] bg-[var(--accent)]'
+          : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-surface)] shadow-xs transition-transform duration-150 ${
+          checked ? 'translate-x-[17px]' : 'translate-x-[2px]'
+        }`}
+      />
+    </button>
+  </div>
+);
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   open,
@@ -224,7 +298,43 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return availableFiles.filter((file) => selectedSet.has(file.path));
   }, [availableFiles, selectedPaths]);
 
+  const fileByteSizes = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const file of availableFiles) {
+      map.set(file.path, getByteSize(file.content));
+    }
+    return map;
+  }, [availableFiles]);
+
+  const metrics = useMemo(() => {
+    let rawBytes = 0;
+    let totalLines = 0;
+    for (const file of selectedFiles) {
+      rawBytes += fileByteSizes.get(file.path) ?? 0;
+      totalLines += file.content ? file.content.split(/\r?\n/).length : 0;
+    }
+    const outputBytes =
+      includeCompilerOutput && (compilerOutput.stdout || compilerOutput.stderr)
+        ? getByteSize(compilerOutput.stdout) + getByteSize(compilerOutput.stderr)
+        : 0;
+    const estimatedBytes = estimateOutputBytes(
+      format,
+      rawBytes,
+      selectedFiles.length,
+      outputBytes
+    );
+    return { rawBytes, totalLines, estimatedBytes };
+  }, [selectedFiles, fileByteSizes, includeCompilerOutput, compilerOutput, format]);
+
   if (!open) return null;
+
+  const activeFormatMeta =
+    FORMAT_ITEMS.find((item) => item.id === format) ?? FORMAT_ITEMS[0];
+  const hasCompilerOutput = Boolean(compilerOutput.stdout || compilerOutput.stderr);
+  const previewFile = selectedFiles[0] ?? null;
+  const previewLines = previewFile
+    ? previewFile.content.replace(/\r\n/g, '\n').split('\n').slice(0, 7)
+    : [];
 
   const updateSelection = (nextPaths: string[]) => {
     setSelectedPaths(nextPaths);
@@ -367,6 +477,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const extensionBadge = getExtensionBadge(format, selectedFiles);
+  const resolvedOutputName =
+    format === 'raw'
+      ? selectedFiles.length > 1
+        ? `${selectedFiles.length} source files`
+        : fileName.trim() || 'source.cpp'
+      : `${fileName.trim() || 'export'}.${format}`;
 
   return (
     <div
@@ -386,292 +502,452 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
       <form
         onSubmit={(e) => void handleExport(e)}
-        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(560px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay"
+        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(820px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay md:flex-row"
       >
-        {/* 1. Card Header (matches ImportFileModal rhythm) */}
-        <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3.5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--accent)]">
-              <Download className="h-4 w-4" strokeWidth={1.8} />
+        {/* Left Pane: Format Rail + Live Output Preview */}
+        <aside className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:w-[272px] md:border-b-0 md:border-r">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)]">
+                <Download className="h-4 w-4" strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                  Export Studio
+                </h2>
+                <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                  Local downloads &amp; Docs
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-                Export Document &amp; Archive
-              </h2>
-              <p className="truncate text-[12px] text-[var(--text-secondary)]">
-                Download locally or copy formatted for Google Docs (zero OAuth required)
-              </p>
-            </div>
+            <button
+              type="button"
+              aria-label="Close export dialog"
+              onClick={onClose}
+              className="vesper-icon-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] md:hidden"
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
           </div>
-          <button
-            type="button"
-            aria-label="Close export dialog"
-            data-testid="export-close-btn"
-            onClick={onClose}
-            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
-          >
-            <X className="h-4 w-4" strokeWidth={1.75} />
-          </button>
-        </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-          {/* 2. Output File Name */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="export-filename-input"
-              className="block text-[12px] font-medium text-[var(--text-secondary)]"
-            >
-              Export file name
-            </label>
-            <div
-              className={`flex items-center overflow-hidden rounded-[6px] border bg-[var(--bg-canvas)] transition-colors focus-within:border-[var(--accent)] ${
-                filenameError
-                  ? 'border-[var(--status-error)]'
-                  : 'border-[var(--border-strong)]'
-              }`}
-            >
-              <input
-                ref={filenameInputRef}
-                id="export-filename-input"
-                type="text"
-                data-testid="export-filename-input"
-                value={fileName}
-                onChange={(e) => handleFileNameChange(e.target.value)}
-                placeholder="Enter output file name"
-                aria-invalid={filenameError ? 'true' : 'false'}
-                className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:py-1.5 md:text-[13px]"
-              />
-              <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[11px] font-medium text-[var(--text-secondary)] md:py-1.5">
-                {extensionBadge}
+          {/* Format Navigation Rail */}
+          <div className="grid grid-cols-2 gap-1.5 p-3 md:flex md:flex-col md:gap-1">
+            {FORMAT_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const selected = format === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`export-format-${item.id}`}
+                  onClick={() => handleFormatChange(item.id)}
+                  className={`relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-2 text-left transition-colors duration-150 ${
+                    selected
+                      ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                      : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {selected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r bg-[var(--accent)]"
+                    />
+                  )}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        selected ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    <span className="truncate text-[12px] font-medium">
+                      {item.title}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)]">
+                    {item.ext}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Live Output Preview (desktop rail footer) */}
+          <div className="mt-auto hidden flex-col gap-2 border-t border-[var(--border-subtle)] p-3 md:flex">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                Live preview
+              </span>
+              <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                {selectedFiles.length === 0
+                  ? '0 B'
+                  : `${format === 'raw' ? '' : '~'}${formatBytes(metrics.estimatedBytes)}`}
               </span>
             </div>
-            {filenameError && (
-              <p role="alert" className="text-[11px] text-[var(--status-error)]">
-                {filenameError}
+
+            {format === 'zip' ? (
+              <div className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[10px]">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[var(--accent)]">
+                  <FolderArchive className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate font-medium">{resolvedOutputName}</span>
+                </div>
+                <div className="space-y-1 border-l border-[var(--border-subtle)] pl-2.5">
+                  {selectedFiles.length === 0 ? (
+                    <div className="text-[var(--text-muted)]">No files selected</div>
+                  ) : (
+                    <>
+                      {selectedFiles.slice(0, 5).map((file) => (
+                        <div
+                          key={file.path}
+                          className="flex items-center justify-between gap-2 text-[var(--text-secondary)]"
+                        >
+                          <span className="truncate">{file.path}</span>
+                          <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                            {formatBytes(fileByteSizes.get(file.path) ?? 0)}
+                          </span>
+                        </div>
+                      ))}
+                      {selectedFiles.length > 5 && (
+                        <div className="text-[var(--text-muted)]">
+                          +{selectedFiles.length - 5} more files
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`overflow-hidden rounded-[8px] border p-2.5 font-mono text-[9.5px] leading-[1.45] transition-colors ${
+                  (format === 'pdf' || format === 'docx') && forceLightTheme
+                    ? 'border-[#D1D7E0] bg-[#FFFFFF] text-[#14181F]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                }`}
+              >
+                <div
+                  className={`mb-1.5 flex items-center justify-between border-b pb-1 text-[9.5px] font-semibold ${
+                    (format === 'pdf' || format === 'docx') && forceLightTheme
+                      ? 'border-[#E4E8EE] text-[#0E5A64]'
+                      : 'border-[var(--border-subtle)] text-[var(--accent)]'
+                  }`}
+                >
+                  <span className="truncate">
+                    {previewFile ? previewFile.path : 'No file selected'}
+                  </span>
+                  {selectedFiles.length > 1 && (
+                    <span className="ml-1.5 shrink-0 font-normal opacity-70">
+                      +{selectedFiles.length - 1}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-0.5 overflow-hidden">
+                  {previewLines.length === 0 ? (
+                    <div className="opacity-50">{'// Empty or unselected'}</div>
+                  ) : (
+                    previewLines.map((line, idx) => {
+                      const lineNumber = idx + 1;
+                      return (
+                        <div
+                          key={`${previewFile?.path ?? 'preview'}-L${lineNumber}`}
+                          className="flex gap-1.5 truncate"
+                        >
+                          {(format === 'pdf' || format === 'docx') && includeLineNumbers && (
+                            <span className="w-3 shrink-0 select-none text-right tabular-nums opacity-45">
+                              {lineNumber}
+                            </span>
+                          )}
+                          <span className="truncate opacity-85">{line || ' '}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                {(format === 'pdf' || format === 'docx') && includeCompilerOutput && (
+                  <div
+                    className={`mt-2 flex items-center gap-1 rounded-[4px] border px-1.5 py-1 text-[9px] ${
+                      forceLightTheme
+                        ? 'border-[#D1D7E0] bg-[#F7F8FA] text-[#4A5463]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Terminal className="h-2.5 w-2.5 shrink-0" strokeWidth={1.8} />
+                    <span className="truncate">
+                      {hasCompilerOutput
+                        ? (compilerOutput.stdout || compilerOutput.stderr).split('\n')[0]
+                        : 'Compiler output attached when present'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+              <span>
+                {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'}
+              </span>
+              <span>{metrics.totalLines} lines</span>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Pane: Configuration + Actions */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-surface)]">
+          {/* Header */}
+          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                  {activeFormatMeta.title}
+                </h3>
+                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                  {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} ·{' '}
+                  {format === 'raw' ? '' : '~'}
+                  {formatBytes(metrics.estimatedBytes)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                {activeFormatMeta.desc}
               </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close export dialog"
+              data-testid="export-close-btn"
+              onClick={onClose}
+              className="vesper-icon-ghost hidden h-7 w-7 shrink-0 items-center justify-center rounded-[6px] md:inline-flex"
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          {/* Scrollable Body */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+            {/* Output File Name */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="export-filename-input"
+                className="block text-[12px] font-medium text-[var(--text-secondary)]"
+              >
+                Output file name
+              </label>
+              <div
+                className={`flex items-center overflow-hidden rounded-[6px] border bg-[var(--bg-canvas)] transition-colors focus-within:border-[var(--accent)] ${
+                  filenameError
+                    ? 'border-[var(--status-error)]'
+                    : 'border-[var(--border-strong)]'
+                }`}
+              >
+                <input
+                  ref={filenameInputRef}
+                  id="export-filename-input"
+                  type="text"
+                  data-testid="export-filename-input"
+                  value={fileName}
+                  onChange={(e) => handleFileNameChange(e.target.value)}
+                  placeholder="Enter output file name"
+                  aria-invalid={filenameError ? 'true' : 'false'}
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:py-1.5 md:text-[13px]"
+                />
+                <span className="shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-[11px] font-medium text-[var(--text-secondary)] md:py-1.5">
+                  {extensionBadge}
+                </span>
+              </div>
+              {filenameError && (
+                <p role="alert" className="text-[11px] text-[var(--status-error)]">
+                  {filenameError}
+                </p>
+              )}
+            </div>
+
+            {/* Workspace Files */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+                    Files to include
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    {selectedFiles.length} / {availableFiles.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="export-select-all-btn"
+                    disabled={availableFiles.length === 0}
+                    onClick={handleSelectAll}
+                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="export-select-active-btn"
+                    disabled={!activeFile}
+                    onClick={handleSelectActiveOnly}
+                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                  >
+                    Active only
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-40 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                {availableFiles.length === 0 ? (
+                  <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
+                    No workspace files available.
+                  </div>
+                ) : (
+                  availableFiles.map((file, index) => {
+                    const isChecked = selectedPaths.includes(file.path);
+                    const isActive = activeFile?.path === file.path;
+                    const bytes = fileByteSizes.get(file.path) ?? 0;
+                    return (
+                      <label
+                        key={file.path}
+                        className={`flex min-h-[40px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors hover:bg-[var(--bg-hover)] md:min-h-[34px] ${
+                          isChecked ? 'bg-[var(--bg-active-row)]' : ''
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid={`export-file-checkbox-${index}`}
+                          checked={isChecked}
+                          onChange={() => handleToggleFile(file.path)}
+                          className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                        />
+                        <span
+                          className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--text-primary)]"
+                          title={file.path}
+                        >
+                          {file.path}
+                        </span>
+                        {isActive && (
+                          <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--accent)]">
+                            active
+                          </span>
+                        )}
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          {formatBytes(bytes)}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Document Formatting Switches */}
+            {(format === 'pdf' || format === 'docx') && (
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5">
+                <SwitchRow
+                  label="Include line numbers"
+                  description="Adds a monospace gutter beside each source line."
+                  checked={includeLineNumbers}
+                  onChange={setIncludeLineNumbers}
+                />
+                <SwitchRow
+                  label="Include compiler stdout / stderr"
+                  description={
+                    hasCompilerOutput
+                      ? 'Appends the latest run output below your source code.'
+                      : 'No console output yet — will attach automatically after a run.'
+                  }
+                  checked={includeCompilerOutput}
+                  onChange={setIncludeCompilerOutput}
+                />
+                <SwitchRow
+                  label="Force light print-safe theme"
+                  description="Uses crisp black-on-white pages for printing and submission."
+                  checked={forceLightTheme}
+                  onChange={setForceLightTheme}
+                />
+              </div>
+            )}
+
+            {/* Instant Google Docs Strip (Zero OAuth Verification) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                  Send to Google Docs
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Copies formatted code &amp; output — paste straight into a Doc with Ctrl+V.
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="export-copy-gdocs-btn"
+                  disabled={selectedFiles.length === 0}
+                  onClick={() => void handleCopyForGoogleDocs()}
+                  className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[30px]"
+                >
+                  {copiedForDocs ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
+                  ) : (
+                    <ClipboardCopy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>{copiedForDocs ? 'Copied' : 'Copy for Docs'}</span>
+                </button>
+                <a
+                  href="https://docs.new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] md:min-h-[30px]"
+                >
+                  <span>docs.new</span>
+                  <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                </a>
+              </div>
+            </div>
+
+            {statusMessage && (
+              <div
+                data-testid="export-status-success"
+                className="flex items-center gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_12%,transparent)] px-3 py-2 text-[12px] text-[var(--status-success)]"
+              >
+                <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                <span>{statusMessage}</span>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_12%,transparent)] px-3 py-2 text-[12px] text-[var(--status-error)]"
+              >
+                {errorMsg}
+              </div>
             )}
           </div>
 
-          {/* 3. Format Selector */}
-          <div className="space-y-1.5">
-            <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
-              Format
+          {/* Footer */}
+          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
+            <span className="hidden min-w-0 truncate font-mono text-[11px] text-[var(--text-muted)] sm:inline">
+              {selectedFiles.length === 0 ? 'Select at least one file' : resolvedOutputName}
             </span>
-            <div className="grid grid-cols-2 gap-2">
-              {FORMAT_CARDS.map((card) => {
-                const Icon = card.icon;
-                const selected = format === card.id;
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    data-testid={`export-format-${card.id}`}
-                    onClick={() => handleFormatChange(card.id)}
-                    className={`flex flex-col items-start gap-1 rounded-[10px] border p-3 text-left transition-colors duration-150 ${
-                      selected
-                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <Icon
-                        className={`h-4 w-4 ${selected ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`}
-                        strokeWidth={1.75}
-                      />
-                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)]">
-                        {card.ext}
-                      </span>
-                    </div>
-                    <div className="text-[13px] font-medium text-[var(--text-primary)]">
-                      {card.title}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-secondary)]">{card.desc}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4. Instant Google Docs Row (Zero OAuth Verification) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-medium text-[var(--text-primary)]">
-                Send straight to Google Docs
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)]">
-                Copies styled code blocks &amp; output — paste into a new Doc with Ctrl+V.
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                data-testid="export-copy-gdocs-btn"
-                disabled={selectedFiles.length === 0}
-                onClick={() => void handleCopyForGoogleDocs()}
-                className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[30px]"
+                onClick={onClose}
+                className="v3-glass-btn min-h-[38px] rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-[34px]"
               >
-                {copiedForDocs ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
-                ) : (
-                  <ClipboardCopy className="h-3.5 w-3.5" strokeWidth={1.75} />
-                )}
-                <span>{copiedForDocs ? 'Copied' : 'Copy for Docs'}</span>
+                Cancel
               </button>
-              <a
-                href="https://docs.new"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="v3-glass-btn inline-flex min-h-[36px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] md:min-h-[30px]"
+              <button
+                type="submit"
+                data-testid="export-download-btn"
+                disabled={exporting || selectedFiles.length === 0}
+                className="v3-glass-primary-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-4 py-1.5 text-[13px] font-medium disabled:opacity-45 md:min-h-[34px]"
               >
-                <span>docs.new</span>
-                <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
-              </a>
-            </div>
-          </div>
-
-          {/* 5. Workspace File Checklist */}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-[12px] font-medium text-[var(--text-secondary)]">Files</span>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                  {selectedFiles.length} of {availableFiles.length} selected
+                <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <span>
+                  {exporting ? 'Generating…' : `Download ${activeFormatMeta.shortTitle}`}
                 </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="export-select-all-btn"
-                  disabled={availableFiles.length === 0}
-                  onClick={handleSelectAll}
-                  className="v3-glass-btn min-h-[36px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
-                >
-                  Select all
-                </button>
-                <button
-                  type="button"
-                  data-testid="export-select-active-btn"
-                  disabled={!activeFile}
-                  onClick={handleSelectActiveOnly}
-                  className="v3-glass-btn min-h-[36px] rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
-                >
-                  Active only
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-36 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              {availableFiles.length === 0 ? (
-                <div className="px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
-                  No workspace files available.
-                </div>
-              ) : (
-                availableFiles.map((file, index) => {
-                  const isChecked = selectedPaths.includes(file.path);
-                  const isActive = activeFile?.path === file.path;
-                  return (
-                    <label
-                      key={file.path}
-                      className={`flex min-h-[40px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors hover:bg-[var(--bg-hover)] md:min-h-[32px] ${
-                        isChecked ? 'bg-[var(--bg-active-row)]' : ''
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        data-testid={`export-file-checkbox-${index}`}
-                        checked={isChecked}
-                        onChange={() => handleToggleFile(file.path)}
-                        className="h-4 w-4 shrink-0 accent-[var(--accent)]"
-                      />
-                      <span
-                        className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--text-primary)]"
-                        title={file.path}
-                      >
-                        {file.path}
-                      </span>
-                      {isActive && (
-                        <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-secondary)]">
-                          active
-                        </span>
-                      )}
-                    </label>
-                  );
-                })
-              )}
+              </button>
             </div>
           </div>
-
-          {/* 6. Document Options */}
-          {(format === 'pdf' || format === 'docx') && (
-            <div className="divide-y divide-[var(--border-subtle)] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
-              <label className="flex min-h-[38px] cursor-pointer items-center justify-between gap-2 py-2 text-[12px]">
-                <span>Include line numbers</span>
-                <input
-                  type="checkbox"
-                  checked={includeLineNumbers}
-                  onChange={(e) => setIncludeLineNumbers(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--accent)]"
-                />
-              </label>
-              <label className="flex min-h-[38px] cursor-pointer items-center justify-between gap-2 py-2 text-[12px]">
-                <span>Include compiler stdout/stderr</span>
-                <input
-                  type="checkbox"
-                  checked={includeCompilerOutput}
-                  onChange={(e) => setIncludeCompilerOutput(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--accent)]"
-                />
-              </label>
-              <label className="flex min-h-[38px] cursor-pointer items-center justify-between gap-2 py-2 text-[12px]">
-                <span>Force light print-safe theme</span>
-                <input
-                  type="checkbox"
-                  checked={forceLightTheme}
-                  onChange={(e) => setForceLightTheme(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--accent)]"
-                />
-              </label>
-            </div>
-          )}
-
-          {statusMessage && (
-            <div
-              data-testid="export-status-success"
-              className="flex items-center gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_12%,transparent)] px-3 py-2 text-[12px] text-[var(--status-success)]"
-            >
-              <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
-              <span>{statusMessage}</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_12%,transparent)] px-3 py-2 text-[12px] text-[var(--status-error)]"
-            >
-              {errorMsg}
-            </div>
-          )}
-        </div>
-
-        {/* 7. Footer */}
-        <div className="v3-glass-modal-header flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="v3-glass-btn min-h-[40px] rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-[34px]"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            data-testid="export-download-btn"
-            disabled={exporting || selectedFiles.length === 0}
-            className="v3-glass-primary-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-[13px] font-medium disabled:opacity-45 md:min-h-[34px]"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span>{exporting ? 'Generating…' : `Download ${format.toUpperCase()}`}</span>
-          </button>
         </div>
       </form>
     </div>
