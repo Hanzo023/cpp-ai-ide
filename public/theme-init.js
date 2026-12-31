@@ -10,7 +10,7 @@
     root.style.colorScheme = theme;
     var metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#09090b' : '#ffffff');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0F1216' : '#F7F8FA');
     }
   } catch (_) {}
 })();

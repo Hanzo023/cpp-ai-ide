@@ -35,10 +35,10 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
       data-testid="maintenance-lock-screen"
       className="v3-ambient-shell relative flex h-dvh-screen w-full items-center justify-center overflow-y-auto p-4 text-[var(--text-primary)]"
     >
-      <div className="v3-glass-modal w-full max-w-[min(460px,calc(100vw-24px))] rounded-2xl border border-[var(--border-subtle)] p-6 sm:p-7">
+      <div className="v3-glass-modal w-full max-w-[min(460px,calc(100vw-24px))] rounded-[14px] border border-[var(--border-strong)] p-6">
         <div className="flex flex-col items-center text-center">
           <div
-            className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border"
+            className="mb-4 flex h-11 w-11 items-center justify-center rounded-[6px] border"
             style={{
               borderColor: 'color-mix(in srgb, var(--status-warning) 35%, transparent)',
               backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)',
@@ -53,10 +53,10 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
           </div>
 
           <span
-            className="mb-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider"
+            className="mb-3 inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide"
             style={{
               borderColor: 'color-mix(in srgb, var(--status-warning) 30%, transparent)',
-              backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, transparent)',
+              backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, transparent)',
               color: 'var(--status-warning)',
             }}
           >
@@ -64,36 +64,36 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
             />
-            {checkingOwner ? 'Checking Access' : 'Maintenance Active'}
+            {checkingOwner ? 'CHECKING' : 'MAINTENANCE'}
           </span>
 
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-            {checkingOwner ? 'Verifying owner access' : 'Site Under Maintenance'}
+          <h1 className="text-[22px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
+            {checkingOwner ? 'Verifying owner access' : 'Site under maintenance'}
           </h1>
 
-          <p className="mt-2 max-w-[38ch] text-sm leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-2 max-w-[40ch] text-[14px] leading-[1.5] text-[var(--text-secondary)]">
             {checkingOwner
               ? 'One moment while we confirm your workspace permissions.'
               : maintenance.message}
           </p>
 
           {updatedLabel && !checkingOwner && (
-            <p className="mt-3 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+            <p className="mt-3 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
               Updated {updatedLabel}
             </p>
           )}
         </div>
 
         {!checkingOwner && (
-          <div className="mt-6 flex flex-col gap-2.5 border-t border-[var(--border-subtle)] pt-5">
+          <div className="mt-6 flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
             <button
               type="button"
               data-testid="maintenance-retry-btn"
               onClick={() => void onRetry()}
-              className="v3-glass-btn inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 sm:min-h-[38px]"
+              className="v3-glass-primary-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] px-4 py-2 text-[13px] font-medium transition-colors duration-150 sm:min-h-[36px]"
             >
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span>Check Again</span>
+              <span>Check status</span>
             </button>
 
             {isSignedIn ? (

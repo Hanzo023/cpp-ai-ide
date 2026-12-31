@@ -142,7 +142,7 @@ const SyncDeleteConfirmModal: React.FC<SyncDeleteConfirmModalProps> = ({
       aria-labelledby="sync-delete-confirm-title"
       aria-describedby="sync-delete-confirm-desc"
       data-testid="sync-delete-confirm-modal"
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
     >
       <button
         type="button"

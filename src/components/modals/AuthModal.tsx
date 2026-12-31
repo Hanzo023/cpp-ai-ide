@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -93,9 +93,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [resetSent, setResetSent] = useState(false);
   const [verificationStatusMessage, setVerificationStatusMessage] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const tiltRef = useRef<HTMLDivElement | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const verificationPending = Boolean(user && !user.emailVerified);
   const effectiveGateMode = gateMode || verificationPending;
@@ -107,29 +104,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onChangeRememberMe?.(next);
   };
 
-  const resetTilt = useCallback(() => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    pendingPointerRef.current = null;
-    const node = tiltRef.current;
-    if (!node) return;
-    node.dataset.tilting = 'false';
-    node.style.setProperty('--tilt-rx', '0deg');
-    node.style.setProperty('--tilt-ry', '0deg');
-    node.style.setProperty('--glare-opacity', '0');
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-  }, []);
-
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = window.setInterval(() => {
@@ -137,48 +111,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
-
-  const isTiltDisabled = useCallback((): boolean => {
-    if (typeof document === 'undefined' || typeof window === 'undefined') return true;
-    if (
-      document.documentElement.classList.contains('solid-mode') ||
-      document.documentElement.classList.contains('reduced-motion')
-    ) {
-      return true;
-    }
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }, []);
-
-  const handleCardPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.pointerType !== 'mouse' || isTiltDisabled()) return;
-      const node = tiltRef.current;
-      if (!node) return;
-      const rect = node.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
-      const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
-      pendingPointerRef.current = { x: nx, y: ny };
-      if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        const pt = pendingPointerRef.current;
-        const target = tiltRef.current;
-        if (!pt || !target) return;
-        const rx = (-pt.y * 5.5).toFixed(2);
-        const ry = (pt.x * 5.5).toFixed(2);
-        const gx = ((pt.x + 1) * 50).toFixed(1);
-        const gy = ((pt.y + 1) * 50).toFixed(1);
-        target.dataset.tilting = 'true';
-        target.style.setProperty('--tilt-rx', `${rx}deg`);
-        target.style.setProperty('--tilt-ry', `${ry}deg`);
-        target.style.setProperty('--glare-x', `${gx}%`);
-        target.style.setProperty('--glare-y', `${gy}%`);
-        target.style.setProperty('--glare-opacity', '1');
-      });
-    },
-    [isTiltDisabled]
-  );
 
   useEffect(() => {
     if (!open) return;
@@ -375,32 +307,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </>
       )}
 
-      {/* 3D Tilt Stage */}
-      <div className="v3-vesper-stage relative z-10 flex w-full max-w-[min(448px,calc(100vw-24px))] flex-col gap-2.5">
+      {/* Drafting Slate Auth Card (14px outer radius, 24px padding -> decoupled 6px inner controls) */}
+      <div className="relative z-10 flex w-full max-w-[min(424px,calc(100vw-24px))] flex-col gap-3">
         {announcementBanner && <div className="w-full">{announcementBanner}</div>}
-        <div
-          ref={tiltRef}
-          data-tilting="false"
-          onPointerMove={handleCardPointerMove}
-          onPointerLeave={resetTilt}
-          className="v3-vesper-tilt v3-panel-enter w-full"
-        >
-          {/* Outer machined chamfered bezel */}
+        <div className="v3-panel-enter w-full">
           <div className="v3-vesper-card">
-            {/* Inner frosted ice-glass pane */}
             <div className="v3-vesper-card-inner flex max-h-[90dvh] flex-col text-[var(--text-primary)]">
-              <div aria-hidden="true" className="v3-vesper-glare" />
-
-              {/* Double-bezel interior padding */}
-              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
-                <div className="v3-vesper-frame space-y-4 p-4 sm:p-5">
+              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-6">
+                <div className="space-y-4">
                   {/* Brand Row + Optional Close (never rendered in gate or verification state) */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[10px] font-bold text-[var(--accent)]">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[11px] font-semibold text-[var(--accent)]">
                         C++
                       </span>
-                      <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--text-secondary)]">
+                      <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                         C++ AI Studio
                       </span>
                     </div>
@@ -410,59 +331,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         aria-label="Close sign-in dialog"
                         data-testid="auth-close-btn"
                         onClick={onClose}
-                        className="v3-interactive inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-transparent text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
                       >
                         <X className="h-4 w-4" />
                       </button>
                     )}
                   </div>
 
-                  {/* Editorial Serif/Sans Heading */}
+                  {/* Heading-2 in IBM Plex Sans (Drafting Slate: no single-word accent, no all-caps eyebrow) */}
                   <div className="space-y-1">
-                    <h2 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-[var(--text-primary)]">
-                      {verificationPending ? (
-                        <>
-                          Verify your{' '}
-                          <em
-                            className="font-serif font-normal italic"
-                            style={{ color: 'var(--vesper-serif-tint)' }}
-                          >
-                            email
-                          </em>
-                        </>
-                      ) : mode === 'signin' ? (
-                        <>
-                          Welcome{' '}
-                          <em
-                            className="font-serif font-normal italic"
-                            style={{ color: 'var(--vesper-serif-tint)' }}
-                          >
-                            back
-                          </em>
-                        </>
-                      ) : mode === 'signup' ? (
-                        <>
-                          Create your{' '}
-                          <em
-                            className="font-serif font-normal italic"
-                            style={{ color: 'var(--vesper-serif-tint)' }}
-                          >
-                            account
-                          </em>
-                        </>
-                      ) : (
-                        <>
-                          Reset your{' '}
-                          <em
-                            className="font-serif font-normal italic"
-                            style={{ color: 'var(--vesper-serif-tint)' }}
-                          >
-                            password
-                          </em>
-                        </>
-                      )}
+                    <h2 className="text-[22px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)]">
+                      {verificationPending
+                        ? 'Verify your email'
+                        : mode === 'signin'
+                          ? 'Sign in to C++ AI Studio'
+                          : mode === 'signup'
+                            ? 'Create your account'
+                            : 'Reset your password'}
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary)]">{subtitle}</p>
+                    <p className="text-[14px] leading-[1.5] text-[var(--text-secondary)]">{subtitle}</p>
                   </div>
 
                   {verificationPending ? (
@@ -859,9 +746,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                         {mode !== 'forgot' && (
                           <>
-                            <div className="flex items-center gap-2.5 pt-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--text-muted)]">
+                            <div className="flex items-center gap-3 pt-1 text-[12px] font-medium text-[var(--text-muted)]">
                               <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-                              <span>OR CONTINUE WITH</span>
+                              <span>or continue with</span>
                               <span className="h-px flex-1 bg-[var(--border-subtle)]" />
                             </div>
 

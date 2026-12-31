@@ -54,10 +54,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       >
         <div
           aria-hidden="true"
-          className="absolute inset-0 backdrop-blur-[2px]"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--ambient-base) 52%, transparent)' }}
+          className="v3-modal-backdrop absolute inset-0"
         />
-        <div className="v3-glass-chrome v3-panel-enter relative z-10 w-full max-w-md rounded-xl border border-[var(--glass-border)] p-5 shadow-overlay">
+        <div className="v3-glass-modal v3-panel-enter relative z-10 w-full max-w-md rounded-[14px] border border-[var(--border-raised)] p-6 shadow-overlay">
           <div className="mb-3 flex items-center gap-2.5 text-[var(--status-error)]">
             <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={1.75} />
             <h1 className="text-sm font-semibold text-[var(--text-primary)]">

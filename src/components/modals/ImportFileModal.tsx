@@ -672,13 +672,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         type="button"
         aria-label="Close upload dialog"
         tabIndex={-1}
-        className="absolute inset-0 cursor-default border-0 bg-[rgba(15,23,42,0.25)] p-0 backdrop-blur-[4px] dark:bg-[rgba(4,8,16,0.58)] [html.solid-mode_&]:bg-[rgba(15,23,42,0.45)] [html.solid-mode_&]:backdrop-blur-none dark:[html.solid-mode_&]:bg-[rgba(4,8,16,0.75)]"
+        className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
         onClick={onClose}
       />
 
-      <div className="v3-glass-chrome v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay">
         {/* 1. Card Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.55)] px-4 py-3.5 dark:bg-[rgba(16,23,34,0.45)]">
+        <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="vesper-icon-well flex h-9 w-9 shrink-0 items-center justify-center text-[var(--accent)]">
               <CloudUpload className="h-4 w-4" strokeWidth={1.75} />

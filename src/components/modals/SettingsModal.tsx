@@ -282,45 +282,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={onClose}
       />
 
-      {/* L1 Shell: 2-pane concentric rounded-2xl Softglass Studio Frame */}
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-2xl text-[var(--text-primary)] md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
+      {/* L1 Shell: Drafting Slate 2-pane Settings Dialog (14px outer radius) */}
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-[14px] text-[var(--text-primary)] md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
         {/* Single Close Button (aligned in mobile top bar and sticky desktop header) */}
         <button
           type="button"
           aria-label="Close settings"
           data-testid="settings-close-btn"
           onClick={onClose}
-          className="vesper-icon-ghost absolute right-1.5 top-1 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-transparent transition-colors duration-150 hover:border-[var(--glass-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:right-4 md:top-4 md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--glass-modal-divider)] md:bg-[var(--glass-modal-btn-bg)]"
+          className="vesper-icon-ghost absolute right-1.5 top-1 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] border border-transparent transition-colors duration-150 hover:border-[var(--border-subtle)] md:right-4 md:top-4 md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--glass-modal-btn-bg)]"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
-        {/* Left Navigation Rail (Desktop >=768px: 236px) / Mobile Horizontal Tab Strip */}
-        <aside className="v3-glass-modal-rail flex min-w-0 shrink-0 flex-col border-b border-[var(--glass-modal-divider)] md:w-[236px] md:border-b-0 md:border-r">
-          <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-[var(--glass-modal-divider)] px-4 pr-14 md:h-16 md:px-4 md:pr-4">
-            <span
-              aria-hidden="true"
-              className="v3-glass-badge inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]"
-            >
-              <Settings2 className="h-3.5 w-3.5" strokeWidth={1.85} />
-            </span>
+        {/* Left Navigation Rail (Desktop >=768px: 232px) / Mobile Horizontal Tab Strip */}
+        <aside className="v3-glass-modal-rail flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] md:w-[232px] md:border-b-0 md:border-r">
+          <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] px-4 pr-14 md:h-14 md:px-4 md:pr-4">
+            <Settings2 className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.85} />
             <div className="min-w-0">
-              <h2 className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)] md:text-[15px]">
+              <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                 Settings
               </h2>
-              <p className="hidden truncate text-[11px] leading-tight text-[var(--text-muted)] md:block">
-                Workbench Studio
-              </p>
             </div>
           </div>
 
           <nav
             aria-label="Settings sections"
-            className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1.5 md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:gap-5 md:overflow-y-auto md:overflow-x-hidden md:px-3 md:py-4"
+            className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1.5 md:min-h-0 md:flex-1 md:flex-col md:items-stretch md:gap-4 md:overflow-y-auto md:overflow-x-hidden md:px-2.5 md:py-3"
           >
             {NAV_GROUPS.map((group) => (
-              <div key={group.heading} className="contents md:block md:space-y-1">
-                <div className="hidden px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] md:block">
+              <div key={group.heading} className="contents md:block md:space-y-0.5">
+                <div className="hidden px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)] md:block">
                   {group.heading}
                 </div>
                 {group.items.map((item) => {
@@ -336,22 +328,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       data-testid={`settings-tab-${item.id}`}
                       aria-current={active ? 'page' : undefined}
                       onClick={() => setTab(item.id)}
-                      className={`group relative inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[36px] md:w-full md:px-2.5 ${
+                      className={`group relative inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-[6px] px-2.5 text-[13px] font-medium transition-colors duration-150 md:min-h-[34px] md:w-full ${
                         active
-                          ? 'v3-active-pill border-[color-mix(in_srgb,var(--accent)_42%,var(--glass-pill-border))] text-[var(--text-primary)]'
-                          : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--glass-modal-divider)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                          ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={`inline-flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 ${
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="hidden md:block absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--accent)]"
+                        />
+                      )}
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${
                           active
-                            ? 'border-[color-mix(in_srgb,var(--accent)_35%,var(--glass-border))] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--accent)]'
-                            : 'border-transparent bg-transparent text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
+                            ? 'text-[var(--accent)]'
+                            : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
                         }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
-                      </span>
+                        strokeWidth={1.75}
+                      />
                       <span className="truncate">{item.label}</span>
                       {showAlertDot && (
                         <>

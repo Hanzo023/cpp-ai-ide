@@ -21,21 +21,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   children,
   testId,
 }) => (
-  <section data-testid={testId} className="space-y-2.5">
-    <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
+  <section data-testid={testId} className="space-y-2">
+    <div className="flex flex-wrap items-end justify-between gap-2">
       <div className="min-w-0">
-        <h3 className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <h3 className="text-[13px] font-semibold leading-snug tracking-[-0.01em] text-[var(--text-primary)]">
           {title}
         </h3>
         {description && (
-          <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
             {description}
           </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    <div className="v3-glass-card overflow-hidden rounded-xl px-4 divide-y divide-[var(--glass-modal-divider)]">
+    <div className="v3-glass-card overflow-hidden rounded-[10px] px-4 divide-y divide-[var(--border-subtle)]">
       {children}
     </div>
   </section>
@@ -146,7 +146,7 @@ export function SettingsSegmented<T extends string>({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg p-1 text-xs"
+      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-[6px] p-0.5 text-[12px]"
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -158,7 +158,7 @@ export function SettingsSegmented<T extends string>({
             disabled={disabled}
             data-testid={opt.testId}
             onClick={() => onChange(opt.id)}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
               active
                 ? 'v3-glass-segmented-active text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'

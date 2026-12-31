@@ -1698,10 +1698,14 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onSetDeepCheck={uiPrefs.setDeepCheck}
         strictMode={uiPrefs.strictMode}
         onSetStrictMode={uiPrefs.setStrictMode}
-        onPreviewLogin={() => {
-          setSettingsOpen(false);
-          setLoginPreviewOpen(true);
-        }}
+        onPreviewLogin={
+          announcements.canAnnounce
+            ? () => {
+                setSettingsOpen(false);
+                setLoginPreviewOpen(true);
+              }
+            : undefined
+        }
         onOpenSyncPanel={() => {
           setSettingsOpen(false);
           setSyncPanelOpen(true);

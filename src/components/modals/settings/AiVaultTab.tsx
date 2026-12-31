@@ -294,38 +294,52 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
           </span>
         }
       >
-        <div className="grid grid-cols-1 gap-4 py-3.5 sm:grid-cols-2">
-          <label className="block min-w-0 space-y-1.5">
+        <div className="space-y-4 py-3.5">
+          <div className="min-w-0 space-y-1.5">
             <span className="block text-xs font-medium text-[var(--text-secondary)]">
               AI Provider
             </span>
-            <select
+            <div
+              role="radiogroup"
+              aria-label="AI Provider"
               data-testid="settings-provider-select"
-              value={aiSettings.provider}
-              onChange={(e) => {
-                const nextProvider = e.target.value as LLMProvider;
-                const defModel =
-                  nextProvider === 'gemini'
-                    ? capabilities?.aiDefaults?.geminiModel
-                      ? normalizeGeminiModel(capabilities.aiDefaults.geminiModel)
-                      : DEFAULT_GEMINI_CHAT_MODEL
-                    : PROVIDERS.find((p) => p.id === nextProvider)?.defaultModel ??
-                      DEFAULT_GEMINI_CHAT_MODEL;
-                onUpdateAiSettings({
-                  provider: nextProvider,
-                  model: defModel,
-                  modelCustomized: false,
-                });
-              }}
-              className="v3-glass-field min-h-[44px] w-full rounded-lg px-3 py-1.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[34px] md:text-xs"
+              className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
             >
-              {PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              {PROVIDERS.map((p) => {
+                const active = aiSettings.provider === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      const nextProvider = p.id;
+                      const defModel =
+                        nextProvider === 'gemini'
+                          ? capabilities?.aiDefaults?.geminiModel
+                            ? normalizeGeminiModel(capabilities.aiDefaults.geminiModel)
+                            : DEFAULT_GEMINI_CHAT_MODEL
+                          : PROVIDERS.find((item) => item.id === nextProvider)?.defaultModel ??
+                            DEFAULT_GEMINI_CHAT_MODEL;
+                      onUpdateAiSettings({
+                        provider: nextProvider,
+                        model: defModel,
+                        modelCustomized: false,
+                      });
+                    }}
+                    className={`min-h-[38px] rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] font-medium transition-colors duration-150 ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="block truncate">{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-center justify-between gap-2">

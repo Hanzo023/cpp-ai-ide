@@ -1021,13 +1021,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         createPortal(
           <div className="fixed inset-0 z-50 flex items-end justify-center md:hidden">
           <div
-            className="absolute inset-0 backdrop-blur-[2px]"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--ambient-base) 68%, transparent)' }}
+            className="v3-modal-backdrop absolute inset-0"
             onClick={() => setMobileSheetOpen(false)}
           />
           <div
             data-testid="mobile-overflow-sheet"
-            className="v3-glass-popover v3-panel-enter relative z-10 mb-2 flex max-h-[85dvh] w-full max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-xl p-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
+            className="v3-glass-popover v3-panel-enter relative z-10 mb-2 flex max-h-[85dvh] w-full max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[14px] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
           >
             <div className="mb-2 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <div className="min-w-0">

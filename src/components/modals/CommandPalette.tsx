@@ -126,13 +126,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         type="button"
         aria-label="Close command palette"
         tabIndex={-1}
-        className="absolute inset-0 cursor-default border-0 bg-[rgba(15,23,42,0.25)] p-0 backdrop-blur-[4px] dark:bg-[rgba(4,8,16,0.58)] [html.solid-mode_&]:bg-[rgba(15,23,42,0.45)] [html.solid-mode_&]:backdrop-blur-none dark:[html.solid-mode_&]:bg-[rgba(4,8,16,0.75)]"
+        className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
         onClick={onClose}
       />
 
       <Command
         label="Workbench Command Palette"
-        className="v3-glass-chrome v3-panel-enter relative z-10 flex w-full max-w-[min(580px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-[var(--text-primary)] shadow-overlay"
+        className="v3-glass-modal v3-panel-enter relative z-10 flex w-full max-w-[min(580px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay"
       >
         {/* Midnight-tinted Translucent Search Input Strip */}
         <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] bg-[rgba(244,248,252,0.72)] px-3.5 py-2.5 dark:bg-[rgba(9,16,28,0.55)]">

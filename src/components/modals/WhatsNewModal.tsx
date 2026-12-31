@@ -81,16 +81,16 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         type="button"
         aria-label="Dismiss update notice"
         tabIndex={-1}
-        className="absolute inset-0 cursor-default border-0 bg-[rgba(15,23,42,0.25)] p-0 backdrop-blur-[4px] dark:bg-[rgba(4,8,16,0.58)] [html.solid-mode_&]:bg-[rgba(15,23,42,0.45)] [html.solid-mode_&]:backdrop-blur-none dark:[html.solid-mode_&]:bg-[rgba(4,8,16,0.75)]"
+        className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
         onClick={onDismiss}
       />
 
-      <div className="v3-glass-chrome v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(520px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(520px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[rgba(236,242,250,0.55)] px-4 py-3 dark:bg-[rgba(16,23,34,0.45)]">
+        <div className="v3-glass-modal-header flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="v3-active-pill inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none tabular-nums text-[var(--text-primary)]">
+              <span className="v3-active-pill inline-flex items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums text-[var(--text-primary)]">
                 v{entry.version}
               </span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">

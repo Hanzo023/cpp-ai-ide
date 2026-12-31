@@ -3,207 +3,280 @@
 @tailwind utilities;
 
 /* =============================================================================
- * Semantic Design Tokens (UI-SPEC.md §2 — Obsidian Dark & Daylight Light)
+ * Drafting Slate Semantic Design Tokens (DESIGN.md — Dark & Light)
  * ============================================================================= */
+
+:root {
+  /* Named Z-Index Stack (DESIGN.md Layering) */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-drawer: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+  /* Spacing & Layout Invariants (4px grid) */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-gutter: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --topbar-h: 48px;
+  --sidebar-w: 260px;
+  /* Shape Hierarchy */
+  --radius-none: 0px;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+  /* Motion Tokens */
+  --motion-instant: 50ms;
+  --motion-fast: 150ms;
+  --motion-enter: 250ms;
+  --motion-exit: 150ms;
+  --motion-moderate: 300ms;
+  --motion-slow: 500ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-enter: cubic-bezier(0.0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* Density Default */
+  --control-pad-y: 8px;
+  --control-pad-x: 12px;
+  --cell-gap: 12px;
+}
+
+[data-density='compact'] {
+  --control-pad-y: 4px;
+  --control-pad-x: 8px;
+  --cell-gap: 8px;
+}
 
 :root,
 .dark,
 [data-theme='dark'] {
-  --bg-canvas: #09090b;
-  --bg-surface: #111113;
-  --bg-elevated: #18181b;
-  --bg-hover: #27272a;
-  --bg-active-row: rgba(14, 165, 233, 0.12);
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent: #0ea5e9;
-  --accent-fg: #ffffff;
-  --status-success: #22c55e;
-  --status-warning: #eab308;
-  --status-error: #ef4444;
-  --diag-foreign: #a855f7;
-  --diag-foreign-bg: rgba(168, 85, 247, 0.14);
-  --diff-add-bg: rgba(34, 197, 94, 0.14);
-  --diff-del-bg: rgba(239, 68, 68, 0.14);
-  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.28);
-  /* V3 Soft Glass & Motion Tokens (Obsidian Dark — Vesper double-bezel) */
-  --ambient-base: #05080f;
-  --ambient-pool-1: rgba(14, 165, 233, 0.31);
-  --ambient-pool-2: rgba(20, 184, 166, 0.27);
-  --ambient-pool-3: rgba(59, 130, 246, 0.30);
-  --glass-blur: 16px;
-  --glass-bg-surface: rgba(12, 18, 30, 0.60);
-  --glass-bg-chrome: rgba(12, 18, 30, 0.56);
-  --glass-bg-dock: rgba(10, 15, 26, 0.68);
-  --glass-border: rgba(210, 232, 255, 0.16);
-  --glass-border-highlight: rgba(226, 240, 255, 0.30);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(210, 232, 255, 0.06);
-  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
-  --glass-pill-bg: rgba(210, 232, 255, 0.11);
-  --glass-pill-border: rgba(210, 232, 255, 0.22);
-  --glass-pill-glow: 0 0 0 1px rgba(14, 165, 233, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --glass-hover-bg: rgba(210, 232, 255, 0.08);
-  /* V3 Soft Glass Modal Surface Tokens (Obsidian Dark) */
-  --glass-modal-scrim: rgba(4, 8, 16, 0.56);
-  --glass-modal-bg: rgba(11, 18, 32, 0.68);
-  --glass-modal-rail-bg: rgba(6, 11, 22, 0.44);
-  --glass-modal-header-bg: rgba(14, 22, 38, 0.38);
-  --glass-modal-card-bg: rgba(10, 17, 30, 0.48);
-  --glass-modal-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --glass-modal-subpanel-bg: rgba(6, 11, 22, 0.50);
-  --glass-modal-field-bg: rgba(7, 11, 20, 0.58);
-  --glass-modal-btn-bg: rgba(210, 232, 255, 0.08);
-  --glass-modal-btn-hover-bg: rgba(210, 232, 255, 0.14);
-  --glass-modal-btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  --glass-modal-seg-bg: rgba(6, 11, 22, 0.56);
-  --glass-modal-seg-active-bg: rgba(210, 232, 255, 0.13);
-  --glass-modal-switch-off-bg: rgba(210, 232, 255, 0.11);
-  --glass-modal-badge-bg: rgba(210, 232, 255, 0.08);
-  --glass-modal-divider: rgba(210, 232, 255, 0.10);
-  --aurora-color-1: rgba(14, 165, 233, 0.34);
-  --aurora-color-2: rgba(20, 184, 166, 0.26);
-  --aurora-color-3: rgba(59, 130, 246, 0.28);
-  /* V3 Vesper Ice-Glass Auth Tokens (Obsidian Dark) */
-  --vesper-bg-base: #05080f;
-  --vesper-ribbon-1: rgba(148, 179, 219, 0.22);
-  --vesper-ribbon-2: rgba(56, 189, 248, 0.17);
-  --vesper-ribbon-3: rgba(226, 238, 255, 0.16);
-  --vesper-bezel-a: rgba(226, 240, 255, 0.36);
-  --vesper-bezel-b: rgba(148, 163, 184, 0.14);
-  --vesper-card-bg: rgba(10, 15, 25, 0.62);
-  --vesper-card-inner-border: rgba(226, 240, 255, 0.10);
-  --vesper-card-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
-  --vesper-glare: rgba(219, 234, 254, 0.18);
-  --vesper-cta-bg: linear-gradient(180deg, #eff6ff 0%, #c7e0ff 100%);
-  --vesper-cta-fg: #07111f;
-  --vesper-cta-shadow: 0 6px 20px rgba(186, 230, 253, 0.24);
-  --vesper-field-bg: rgba(7, 11, 20, 0.58);
-  --vesper-field-border: rgba(226, 240, 255, 0.14);
-  --vesper-serif-tint: #dbeafe;
-  /* V3 Vesper Icon & Console Tokens (Obsidian Dark) */
-  --vesper-icon-well-bg: linear-gradient(180deg, rgba(30, 44, 72, 0.85) 0%, rgba(16, 23, 38, 0.92) 100%);
-  --vesper-icon-well-border: rgba(210, 232, 255, 0.16);
-  --vesper-icon-well-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --vesper-icon-well-hover-border: rgba(56, 189, 248, 0.45);
-  --vesper-icon-well-hover-glow: 0 0 14px rgba(56, 189, 248, 0.22);
-  --vesper-kbd-bg: linear-gradient(180deg, rgba(32, 46, 72, 0.82) 0%, rgba(16, 24, 40, 0.94) 100%);
-  --vesper-kbd-border: rgba(210, 232, 255, 0.20);
-  --vesper-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --vesper-stdin-bar-bg: rgba(9, 16, 28, 0.88);
-  /* V3 Liquid Glass Theme Toggle Tokens (Obsidian Dark) */
-  --vesper-toggle-track-bg: linear-gradient(180deg, rgba(10, 16, 28, 0.90) 0%, rgba(20, 32, 54, 0.86) 100%);
-  --vesper-toggle-track-border: rgba(125, 211, 252, 0.26);
-  --vesper-toggle-track-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-  --vesper-toggle-thumb-bg: linear-gradient(180deg, rgba(44, 64, 102, 0.95) 0%, rgba(18, 28, 48, 0.98) 100%);
-  --vesper-toggle-thumb-border: rgba(186, 230, 253, 0.36);
-  --vesper-toggle-thumb-shadow: 0 2px 6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  --vesper-toggle-active-icon: #7dd3fc;
+  /* Drafting Slate Dark Surface Ladder (#0F1216 -> #161B22 -> #1F2630) */
+  --bg-canvas: #0F1216;
+  --bg-surface: #161B22;
+  --bg-elevated: #1F2630;
+  --bg-hover: #252E3B;
+  --bg-active-row: rgba(78, 182, 194, 0.12);
+  --border-subtle: #2C3542;
+  --border-strong: #6B7A8E;
+  --border-raised: rgba(230, 235, 242, 0.10);
+  --text-primary: #E6EBF2;
+  --text-secondary: #96A3B5;
+  --text-muted: #7C8A9E;
+  /* Verdigris-Petrol Primary (#4EB6C2) with Deep Ink (#071A1D) */
+  --accent: #4EB6C2;
+  --accent-hover: #69C5D0;
+  --accent-subtle: rgba(78, 182, 194, 0.12);
+  --accent-fg: #071A1D;
+  /* Drafting Burnt Ochre Accent (breakpoints / editorial markers) */
+  --ochre-accent: #B44318;
+  /* Semantic Status (Dark) */
+  --status-success: #5AC47D;
+  --status-warning: #E8B24B;
+  --status-error: #F28076;
+  --status-info: #76B9E8;
+  --diag-foreign: #B44318;
+  --diag-foreign-bg: rgba(180, 67, 24, 0.12);
+  --diff-add-bg: rgba(90, 196, 125, 0.12);
+  --diff-del-bg: rgba(242, 128, 118, 0.12);
+  /* Dark Mode Depth Inversion: surface step + translucent hairline, minimal shadow */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.48);
+  --shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.48);
+  --focus-ring-offset-bg: #0F1216;
+  /* Mapped Flat Surface Tokens (Zero Blur / Zero Aurora / Zero Neon Glow) */
+  --ambient-base: #0F1216;
+  --ambient-pool-1: transparent;
+  --ambient-pool-2: transparent;
+  --ambient-pool-3: transparent;
+  --glass-blur: 0px;
+  --glass-bg-surface: #161B22;
+  --glass-bg-chrome: #161B22;
+  --glass-bg-dock: #161B22;
+  --glass-border: #2C3542;
+  --glass-border-highlight: #6B7A8E;
+  --glass-specular: none;
+  --glass-shadow: none;
+  --glass-pill-bg: #1F2630;
+  --glass-pill-border: #2C3542;
+  --glass-pill-glow: none;
+  --glass-hover-bg: #1F2630;
+  /* Flat Modal Surface Tokens (Dark — crisp #0F1216 rail -> #161B22 shell -> #1F2630 raised controls) */
+  --glass-modal-scrim: rgba(7, 10, 14, 0.72);
+  --glass-modal-bg: #161B22;
+  --glass-modal-rail-bg: #0F1216;
+  --glass-modal-header-bg: #161B22;
+  --glass-modal-card-bg: #0F1216;
+  --glass-modal-card-sheen: none;
+  --glass-modal-subpanel-bg: #1F2630;
+  --glass-modal-field-bg: #161B22;
+  --glass-modal-btn-bg: #1F2630;
+  --glass-modal-btn-hover-bg: #252E3B;
+  --glass-modal-btn-sheen: none;
+  --glass-modal-seg-bg: #0F1216;
+  --glass-modal-seg-active-bg: #1F2630;
+  --glass-modal-switch-off-bg: #2C3542;
+  --glass-modal-badge-bg: #1F2630;
+  --glass-modal-divider: #2C3542;
+  --aurora-color-1: transparent;
+  --aurora-color-2: transparent;
+  --aurora-color-3: transparent;
+  /* Drafting Slate Auth Screen Tokens (Dark) */
+  --vesper-bg-base: #0F1216;
+  --vesper-ribbon-1: transparent;
+  --vesper-ribbon-2: transparent;
+  --vesper-ribbon-3: transparent;
+  --vesper-bezel-a: rgba(230, 235, 242, 0.10);
+  --vesper-bezel-b: #2C3542;
+  --vesper-card-bg: #161B22;
+  --vesper-card-inner-border: rgba(230, 235, 242, 0.10);
+  --vesper-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.48);
+  --vesper-glare: transparent;
+  --vesper-cta-bg: #4EB6C2;
+  --vesper-cta-fg: #071A1D;
+  --vesper-cta-shadow: none;
+  --vesper-field-bg: #0F1216;
+  --vesper-field-border: #6B7A8E;
+  --vesper-serif-tint: #E6EBF2;
+  /* Drafting Slate Control & Console Tokens (Dark) */
+  --vesper-icon-well-bg: #1F2630;
+  --vesper-icon-well-border: #2C3542;
+  --vesper-icon-well-sheen: none;
+  --vesper-icon-well-hover-border: #6B7A8E;
+  --vesper-icon-well-hover-glow: none;
+  --vesper-kbd-bg: #1F2630;
+  --vesper-kbd-border: #2C3542;
+  --vesper-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --vesper-stdin-bar-bg: #161B22;
+  /* Drafting Slate Theme Toggle Tokens (Dark) */
+  --vesper-toggle-track-bg: #1F2630;
+  --vesper-toggle-track-border: #6B7A8E;
+  --vesper-toggle-track-shadow: none;
+  --vesper-toggle-thumb-bg: #4EB6C2;
+  --vesper-toggle-thumb-border: #4EB6C2;
+  --vesper-toggle-thumb-shadow: none;
+  --vesper-toggle-active-icon: #071A1D;
   color-scheme: dark;
 }
 
 .light,
 [data-theme='light'],
 html:not(.dark) {
-  --bg-canvas: #e3e8f0;
-  --bg-surface: #d9e0ea;
-  --bg-elevated: #cfd7e3;
-  --bg-hover: #c3cddc;
-  --bg-active-row: rgba(3, 105, 161, 0.12);
-  --border-subtle: rgba(15, 23, 42, 0.10);
-  --border-strong: rgba(15, 23, 42, 0.18);
-  --text-primary: #1e293b;
-  --text-secondary: #475569;
-  --text-muted: #5c6b80;
-  --accent: #0369a1;
-  --accent-fg: #f1f5f9;
-  --status-success: #15803d;
-  --status-warning: #a16207;
-  --status-error: #b91c1c;
-  --diag-foreign: #7e22ce;
-  --diag-foreign-bg: rgba(126, 34, 206, 0.10);
-  --diff-add-bg: rgba(21, 128, 61, 0.12);
-  --diff-del-bg: rgba(185, 28, 28, 0.12);
-  --shadow-overlay: 0 8px 24px rgba(15, 23, 42, 0.12);
-  /* V3 Soft Glass & Motion Tokens (Soft Slate Paper Daylight — low-glare) */
-  --ambient-base: #c5d0df;
-  --ambient-pool-1: rgba(56, 130, 178, 0.22);
-  --ambient-pool-2: rgba(45, 138, 132, 0.19);
-  --ambient-pool-3: rgba(71, 114, 176, 0.20);
-  --glass-blur: 16px;
-  --glass-bg-surface: rgba(222, 230, 240, 0.82);
-  --glass-bg-chrome: rgba(216, 224, 236, 0.78);
-  --glass-bg-dock: rgba(210, 219, 232, 0.86);
-  --glass-border: rgba(15, 23, 42, 0.12);
-  --glass-border-highlight: rgba(15, 23, 42, 0.20);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.36), inset 0 0 0 1px rgba(15, 23, 42, 0.05);
-  --glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.10);
-  --glass-pill-bg: rgba(232, 238, 246, 0.76);
-  --glass-pill-border: rgba(3, 105, 161, 0.24);
-  --glass-pill-glow: 0 1px 6px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.38);
-  --glass-hover-bg: rgba(15, 23, 42, 0.06);
-  /* V3 Soft Glass Modal Surface Tokens (Soft Slate Paper Daylight) */
-  --glass-modal-scrim: rgba(15, 23, 42, 0.24);
-  --glass-modal-bg: rgba(220, 228, 240, 0.84);
-  --glass-modal-rail-bg: rgba(206, 216, 230, 0.54);
-  --glass-modal-header-bg: rgba(232, 238, 246, 0.56);
-  --glass-modal-card-bg: rgba(238, 243, 250, 0.64);
-  --glass-modal-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.52);
-  --glass-modal-subpanel-bg: rgba(225, 233, 244, 0.62);
-  --glass-modal-field-bg: rgba(244, 248, 252, 0.82);
-  --glass-modal-btn-bg: rgba(244, 248, 252, 0.72);
-  --glass-modal-btn-hover-bg: rgba(248, 251, 255, 0.92);
-  --glass-modal-btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.50);
-  --glass-modal-seg-bg: rgba(202, 212, 226, 0.62);
-  --glass-modal-seg-active-bg: rgba(248, 251, 255, 0.88);
-  --glass-modal-switch-off-bg: rgba(15, 23, 42, 0.14);
-  --glass-modal-badge-bg: rgba(232, 239, 248, 0.72);
-  --glass-modal-divider: rgba(15, 23, 42, 0.09);
-  --aurora-color-1: rgba(56, 130, 178, 0.21);
-  --aurora-color-2: rgba(45, 138, 132, 0.18);
-  --aurora-color-3: rgba(71, 114, 176, 0.18);
-  /* V3 Vesper Ice-Glass Auth Tokens (Soft Slate Paper Daylight) */
-  --vesper-bg-base: #c5d0df;
-  --vesper-ribbon-1: rgba(226, 234, 244, 0.42);
-  --vesper-ribbon-2: rgba(56, 130, 178, 0.18);
-  --vesper-ribbon-3: rgba(100, 128, 164, 0.20);
-  --vesper-bezel-a: rgba(255, 255, 255, 0.42);
-  --vesper-bezel-b: rgba(15, 23, 42, 0.15);
-  --vesper-card-bg: rgba(218, 226, 238, 0.80);
-  --vesper-card-inner-border: rgba(15, 23, 42, 0.09);
-  --vesper-card-shadow: 0 22px 54px rgba(15, 23, 42, 0.14);
-  --vesper-glare: rgba(255, 255, 255, 0.26);
-  --vesper-cta-bg: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
-  --vesper-cta-fg: #f1f5f9;
-  --vesper-cta-shadow: 0 6px 18px rgba(3, 105, 161, 0.24);
-  --vesper-field-bg: rgba(227, 232, 240, 0.82);
-  --vesper-field-border: rgba(15, 23, 42, 0.14);
-  --vesper-serif-tint: #0369a1;
-  /* V3 Vesper Icon & Console Tokens (Soft Slate Paper Daylight) */
-  --vesper-icon-well-bg: linear-gradient(180deg, rgba(232, 238, 246, 0.86) 0%, rgba(212, 221, 233, 0.84) 100%);
-  --vesper-icon-well-border: rgba(15, 23, 42, 0.12);
-  --vesper-icon-well-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.40);
-  --vesper-icon-well-hover-border: rgba(3, 105, 161, 0.40);
-  --vesper-icon-well-hover-glow: 0 2px 10px rgba(3, 105, 161, 0.14);
-  --vesper-kbd-bg: linear-gradient(180deg, #dfe6f0 0%, #cdd6e3 100%);
-  --vesper-kbd-border: rgba(15, 23, 42, 0.16);
-  --vesper-kbd-shadow: 0 1px 0 rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  --vesper-stdin-bar-bg: rgba(207, 216, 228, 0.88);
-  /* V3 Liquid Glass Theme Toggle Tokens (Soft Slate Paper Daylight) */
-  --vesper-toggle-track-bg: linear-gradient(180deg, rgba(196, 207, 222, 0.92) 0%, rgba(218, 226, 236, 0.92) 100%);
-  --vesper-toggle-track-border: rgba(15, 23, 42, 0.14);
-  --vesper-toggle-track-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.12), inset 0 -1px 0 rgba(255, 255, 255, 0.36);
-  --vesper-toggle-thumb-bg: linear-gradient(180deg, #e5ebf3 0%, #d2dbe8 100%);
-  --vesper-toggle-thumb-border: rgba(255, 255, 255, 0.42);
-  --vesper-toggle-thumb-shadow: 0 2px 6px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.40);
-  --vesper-toggle-active-icon: #b45309;
+  /* Drafting Slate Light Surface Ladder (#F7F8FA -> #FFFFFF -> #EEF1F4 -> #E4E8EE) */
+  --bg-canvas: #F7F8FA;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EEF1F4;
+  --bg-hover: #E4E8EE;
+  --bg-active-row: #E3F0F2;
+  --border-subtle: #D1D7E0;
+  --border-strong: #788392;
+  --border-raised: #D1D7E0;
+  --text-primary: #14181F;
+  --text-secondary: #4A5463;
+  --text-muted: #525D6D;
+  /* Verdigris-Petrol Primary (#0E5A64) with White Ink */
+  --accent: #0E5A64;
+  --accent-hover: #0A464E;
+  --accent-subtle: #E3F0F2;
+  --accent-fg: #FFFFFF;
+  /* Drafting Burnt Ochre Accent */
+  --ochre-accent: #B44318;
+  /* Semantic Status (Light) */
+  --status-success: #166534;
+  --status-warning: #8A4B08;
+  --status-error: #B42318;
+  --status-info: #184E77;
+  --diag-foreign: #B44318;
+  --diag-foreign-bg: #F9ECE7;
+  --diff-add-bg: #E8F3EC;
+  --diff-del-bg: #FBEAE8;
+  /* Light Two-Layer Shadows (Overlays Only — DESIGN.md) */
+  --shadow-sm: 0 1px 2px rgba(20, 24, 31, 0.08), 0 4px 12px rgba(20, 24, 31, 0.06);
+  --shadow-lg: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
+  --shadow-overlay: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
+  --focus-ring-offset-bg: #FFFFFF;
+  /* Mapped Flat Surface Tokens (Light) */
+  --ambient-base: #F7F8FA;
+  --ambient-pool-1: transparent;
+  --ambient-pool-2: transparent;
+  --ambient-pool-3: transparent;
+  --glass-blur: 0px;
+  --glass-bg-surface: #FFFFFF;
+  --glass-bg-chrome: #F7F8FA;
+  --glass-bg-dock: #EEF1F4;
+  --glass-border: #D1D7E0;
+  --glass-border-highlight: #788392;
+  --glass-specular: none;
+  --glass-shadow: none;
+  --glass-pill-bg: #E4E8EE;
+  --glass-pill-border: #D1D7E0;
+  --glass-pill-glow: none;
+  --glass-hover-bg: #E4E8EE;
+  /* Flat Modal Surface Tokens (Light) */
+  --glass-modal-scrim: rgba(20, 24, 31, 0.40);
+  --glass-modal-bg: #FFFFFF;
+  --glass-modal-rail-bg: #F7F8FA;
+  --glass-modal-header-bg: #FFFFFF;
+  --glass-modal-card-bg: #F7F8FA;
+  --glass-modal-card-sheen: none;
+  --glass-modal-subpanel-bg: #EEF1F4;
+  --glass-modal-field-bg: #FFFFFF;
+  --glass-modal-btn-bg: #FFFFFF;
+  --glass-modal-btn-hover-bg: #EEF1F4;
+  --glass-modal-btn-sheen: none;
+  --glass-modal-seg-bg: #EEF1F4;
+  --glass-modal-seg-active-bg: #FFFFFF;
+  --glass-modal-switch-off-bg: #D1D7E0;
+  --glass-modal-badge-bg: #EEF1F4;
+  --glass-modal-divider: #D1D7E0;
+  --aurora-color-1: transparent;
+  --aurora-color-2: transparent;
+  --aurora-color-3: transparent;
+  /* Drafting Slate Auth Screen Tokens (Light) */
+  --vesper-bg-base: #F7F8FA;
+  --vesper-ribbon-1: transparent;
+  --vesper-ribbon-2: transparent;
+  --vesper-ribbon-3: transparent;
+  --vesper-bezel-a: #788392;
+  --vesper-bezel-b: #D1D7E0;
+  --vesper-card-bg: #FFFFFF;
+  --vesper-card-inner-border: #D1D7E0;
+  --vesper-card-shadow: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
+  --vesper-glare: transparent;
+  --vesper-cta-bg: #0E5A64;
+  --vesper-cta-fg: #FFFFFF;
+  --vesper-cta-shadow: none;
+  --vesper-field-bg: #FFFFFF;
+  --vesper-field-border: #788392;
+  --vesper-serif-tint: #14181F;
+  /* Drafting Slate Control & Console Tokens (Light) */
+  --vesper-icon-well-bg: #FFFFFF;
+  --vesper-icon-well-border: #D1D7E0;
+  --vesper-icon-well-sheen: none;
+  --vesper-icon-well-hover-border: #788392;
+  --vesper-icon-well-hover-glow: none;
+  --vesper-kbd-bg: #EEF1F4;
+  --vesper-kbd-border: #D1D7E0;
+  --vesper-kbd-shadow: 0 1px 0 rgba(20, 24, 31, 0.08);
+  --vesper-stdin-bar-bg: #EEF1F4;
+  /* Drafting Slate Theme Toggle Tokens (Light) */
+  --vesper-toggle-track-bg: #E4E8EE;
+  --vesper-toggle-track-border: #788392;
+  --vesper-toggle-track-shadow: none;
+  --vesper-toggle-thumb-bg: #FFFFFF;
+  --vesper-toggle-thumb-border: #788392;
+  --vesper-toggle-thumb-shadow: 0 1px 2px rgba(20, 24, 31, 0.14);
+  --vesper-toggle-active-icon: #0E5A64;
   color-scheme: light;
 }
 
 /* =============================================================================
- * Base Reset & Layout Invariants
+ * Base Reset & Layout Invariants (DESIGN.md)
  * ============================================================================= */
 
 *,
@@ -216,8 +289,8 @@ html:not(.dark) {
 html,
 body,
 #root {
-  margin: 0;
-  padding: 0;
+  margin: 0px;
+  padding: 0px;
   width: 100%;
   max-width: 100vw;
   height: 100vh;
@@ -226,7 +299,7 @@ body,
   overflow: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -234,7 +307,34 @@ body,
 code,
 pre,
 .font-mono {
-  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-feature-settings: 'tnum' 1, 'zero' 1;
+}
+
+/* Defensive Flex/Grid & Scroll Containment */
+.pane,
+.flex-child,
+.grid-child {
+  min-width: 0px;
+  min-height: 0px;
+}
+
+.panel-wrapper {
+  container-type: inline-size;
+  container-name: panel;
+}
+
+.table-scroll,
+.code-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+:target,
+:focus-visible {
+  scroll-margin-top: calc(var(--topbar-h, 48px) + 16px);
+  scroll-margin-bottom: 64px;
 }
 
 /* Crisp subtle scrollbars */
@@ -279,7 +379,7 @@ pre,
 }
 
 .debug-breakpoint-glyph {
-  background-color: var(--status-error);
+  background-color: var(--ochre-accent);
   border-radius: 9999px;
   width: 10px !important;
   height: 10px !important;
@@ -385,52 +485,37 @@ pre,
 }
 
 .v3-ambient-shell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(58% 52% at 18% 20%, var(--ambient-pool-1) 0%, transparent 72%),
-    radial-gradient(54% 50% at 82% 24%, var(--ambient-pool-2) 0%, transparent 74%),
-    radial-gradient(60% 56% at 52% 86%, var(--ambient-pool-3) 0%, transparent 76%);
-  animation: v3-ambient-drift 16s ease-in-out infinite alternate;
-  will-change: transform, opacity;
+  display: none;
 }
 
 .v3-glass-chrome {
   background-color: var(--glass-bg-chrome);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  box-shadow: var(--glass-specular), var(--glass-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 .v3-glass-dock {
   background-color: var(--glass-bg-dock);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  box-shadow: var(--glass-specular), var(--glass-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
-/* Solid opaque popover surface for dropdowns nested inside .v3-glass-chrome
- * (Chromium creates a backdrop root on blurred parents, breaking child blur). */
+/* Drafting Slate opaque popover surface (10px md radius, two-layer light shadow / raised dark step) */
 .v3-glass-popover {
-  background-color: #dce4ee !important;
+  background-color: var(--bg-surface) !important;
   opacity: 1 !important;
-  border: 1px solid rgba(15, 23, 42, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 16px 36px -12px rgba(15, 23, 42, 0.24);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
 }
 
 .dark .v3-glass-popover,
 [data-theme='dark'] .v3-glass-popover {
-  background-color: #0b1220 !important;
+  background-color: var(--bg-elevated) !important;
   opacity: 1 !important;
-  border: 1px solid var(--glass-border-highlight);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 20px 48px -12px rgba(0, 0, 0, 0.78);
+  border: 1px solid var(--border-raised);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Keep popovers 100% opaque on frame 0 even during entrance animation */
@@ -634,35 +719,19 @@ html.solid-mode .v3-glass-popover {
 }
 
 .v3-run-btn::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 50%;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.36) 50%,
-    transparent 100%
-  );
-  transform: translateX(-140%) skewX(-22deg);
-  pointer-events: none;
-}
-
-.v3-run-btn:hover:not(:disabled)::after {
-  animation: v3-sheen-sweep 640ms cubic-bezier(0.16, 1, 0.3, 1);
+  display: none;
 }
 
 .v3-run-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+  filter: brightness(1.08);
 }
 
 .v3-run-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.98);
 }
 
 .v3-run-btn-active {
-  animation: v3-run-active-glow 1.4s ease-in-out infinite;
+  animation: none;
 }
 
 /* Vivid sliding TopBar beam while compiling/running */
@@ -754,7 +823,7 @@ html.solid-mode .v3-glass-popover {
 }
 
 .v3-watchdog-dot {
-  animation: v3-dot-breathe 2.4s ease-in-out infinite;
+  animation: none;
 }
 
 /* Subtle active dock tab underline reveal */
@@ -810,15 +879,7 @@ html.solid-mode .v3-glass-popover {
 }
 
 .v3-aurora-bg::before {
-  content: '';
-  position: absolute;
-  inset: -22%;
-  background:
-    radial-gradient(48% 42% at 20% 24%, var(--aurora-color-1) 0%, transparent 66%),
-    radial-gradient(44% 40% at 80% 22%, var(--aurora-color-2) 0%, transparent 68%),
-    radial-gradient(50% 45% at 54% 84%, var(--aurora-color-3) 0%, transparent 70%);
-  animation: v3-aurora-drift 14s ease-in-out infinite alternate;
-  will-change: transform, opacity;
+  display: none;
 }
 
 /* Interactive lift & border sheen */
@@ -1026,156 +1087,63 @@ html.reduced-motion .v3-composer-box {
   }
 }
 
+/* Quiet architectural drafting-paper grid backdrop (zero blurred silk ribbons) */
 .v3-vesper-bg {
-  background:
-    radial-gradient(65% 55% at 50% 15%, var(--vesper-ribbon-2) 0%, transparent 72%),
-    var(--vesper-bg-base);
+  background-color: var(--vesper-bg-base);
+  background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
+  background-size: 24px 24px;
   overflow: hidden;
   pointer-events: none;
 }
 
 .v3-vesper-bg::before,
 .v3-vesper-bg::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-
-.v3-vesper-bg::before {
-  left: -30%;
-  right: -30%;
-  top: 6%;
-  height: 58%;
-  background:
-    linear-gradient(
-      112deg,
-      transparent 8%,
-      var(--vesper-ribbon-1) 30%,
-      var(--vesper-ribbon-3) 44%,
-      transparent 54%,
-      var(--vesper-ribbon-2) 72%,
-      transparent 90%
-    );
-  filter: blur(26px);
-  animation: v3-vesper-silk-a 18s ease-in-out infinite alternate;
-}
-
-.v3-vesper-bg::after {
-  left: -25%;
-  right: -25%;
-  bottom: -6%;
-  height: 52%;
-  background:
-    linear-gradient(
-      248deg,
-      transparent 10%,
-      var(--vesper-ribbon-3) 34%,
-      var(--vesper-ribbon-2) 52%,
-      transparent 66%,
-      var(--vesper-ribbon-1) 82%,
-      transparent 96%
-    );
-  filter: blur(30px);
-  animation: v3-vesper-silk-b 22s ease-in-out infinite alternate;
+  display: none;
 }
 
 .v3-vesper-stage {
-  perspective: 1100px;
+  perspective: none;
 }
 
 .v3-vesper-tilt {
-  --tilt-rx: 0deg;
-  --tilt-ry: 0deg;
-  --glare-x: 50%;
-  --glare-y: 20%;
-  --glare-opacity: 0;
-  transform: rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry));
-  transform-style: preserve-3d;
-  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
-  filter: drop-shadow(var(--vesper-card-shadow));
+  transform: none;
 }
 
-.v3-vesper-tilt[data-tilting='true'] {
-  transition: transform 90ms linear;
-}
-
-/* Outer chamfered machined silver-ice bezel */
+/* Drafting Slate modal/auth shell (14px lg radius, hairline border, two-layer light shadow) */
 .v3-vesper-card {
   position: relative;
-  padding: 1px;
-  background: linear-gradient(
-    145deg,
-    var(--vesper-bezel-a) 0%,
-    var(--vesper-bezel-b) 42%,
-    var(--vesper-bezel-b) 62%,
-    var(--vesper-bezel-a) 100%
-  );
-  clip-path: polygon(
-    18px 0,
-    calc(100% - 18px) 0,
-    100% 18px,
-    100% calc(100% - 18px),
-    calc(100% - 18px) 100%,
-    18px 100%,
-    0 calc(100% - 18px),
-    0 18px
-  );
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-raised);
+  background: var(--vesper-card-bg);
+  box-shadow: var(--vesper-card-shadow);
+  overflow: hidden;
 }
 
-/* Inner chamfered translucent frosted ice-glass pane */
 .v3-vesper-card-inner {
   position: relative;
-  overflow: hidden;
   background-color: var(--vesper-card-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(1.45);
-  backdrop-filter: blur(18px) saturate(1.45);
-  clip-path: polygon(
-    17px 0,
-    calc(100% - 17px) 0,
-    100% 17px,
-    100% calc(100% - 17px),
-    calc(100% - 17px) 100%,
-    17px 100%,
-    0 calc(100% - 17px),
-    0 17px
-  );
-  box-shadow: inset 0 1px 0 var(--vesper-bezel-a);
 }
 
-/* Double-bezel recessed frame line inside glass */
 .v3-vesper-frame {
-  border: 1px solid var(--vesper-card-inner-border);
-  border-radius: 6px;
+  border: 0px;
 }
 
-/* Cursor-tracking radial glare sheen */
 .v3-vesper-glare {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  opacity: var(--glare-opacity);
-  transition: opacity 320ms ease;
-  background: radial-gradient(
-    280px circle at var(--glare-x) var(--glare-y),
-    var(--vesper-glare) 0%,
-    transparent 70%
-  );
+  display: none;
 }
 
 .v3-vesper-field {
   background-color: var(--vesper-field-bg);
   border-color: var(--vesper-field-border);
   transition:
-    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
 }
 
 .v3-vesper-field:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .v3-vesper-cta {
@@ -1183,18 +1151,16 @@ html.reduced-motion .v3-composer-box {
   color: var(--vesper-cta-fg);
   box-shadow: var(--vesper-cta-shadow);
   transition:
-    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    filter 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .v3-vesper-cta:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.04);
+  background: var(--accent-hover);
 }
 
 .v3-vesper-cta:active:not(:disabled) {
-  transform: scale(0.975);
+  background: var(--accent-hover);
 }
 
 /* Solid / Performance Mode fallback for Vesper Auth */
@@ -1280,30 +1246,28 @@ html.reduced-motion .v3-vesper-field {
  * V3 Pure-CSS Vesper Icon System, Tactile Kbd Caps & Editor Frame
  * ============================================================================= */
 
-/* Machined double-bezel squircle icon well */
+/* Drafting Slate ghost toolbar control (clean rest state, subtle hover surface — eliminates boxed-tile noise) */
 .vesper-icon-well {
-  border-radius: 9px;
-  border: 1px solid var(--vesper-icon-well-border);
-  background: var(--vesper-icon-well-bg);
-  box-shadow: var(--vesper-icon-well-sheen);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-secondary);
   transition:
-    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .vesper-icon-well > svg {
-  opacity: 0.78;
-  transition: opacity 160ms ease;
+  opacity: 0.86;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 
 .vesper-icon-well:hover:not(:disabled) {
-  border-color: var(--vesper-icon-well-hover-border);
-  box-shadow: var(--vesper-icon-well-sheen), var(--vesper-icon-well-hover-glow);
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
   color: var(--text-primary);
-  transform: translateY(-0.5px);
 }
 
 .vesper-icon-well:hover:not(:disabled) > svg,
@@ -1312,37 +1276,35 @@ html.reduced-motion .v3-vesper-field {
 }
 
 .vesper-icon-well[aria-pressed='true'] {
-  border-color: var(--vesper-icon-well-hover-border);
-  box-shadow: var(--vesper-icon-well-sheen), var(--vesper-icon-well-hover-glow);
-  color: var(--text-primary);
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .vesper-icon-well:active:not(:disabled) {
-  transform: translateY(0) scale(0.95);
+  background: var(--bg-hover);
 }
 
-/* Machined translucent TopBar pill (matches .vesper-icon-well) */
+/* Drafting Slate TopBar segmented container (6px sm radius, zero glow) */
 .vesper-top-pill {
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--vesper-icon-well-border);
   background: var(--vesper-icon-well-bg);
-  box-shadow: var(--vesper-icon-well-sheen);
+  box-shadow: none;
   color: var(--text-primary);
   transition:
-    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .vesper-top-pill:hover:not(:disabled),
 .vesper-top-pill:focus-within {
   border-color: var(--vesper-icon-well-hover-border);
-  box-shadow: var(--vesper-icon-well-sheen), var(--vesper-icon-well-hover-glow);
 }
 
 .vesper-top-pill-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  background: var(--bg-hover);
 }
 
 @layer components {
@@ -1443,20 +1405,21 @@ html.reduced-motion .v3-vesper-field {
 }
 
 @layer components {
-  /* Beveled tactile keyboard cap chip */
+  /* Drafting Slate keyboard shortcut cap (3px xs radius, tabular JetBrains Mono) */
   .vesper-kbd {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-width: 20px;
     height: 20px;
-    padding: 0 5px;
-    border-radius: 5px;
+    padding: 0px 4px;
+    border-radius: var(--radius-xs);
     border: 1px solid var(--vesper-kbd-border);
     background: var(--vesper-kbd-bg);
     box-shadow: var(--vesper-kbd-shadow);
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 10px;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-feature-settings: 'tnum' 1, 'zero' 1;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1;
     color: var(--text-primary);
@@ -1596,26 +1559,33 @@ select option:checked {
   color: var(--accent);
 }
 
-/* Unified sky-blue focus ring matching .vesper-top-pill:focus-within */
+/* Two-Tone Accessible Focus Ring (DESIGN.md — clears 3:1 against both control and surface) */
 :where(button, a, summary, [tabindex], input, textarea, select):focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-offset-bg);
 }
 
 .monaco-editor :focus-visible {
+  outline: none;
   box-shadow: none;
 }
 
-/* Vesper Ice-Glass Sonner Toasts (Dark & Light via semantic tokens) */
+/* Drafting Slate Sonner Toasts (Dark & Light via semantic tokens) */
 [data-sonner-toaster] [data-sonner-toast] {
-  background-color: var(--glass-bg-chrome) !important;
+  background-color: var(--bg-surface) !important;
   color: var(--text-primary) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 12px !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
-  box-shadow: var(--glass-specular), var(--glass-shadow) !important;
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  border: 1px solid var(--border-raised) !important;
+  border-radius: var(--radius-md) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-sm) !important;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.dark [data-sonner-toaster] [data-sonner-toast],
+[data-theme='dark'] [data-sonner-toaster] [data-sonner-toast] {
+  background-color: var(--bg-elevated) !important;
 }
 
 [data-sonner-toaster] [data-sonner-toast] [data-description] {
@@ -1625,7 +1595,7 @@ select option:checked {
 [data-sonner-toaster] [data-sonner-toast] [data-button] {
   background-color: var(--accent) !important;
   color: var(--accent-fg) !important;
-  border-radius: 8px !important;
+  border-radius: var(--radius-sm) !important;
 }
 
 [data-sonner-toaster] [data-sonner-toast] [data-cancel] {
@@ -1692,18 +1662,18 @@ html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
 
 .v3-glass-modal {
   background-color: var(--glass-modal-bg);
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
-  backdrop-filter: blur(20px) saturate(1.2);
-  box-shadow: var(--glass-specular), var(--glass-shadow);
+  border: 1px solid var(--border-strong);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-overlay);
 }
 
 .v3-floating-side-panel {
   background-color: var(--glass-modal-bg);
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
-  backdrop-filter: blur(20px) saturate(1.2);
-  box-shadow: var(--glass-specular), var(--glass-shadow);
+  border: 1px solid var(--border-strong);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-overlay);
 }
 
 .v3-scroll-contain {
@@ -1753,15 +1723,7 @@ html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
 
 .v3-glass-field option,
 .v3-glass-field optgroup {
-  background-color: #dce4ee;
-  color: var(--text-primary);
-}
-
-.dark .v3-glass-field option,
-.dark .v3-glass-field optgroup,
-[data-theme='dark'] .v3-glass-field option,
-[data-theme='dark'] .v3-glass-field optgroup {
-  background-color: #0b1220;
+  background-color: var(--bg-surface);
   color: var(--text-primary);
 }
 
@@ -1788,16 +1750,21 @@ html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
 
 .v3-glass-primary-btn {
   background-color: var(--accent);
-  border: 1px solid color-mix(in srgb, white 22%, var(--accent));
+  border: 1px solid var(--accent);
   color: var(--accent-fg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: none;
+}
+
+.v3-glass-primary-btn:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .v3-glass-success-btn {
   background-color: var(--status-success);
-  border: 1px solid color-mix(in srgb, white 22%, var(--status-success));
+  border: 1px solid var(--status-success);
   color: var(--accent-fg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: none;
 }
 
 .v3-glass-segmented {
@@ -1985,13 +1952,12 @@ html.reduced-motion .v3-sync-side-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .v3-glass-field,
-  .v3-glass-btn,
-  .v3-glass-btn:active:not(:disabled),
-  .v3-glass-switch,
-  .v3-sync-side-panel {
-    transition: none !important;
-    animation: none !important;
-    transform: none !important;
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }
