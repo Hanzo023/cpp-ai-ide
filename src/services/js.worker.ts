@@ -767,8 +767,19 @@ export function hardenGlobalsOnTargets(targets: object[], nav?: unknown): void {
 
 let workerGlobalsHardened = false;
 
+function isWorkerThread(): boolean {
+  return (
+    typeof self !== 'undefined' &&
+    typeof window === 'undefined'
+  );
+}
+
 export function hardenWorkerGlobals(): void {
   if (workerGlobalsHardened) return;
+  // Never wipe globals on the main browser window (e.g. if helpers are imported by the app bundle).
+  if (typeof window !== 'undefined') {
+    return;
+  }
 
   const targets = new Set<object>();
   if (typeof globalThis !== 'undefined') targets.add(globalThis);
@@ -810,7 +821,7 @@ function extractErrorLine(err: unknown): number {
   return 1;
 }
 
-if (typeof self !== 'undefined') {
+if (isWorkerThread()) {
   self.onmessage = async (event: MessageEvent<JsWorkerRequest>) => {
     const { id, code, language } = event.data;
     const startedAt = performance.now();

@@ -561,4 +561,28 @@ describe('5. File import limits, CSV formula escaping, path sanitization & input
     expect(aiVaultSrc).toMatch(/data-testid="settings-admin-unlock-input"[\s\S]*?autoComplete="off"/);
     expect(aiVaultSrc).toMatch(/data-testid="vault-key-input"[\s\S]*?autoComplete="off"/);
   });
+
+  it('never registers window.onmessage or wipes window.fetch when js.worker is imported on main thread', async () => {
+    const fakeWindow: Record<string, unknown> = {
+      fetch: vi.fn(),
+      onmessage: null,
+    };
+    const origWindow = (globalThis as Record<string, unknown>).window;
+    const origSelf = (globalThis as Record<string, unknown>).self;
+    (globalThis as Record<string, unknown>).window = fakeWindow;
+    (globalThis as Record<string, unknown>).self = fakeWindow;
+    vi.resetModules();
+    try {
+      const mod = await import('../../src/services/js.worker');
+      expect(fakeWindow.onmessage).toBeNull();
+      expect(typeof fakeWindow.fetch).toBe('function');
+      mod.hardenWorkerGlobals();
+      expect(typeof fakeWindow.fetch).toBe('function');
+    } finally {
+      if (origWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = origWindow;
+      if (origSelf === undefined) delete (globalThis as Record<string, unknown>).self;
+      else (globalThis as Record<string, unknown>).self = origSelf;
+    }
+  });
 });
