@@ -6,6 +6,7 @@ import { getLanguageDefinition } from '@shared/languages';
 import { buildShareUrl, type ShareUrlResult } from '@shared/shareCodec';
 import type { StarterTemplate } from '@shared/starterTemplates';
 import type { WorkspaceFile } from '@shared/types';
+import { SettingsCheckbox } from '@/components/modals/settings/SettingsPrimitives';
 
 export type TemplatesShareTab = 'templates' | 'share';
 
@@ -262,12 +263,12 @@ export const TemplatesAndShareModal: React.FC<TemplatesAndShareModalProps> = ({
                   : 'No input entered in Console'}
               </div>
             </div>
-            <input
-              type="checkbox"
+            <SettingsCheckbox
               checked={includeStdin && hasStdin}
-              disabled={!hasStdin}
-              onChange={(e) => setIncludeStdin(e.target.checked)}
-              className="h-4 w-4 shrink-0 rounded border-[var(--border-strong)] accent-[var(--accent)]"
+              ariaLabel="Include program input"
+              onChange={(checked) => {
+                if (hasStdin) setIncludeStdin(checked);
+              }}
             />
           </label>
 

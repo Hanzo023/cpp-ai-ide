@@ -13,6 +13,7 @@ import {
   type ForumViewerInfo,
 } from '@shared/forum';
 import type { WorkspaceFile } from '@shared/types';
+import { SettingsSelect } from '@/components/modals/settings/SettingsPrimitives';
 import { ForumMarkdown, ForumSnippetCard } from './ForumMarkdown';
 
 export interface ForumComposerProps {
@@ -201,19 +202,18 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
             >
               Category
             </label>
-            <select
+            <SettingsSelect<ForumCategory>
               id="forum-composer-category"
-              data-testid="forum-composer-category"
+              testId="forum-composer-category"
+              ariaLabel="Category"
+              fullWidth
               value={category}
-              onChange={(e) => setCategory(e.target.value as ForumCategory)}
-              className="v3-glass-field min-h-[44px] md:min-h-[36px] w-full rounded-[6px] px-3 py-1.5 text-[14px]"
-            >
-              {FORUM_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
+              onChange={setCategory}
+              options={FORUM_CATEGORIES.map((cat) => ({
+                value: cat.id,
+                label: cat.label,
+              }))}
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -243,14 +243,14 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
             >
               Details
             </label>
-            <div className="v3-glass-segmented inline-flex rounded-[6px] p-0.5">
+            <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
               <button
                 type="button"
                 onClick={() => setPreview(false)}
-                className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
                   !preview
-                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)]'
+                    ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Write
@@ -258,10 +258,10 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
               <button
                 type="button"
                 onClick={() => setPreview(true)}
-                className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
                   preview
-                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)]'
+                    ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Preview

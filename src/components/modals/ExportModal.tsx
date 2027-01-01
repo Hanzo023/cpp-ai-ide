@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ExportFormat, WorkspaceFile } from '@shared/types';
+import { SettingsCheckbox } from '@/components/modals/settings/SettingsPrimitives';
 import { exportService } from '@/services/exportService';
 
 interface ExportModalProps {
@@ -809,12 +810,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           isChecked ? 'bg-[var(--bg-active-row)]' : ''
                         }`}
                       >
-                        <input
-                          type="checkbox"
-                          data-testid={`export-file-checkbox-${index}`}
+                        <SettingsCheckbox
+                          testId={`export-file-checkbox-${index}`}
+                          ariaLabel={`Select ${file.path}`}
                           checked={isChecked}
                           onChange={() => handleToggleFile(file.path)}
-                          className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                         />
                         <span
                           className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--text-primary)]"

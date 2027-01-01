@@ -1,5 +1,7 @@
 import type React from 'react';
-import { Globe, Monitor, Smartphone, Tablet } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, Globe, Monitor, Smartphone, Tablet } from 'lucide-react';
 
 // =============================================================================
 // Settings UI Primitives — 21st.dev Layered Concentric Workbench Controls
@@ -175,6 +177,210 @@ export function SettingsSegmented<T extends string>({
     </fieldset>
   );
 }
+
+export interface SettingsSelectOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+export interface SettingsSelectProps<T extends string> {
+  id?: string;
+  value: T;
+  options: Array<SettingsSelectOption<T>>;
+  onChange: (value: T) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  fullWidth?: boolean;
+  minWidthClass?: string;
+  tabularNums?: boolean;
+  testId?: string;
+}
+
+export function SettingsSelect<T extends string>({
+  id,
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  disabled = false,
+  fullWidth = false,
+  minWidthClass = 'min-w-[120px]',
+  tabularNums = false,
+  testId,
+}: SettingsSelectProps<T>): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const estimatedHeight = Math.min(options.length * 34 + 12, 260);
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+      setMenuPos({
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        left: rect.left,
+        width: Math.max(rect.width, 128),
+        openUp,
+      });
+    };
+    updatePosition();
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, options.length]);
+
+  return (
+    <div className={fullWidth ? 'relative w-full' : 'relative inline-block'}>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        data-testid={testId}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+        className={`inline-flex min-h-[44px] items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-[13.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] ${
+          fullWidth ? 'w-full' : minWidthClass
+        } ${tabularNums ? 'tabular-nums' : ''}`}
+      >
+        <span className="truncate">{selectedOption?.label ?? value}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open &&
+        menuPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            aria-label={`${ariaLabel} options`}
+            style={{
+              position: 'fixed',
+              top: menuPos.top,
+              left: menuPos.left,
+              minWidth: menuPos.width,
+              maxWidth: 'calc(100vw - 24px)',
+              transform: menuPos.openUp ? 'translateY(-100%)' : undefined,
+              zIndex: 9999,
+            }}
+            className="v3-glass-popover v3-panel-enter max-h-64 overflow-y-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl"
+          >
+            {options.map((opt) => {
+              const selected = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 text-left font-sans text-[13px] transition-colors md:min-h-[30px] ${
+                    tabularNums ? 'tabular-nums' : ''
+                  } ${
+                    selected
+                      ? 'bg-[var(--accent-subtle)] font-medium text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {selected && (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
+export interface SettingsCheckboxProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  testId?: string;
+  ariaLabel?: string;
+}
+
+export const SettingsCheckbox: React.FC<SettingsCheckboxProps> = ({
+  checked,
+  onChange,
+  testId,
+  ariaLabel,
+}) => (
+  <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
+    <input
+      type="checkbox"
+      checked={checked}
+      aria-label={ariaLabel}
+      data-testid={testId}
+      onChange={(e) => onChange(e.target.checked)}
+      className="peer sr-only"
+    />
+    <span
+      aria-hidden="true"
+      className={`inline-flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]/50 ${
+        checked
+          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+          : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-transparent hover:border-[var(--accent)]/60'
+      }`}
+    >
+      <Check className="h-3 w-3" strokeWidth={2.5} />
+    </span>
+  </span>
+);
 
 export const DevicePlatformTile: React.FC<{ platform: string; active?: boolean }> = ({
   platform,

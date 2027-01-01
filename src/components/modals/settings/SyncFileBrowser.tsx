@@ -25,7 +25,12 @@ import type {
   SyncFileStatus,
   UseCloudSyncResult,
 } from '@/hooks/useCloudSync';
-import { DevicePlatformTile, formatRelativeTime, truncatePreview } from './SettingsPrimitives';
+import {
+  DevicePlatformTile,
+  SettingsCheckbox,
+  formatRelativeTime,
+  truncatePreview,
+} from './SettingsPrimitives';
 
 export interface SyncFileBrowserProps {
   cloudSync?: UseCloudSyncResult;
@@ -471,11 +476,11 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter files..."
               aria-label="Filter sync files"
-              className="v3-glass-field min-h-[44px] w-full rounded-[6px] pl-8 pr-2.5 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+              className="v3-glass-field min-h-[44px] w-full rounded-[6px] pl-8 pr-2.5 font-sans text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[34px] md:text-[13px]"
             />
           </div>
 
-          <div className="v3-glass-segmented inline-flex shrink-0 items-center gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]">
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[12.5px]">
             {FILTER_OPTIONS.map((opt) => {
               const active = filter === opt.id;
               const badge =
@@ -492,15 +497,15 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                   type="button"
                   data-testid={`sync-filter-${opt.id}`}
                   onClick={() => setFilter(opt.id)}
-                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-[4px] border px-2 py-0.5 font-medium md:min-h-[24px] ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[5px] border px-2.5 py-0.5 font-sans font-medium transition-colors md:min-h-[26px] ${
                     active
-                      ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <span>{opt.label}</span>
                   {badge > 0 && (
-                    <span className="font-mono text-[11px] tabular-nums opacity-75">{badge}</span>
+                    <span className="font-sans text-[11.5px] tabular-nums opacity-75">{badge}</span>
                   )}
                 </button>
               );
@@ -508,7 +513,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
+        <div className="flex items-center justify-between font-sans text-[12.5px] text-[var(--text-secondary)]">
           <span className="tabular-nums">
             {selectedItems.length > 0
               ? `${selectedItems.length} of ${overviewItems.length} selected`
@@ -563,19 +568,18 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                   data-testid={`sync-file-row-${item.name}`}
                   className={compact ? 'px-4 py-2' : 'py-2'}
                 >
-                  <div className="flex items-center gap-2">
-                    <label className="flex min-h-[38px] min-w-0 flex-1 cursor-pointer items-center gap-2 md:min-h-[28px]">
-                      <input
-                        type="checkbox"
+                  <div className="flex items-center gap-2.5">
+                    <label className="flex min-h-[38px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 md:min-h-[30px]">
+                      <SettingsCheckbox
                         checked={checked}
-                        data-testid={`sync-file-checkbox-${item.name}`}
-                        onChange={(e) =>
+                        testId={`sync-file-checkbox-${item.name}`}
+                        ariaLabel={`Select ${item.path || item.name}`}
+                        onChange={(nextChecked) =>
                           setSelectedKeys((prev) => ({
                             ...prev,
-                            [key]: e.target.checked,
+                            [key]: nextChecked,
                           }))
                         }
-                        className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                       />
                       <FileCode2
                         className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
@@ -583,14 +587,14 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                       />
                       <span
                         title={item.path || item.name}
-                        className="min-w-0 flex-1 truncate font-mono text-xs font-medium text-[var(--text-primary)]"
+                        className="min-w-0 flex-1 truncate font-sans text-[13px] font-medium text-[var(--text-primary)]"
                       >
                         {item.path || item.name}
                       </span>
                     </label>
 
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1.5 font-mono text-[11.5px] ${statusMeta.className}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 font-sans text-[12px] font-medium ${statusMeta.className}`}
                     >
                       <span
                         aria-hidden="true"

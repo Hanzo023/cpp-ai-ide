@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getDefaultNewFileBoilerplate } from '@shared/starterTemplates';
 import type { StorageMode, WorkspaceFile, WorkspaceFileInput } from '@shared/types';
+import { SettingsCheckbox } from '@/components/modals/settings/SettingsPrimitives';
 
 export const NEW_FILE_BOILERPLATE_STORAGE_KEY = 'cpp_studio_new_file_boilerplate_v1';
 
@@ -304,13 +305,12 @@ export const FileRail: React.FC<FileRailProps> = ({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <label className="flex min-h-[32px] md:min-h-[22px] cursor-pointer items-center gap-2 px-0.5 text-[11.5px] text-[var(--text-secondary)] select-none">
-            <input
-              type="checkbox"
-              data-testid="new-file-boilerplate-toggle"
+          <label className="flex min-h-[32px] md:min-h-[24px] cursor-pointer items-center gap-2 px-0.5 font-sans text-[12px] text-[var(--text-secondary)] select-none">
+            <SettingsCheckbox
+              testId="new-file-boilerplate-toggle"
+              ariaLabel="Starter boilerplate"
               checked={useBoilerplate}
-              onChange={(e) => handleToggleBoilerplate(e.target.checked)}
-              className="h-3.5 w-3.5 rounded-[3px] border border-[var(--border-strong)] accent-[var(--accent)]"
+              onChange={handleToggleBoilerplate}
             />
             <span>Starter boilerplate</span>
           </label>

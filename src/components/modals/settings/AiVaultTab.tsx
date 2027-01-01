@@ -43,6 +43,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSegmented,
+  SettingsSelect,
   formatRelativeTime,
   formatShortDate,
 } from './SettingsPrimitives';
@@ -387,43 +388,21 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                   </button>
                 )}
             </div>
-            <div className="relative flex items-center">
-              <select
-                id="settings-model-id-input"
-                aria-label="AI Model"
-                value={aiSettings.model}
-                onChange={(e) =>
-                  onUpdateAiSettings({ model: e.target.value, modelCustomized: true })
-                }
-                className="v3-glass-field min-h-[44px] w-full appearance-none rounded-[6px] pl-3 pr-9 py-1.5 font-sans text-[16px] font-medium text-[var(--text-primary)] transition-colors duration-150 md:min-h-[36px] md:text-[13.5px]"
-              >
-                {(PROVIDER_MODELS[aiSettings.provider] ?? []).map((m) => (
-                  <option
-                    key={m.value}
-                    value={m.value}
-                    className="bg-[var(--bg-elevated)] font-sans text-[var(--text-primary)]"
-                  >
-                    {m.label}
-                  </option>
-                ))}
-                {!(PROVIDER_MODELS[aiSettings.provider] ?? []).some(
+            <SettingsSelect
+              id="settings-model-id-input"
+              ariaLabel="AI Model"
+              fullWidth
+              value={aiSettings.model}
+              onChange={(model) => onUpdateAiSettings({ model, modelCustomized: true })}
+              options={[
+                ...(PROVIDER_MODELS[aiSettings.provider] ?? []),
+                ...(!(PROVIDER_MODELS[aiSettings.provider] ?? []).some(
                   (m) => m.value === aiSettings.model
-                ) &&
-                  aiSettings.model && (
-                    <option
-                      value={aiSettings.model}
-                      className="bg-[var(--bg-elevated)] font-sans text-[var(--text-primary)]"
-                    >
-                      {aiSettings.model}
-                    </option>
-                  )}
-              </select>
-              <ChevronDown
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 h-4 w-4 text-[var(--text-muted)]"
-                strokeWidth={1.75}
-              />
-            </div>
+                ) && aiSettings.model
+                  ? [{ value: aiSettings.model, label: aiSettings.model }]
+                  : []),
+              ]}
+            />
           </div>
         </div>
 

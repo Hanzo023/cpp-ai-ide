@@ -161,6 +161,8 @@ const NAV_GROUPS: NavGroupConfig[] = [
   },
 ];
 
+const LAST_SETTINGS_TAB_STORAGE_KEY = 'cpp_studio_settings_last_tab_v1';
+
 const NAV_ITEMS_BY_ID: Record<SettingsTab, NavItemConfig> = NAV_GROUPS.flatMap(
   (g) => g.items
 ).reduce(
@@ -170,6 +172,19 @@ const NAV_ITEMS_BY_ID: Record<SettingsTab, NavItemConfig> = NAV_GROUPS.flatMap(
   },
   {} as Record<SettingsTab, NavItemConfig>
 );
+
+function readSavedSettingsTab(): SettingsTab {
+  try {
+    if (typeof localStorage === 'undefined') return 'general';
+    const raw = localStorage.getItem(LAST_SETTINGS_TAB_STORAGE_KEY);
+    if (raw && raw in NAV_ITEMS_BY_ID) {
+      return raw as SettingsTab;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'general';
+}
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -228,16 +243,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   deviceSecurity,
   onOpenSyncPanel,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general');
+  const [tab, setTab] = useState<SettingsTab>(() => initialTab ?? readSavedSettingsTab());
   const onMarkUpdatesSeenRef = useRef(onMarkUpdatesSeen);
   onMarkUpdatesSeenRef.current = onMarkUpdatesSeen;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Sync active tab whenever modal opens with a requested initialTab
+  // Persist last active Settings tab so reopening or reloading returns where you left off
   useEffect(() => {
-    if (open && initialTab) {
-      setTab(initialTab);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LAST_SETTINGS_TAB_STORAGE_KEY, tab);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [tab]);
+
+  // Sync active tab whenever modal opens with a requested initialTab (or restore saved tab)
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab ?? readSavedSettingsTab());
     }
   }, [open, initialTab]);
 

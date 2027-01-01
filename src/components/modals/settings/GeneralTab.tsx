@@ -1,7 +1,6 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Moon, Sun, Volume2 } from 'lucide-react';
+import { Check, Moon, Sun, Volume2 } from 'lucide-react';
 import type { StorageMode } from '@shared/types';
 import {
   getConfiguredBackendUrl,
@@ -14,6 +13,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSegmented,
+  SettingsSelect,
   SettingsSwitchRow,
 } from './SettingsPrimitives';
 
@@ -59,10 +59,6 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
   const [backendSaved, setBackendSaved] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
-  const [fontMenuOpen, setFontMenuOpen] = useState(false);
-  const [fontMenuPos, setFontMenuPos] = useState<{ top: number; right: number } | null>(null);
-  const fontTriggerRef = useRef<HTMLButtonElement>(null);
-  const fontMenuRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -71,43 +67,6 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (!fontMenuOpen) return;
-    const updatePosition = () => {
-      const rect = fontTriggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      setFontMenuPos({
-        top: rect.bottom + 6,
-        right: window.innerWidth - rect.right,
-      });
-    };
-    updatePosition();
-    const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        fontMenuRef.current &&
-        !fontMenuRef.current.contains(target) &&
-        fontTriggerRef.current &&
-        !fontTriggerRef.current.contains(target)
-      ) {
-        setFontMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFontMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [fontMenuOpen]);
 
   const handleSaveBackendUrl = () => {
     const validation = validateBackendUrl(backendUrlInput);
@@ -175,77 +134,18 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           label="Editor Font Size"
           description={`Monospace code font (${fontSize}px)`}
           control={
-            <div className="relative">
-              <button
-                ref={fontTriggerRef}
-                type="button"
-                aria-label="Editor font size"
-                aria-haspopup="listbox"
-                aria-expanded={fontMenuOpen}
-                data-testid="settings-font-size-trigger"
-                onClick={() => setFontMenuOpen((prev) => !prev)}
-                className="inline-flex min-h-[44px] min-w-[88px] items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-[13px] font-medium tabular-nums text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:min-h-[34px]"
-              >
-                <span>{fontSize}px</span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
-                    fontMenuOpen ? 'rotate-180' : ''
-                  }`}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {fontMenuOpen &&
-                fontMenuPos &&
-                typeof document !== 'undefined' &&
-                createPortal(
-                  <div
-                    ref={fontMenuRef}
-                    role="listbox"
-                    aria-label="Editor font size options"
-                    data-testid="settings-font-size-menu"
-                    style={{
-                      position: 'fixed',
-                      top: fontMenuPos.top,
-                      right: fontMenuPos.right,
-                      zIndex: 9999,
-                    }}
-                    className="v3-glass-popover v3-panel-enter min-w-[104px] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl"
-                  >
-                    {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => {
-                      const selected = sz === fontSize;
-                      return (
-                        <button
-                          key={sz}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          onClick={() => {
-                            onSetFontSize(sz);
-                            setFontMenuOpen(false);
-                          }}
-                          className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 font-sans text-[13px] tabular-nums transition-colors md:min-h-[30px] ${
-                            selected
-                              ? 'bg-[var(--accent-subtle)] font-medium text-[var(--accent)]'
-                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <span>{sz}px</span>
-                          {selected && (
-                            <Check
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                              strokeWidth={2}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>,
-                  document.body
-                )}
-            </div>
+            <SettingsSelect
+              ariaLabel="Editor font size"
+              testId="settings-font-size-trigger"
+              minWidthClass="min-w-[88px]"
+              tabularNums
+              value={String(fontSize)}
+              onChange={(val) => onSetFontSize(Number(val))}
+              options={[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => ({
+                value: String(sz),
+                label: `${sz}px`,
+              }))}
+            />
           }
         />
 

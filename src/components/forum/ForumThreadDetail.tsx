@@ -474,14 +474,14 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                 >
                   Add a reply
                 </label>
-                <div className="v3-glass-segmented inline-flex rounded-[6px] p-0.5">
+                <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
                   <button
                     type="button"
                     onClick={() => setReplyPreview(false)}
-                    className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                    className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
                       !replyPreview
-                        ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)]'
+                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Write
@@ -489,10 +489,10 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                   <button
                     type="button"
                     onClick={() => setReplyPreview(true)}
-                    className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                    className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
                       replyPreview
-                        ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)]'
+                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Preview

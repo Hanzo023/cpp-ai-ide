@@ -14,6 +14,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSegmented,
+  SettingsSelect,
   SettingsSwitchRow,
 } from './SettingsPrimitives';
 
@@ -176,18 +177,16 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
           label="Pseudocode Dialect"
           description="Preset for .pseudo and .algo files"
           control={
-            <select
-              aria-label="Pseudocode Dialect"
+            <SettingsSelect<PseudocodeDialectId>
+              ariaLabel="Pseudocode Dialect"
+              minWidthClass="min-w-[200px]"
               value={pseudocodeDialect}
-              onChange={(e) => onSetPseudocodeDialect(e.target.value as PseudocodeDialectId)}
-              className="v3-glass-field min-h-[44px] rounded-[6px] px-3 py-1.5 text-xs transition-colors duration-150 md:min-h-[32px]"
-            >
-              {PSEUDOCODE_DIALECTS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              onChange={onSetPseudocodeDialect}
+              options={PSEUDOCODE_DIALECTS.map((d) => ({
+                value: d.id,
+                label: d.name,
+              }))}
+            />
           }
         />
       </SettingsSection>

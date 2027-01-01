@@ -81,8 +81,8 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
     return (
       <div className="space-y-6" data-testid="settings-sync-panel">
         <SettingsSection title="Cloud Sync">
-          <div className="space-y-2.5 py-3 text-xs">
-            <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+          <div className="space-y-2.5 py-3.5 font-sans">
+            <div className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)]">
               <Cloud className="h-4 w-4 text-[var(--accent)]" />
               <span>
                 {!cloudSync?.configured
@@ -90,12 +90,12 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                   : 'Sign in to sync workspace files across devices'}
               </span>
             </div>
-            <p className="leading-4 text-[var(--text-secondary)]">
+            <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
               {!cloudSync?.configured
                 ? 'Firebase Auth / Firestore environment keys are absent. Files remain saved locally.'
                 : 'Sign in from Account to save selected files to cloud, push directly to another device, or restore snapshots.'}
             </p>
-            <div className="flex items-start gap-2 text-[12px] text-[var(--text-muted)]">
+            <div className="flex items-start gap-2 text-[12.5px] text-[var(--text-muted)]">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
               <span>Encrypted Vault API keys stay local and are never uploaded to Firestore.</span>
             </div>
