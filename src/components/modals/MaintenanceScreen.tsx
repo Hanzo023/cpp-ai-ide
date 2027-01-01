@@ -67,7 +67,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
             {checkingOwner ? 'CHECKING' : 'MAINTENANCE'}
           </span>
 
-          <h1 className="font-serif text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
+          <h1 className="font-sans text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--text-primary)]">
             {checkingOwner ? 'Verifying owner access' : 'Site under maintenance'}
           </h1>
 

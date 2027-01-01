@@ -298,13 +298,13 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
         </div>
 
         {/* 1-Click Attach Active File */}
-        <div className="space-y-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+        <div className="space-y-2.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold text-[var(--text-primary)]">
+              <p className="font-sans text-[13.5px] font-semibold text-[var(--text-primary)]">
                 Runnable code attachment
               </p>
-              <p className="text-[12px] text-[var(--text-muted)]">
+              <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
                 Readers can open attached files directly in C++ AI Studio with one click.
               </p>
             </div>
@@ -313,7 +313,7 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
                 type="button"
                 data-testid="forum-attach-active-file-btn"
                 onClick={handleAttachActiveFile}
-                className="v3-glass-btn inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] px-3 text-xs font-medium"
+                className="inline-flex min-h-[44px] md:min-h-[34px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
               >
                 <FileCode2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                 <span className="max-w-[200px] truncate">
@@ -355,11 +355,11 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
       </div>
 
       {/* Composer Footer */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 md:px-6">
-        <span className="hidden items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] sm:inline-flex">
-          <kbd className="vesper-kbd text-[10.5px]">Ctrl</kbd>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:px-6">
+        <span className="hidden items-center gap-1.5 text-[12.5px] text-[var(--text-secondary)] sm:inline-flex">
+          <kbd className="vesper-kbd text-[11.5px]">Ctrl</kbd>
           <span>+</span>
-          <kbd className="vesper-kbd text-[10.5px]">↵</kbd>
+          <kbd className="vesper-kbd text-[11.5px]">↵</kbd>
           <span>to publish</span>
         </span>
 
@@ -367,7 +367,7 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="v3-glass-btn min-h-[44px] md:min-h-[34px] rounded-[6px] px-3 text-xs font-medium"
+            className="min-h-[44px] md:min-h-[36px] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
           >
             Cancel
           </button>
@@ -375,7 +375,7 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
             type="submit"
             disabled={submitting}
             data-testid="forum-publish-thread-btn"
-            className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[34px] items-center gap-1.5 rounded-[6px] px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[36px] items-center gap-1.5 rounded-[6px] px-4 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>{submitting ? 'Publishing...' : 'Publish thread'}</span>

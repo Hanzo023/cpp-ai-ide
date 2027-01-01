@@ -199,7 +199,7 @@ export const StepMemoryTab: React.FC<StepMemoryTabProps> = ({
               strokeLinecap="round"
             />
           </svg>
-          <span className="font-serif text-[18px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+          <span className="font-sans text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text-primary)]">
             Interactive Step Debugger
           </span>
         </div>

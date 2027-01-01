@@ -902,7 +902,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               >
                 <History className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} aria-hidden="true" />
                 <span>Threads</span>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                <span className="font-sans text-[12px] tabular-nums text-[var(--text-muted)]">
                   ({ai.threads.length})
                 </span>
               </button>
@@ -928,7 +928,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         setWatchdogExpanded((prev) => !prev);
                       }}
                       title={`${ai.watchdogAlert.title} (Line ${ai.watchdogAlert.line})`}
-                      className="truncate font-mono text-[11px] font-medium hover:underline"
+                      className="truncate font-sans text-[12px] font-medium hover:underline"
                     >
                       L{ai.watchdogAlert.line}
                     </button>
@@ -955,7 +955,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       }`}
                     />
                     <span
-                      className="truncate font-mono text-[11px] font-medium"
+                      className="truncate font-sans text-[12px] font-medium"
                       title={ai.watchdogStatus === 'checking' ? 'Watchdog: Checking...' : 'Watchdog: Clean'}
                     >
                       {ai.watchdogStatus === 'checking' ? 'Checking' : 'Clean'}
@@ -972,7 +972,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid="ai-lock-admin-btn"
                   onClick={() => void ai.lockAdminKey()}
                   title="Lock server admin API key"
-                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <Lock className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>Lock</span>
@@ -1000,7 +1000,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         ? 'Using Browser Vault key (click to configure)'
                         : 'Configure API key in .env or Settings'
                 }
-                className="inline-flex h-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                className="inline-flex h-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-sans text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
               >
                 {adminKeyLocked ? (
                   <span className="text-[var(--status-warning)]">Locked</span>
@@ -1317,7 +1317,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   fillOpacity="0.85"
                 />
               </svg>
-              <span className="font-serif text-[19px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+              <span className="font-sans text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text-primary)]">
                 AI Compiler Copilot
               </span>
             </div>
@@ -1370,7 +1370,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {isUser ? 'You' : 'Assistant'}
                   </span>
                   {!isUser && msg.isStreaming && (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent)]">
+                    <span className="inline-flex items-center gap-1 font-sans text-[12px] text-[var(--accent)]">
                       <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} aria-hidden="true" />
                       <span>Streaming</span>
                     </span>
@@ -1381,7 +1381,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {msg.contextLabels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]"
+                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-sans text-[11.5px] leading-none text-[var(--text-secondary)]"
                       >
                         {lbl}
                       </span>
@@ -1403,7 +1403,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         [msg.id]: !thoughtOpen,
                       }))
                     }
-                    className="flex w-full items-center gap-1.5 py-1 text-left font-mono text-[11.5px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                    className="flex w-full items-center gap-1.5 py-1 text-left font-sans text-[12px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                   >
                     {thoughtOpen ? (
                       <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -1557,7 +1557,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ctx-pill-file"
               aria-pressed={includeFile}
               onClick={() => setIncludeFile((p) => !p)}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
+              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
                 includeFile
                   ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1572,7 +1572,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ctx-pill-selection"
               aria-pressed={includeSelection}
               onClick={() => setIncludeSelection((p) => !p)}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
+              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
                 includeSelection
                   ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1586,7 +1586,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             data-testid="ctx-pill-errors"
             aria-pressed={includeDiagnostics}
             onClick={() => setIncludeDiagnostics((p) => !p)}
-            className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
+            className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
               includeDiagnostics
                 ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1600,7 +1600,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ctx-pill-terminal"
               aria-pressed={includeTerminal}
               onClick={() => setIncludeTerminal((p) => !p)}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
+              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
                 includeTerminal
                   ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1617,7 +1617,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             {attachments.map((att, idx) => (
               <span
                 key={`${att.name}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
+                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-sans text-[11.5px] text-[var(--text-secondary)]"
               >
                 <span className="max-w-[120px] truncate">{att.name}</span>
                 <button
@@ -1889,7 +1889,7 @@ export const AiRail: React.FC<AiRailProps> = ({
 
               <div className="flex items-center gap-2">
                 {!isMobile && !ai.isStreaming && (
-                  <span className="hidden select-none font-mono text-[11px] text-[var(--text-muted)] sm:inline">
+                  <span className="hidden select-none font-sans text-[12px] text-[var(--text-muted)] sm:inline">
                     Enter ↵
                   </span>
                 )}

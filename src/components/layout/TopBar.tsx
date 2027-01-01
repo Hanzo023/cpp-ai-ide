@@ -1131,7 +1131,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <div className="mb-2.5 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
               <div className="min-w-0">
-                <div className="truncate font-serif text-[17px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+                <div className="truncate font-sans text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text-primary)]">
                   Workbench Actions
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--text-secondary)]">

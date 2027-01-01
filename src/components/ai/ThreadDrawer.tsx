@@ -59,7 +59,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
       {/* Header */}
       <div className="flex min-h-[48px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 md:h-10 md:min-h-0">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="font-serif text-[16px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
+          <span className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
             Threads
           </span>
           <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">

@@ -340,7 +340,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                   {/* Display Serif heading in Newsreader (Drafting Monograph) */}
                   <div className="space-y-1.5">
-                    <h2 className="font-serif text-[26px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[28px]">
+                    <h2 className="font-sans text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[24px]">
                       {verificationPending
                         ? 'Verify your email'
                         : mode === 'signin'

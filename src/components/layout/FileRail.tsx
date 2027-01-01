@@ -159,7 +159,7 @@ export const FileRail: React.FC<FileRailProps> = ({
       {/* Header */}
       <div className="flex min-h-[44px] md:min-h-0 md:h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="font-serif text-[17px] font-medium leading-none tracking-[-0.015em] text-[var(--text-primary)]">
+          <span className="font-sans text-[14.5px] font-semibold leading-none tracking-[-0.01em] text-[var(--text-primary)]">
             Files
           </span>
           <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">

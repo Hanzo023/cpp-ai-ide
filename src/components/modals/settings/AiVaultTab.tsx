@@ -18,7 +18,11 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { DEFAULT_GEMINI_CHAT_MODEL, normalizeGeminiModel } from '@shared/geminiModels';
+import {
+  DEFAULT_GEMINI_CHAT_MODEL,
+  GEMINI_MODELS,
+  normalizeGeminiModel,
+} from '@shared/geminiModels';
 import type {
   AdminUnlockStatusResponse,
   CapabilitiesResponse,
@@ -59,6 +63,22 @@ const PROVIDERS: Array<{ id: LLMProvider; label: string; defaultModel: string }>
   { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-4o' },
   { id: 'ollama', label: 'Ollama (Local)', defaultModel: 'qwen2.5-coder:7b' },
 ];
+
+const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string }>> = {
+  gemini: GEMINI_MODELS.map(({ value, label }) => ({ value, label })),
+  anthropic: [
+    { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
+    { value: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
+  ],
+  openai: [
+    { value: 'gpt-4o', label: 'GPT-4o' },
+    { value: 'o3-mini', label: 'o3-mini' },
+  ],
+  ollama: [
+    { value: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder 7B' },
+    { value: 'llama3.2', label: 'Llama 3.2' },
+  ],
+};
 
 export const AiVaultTab: React.FC<AiVaultTabProps> = ({
   aiSettings,
@@ -345,9 +365,9 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="settings-model-id-input"
-                className="text-xs font-medium text-[var(--text-secondary)]"
+                className="font-sans text-[12.5px] font-medium text-[var(--text-secondary)]"
               >
-                Model ID
+                Model
               </label>
               {aiSettings.provider === 'gemini' &&
                 capabilities?.aiDefaults?.geminiModel &&
@@ -368,28 +388,41 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
                 )}
             </div>
             <div className="relative flex items-center">
-              <input
+              <select
                 id="settings-model-id-input"
-                type="text"
+                aria-label="AI Model"
                 value={aiSettings.model}
                 onChange={(e) =>
                   onUpdateAiSettings({ model: e.target.value, modelCustomized: true })
                 }
-                className="v3-glass-field min-h-[44px] w-full rounded-[6px] pl-3 pr-10 py-1.5 font-mono text-[16px] tabular-nums transition-colors duration-150 md:min-h-[34px] md:text-xs"
-              />
-              <button
-                type="button"
-                aria-label="Copy model ID"
-                title="Copy model ID"
-                onClick={() => handleCopyText('model-id', aiSettings.model)}
-                className="vesper-icon-ghost absolute right-0.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)] md:right-1 md:h-6 md:min-h-0 md:w-6 md:min-w-0"
+                className="v3-glass-field min-h-[44px] w-full appearance-none rounded-[6px] pl-3 pr-9 py-1.5 font-sans text-[16px] font-medium text-[var(--text-primary)] transition-colors duration-150 md:min-h-[36px] md:text-[13.5px]"
               >
-                {copiedId === 'model-id' ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-              </button>
+                {(PROVIDER_MODELS[aiSettings.provider] ?? []).map((m) => (
+                  <option
+                    key={m.value}
+                    value={m.value}
+                    className="bg-[var(--bg-elevated)] font-sans text-[var(--text-primary)]"
+                  >
+                    {m.label}
+                  </option>
+                ))}
+                {!(PROVIDER_MODELS[aiSettings.provider] ?? []).some(
+                  (m) => m.value === aiSettings.model
+                ) &&
+                  aiSettings.model && (
+                    <option
+                      value={aiSettings.model}
+                      className="bg-[var(--bg-elevated)] font-sans text-[var(--text-primary)]"
+                    >
+                      {aiSettings.model}
+                    </option>
+                  )}
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2.5 h-4 w-4 text-[var(--text-muted)]"
+                strokeWidth={1.75}
+              />
             </div>
           </div>
         </div>

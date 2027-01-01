@@ -340,7 +340,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
             {/* Sort Segmented Bar */}
             <fieldset
               aria-label="Sort discussions"
-              className="v3-glass-segmented m-0 grid shrink-0 grid-cols-4 rounded-[6px] border-0 p-0.5 md:inline-flex"
+              className="m-0 grid shrink-0 grid-cols-4 gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 md:inline-flex"
             >
               {FORUM_SORT_OPTIONS.map((opt) => {
                 const active = forum.sort === opt.id;
@@ -350,10 +350,10 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => forum.setSort(opt.id)}
-                    className={`min-h-[40px] md:min-h-[26px] whitespace-nowrap rounded-[4px] border px-2.5 text-center text-[11.5px] font-medium transition-colors ${
+                    className={`min-h-[40px] md:min-h-[28px] whitespace-nowrap rounded-[5px] border px-2.5 text-center font-sans text-[12.5px] font-medium transition-colors ${
                       active
-                        ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                        : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {opt.label}
