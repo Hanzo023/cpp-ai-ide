@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { buildCppExtraFlags } from '@shared/compilerFlags';
 import { detectForeignLanguageSyntax } from '@shared/foreignSyntaxDetector';
 import { checkPseudocodeSyntax } from '@shared/pseudocode/index';
 import type {
@@ -6,6 +7,8 @@ import type {
   BuildMode,
   CapabilitiesResponse,
   CompilerDiagnostic,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   ExecWsServerMessage,
   ExecutionResult,
@@ -26,6 +29,9 @@ import {
 import type { CompilerStatus, UseCompilerResult } from '@/types/workbench';
 
 const CPP_STD_KEY = 'cpp_studio_cpp_std';
+const CPP_OPT_KEY = 'cpp_studio_cpp_opt';
+const CPP_SAN_KEY = 'cpp_studio_cpp_sanitizer';
+const CPP_WERROR_KEY = 'cpp_studio_cpp_werror';
 const BUILD_MODE_KEY = 'cpp_studio_build_mode';
 const PSEUDO_DIALECT_KEY = 'cpp_studio_pseudo_dialect';
 
@@ -45,6 +51,61 @@ function readCppStd(defaultStd: CppStandard): CppStandard {
     // Ignore
   }
   return defaultStd;
+}
+
+function readCppOptimization(): CppOptimizationLevel {
+  try {
+    const saved = localStorage.getItem(CPP_OPT_KEY);
+    if (saved === 'O0' || saved === 'O2' || saved === 'O3') {
+      return saved;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'O0';
+}
+
+function readCppSanitizer(): CppSanitizerMode {
+  try {
+    const saved = localStorage.getItem(CPP_SAN_KEY);
+    if (saved === 'none' || saved === 'ubsan' || saved === 'asan_ubsan') {
+      return saved;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'none';
+}
+
+function readWarningsAsErrors(): boolean {
+  try {
+    return localStorage.getItem(CPP_WERROR_KEY) === 'true';
+  } catch {
+    // Ignore
+  }
+  return false;
+}
+
+function resolveAvailableSanitizer(
+  requested: CppSanitizerMode,
+  capabilities: CapabilitiesResponse | null
+): CppSanitizerMode {
+  if (requested === 'none') return 'none';
+  const checkers = capabilities?.checkers;
+  if (!checkers) return requested;
+
+  const asanOk = Boolean(checkers.asan?.available);
+  const ubsanOk = Boolean(checkers.ubsan?.available);
+
+  if (requested === 'asan_ubsan') {
+    if (asanOk && ubsanOk) return 'asan_ubsan';
+    if (ubsanOk) return 'ubsan';
+    return 'none';
+  }
+  if (requested === 'ubsan') {
+    return ubsanOk ? 'ubsan' : 'none';
+  }
+  return 'none';
 }
 
 function readBuildMode(): BuildMode {
@@ -110,6 +171,10 @@ export function useCompiler({
   const [cppStandard, setCppStandardState] = useState<CppStandard>(() =>
     readCppStd(capabilities?.defaultCppStandard ?? 'c++23')
   );
+  const [cppOptimization, setCppOptimizationState] =
+    useState<CppOptimizationLevel>(readCppOptimization);
+  const [cppSanitizer, setCppSanitizerState] = useState<CppSanitizerMode>(readCppSanitizer);
+  const [warningsAsErrors, setWarningsAsErrorsState] = useState<boolean>(readWarningsAsErrors);
   const [buildMode, setBuildModeState] = useState<BuildMode>(readBuildMode);
   const [pseudocodeDialect, setPseudocodeDialectState] =
     useState<PseudocodeDialectId>(readDialect);
@@ -137,6 +202,33 @@ export function useCompiler({
     setCppStandardState(std);
     try {
       localStorage.setItem(CPP_STD_KEY, std);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const setCppOptimization = useCallback((opt: CppOptimizationLevel) => {
+    setCppOptimizationState(opt);
+    try {
+      localStorage.setItem(CPP_OPT_KEY, opt);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const setCppSanitizer = useCallback((san: CppSanitizerMode) => {
+    setCppSanitizerState(san);
+    try {
+      localStorage.setItem(CPP_SAN_KEY, san);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const setWarningsAsErrors = useCallback((enabled: boolean) => {
+    setWarningsAsErrorsState(enabled);
+    try {
+      localStorage.setItem(CPP_WERROR_KEY, enabled ? 'true' : 'false');
     } catch {
       // Ignore
     }
@@ -386,6 +478,18 @@ export function useCompiler({
       }
     }
 
+    const isCppOrC = language === 'cpp' || language === 'c';
+    const effectiveSanitizer = isCppOrC
+      ? resolveAvailableSanitizer(cppSanitizer, capabilities)
+      : 'none';
+    const extraFlags = isCppOrC
+      ? buildCppExtraFlags({
+          optimization: cppOptimization,
+          sanitizer: effectiveSanitizer,
+          warningsAsErrors,
+        })
+      : undefined;
+
     const request: RunRequest = {
       language,
       files: allInputs,
@@ -395,6 +499,14 @@ export function useCompiler({
       buildMode,
       dialect: pseudocodeDialect,
       unbufferedStdout: true,
+      ...(isCppOrC
+        ? {
+            optimization: cppOptimization,
+            sanitizer: effectiveSanitizer,
+            warningsAsErrors,
+            extraFlags,
+          }
+        : {}),
     };
 
     // Interactive WebSocket execution for C/C++ (and Python/Node when native backend is up)
@@ -469,16 +581,40 @@ export function useCompiler({
             case 'stderr':
               setStderr((prev) => prev + msg.data);
               break;
-            case 'exit':
+            case 'exit': {
               settled = true;
               clearStdinWaitTimer();
+              const runtimeDiags = msg.diagnostics ?? [];
+              if (runtimeDiags.length > 0) {
+                setDiagnostics((prev) => {
+                  const seen = new Set(
+                    prev.map(
+                      (d) =>
+                        `${d.fileName ?? ''}:${d.line}:${d.column}:${d.source ?? ''}:${d.message}`
+                    )
+                  );
+                  const merged = [...prev];
+                  for (const diag of runtimeDiags) {
+                    const key = `${diag.fileName ?? ''}:${diag.line}:${diag.column}:${diag.source ?? ''}:${diag.message}`;
+                    if (!seen.has(key)) {
+                      seen.add(key);
+                      merged.push(diag);
+                    }
+                  }
+                  return merged;
+                });
+              }
               setExitCode(msg.exitCode);
               setExecutionTimeMs(msg.executionTimeMs);
               setWaitingForStdin(false);
-              setStatus(msg.exitCode === 0 && !msg.timedOut ? 'done' : 'error');
+              const hasRuntimeErrors = runtimeDiags.some((d) => d.severity === 'error');
+              setStatus(
+                msg.exitCode === 0 && !msg.timedOut && !hasRuntimeErrors ? 'done' : 'error'
+              );
               activeWsRef.current = null;
               ws.close();
               break;
+            }
             case 'error':
               settled = true;
               clearStdinWaitTimer();
@@ -563,10 +699,13 @@ export function useCompiler({
     buildMode,
     capabilities,
     clearStdinWaitTimer,
+    cppOptimization,
+    cppSanitizer,
     cppStandard,
     pseudocodeDialect,
     runBatchFallback,
     stopExecution,
+    warningsAsErrors,
   ]);
 
   const sendInteractiveStdin = useCallback((data: string) => {
@@ -667,6 +806,12 @@ export function useCompiler({
     assembly,
     cppStandard,
     setCppStandard,
+    cppOptimization,
+    setCppOptimization,
+    cppSanitizer,
+    setCppSanitizer,
+    warningsAsErrors,
+    setWarningsAsErrors,
     buildMode,
     setBuildMode,
     pseudocodeDialect,

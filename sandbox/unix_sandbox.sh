@@ -126,7 +126,10 @@ apply_ulimit -c 0 "RLIMIT_CORE" true
 apply_ulimit -f 16384 "RLIMIT_FSIZE" true
 apply_ulimit -n 64 "RLIMIT_NOFILE" true
 
-if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null; then
+# AddressSanitizer reserves ~16-20 TB of MAP_NORESERVE virtual shadow memory on Linux x86_64,
+# which fails immediately under RLIMIT_AS (`ulimit -v`). Skip RLIMIT_AS when --memory-mb 0
+# or when ASAN_OPTIONS is set (physical RSS is bounded by ASAN_OPTIONS hard_rss_limit_mb).
+if [[ "$MEMORY_MB" -gt 0 ]] 2>/dev/null && [[ -z "${ASAN_OPTIONS:-}" ]]; then
   apply_ulimit -v $((MEMORY_MB * 1024)) "RLIMIT_AS" false
 fi
 

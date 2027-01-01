@@ -126,6 +126,8 @@ export interface SettingsSegmentedOption<T extends string> {
   label: string;
   icon?: React.ReactNode;
   testId?: string;
+  disabled?: boolean;
+  title?: string;
 }
 
 export interface SettingsSegmentedProps<T extends string> {
@@ -155,7 +157,8 @@ export function SettingsSegmented<T extends string>({
             key={opt.id}
             type="button"
             aria-pressed={active}
-            disabled={disabled}
+            disabled={disabled || Boolean(opt.disabled)}
+            title={opt.title}
             data-testid={opt.testId}
             onClick={() => onChange(opt.id)}
             className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${

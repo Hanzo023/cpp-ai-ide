@@ -8,6 +8,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { WebSocket, WebSocketServer } from 'ws';
 import { encodeSseEvent } from '../shared/sseParser';
 import { validateAnnouncementDraft } from '../shared/announcements';
+import { resolveCppRunFlags } from '../shared/compilerFlags';
 import { validateMaintenanceUpdate } from '../shared/maintenance';
 import type {
   AdminUnlockStatusResponse,
@@ -650,6 +651,26 @@ function isValidBreakpointsArray(value: unknown): value is number[] {
     }
   }
   return true;
+}
+
+function validateRunCompilerFlags(request: RunRequest): string | null {
+  if (
+    request.extraFlags === undefined &&
+    request.optimization === undefined &&
+    request.sanitizer === undefined &&
+    request.warningsAsErrors === undefined
+  ) {
+    return null;
+  }
+  if (request.extraFlags !== undefined && !Array.isArray(request.extraFlags)) {
+    return 'Invalid extraFlags: string array expected.';
+  }
+  try {
+    resolveCppRunFlags(request);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : 'Invalid compiler flags.';
+  }
 }
 
 function isValidRunPayload(body: unknown): body is RunRequest {
@@ -1884,6 +1905,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
         });
         return;
       }
+      const flagError = validateRunCompilerFlags(req.body);
+      if (flagError) {
+        res.status(400).json({ error: flagError });
+        return;
+      }
       const result = await runLanguageBatch(req.body);
       res.json(result);
     })
@@ -2665,6 +2691,14 @@ export function attachWebSockets(
             });
             return;
           }
+          const flagError = validateRunCompilerFlags(request);
+          if (flagError) {
+            sendWsJson(ws, {
+              type: 'error',
+              message: flagError,
+            });
+            return;
+          }
 
           let resolvedHandle: InteractiveProcessHandle | null = null;
           let localCleanup: (() => Promise<void>) | null = null;
@@ -2767,6 +2801,9 @@ export function attachWebSockets(
                   executionTimeMs: exitRes.executionTimeMs,
                   timedOut: exitRes.timedOut,
                   peakMemoryKb: exitRes.peakMemoryKb,
+                  ...(exitRes.diagnostics && exitRes.diagnostics.length > 0
+                    ? { diagnostics: exitRes.diagnostics }
+                    : {}),
                 });
               }
               if (activeHandle === resolvedHandle) {

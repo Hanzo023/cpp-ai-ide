@@ -3,7 +3,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ExecutionResult, RunRequest } from '../../shared/types';
+import type { CompilerDiagnostic, ExecutionResult, RunRequest } from '../../shared/types';
+import {
+  getSanitizerRuntimeEnv,
+  hasAsanFlag,
+  resolveCppRunFlags,
+} from '../../shared/compilerFlags';
 import type {
   InteractiveExecStartResult,
   InteractiveProcessHandle,
@@ -21,6 +26,8 @@ import {
   REPO_ROOT,
   withToolchainPath,
 } from './gccRunner';
+import { parseSanitizerDiagnostics } from './sanitizerParser';
+import { sanitizeDiagnosticText } from './sarifParser';
 
 const DEFAULT_BATCH_TIMEOUT_MS = 10_000;
 const DEFAULT_INTERACTIVE_TIMEOUT_MS = 60_000;
@@ -55,6 +62,32 @@ function isLikelyOomStderr(stderr: string): boolean {
   return OOM_STDERR_PATTERN.test(stderr);
 }
 
+function hasSanitizerReport(stderr: string): boolean {
+  return /(?:ERROR:\s*AddressSanitizer:|UndefinedBehaviorSanitizer:|:\d+:(?:\d+:)?\s*runtime error:)/i.test(
+    stderr
+  );
+}
+
+function mergeDiagnostics(
+  base: CompilerDiagnostic[],
+  added: CompilerDiagnostic[]
+): CompilerDiagnostic[] {
+  if (added.length === 0) return base;
+  if (base.length === 0) return added;
+  const seen = new Set(
+    base.map((d) => `${d.fileName ?? ''}:${d.line}:${d.column}:${d.source ?? ''}:${d.message}`)
+  );
+  const out = [...base];
+  for (const diag of added) {
+    const key = `${diag.fileName ?? ''}:${diag.line}:${diag.column}:${diag.source ?? ''}:${diag.message}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(diag);
+    }
+  }
+  return out;
+}
+
 function formatTerminationDiagnostic(params: {
   isWin32: boolean;
   exitCode: number;
@@ -75,6 +108,9 @@ function formatTerminationDiagnostic(params: {
   }
   if (exitCode === 153) {
     return '[Sandbox] Process exceeded file size limit (SIGXFSZ, exit code 153).';
+  }
+  if (exitCode === 134 && hasSanitizerReport(stderr)) {
+    return null;
   }
   const signalName = UNIX_SIGNAL_NAMES[exitCode];
   if (signalName && !stderr.includes(signalName)) {
@@ -339,6 +375,16 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxRunR
 export async function runBatchCpp(request: RunRequest): Promise<ExecutionResult> {
   const isC = request.language === 'c';
   const engine = isC ? 'gcc' : 'g++';
+  const extraFlags = resolveCppRunFlags(request);
+  const sanitizerEnv = getSanitizerRuntimeEnv(extraFlags);
+  const isAsan = hasAsanFlag(extraFlags);
+  // On Linux, ASan reserves ~16-20 TB of MAP_NORESERVE virtual shadow memory which fails under
+  // `ulimit -v` (RLIMIT_AS). Skip RLIMIT_AS and bound physical RSS via ASAN_OPTIONS instead.
+  const effectiveMemoryLimitMb = isAsan
+    ? process.platform === 'win32'
+      ? 512
+      : 0
+    : DEFAULT_MEMORY_MB;
 
   const compileResult = await compileCpp({
     files: request.files,
@@ -346,6 +392,7 @@ export async function runBatchCpp(request: RunRequest): Promise<ExecutionResult>
     standard: request.standard,
     buildMode: request.buildMode,
     isC,
+    extraFlags,
     unbufferedStdout: request.unbufferedStdout,
   });
 
@@ -373,19 +420,33 @@ export async function runBatchCpp(request: RunRequest): Promise<ExecutionResult>
       cwd: compileResult.workDir,
       stdin: request.stdin,
       timeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
-      memoryLimitMb: DEFAULT_MEMORY_MB,
+      memoryLimitMb: effectiveMemoryLimitMb,
       maxOutputBytes: DEFAULT_MAX_OUTPUT_BYTES,
+      env: sanitizerEnv,
     });
 
+    const sanitizerDiagnostics = parseSanitizerDiagnostics(runResult.stderr, {
+      workDir: compileResult.workDir,
+      fallbackFile: request.entryFile,
+    });
+    const cleanStderr =
+      sanitizerDiagnostics.length > 0
+        ? sanitizeDiagnosticText(runResult.stderr, compileResult.workDir)
+        : runResult.stderr;
+
     return {
-      success: runResult.exitCode === 0 && !runResult.timedOut && !runResult.killedBySandbox,
+      success:
+        runResult.exitCode === 0 &&
+        !runResult.timedOut &&
+        !runResult.killedBySandbox &&
+        sanitizerDiagnostics.length === 0,
       stdout: runResult.stdout,
-      stderr: runResult.stderr,
+      stderr: cleanStderr,
       exitCode: runResult.exitCode,
       executionTimeMs: runResult.executionTimeMs,
       peakMemoryKb: runResult.peakMemoryKb,
       timedOut: runResult.timedOut,
-      diagnostics: compileResult.diagnostics,
+      diagnostics: mergeDiagnostics(compileResult.diagnostics, sanitizerDiagnostics),
       language: request.language,
       engine,
       cached: compileResult.cached,
@@ -403,12 +464,17 @@ export async function startInteractiveExec(
   request: RunRequest
 ): Promise<InteractiveExecStartResult> {
   const isC = request.language === 'c';
+  const extraFlags = resolveCppRunFlags(request);
+  const sanitizerEnv = getSanitizerRuntimeEnv(extraFlags);
+  const isAsan = hasAsanFlag(extraFlags);
+
   const compileResult = await compileCpp({
     files: request.files,
     entryFile: request.entryFile,
     standard: request.standard,
     buildMode: request.buildMode,
     isC,
+    extraFlags,
     unbufferedStdout: request.unbufferedStdout,
   });
 
@@ -433,6 +499,8 @@ export async function startInteractiveExec(
     throw err;
   }
 
+  const effectiveMemoryLimitMb = isAsan ? (launcher.isWin32 ? 512 : 0) : DEFAULT_MEMORY_MB;
+
   const reportPath = path.join(
     os.tmpdir(),
     `cpp-sb-int-${crypto.randomBytes(6).toString('hex')}.json`
@@ -442,7 +510,7 @@ export async function startInteractiveExec(
     '--timeout-ms',
     String(DEFAULT_INTERACTIVE_TIMEOUT_MS),
     '--memory-mb',
-    String(DEFAULT_MEMORY_MB),
+    String(effectiveMemoryLimitMb),
     '--cwd',
     compileResult.workDir,
     '--report-file',
@@ -453,7 +521,10 @@ export async function startInteractiveExec(
 
   const cmd = launcher.isWin32 ? launcher.command : 'bash';
   const args = launcher.isWin32 ? wrapperArgs : [launcher.command, ...wrapperArgs];
-  const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
+  const env = withToolchainPath(
+    { ...getMinimalRunnerEnv(), ...sanitizerEnv },
+    toolchain.mingwBinDir
+  );
 
   const startedAt = Date.now();
   const child = spawn(cmd, args, {
@@ -572,7 +643,7 @@ export async function startInteractiveExec(
     const memoryLimitHit = Boolean(
       report?.memoryLimitHit ||
         (!launcher.isWin32 &&
-          DEFAULT_MEMORY_MB > 0 &&
+          effectiveMemoryLimitMb > 0 &&
           !timedOut &&
           (exitCode === 134 || exitCode === 137 || exitCode === 139) &&
           isLikelyOomStderr(allStderr))
@@ -588,12 +659,17 @@ export async function startInteractiveExec(
       exitCode,
       timedOut,
       memoryLimitHit,
-      memoryLimitMb: DEFAULT_MEMORY_MB,
+      memoryLimitMb: effectiveMemoryLimitMb,
       stderr: allStderr,
     });
     if (diagnostic) {
       emitStderr(`${allStderr ? '\n' : ''}${diagnostic}`);
     }
+
+    const sanitizerDiagnostics = parseSanitizerDiagnostics(allStderr, {
+      workDir: compileResult.workDir,
+      fallbackFile: request.entryFile,
+    });
 
     finalResult = {
       stdout: allStdout,
@@ -603,6 +679,7 @@ export async function startInteractiveExec(
       peakMemoryKb: report?.peakMemoryKb,
       timedOut,
       killedBySandbox,
+      diagnostics: sanitizerDiagnostics.length > 0 ? sanitizerDiagnostics : undefined,
     };
 
     for (const listener of exitListeners) listener(finalResult);

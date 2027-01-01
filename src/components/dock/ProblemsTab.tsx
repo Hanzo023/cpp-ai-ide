@@ -27,6 +27,8 @@ const SOURCE_BADGE_META: Record<SourceBadgeKey, SourceBadgeMeta> = {
   gcc: { label: 'gcc', colorVar: '--text-secondary' },
   sarif: { label: 'sarif', colorVar: '--text-secondary' },
   clangd: { label: 'clangd', colorVar: '--accent' },
+  asan: { label: 'asan', colorVar: '--status-error' },
+  ubsan: { label: 'ubsan', colorVar: '--status-error' },
   cppcheck: { label: 'cppcheck', colorVar: '--status-warning' },
   fanalyzer: { label: 'fanalyzer', colorVar: '--status-warning' },
   python: { label: 'python', colorVar: '--accent' },

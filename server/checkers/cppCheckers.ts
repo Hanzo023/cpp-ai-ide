@@ -9,6 +9,10 @@ import type {
 } from '../../shared/types';
 import type { CppToolchainInfo, SyntaxCheckOptions } from '../../shared/serverContracts';
 import {
+  ASAN_RUNTIME_OPTIONS,
+  UBSAN_RUNTIME_OPTIONS,
+} from '../../shared/compilerFlags';
+import {
   assertSafeCppSourceDirectives,
   CppSourceDirectiveError,
   detectCppToolchain,
@@ -118,10 +122,40 @@ async function probeSanitizerLink(
     });
 
     if (res.exitCode === 0 && fs.existsSync(outPath)) {
+      // Also verify the compiled sanitizer binary actually executes under container-safe
+      // runtime options (e.g. catches missing libasan.so or blocked shadow-memory mmap on Linux).
+      const runEnv: Record<string, string> = {
+        ...(env as Record<string, string>),
+        ...(sanitizer === 'address' ? { ASAN_OPTIONS: ASAN_RUNTIME_OPTIONS } : {}),
+        ...(sanitizer === 'undefined' ? { UBSAN_OPTIONS: UBSAN_RUNTIME_OPTIONS } : {}),
+      };
+      const execRes = await runBoundedProcess({
+        command: outPath,
+        args: [],
+        cwd: workDir,
+        env: runEnv,
+        timeoutMs: 4_000,
+        maxOutputBytes: 32 * 1024,
+      });
+
+      if (execRes.exitCode === 0 && !execRes.timedOut) {
+        return {
+          available: true,
+          binary: compilerBin,
+          note: `-fsanitize=${sanitizer} compile and runtime probe succeeded`,
+        };
+      }
+
+      const runErr = sanitizeDiagnosticText(`${execRes.stderr}\n${execRes.stdout}`, workDir)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean);
+
       return {
-        available: true,
-        binary: compilerBin,
-        note: `-fsanitize=${sanitizer} link probe succeeded`,
+        available: false,
+        note: runErr
+          ? `-fsanitize=${sanitizer} runtime unavailable: ${runErr.slice(0, 120)}`
+          : `-fsanitize=${sanitizer} runtime probe failed (exit ${execRes.exitCode})`,
       };
     }
 

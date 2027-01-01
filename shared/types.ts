@@ -76,6 +76,8 @@ export type PseudocodeDialectId =
 export type CppStandard = 'c++17' | 'c++20' | 'c++23' | 'c++26';
 export type CStandard = 'c11' | 'c17' | 'c23';
 export type BuildMode = 'single' | 'multi';
+export type CppOptimizationLevel = 'O0' | 'O2' | 'O3';
+export type CppSanitizerMode = 'none' | 'ubsan' | 'asan_ubsan';
 
 export interface LanguageDefinition {
   id: SupportedLanguageId;
@@ -119,6 +121,8 @@ export type DiagnosticSource =
   | 'gcc'
   | 'sarif'
   | 'clangd'
+  | 'asan'
+  | 'ubsan'
   | 'python'
   | 'ts'
   | 'sql'
@@ -296,6 +300,10 @@ export interface RunRequest {
   unbufferedStdout?: boolean;
   deepCheck?: boolean;
   strictMode?: boolean;
+  optimization?: CppOptimizationLevel;
+  sanitizer?: CppSanitizerMode;
+  warningsAsErrors?: boolean;
+  extraFlags?: string[];
 }
 
 export interface ExecutionResult {
@@ -337,6 +345,7 @@ export type ExecWsServerMessage =
       executionTimeMs: number;
       timedOut?: boolean;
       peakMemoryKb?: number;
+      diagnostics?: CompilerDiagnostic[];
     }
   | { type: 'error'; message: string; diagnostics?: CompilerDiagnostic[] };
 

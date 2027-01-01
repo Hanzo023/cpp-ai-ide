@@ -103,6 +103,7 @@ export interface SandboxRunResult {
   peakMemoryKb?: number;
   timedOut: boolean;
   killedBySandbox?: boolean;
+  diagnostics?: CompilerDiagnostic[];
 }
 
 export interface InteractiveProcessHandle {

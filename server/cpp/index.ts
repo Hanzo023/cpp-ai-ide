@@ -7,6 +7,7 @@ import {
   sanitizeSarifObject,
 } from './sarifParser';
 import {
+  ALLOWED_EXTRA_FLAGS,
   checkGccSyntax,
   clearCompileCache,
   compileCpp,
@@ -15,9 +16,11 @@ import {
   getLastToolchainProbeErrors,
   REPO_ROOT,
   resolveTranslationUnits,
+  validateExtraFlags,
   warmCppToolchain,
   withToolchainPath,
 } from './gccRunner';
+import { parseSanitizerDiagnostics } from './sanitizerParser';
 import {
   runBatchCpp,
   runInSandbox,
@@ -26,7 +29,9 @@ import {
 import { startDebugSession } from './gdbMiSession';
 
 export {
+  ALLOWED_EXTRA_FLAGS,
   parseSarifOutput,
+  parseSanitizerDiagnostics,
   sanitizeCompilerStderr,
   sanitizeDiagnosticPath,
   sanitizeDiagnosticText,
@@ -37,6 +42,7 @@ export {
   checkGccSyntax,
   generateAssembly,
   resolveTranslationUnits,
+  validateExtraFlags,
   clearCompileCache,
   warmCppToolchain,
   withToolchainPath,

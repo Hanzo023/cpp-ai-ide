@@ -15,6 +15,8 @@ import type {
   AdminUnlockStatusResponse,
   BuildMode,
   CapabilitiesResponse,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   PseudocodeDialectId,
   StorageMode,
@@ -48,6 +50,12 @@ export interface SettingsModalProps {
   onUpdateAiSettings: (partial: Partial<AISettings>) => void;
   cppStandard: CppStandard;
   onSetCppStandard: (std: CppStandard) => void;
+  cppOptimization?: CppOptimizationLevel;
+  onSetCppOptimization?: (opt: CppOptimizationLevel) => void;
+  cppSanitizer?: CppSanitizerMode;
+  onSetCppSanitizer?: (san: CppSanitizerMode) => void;
+  warningsAsErrors?: boolean;
+  onSetWarningsAsErrors?: (enabled: boolean) => void;
   buildMode: BuildMode;
   onSetBuildMode: (mode: BuildMode) => void;
   pseudocodeDialect: PseudocodeDialectId;
@@ -178,6 +186,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateAiSettings,
   cppStandard,
   onSetCppStandard,
+  cppOptimization = 'O0',
+  onSetCppOptimization,
+  cppSanitizer = 'none',
+  onSetCppSanitizer,
+  warningsAsErrors = false,
+  onSetWarningsAsErrors,
   buildMode,
   onSetBuildMode,
   pseudocodeDialect,
@@ -490,6 +504,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <CompilerTab
                   cppStandard={cppStandard}
                   onSetCppStandard={onSetCppStandard}
+                  cppOptimization={cppOptimization}
+                  onSetCppOptimization={onSetCppOptimization}
+                  cppSanitizer={cppSanitizer}
+                  onSetCppSanitizer={onSetCppSanitizer}
+                  warningsAsErrors={warningsAsErrors}
+                  onSetWarningsAsErrors={onSetWarningsAsErrors}
                   buildMode={buildMode}
                   onSetBuildMode={onSetBuildMode}
                   pseudocodeDialect={pseudocodeDialect}

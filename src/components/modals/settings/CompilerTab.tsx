@@ -5,6 +5,8 @@ import type {
   BuildMode,
   CapabilitiesResponse,
   CheckerId,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   PseudocodeDialectId,
 } from '@shared/types';
@@ -18,6 +20,12 @@ import {
 export interface CompilerTabProps {
   cppStandard: CppStandard;
   onSetCppStandard: (std: CppStandard) => void;
+  cppOptimization?: CppOptimizationLevel;
+  onSetCppOptimization?: (opt: CppOptimizationLevel) => void;
+  cppSanitizer?: CppSanitizerMode;
+  onSetCppSanitizer?: (san: CppSanitizerMode) => void;
+  warningsAsErrors?: boolean;
+  onSetWarningsAsErrors?: (enabled: boolean) => void;
   buildMode: BuildMode;
   onSetBuildMode: (mode: BuildMode) => void;
   pseudocodeDialect: PseudocodeDialectId;
@@ -54,6 +62,12 @@ const CHECKER_CAPABILITY_LIST: Array<{ id: CheckerId; label: string }> = [
 export const CompilerTab: React.FC<CompilerTabProps> = ({
   cppStandard,
   onSetCppStandard,
+  cppOptimization = 'O0',
+  onSetCppOptimization,
+  cppSanitizer = 'none',
+  onSetCppSanitizer,
+  warningsAsErrors = false,
+  onSetWarningsAsErrors,
   buildMode,
   onSetBuildMode,
   pseudocodeDialect,
@@ -67,6 +81,29 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
 }) => {
   const cppCap = capabilities?.languages.find((l) => l.id === 'cpp');
   const gppLabel = cppCap?.available && cppCap.version ? `g++ ${cppCap.version}` : 'g++';
+  const asanCap = capabilities?.checkers?.asan;
+  const ubsanCap = capabilities?.checkers?.ubsan;
+  const ubsanAvailable = Boolean(ubsanCap?.available);
+  const asanUbsanAvailable = Boolean(asanCap?.available) && ubsanAvailable;
+  const displayedSanitizer: CppSanitizerMode =
+    cppSanitizer === 'asan_ubsan' && !asanUbsanAvailable
+      ? ubsanAvailable
+        ? 'ubsan'
+        : 'none'
+      : cppSanitizer === 'ubsan' && !ubsanAvailable
+        ? 'none'
+        : cppSanitizer;
+
+  const ubsanUnavailableTip =
+    ubsanCap?.note || 'UndefinedBehaviorSanitizer is unavailable on this host toolchain';
+  const asanUnavailableTip = !asanCap?.available
+    ? asanCap?.note || 'AddressSanitizer is unavailable on this host toolchain (requires libasan)'
+    : ubsanUnavailableTip;
+
+  const sanitizerDescription =
+    !ubsanAvailable && !asanUbsanAvailable
+      ? 'Unavailable on this host toolchain (requires libasan / libubsan runtime)'
+      : 'Catch out-of-bounds memory errors and undefined behavior at runtime in Problems';
 
   return (
     <div className="space-y-6">
@@ -83,6 +120,38 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                 id: std.id,
                 label: std.label,
               }))}
+            />
+          }
+        />
+
+        <SettingsRow
+          label="Optimization Level"
+          description="Codegen tier for C/C++ builds (-O0 fastest compile, -O2/-O3 optimized)"
+          control={
+            <SettingsSegmented<CppOptimizationLevel>
+              ariaLabel="C/C++ optimization level"
+              value={cppOptimization}
+              onChange={(opt) => onSetCppOptimization?.(opt)}
+              options={[
+                {
+                  id: 'O0',
+                  label: '-O0',
+                  testId: 'settings-opt-O0',
+                  title: 'No optimization — fastest compile and predictable debugging',
+                },
+                {
+                  id: 'O2',
+                  label: '-O2',
+                  testId: 'settings-opt-O2',
+                  title: 'Standard release optimization',
+                },
+                {
+                  id: 'O3',
+                  label: '-O3',
+                  testId: 'settings-opt-O3',
+                  title: 'Aggressive optimization and vectorization',
+                },
+              ]}
             />
           }
         />
@@ -138,6 +207,52 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
           ) : undefined
         }
       >
+        <SettingsRow
+          label="Memory & UB Sanitizers"
+          description={sanitizerDescription}
+          control={
+            <SettingsSegmented<CppSanitizerMode>
+              ariaLabel="Memory and undefined behavior sanitizers"
+              value={displayedSanitizer}
+              onChange={(mode) => onSetCppSanitizer?.(mode)}
+              options={[
+                {
+                  id: 'none',
+                  label: 'Off',
+                  testId: 'settings-sanitizer-none',
+                  title: 'Run without runtime sanitizer instrumentation',
+                },
+                {
+                  id: 'ubsan',
+                  label: 'UBSan',
+                  testId: 'settings-sanitizer-ubsan',
+                  disabled: !ubsanAvailable,
+                  title: ubsanAvailable
+                    ? 'UndefinedBehaviorSanitizer (-fsanitize=undefined -g1)'
+                    : ubsanUnavailableTip,
+                },
+                {
+                  id: 'asan_ubsan',
+                  label: 'ASan + UBSan',
+                  testId: 'settings-sanitizer-asan_ubsan',
+                  disabled: !asanUbsanAvailable,
+                  title: asanUbsanAvailable
+                    ? 'AddressSanitizer + UndefinedBehaviorSanitizer (-fsanitize=address -fsanitize=undefined -g1)'
+                    : asanUnavailableTip,
+                },
+              ]}
+            />
+          }
+        />
+
+        <SettingsSwitchRow
+          label="Warnings as Errors (-Werror)"
+          description="Treat -Wall -Wextra compiler warnings as build errors on C/C++ runs"
+          checked={warningsAsErrors}
+          testId="settings-werror-toggle"
+          onToggle={() => onSetWarningsAsErrors?.(!warningsAsErrors)}
+        />
+
         <SettingsSwitchRow
           label="Deep Static Checks"
           description="Run Cppcheck, Ruff, Biome, tsc, and SQL/HTML analyzers"

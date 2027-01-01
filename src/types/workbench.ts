@@ -7,6 +7,8 @@ import type {
   CapabilitiesResponse,
   ChatThread,
   CompilerDiagnostic,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   EditorSelectionRange,
   ExplanationLanguage,
@@ -118,6 +120,12 @@ export interface UseCompilerResult {
   assembly: AssemblyResult | null;
   cppStandard: CppStandard;
   setCppStandard: (std: CppStandard) => void;
+  cppOptimization: CppOptimizationLevel;
+  setCppOptimization: (opt: CppOptimizationLevel) => void;
+  cppSanitizer: CppSanitizerMode;
+  setCppSanitizer: (san: CppSanitizerMode) => void;
+  warningsAsErrors: boolean;
+  setWarningsAsErrors: (enabled: boolean) => void;
   buildMode: BuildMode;
   setBuildMode: (mode: BuildMode) => void;
   pseudocodeDialect: PseudocodeDialectId;

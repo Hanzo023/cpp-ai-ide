@@ -29,12 +29,18 @@ import {
   removeTempDir,
 } from '../runners/processHelpers';
 import {
+  ALLOWED_EXTRA_FLAGS,
+  validateCppExtraFlags,
+} from '../../shared/compilerFlags';
+import {
   parseSarifOutput,
   sanitizeCompilerStderr,
   sanitizeDiagnosticPath,
   sanitizeDiagnosticText,
   stripSarifBlobs,
 } from './sarifParser';
+
+export { ALLOWED_EXTRA_FLAGS };
 
 export const CPP_STANDARD_SET = new Set<CppStandard>(['c++17', 'c++20', 'c++23', 'c++26']);
 export const C_STANDARD_SET = new Set<CStandard>(['c11', 'c17', 'c23']);
@@ -45,37 +51,6 @@ const MAX_PCH_ENTRIES = 16;
 const COMPILE_TIMEOUT_BUDGET_MS = 45_000;
 const SYNTAX_TIMEOUT_BUDGET_MS = 35_000;
 const MIN_RETRY_BUDGET_MS = 2_000;
-
-const ALLOWED_EXTRA_FLAGS = new Set<string>([
-  '-O0',
-  '-O1',
-  '-O2',
-  '-O3',
-  '-Os',
-  '-Og',
-  '-g',
-  '-g1',
-  '-g2',
-  '-g3',
-  '-Wall',
-  '-Wextra',
-  '-Wpedantic',
-  '-Werror',
-  '-Wshadow',
-  '-Wconversion',
-  '-Wnon-virtual-dtor',
-  '-Wsign-conversion',
-  '-Wdouble-promotion',
-  '-Wformat=2',
-  '-fno-omit-frame-pointer',
-  '-fsanitize=address',
-  '-fsanitize=undefined',
-  '-fsanitize=thread',
-  '-fsanitize=leak',
-  '-lm',
-  '-pthread',
-  '-DNDEBUG',
-]);
 
 interface CacheEntry {
   key: string;
@@ -711,16 +686,7 @@ export class CppSourceDirectiveError extends Error {
 }
 
 export function validateExtraFlags(flags: string[] | undefined): string[] {
-  if (!flags || flags.length === 0) return [];
-  const validated: string[] = [];
-  for (const raw of flags) {
-    const flag = typeof raw === 'string' ? raw.trim() : '';
-    if (!flag || !ALLOWED_EXTRA_FLAGS.has(flag)) {
-      throw new Error(`Disallowed compiler flag rejected: ${String(raw)}`);
-    }
-    validated.push(flag);
-  }
-  return validated;
+  return validateCppExtraFlags(flags);
 }
 
 function isUnsafeDirectivePath(rawTarget: string): string | null {
@@ -944,7 +910,8 @@ async function ensureIostreamPchArgs(params: {
   files: WorkspaceFileInput[];
   mingwBinDir?: string;
 }): Promise<string[]> {
-  if (params.compilerBin !== 'g++' || params.debugSymbols || params.extraFlags.length > 0) {
+  const nonDefaultExtraFlags = params.extraFlags.filter((flag) => flag !== '-O0');
+  if (params.compilerBin !== 'g++' || params.debugSymbols || nonDefaultExtraFlags.length > 0) {
     return [];
   }
   if (hasWorkspaceHeaderNamed(params.files, 'iostream')) {
@@ -1271,10 +1238,11 @@ export async function compileCpp(options: CompileOptions): Promise<CompileOutput
 
       try {
         const env = withToolchainPath(getMinimalRunnerEnv(), toolchain.mingwBinDir);
+        const hasExplicitOpt = extraFlags.some((flag) => /^-O[0123sg]$/.test(flag));
         const buildArgs = (includePch: boolean, includeSarif: boolean): string[] => [
           `-std=${standard}`,
-          debugSymbols ? '-g' : '-O0',
-          ...(debugSymbols ? ['-O0'] : []),
+          ...(debugSymbols ? ['-g'] : []),
+          ...(hasExplicitOpt ? [] : ['-O0']),
           ...getCompilerPipelineArgs(),
           '-Wall',
           '-Wextra',
