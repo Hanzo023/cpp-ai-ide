@@ -215,6 +215,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     const core: Array<{
       id: DockTabId;
       label: string;
+      tag?: string;
       icon: React.ComponentType<{ className?: string }>;
       badge?: string | number;
       badgeKind?: 'error' | 'success' | 'foreign' | 'neutral';
@@ -223,6 +224,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       {
         id: 'tests',
         label: 'Test Cases',
+        tag: 'Beta',
         icon: FlaskConical,
         badge: testBadge.badge,
         badgeKind: testBadge.badgeKind,
@@ -317,7 +319,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           ref={tabStripRef}
           className="no-scrollbar flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
         >
-          {tabs.map(({ id, label, icon: Icon, badge, badgeKind }) => {
+          {tabs.map(({ id, label, tag, icon: Icon, badge, badgeKind }) => {
             const active = activeTab === id && !isMinimized;
             return (
               <button
@@ -343,6 +345,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   }`}
                 />
                 <span>{label}</span>
+                {tag && (
+                  <span className="rounded-[4px] border border-[color-mix(in_srgb,var(--accent)_35%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1 py-0.5 text-[9.5px] font-semibold uppercase leading-none tracking-[0.04em] text-[var(--accent)]">
+                    {tag}
+                  </span>
+                )}
                 {badge !== undefined && (
                   <span
                     className={`rounded-[3px] px-1.5 font-mono text-[11px] leading-4 tabular-nums ${

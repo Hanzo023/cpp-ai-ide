@@ -40,57 +40,57 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
     id: '2027-01-01-v3-4-0-forum-tests-updates-board',
     version: '3.4.0',
     date: '2027-01-01',
-    title: 'Community Forum, Multi-Case Test Runner & Redesigned Updates Board',
+    title: 'Community Forum, Test Runner & Instant Code Sharing',
     summary:
-      'Discuss code with runnable snippets, test programs against multiple cases with AI slash commands, share code via instant permalinks, and browse updates in a cleaner Drafting Slate board.',
+      'Discuss code with runnable snippets, test programs against multiple cases at once, share files with a single link, and browse updates more easily.',
     items: [
       {
         kind: 'new',
         highlight: true,
-        text: 'Community Forum with runnable code snippets',
+        text: 'Community Forum with runnable snippets',
         detail:
-          'Post questions and solutions in the new Drafting Slate forum, attach your active file in one click, and open any shared snippet straight into the editor.',
+          'Ask questions, attach your active file in one click, and open any shared snippet straight into the editor.',
       },
       {
         kind: 'new',
         highlight: true,
-        text: 'Multi-case Test Runner & expanded AI slash commands',
+        text: 'Multi-case Test Runner (Beta) & AI slash commands',
         detail:
-          'Test files against multiple inputs with inline output diffs, send failed cases to AI Auto-Fix, and use /explain, /fix, /tests, /complexity, /convert, and /clear.',
+          'Run multiple input/output tests with instant diffs, send failed cases to AI Auto-Fix, and trigger quick AI actions with / commands.',
       },
       {
         kind: 'new',
         highlight: true,
-        text: 'Shareable permalinks, optional templates & starter boilerplate',
+        text: 'Instant share links & starter boilerplate',
         detail:
-          'Share code with zero-backend #s= links, browse 6 optional Starter Templates, and get automatic starter code in new files with a 1-click blank-file toggle.',
+          'Share any file with a single link and get ready-to-run starter code in new files (with a 1-click blank toggle).',
       },
       {
         kind: 'improved',
         highlight: true,
-        text: 'Redesigned News & Updates board',
+        text: 'Compiler speed & bug-checking controls',
         detail:
-          'New two-column timeline, spotlight highlight cards, category filters, instant search, quick version jump pills, and a collapsible drawer for technical details.',
+          'Choose optimization levels and turn on memory and crash checks right from Compiler Settings, with clickable error links.',
       },
       {
         kind: 'improved',
-        text: 'Compiler optimization & sanitizer controls',
+        text: 'Cleaner News & Updates board',
         detail:
-          'Switch between -O0/-O2/-O3, enable -Werror, and run AddressSanitizer/UBSan with clickable trace diagnostics right from the Compiler tab.',
+          'Filter by category, search past releases, and jump straight to any version without digging through raw commit logs.',
       },
       {
         kind: 'improved',
         technical: true,
-        text: 'Offline PWA Service Worker, lazy-loaded modals & bundle chunking',
+        text: 'Faster startup & offline support',
         detail:
-          'Added a scoped offline Service Worker (public/sw.js), lazy-loaded heavy modals including Forum and What’s New, split vendor chunks, and added signed Android release APK support.',
+          'Background caching and on-demand loading cut initial load time and keep the editor responsive even on flaky connections.',
       },
       {
         kind: 'security',
         technical: true,
-        text: '7-day forum auto-clear, Backblaze B2 pruning & rate limiting',
+        text: 'Automatic weekly forum cleanup & stability limits',
         detail:
-          'Enforced weekly thread retention, Backblaze B2 capacity pruning, per-client rate limits, and Linux ulimit -v safety guards for Render’s 512 MB tier.',
+          'Old forum threads clear out weekly to keep storage fast, alongside rate limits and memory safety caps for reliable hosting.',
       },
     ],
   },

@@ -1499,7 +1499,6 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onRenameFile={workspace.renameFile}
       onDeleteFile={workspace.deleteFile}
       onImportFiles={workspace.importFiles}
-      onOpenTemplates={() => setTemplatesShareModalTab('templates')}
       onOpenImport={() => openImportModal()}
       onOpenExport={() => setExportOpen(true)}
       onSelectFile={(id) => {
@@ -1748,7 +1747,6 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onToggleFocusMode={toggleFocusMode}
         theme={theme}
         onToggleTheme={toggleTheme}
-        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenShare={() => setTemplatesShareModalTab('share')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
@@ -2279,7 +2277,6 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         theme={theme}
         onToggleTheme={toggleTheme}
         onCopyShareLink={() => void handleQuickCopyShareLink()}
-        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
         onOpenForum={() => setForumOpen(true)}

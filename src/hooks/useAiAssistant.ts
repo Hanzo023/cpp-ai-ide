@@ -421,6 +421,11 @@ export function useAiAssistant({
   const streamingThreadIdRef = useRef<string | null>(null);
   const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const watchdogAbortRef = useRef<AbortController | null>(null);
+  const lastWatchdogKeyRef = useRef<string>('');
+  const cursorLineRef = useRef<number>(cursorLine);
+  cursorLineRef.current = cursorLine;
+  const diagnosticsRef = useRef(diagnostics);
+  diagnosticsRef.current = diagnostics;
   const mountedRef = useRef(true);
   const threadsRef = useRef<ChatThread[]>(threads);
   threadsRef.current = threads;
@@ -1433,48 +1438,66 @@ export function useAiAssistant({
     setWatchdogStatus('clean');
   }, []);
 
-  // Debounced Watchdog background trap check
+  // Debounced Watchdog background trap check (deduplicated per code snapshot; no flicker on fast responses)
+  const serverProviderKeyReady = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
+  const watchdogBackendOnline =
+    capabilities !== null && capabilities.hostingMode !== 'browser-only';
+  const watchdogAdminLocked = Boolean(adminKeyLock?.required && !adminKeyLock.unlocked);
+  const watchdogFileId = activeFile?.id ?? null;
+  const watchdogFileName = activeFile?.name ?? '';
+  const watchdogFileContent = activeFile?.content ?? '';
+  const watchdogFileLanguage = activeFile?.language ?? 'cpp';
+
   useEffect(() => {
-    const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
-    const adminLocked = Boolean(adminKeyLock?.required && !adminKeyLock.unlocked);
     if (
-      !backendOnline ||
+      !watchdogBackendOnline ||
       !settings.watchdogEnabled ||
-      !activeFile ||
+      !watchdogFileId ||
       isStreaming ||
       rateLimitRetrySeconds !== null ||
-      (adminLocked && settings.keySource !== 'vault')
+      (watchdogAdminLocked && settings.keySource !== 'vault')
     ) {
       return;
     }
 
-    const code = activeFile.content;
-    if (code.trim().length < 20) {
+    if (watchdogFileContent.trim().length < 20) {
+      lastWatchdogKeyRef.current = '';
       setWatchdogStatus('idle');
       return;
     }
+
+    const checkKey = `${watchdogFileId}:${watchdogFileLanguage}:${settings.provider}:${settings.model}:${settings.keySource}:${watchdogFileContent}`;
+    if (lastWatchdogKeyRef.current === checkKey) {
+      return;
+    }
+
+    let checkingIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
 
     const timer = setTimeout(() => {
       watchdogAbortRef.current?.abort();
       const controller = new AbortController();
       watchdogAbortRef.current = controller;
 
-      setWatchdogStatus('checking');
+      // Only show "Checking" if the request actually takes > 350ms so fast checks never flicker
+      checkingIndicatorTimer = setTimeout(() => {
+        if (mountedRef.current && !controller.signal.aborted) {
+          setWatchdogStatus('checking');
+        }
+      }, 350);
 
       void (async () => {
         try {
-          const serverHasEnvKey = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
-          const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
+          const useServerEnvKey = settings.keySource !== 'vault' && serverProviderKeyReady;
           const apiKey = useServerEnvKey
             ? null
             : await cryptoVault.getActiveApiKey(settings.provider);
           const response = await apiClient.requestWatchdog(
             {
-              fileName: activeFile.name,
-              code,
-              language: activeFile.language,
-              cursorLine,
-              diagnostics,
+              fileName: watchdogFileName,
+              code: watchdogFileContent,
+              language: watchdogFileLanguage,
+              cursorLine: cursorLineRef.current,
+              diagnostics: diagnosticsRef.current,
               provider: settings.provider,
               // Let Gemini background watchdog use the fast lite model from server config
               model: settings.provider === 'gemini' ? undefined : settings.model,
@@ -1483,7 +1506,13 @@ export function useAiAssistant({
             controller.signal
           );
 
+          if (checkingIndicatorTimer !== null) {
+            clearTimeout(checkingIndicatorTimer);
+            checkingIndicatorTimer = null;
+          }
+
           if (!mountedRef.current || controller.signal.aborted) return;
+          lastWatchdogKeyRef.current = checkKey;
 
           if (response.status === 'alert' && response.alert) {
             setWatchdogAlert(response.alert);
@@ -1495,10 +1524,15 @@ export function useAiAssistant({
             setWatchdogStatus('idle');
           }
         } catch (err) {
+          if (checkingIndicatorTimer !== null) {
+            clearTimeout(checkingIndicatorTimer);
+            checkingIndicatorTimer = null;
+          }
           if (err instanceof ApiHttpError && err.code === 'ADMIN_KEY_LOCKED') {
             markAdminKeyLocked();
           }
           if (mountedRef.current && !controller.signal.aborted) {
+            lastWatchdogKeyRef.current = checkKey;
             setWatchdogStatus('idle');
           }
         }
@@ -1507,26 +1541,26 @@ export function useAiAssistant({
 
     return () => {
       clearTimeout(timer);
+      if (checkingIndicatorTimer !== null) {
+        clearTimeout(checkingIndicatorTimer);
+      }
       watchdogAbortRef.current?.abort();
     };
   }, [
-    activeFile?.id,
-    activeFile?.content,
-    activeFile?.name,
-    activeFile?.language,
-    adminKeyLock?.required,
-    adminKeyLock?.unlocked,
-    capabilities?.hostingMode,
-    capabilities?.aiServerKeysConfigured,
-    cursorLine,
-    diagnostics,
     isStreaming,
     markAdminKeyLocked,
     rateLimitRetrySeconds,
+    serverProviderKeyReady,
     settings.keySource,
     settings.model,
     settings.provider,
     settings.watchdogEnabled,
+    watchdogAdminLocked,
+    watchdogBackendOnline,
+    watchdogFileContent,
+    watchdogFileId,
+    watchdogFileLanguage,
+    watchdogFileName,
   ]);
 
   useEffect(() => {
