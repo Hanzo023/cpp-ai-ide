@@ -119,8 +119,12 @@ import {
   type ApplySyncedFilesAdapters,
 } from '@/hooks/useWorkspace';
 import {
+  SYNC_CIRCUIT_COOLDOWN_MS,
+  SYNC_LOOP_MAX_CALLS,
+  SYNC_LOOP_WINDOW_MS,
   buildSyncFileOverview,
   computeFilesSignature,
+  evaluateSyncLoopGuard,
   executeDeleteSyncedFiles,
   executePullFilesFromCloud,
   executeSaveFilesToCloud,
@@ -1388,6 +1392,48 @@ describe('cloud sync safety & regression guards', () => {
       expect(res.clearedLastLocalFile).toBe(true);
       expect(captured).toEqual([[]]);
       expect(firestoreState.docs.get('users/u1/sharedFiles/only-file')?.deleted).toBe(true);
+    });
+  });
+
+  describe('evaluateSyncLoopGuard circuit-breaker fail-safe', () => {
+    it('allows normal sync bursts up to the threshold, trips on runaway loops, and resets on manual force or cooldown expiry', () => {
+      let state = { timestamps: [] as number[], trippedUntil: 0 };
+      const t0 = 1_000_000;
+
+      for (let i = 0; i < SYNC_LOOP_MAX_CALLS; i += 1) {
+        const res = evaluateSyncLoopGuard(state, t0 + i * 200);
+        expect(res.allowed).toBe(true);
+        expect(res.tripped).toBe(false);
+        state = res.nextState;
+      }
+
+      // Exceeding SYNC_LOOP_MAX_CALLS inside SYNC_LOOP_WINDOW_MS trips the circuit breaker.
+      const tripped = evaluateSyncLoopGuard(state, t0 + SYNC_LOOP_MAX_CALLS * 200);
+      expect(tripped.allowed).toBe(false);
+      expect(tripped.tripped).toBe(true);
+      expect(tripped.retryAfterMs).toBe(SYNC_CIRCUIT_COOLDOWN_MS);
+      state = tripped.nextState;
+
+      // Subsequent automatic calls during cooldown remain blocked.
+      const blocked = evaluateSyncLoopGuard(state, t0 + SYNC_LOOP_MAX_CALLS * 200 + 5_000);
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.tripped).toBe(true);
+
+      // Manual force:true immediately clears the breaker so the user can resume sync.
+      const forced = evaluateSyncLoopGuard(state, t0 + SYNC_LOOP_MAX_CALLS * 200 + 5_000, {
+        force: true,
+      });
+      expect(forced.allowed).toBe(true);
+      expect(forced.tripped).toBe(false);
+      expect(forced.nextState.trippedUntil).toBe(0);
+
+      // After cooldown + window elapse naturally, automatic calls resume cleanly.
+      const recovered = evaluateSyncLoopGuard(
+        state,
+        t0 + SYNC_LOOP_MAX_CALLS * 200 + SYNC_CIRCUIT_COOLDOWN_MS + SYNC_LOOP_WINDOW_MS + 1
+      );
+      expect(recovered.allowed).toBe(true);
+      expect(recovered.tripped).toBe(false);
     });
   });
 });

@@ -107,7 +107,7 @@ function renderFormattedLine(
       return (
         <code
           key={idx}
-          className="rounded border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.06)]"
+          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -168,9 +168,9 @@ const MarkdownMessageBody: React.FC<{
           return (
             <div
               key={segIdx}
-              className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] dark:bg-[rgba(9,16,28,0.6)]"
+              className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
             >
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.65)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] dark:bg-[rgba(16,23,34,0.52)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)]">
                 <span>{lang}</span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -564,7 +564,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
             </li>
           </ol>
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-2.5 py-2 text-[12px] leading-4 text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.035)]">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] leading-4 text-[var(--text-secondary)]">
             <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
             Treat your API key like a password — anyone with it can spend your quota. Your key is
             encrypted locally on this device with rotating{' '}
@@ -750,7 +750,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="ai-lock-admin-btn"
                 onClick={() => void ai.lockAdminKey()}
                 title="Lock server admin API key"
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.56)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(255,255,255,0.04)] md:px-1.5"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:px-1.5"
               >
                 <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
                 <span>Lock</span>
@@ -795,7 +795,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       )}
 
       {watchdogExpanded && ai.watchdogAlert && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.56)] px-3 py-2 text-xs text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.45)]">
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-secondary)]">
           <div className="mb-1 font-medium text-[var(--text-primary)]">
             {ai.watchdogAlert.title} (Line {ai.watchdogAlert.line})
           </div>
@@ -804,7 +804,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       )}
 
       {/* Compact Single-Row Mobile Bar / Full Multi-Row Desktop Header */}
-      <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60">
+      <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {isMobile ? (
           <div className="flex min-h-[48px] items-center gap-1.5 px-2.5 py-1.5">
             <button
@@ -1206,10 +1206,10 @@ export const AiRail: React.FC<AiRailProps> = ({
             <div
               key={msg.id}
               data-testid={`ai-msg-${msg.role}`}
-              className={`v3-msg-enter rounded-xl border p-3 shadow-[var(--glass-specular)] ${
+              className={`v3-msg-enter rounded-xl border p-3 ${
                 isUser
-                  ? 'border-[var(--glass-border-highlight)] bg-[rgba(228,234,243,0.72)] dark:bg-[rgba(210,232,255,0.06)]'
-                  : 'border-[var(--glass-border)] bg-[rgba(220,228,239,0.62)] dark:bg-[rgba(14,24,42,0.50)]'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
               }`}
             >
               <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
@@ -1221,7 +1221,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {msg.contextLabels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="rounded border border-[var(--border-subtle)] bg-[rgba(212,221,233,0.60)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.04)]"
+                        className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]"
                       >
                         {lbl}
                       </span>
@@ -1232,7 +1232,7 @@ export const AiRail: React.FC<AiRailProps> = ({
 
               {/* Collapsible Thinking Accordion */}
               {!isUser && msg.thought && (
-                <div className="mb-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(214,222,234,0.54)] dark:bg-[rgba(255,255,255,0.035)]">
+                <div className="mb-2 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
                   <button
                     type="button"
                     data-testid="ai-thinking-toggle"
@@ -1252,7 +1252,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     <span>{msg.isStreaming ? 'Thinking...' : 'Thought Process'}</span>
                   </button>
                   {thoughtOpen && (
-                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] px-2.5 py-2 font-mono text-[12px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
+                    <pre className="max-h-40 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[12px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap">
                       {msg.thought}
                     </pre>
                   )}
@@ -1332,7 +1332,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       </div>
 
       {/* Pinned Composer */}
-      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[rgba(214,222,234,0.42)] px-2.5 py-2 dark:bg-[rgba(14,24,42,0.30)] md:px-3 md:py-2.5">
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 md:px-3 md:py-2.5">
         {/* Context Pills */}
         <div className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-wrap">
           {activeFile && (
@@ -1397,7 +1397,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             {attachments.map((att, idx) => (
               <span
                 key={`${att.name}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)] dark:bg-[rgba(255,255,255,0.05)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
               >
                 <span className="max-w-[120px] truncate">{att.name}</span>
                 <button
@@ -1440,7 +1440,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             role="status"
             aria-live="polite"
             data-testid="ai-clear-notice"
-            className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border)] bg-[rgba(220,228,239,0.64)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] dark:bg-[rgba(14,24,42,0.5)]"
+            className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)]"
           >
             <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <span>{clearNotice}</span>
@@ -1451,7 +1451,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         {agentMode === 'agent_repair' && (
           <div className="mb-2">
             {isCppOrCFile ? (
-              <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] dark:bg-[#121215]">
+              <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
                 <button
                   type="button"
                   data-testid="agent-io-toggle"
@@ -1465,7 +1465,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {(agentStdin.length > 0 || agentExpectedOutput.length > 0) && (
-                      <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.65)] px-1 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)] dark:bg-[#09090b]">
+                      <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                         Configured
                       </span>
                     )}
@@ -1510,7 +1510,7 @@ export const AiRail: React.FC<AiRailProps> = ({
             ) : (
               <div
                 data-testid="agent-cpp-only-notice"
-                className="rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.50)] px-2.5 py-1.5 text-[12px] text-[var(--text-muted)] dark:bg-[#121215]"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[12px] text-[var(--text-muted)]"
               >
                 Auto-Fix Agent requires an active C or C++ file (.cpp / .c).
               </div>
@@ -1519,7 +1519,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         )}
 
         {/* Composer Input Box: compact single-row on mobile to maximize chat height */}
-        <div className={`v3-composer-box relative rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] shadow-[var(--glass-specular)] ${isMobile ? 'flex flex-col gap-1 p-1.5' : 'flex flex-col gap-1.5 p-2.5'}`}>
+        <div className={`v3-composer-box relative rounded-xl border border-[var(--vesper-field-border)] bg-[var(--vesper-field-bg)] ${isMobile ? 'flex flex-col gap-1 p-1.5' : 'flex flex-col gap-1.5 p-2.5'}`}>
           {slashSuggestions.length > 0 && (
             <div
               role="listbox"

@@ -115,7 +115,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
   return (
     <div
       data-testid="agent-trace-timeline"
-      className="mb-2.5 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[rgba(220,228,239,0.52)] dark:bg-[#121215]"
+      className="mb-2.5 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
     >
       {/* Collapsible Header */}
       <button
@@ -123,7 +123,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
         data-testid="agent-trace-toggle"
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(212,221,233,0.58)] px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--glass-hover-bg)] dark:bg-[#18181b]"
+        className="flex w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {collapsed ? (
@@ -134,7 +134,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
           <span className="truncate font-mono text-[12px] font-medium text-[var(--text-primary)]">
             Agent Trace
           </span>
-          <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.65)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[#09090b]">
+          <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
             {steps.length} {steps.length === 1 ? 'step' : 'steps'} · {maxIter}{' '}
             {maxIter === 1 ? 'iter' : 'iters'}
           </span>
@@ -175,7 +175,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                 <div
                   className={`flex items-start gap-2 px-2.5 py-1.5 text-[12px] ${
                     hasDetails
-                      ? 'cursor-pointer transition-colors hover:bg-[var(--glass-hover-bg)]'
+                      ? 'cursor-pointer transition-colors hover:bg-[var(--bg-hover)]'
                       : ''
                   }`}
                   onClick={hasDetails ? () => toggleStepDetails(step.id) : undefined}
@@ -191,7 +191,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                         <span>{STEP_LABELS[step.type] ?? step.type}</span>
                       </span>
 
-                      <span className="rounded border border-[var(--border-subtle)] bg-[rgba(224,231,241,0.60)] px-1 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)] dark:bg-[#09090b]">
+                      <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
                         Iter {step.iteration}
                       </span>
 
@@ -231,7 +231,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                 {hasDetails && detailsOpen && (
                   <pre
                     data-testid={`agent-trace-details-${step.id}`}
-                    className="max-h-44 overflow-auto border-t border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] px-2.5 py-2 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap dark:bg-[#09090b]"
+                    className="max-h-44 overflow-auto border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap"
                   >
                     {step.details}
                   </pre>

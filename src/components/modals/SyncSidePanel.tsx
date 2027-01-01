@@ -32,6 +32,12 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
   const readyPillTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const cloudSyncRef = useRef(cloudSync);
+  cloudSyncRef.current = cloudSync;
+  const hasRefreshedForOpenRef = useRef(false);
+
+  const cloudConfigured = Boolean(cloudSync?.configured);
+  const deviceId = cloudSync?.device?.id ?? null;
 
   useEffect(() => {
     return () => {
@@ -40,11 +46,9 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
     };
   }, []);
 
+  // Escape handler depends strictly on `open` so sync state updates never rebind listeners.
   useEffect(() => {
     if (!open) return;
-    if (cloudSync?.configured && cloudSync?.device) {
-      void cloudSync.refreshCloudFiles();
-    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (document.querySelector('[data-testid="sync-delete-confirm-modal"]')) return;
@@ -54,7 +58,18 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, cloudSync]);
+  }, [open]);
+
+  // Refresh cloud files strictly ONCE per panel open (never re-trigger on `syncing`/`cloudFiles` updates).
+  useEffect(() => {
+    if (!open) {
+      hasRefreshedForOpenRef.current = false;
+      return;
+    }
+    if (!cloudConfigured || !deviceId || hasRefreshedForOpenRef.current) return;
+    hasRefreshedForOpenRef.current = true;
+    void cloudSyncRef.current?.refreshCloudFiles();
+  }, [open, cloudConfigured, deviceId]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -70,7 +85,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
     if (!cloudSync || refreshing) return;
     setRefreshing(true);
     try {
-      await cloudSync.refreshCloudFiles();
+      await cloudSync.refreshCloudFiles({ force: true });
     } finally {
       setRefreshing(false);
     }

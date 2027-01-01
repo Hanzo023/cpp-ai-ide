@@ -56,7 +56,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
       data-testid="thread-drawer"
       className="v3-glass-dock v3-panel-enter absolute inset-0 z-20 flex flex-col rounded-none text-[var(--text-primary)] lg:rounded-xl"
     >
-      <div className="flex min-h-[44px] md:min-h-0 md:h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.56)] px-3 dark:bg-[rgba(16,23,34,0.42)]">
+      <div className="flex min-h-[44px] md:min-h-0 md:h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3">
         <span className="text-xs font-semibold">Chat Threads ({threads.length})</span>
         <div className="flex items-center gap-1.5">
           <button
@@ -65,7 +65,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
             onClick={() => {
               void onCreateThread().then(() => onClose());
             }}
-            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_24%,var(--accent))] bg-[var(--accent)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)]"
           >
             <MessageSquarePlus className="h-3 w-3" strokeWidth={1.75} />
             <span>New</span>
@@ -105,7 +105,7 @@ export const ThreadDrawer: React.FC<ThreadDrawerProps> = ({
               className={`group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-all ${
                 active
                   ? 'v3-active-pill text-[var(--text-primary)]'
-                  : 'border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--glass-hover-bg)]'
+                  : 'border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               {isEditing ? (

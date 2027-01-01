@@ -113,7 +113,7 @@ export interface UseCloudSyncResult {
   answerMergePrompt: (choice: 'merge' | 'separate') => Promise<void>;
   renameDevice: (label: string) => Promise<void>;
   setSyncMode: (mode: DeviceSyncMode) => Promise<void>;
-  syncNow: () => Promise<void>;
+  syncNow: (options?: { force?: boolean }) => Promise<void>;
   loadSourceFiles: (sourceDeviceId: string | 'shared' | 'this_device') => Promise<SyncFileRecord[]>;
   mergeFiles: (params: MergeFilesInput) => Promise<MergeSnapshot | null>;
   unmergeSnapshot: (snapshotId: string) => Promise<boolean>;
@@ -121,7 +121,7 @@ export interface UseCloudSyncResult {
   mirrorSeenUpdateId: (updateId: string) => Promise<void>;
   cloudFiles: SyncFileRecord[];
   fileOverview: SyncFileOverviewItem[];
-  refreshCloudFiles: () => Promise<void>;
+  refreshCloudFiles: (options?: { force?: boolean }) => Promise<void>;
   saveFilesToCloud: (filePathsOrIds: string[]) => Promise<SyncActionSummary>;
   sendFilesToDevice: (targetDeviceId: string, filePathsOrIds: string[]) => Promise<SyncActionSummary>;
   pullFilesFromCloud: (
@@ -136,6 +136,97 @@ export interface UseCloudSyncResult {
 }
 
 const PUSH_DEBOUNCE_MS = 1500;
+const REFRESH_MIN_INTERVAL_MS = 3000;
+export const SYNC_LOOP_WINDOW_MS = 10_000;
+export const SYNC_LOOP_MAX_CALLS = 6;
+export const SYNC_CIRCUIT_COOLDOWN_MS = 30_000;
+
+export interface SyncLoopGuardState {
+  timestamps: number[];
+  trippedUntil: number;
+}
+
+export interface SyncLoopGuardDecision {
+  allowed: boolean;
+  tripped: boolean;
+  retryAfterMs: number;
+  nextState: SyncLoopGuardState;
+}
+
+/**
+ * Pure sliding-window circuit breaker that stops runaway auto-sync / auto-refresh
+ * loops from hammering Firestore or flickering UI state. Manual (`force: true`) calls
+ * reset the breaker immediately.
+ */
+export function evaluateSyncLoopGuard(
+  state: SyncLoopGuardState,
+  now: number,
+  options?: {
+    force?: boolean;
+    windowMs?: number;
+    maxCalls?: number;
+    cooldownMs?: number;
+  }
+): SyncLoopGuardDecision {
+  const windowMs = options?.windowMs ?? SYNC_LOOP_WINDOW_MS;
+  const maxCalls = options?.maxCalls ?? SYNC_LOOP_MAX_CALLS;
+  const cooldownMs = options?.cooldownMs ?? SYNC_CIRCUIT_COOLDOWN_MS;
+
+  if (options?.force) {
+    return {
+      allowed: true,
+      tripped: false,
+      retryAfterMs: 0,
+      nextState: { timestamps: [now], trippedUntil: 0 },
+    };
+  }
+
+  if (state.trippedUntil > now) {
+    return {
+      allowed: false,
+      tripped: true,
+      retryAfterMs: state.trippedUntil - now,
+      nextState: state,
+    };
+  }
+
+  const recent = state.timestamps.filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxCalls) {
+    const trippedUntil = now + cooldownMs;
+    return {
+      allowed: false,
+      tripped: true,
+      retryAfterMs: cooldownMs,
+      nextState: { timestamps: recent, trippedUntil },
+    };
+  }
+
+  return {
+    allowed: true,
+    tripped: false,
+    retryAfterMs: 0,
+    nextState: { timestamps: [...recent, now], trippedUntil: 0 },
+  };
+}
+
+function mergeDeviceIfChanged(prev: DeviceRecord | null, next: DeviceRecord): DeviceRecord {
+  if (!prev) return next;
+  const merged: DeviceRecord = { ...prev, ...next };
+  if (
+    prev.id === merged.id &&
+    prev.label === merged.label &&
+    prev.platform === merged.platform &&
+    prev.syncMode === merged.syncMode &&
+    prev.mergePromptDismissed === merged.mergePromptDismissed &&
+    prev.fileCount === merged.fileCount &&
+    prev.lastSeenAt === merged.lastSeenAt &&
+    prev.lastSeenUpdateId === merged.lastSeenUpdateId &&
+    prev.revokedAt === merged.revokedAt
+  ) {
+    return prev;
+  }
+  return merged;
+}
 
 export function computeFilesSignature(files: WorkspaceFile[]): string {
   const parts = files
@@ -956,12 +1047,17 @@ export function useCloudSync({
   const onApplyRemoteFilesRef = useRef(onApplyRemoteFiles);
   onApplyRemoteFilesRef.current = onApplyRemoteFiles;
 
-  // Guard against push -> pull -> push echo loops, blind tombstones, and cross-account races.
+  // Guard against push -> pull -> push echo loops, blind tombstones, rapid re-entry, and cross-account races.
   const applyingRemoteRef = useRef(false);
   const hasBaselineRef = useRef(false);
   const awaitingModeSwitchFilesRef = useRef(false);
   const lastSyncedSignatureRef = useRef<string | null>(null);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSyncOpsRef = useRef(0);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const lastRefreshCompletedAtRef = useRef(0);
+  const loopGuardRef = useRef<SyncLoopGuardState>({ timestamps: [], trippedUntil: 0 });
 
   const prevContextRef = useRef<{ uid: string | null; enabled: boolean; configured: boolean }>({
     uid,
@@ -979,6 +1075,11 @@ export function useCloudSync({
     hasBaselineRef.current = false;
     awaitingModeSwitchFilesRef.current = false;
     lastSyncedSignatureRef.current = null;
+    activeSyncOpsRef.current = 0;
+    syncInFlightRef.current = null;
+    refreshInFlightRef.current = null;
+    lastRefreshCompletedAtRef.current = 0;
+    loopGuardRef.current = { timestamps: [], trippedUntil: 0 };
     if (pushTimerRef.current) {
       clearTimeout(pushTimerRef.current);
       pushTimerRef.current = null;
@@ -1002,6 +1103,37 @@ export function useCloudSync({
 
   const isContextStale = useCallback((gen: number, expectedUid: string): boolean => {
     return !mountedRef.current || uidGenRef.current !== gen || activeUidRef.current !== expectedUid;
+  }, []);
+
+  const beginSyncOp = useCallback(() => {
+    activeSyncOpsRef.current += 1;
+    setSyncing(true);
+  }, []);
+
+  const endSyncOp = useCallback(
+    (gen: number, expectedUid: string) => {
+      activeSyncOpsRef.current = Math.max(0, activeSyncOpsRef.current - 1);
+      if (!isContextStale(gen, expectedUid) && activeSyncOpsRef.current === 0) {
+        setSyncing(false);
+      }
+    },
+    [isContextStale]
+  );
+
+  const checkLoopGuard = useCallback((force = false): boolean => {
+    const decision = evaluateSyncLoopGuard(loopGuardRef.current, Date.now(), { force });
+    loopGuardRef.current = decision.nextState;
+    if (!decision.allowed) {
+      if (pushTimerRef.current) {
+        clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      setSyncError(
+        'Auto-sync paused briefly to prevent a sync loop. Click Refresh or Sync Now to resume.'
+      );
+      return false;
+    }
+    return true;
   }, []);
 
   // Switching disk <-> indexeddb swaps out the entire file list; clear the baseline
@@ -1236,7 +1368,7 @@ export function useCloudSync({
       setAllDevices(devices);
       const mine = devices.find((d) => d.id === localDeviceId);
       if (mine) {
-        setDevice((prev) => (prev ? { ...prev, ...mine } : mine));
+        setDevice((prev) => mergeDeviceIfChanged(prev, mine));
       }
     });
   }, [uid, enabled, configured, localDeviceId, isContextStale]);
@@ -1310,81 +1442,100 @@ export function useCloudSync({
     applyRemoteSafely,
   ]);
 
-  const syncNow = useCallback(async () => {
-    const activeDevice = deviceRef.current;
-    if (!uid || !enabled || !configured || !activeDevice) return;
-    if (applyingRemoteRef.current) return;
+  const syncNow = useCallback(
+    async (options?: { force?: boolean }) => {
+      const activeDevice = deviceRef.current;
+      if (!uid || !enabled || !configured || !activeDevice) return;
+      if (applyingRemoteRef.current) return;
+      if (syncInFlightRef.current) return syncInFlightRef.current;
+      if (!checkLoopGuard(Boolean(options?.force))) return;
 
-    const capturedUid = uid;
-    const gen = uidGenRef.current;
-    setSyncing(true);
-    setSyncError(null);
-    try {
-      // Smart two-way sync: pull any newer files pushed by another device before pushing local files
-      const remoteFiles =
-        activeDevice.syncMode === 'merged'
-          ? await listSharedFiles(capturedUid, false)
-          : await listDeviceFiles(capturedUid, activeDevice.id, false);
-      if (isContextStale(gen, capturedUid)) return;
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
 
-      let effectiveFiles = filesRef.current;
-      const { mergedFiles, changedCount } = mergeIncomingRemoteFiles(
-        effectiveFiles,
-        remoteFiles,
-        activeDevice.id
-      );
+      let task!: Promise<void>;
+      task = (async () => {
+        beginSyncOp();
+        setSyncError(null);
+        try {
+          // Smart two-way sync: pull any newer files pushed by another device before pushing local files
+          const remoteFiles =
+            activeDevice.syncMode === 'merged'
+              ? await listSharedFiles(capturedUid, false)
+              : await listDeviceFiles(capturedUid, activeDevice.id, false);
+          if (isContextStale(gen, capturedUid)) return;
 
-      if (changedCount > 0) {
-        await applyRemoteSafely(
-          mergedFiles.map((wf) => workspaceFileToSyncRecord(wf, activeDevice.id, activeDevice.label)),
-          gen,
-          capturedUid,
-          true
-        );
-        if (isContextStale(gen, capturedUid)) return;
-        effectiveFiles = mergedFiles;
-      }
+          let effectiveFiles = filesRef.current;
+          const { mergedFiles, changedCount } = mergeIncomingRemoteFiles(
+            effectiveFiles,
+            remoteFiles,
+            activeDevice.id
+          );
 
-      await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, effectiveFiles, {
-        deviceLabel: activeDevice.label,
-        allowDeletes: hasBaselineRef.current,
-        ...(activeDevice.syncMode === 'merged'
-          ? { excludedPaths: getCloudExcludedPaths(capturedUid, activeDevice.id) }
-          : {}),
-      });
-      if (isContextStale(gen, capturedUid)) return;
-      lastSyncedSignatureRef.current = computeFilesSignature(effectiveFiles);
-      const now = Date.now();
-      setLastSyncedAt(now);
-      setDevice((prev) =>
-        prev ? { ...prev, fileCount: effectiveFiles.length, lastSeenAt: now } : prev
-      );
-      const [refreshedDevices, refreshedShared] = await Promise.all([
-        listDevices(capturedUid),
-        activeDevice.syncMode === 'merged'
-          ? listSharedFiles(capturedUid, false)
-          : Promise.resolve(null),
-      ]);
-      if (isContextStale(gen, capturedUid)) return;
-      setAllDevices(refreshedDevices);
-      if (refreshedShared !== null) {
-        setCloudFiles(refreshedShared.filter((f) => !f.deleted));
-      }
-    } catch (err) {
-      if (!isContextStale(gen, capturedUid)) {
-        setSyncError(toErrorMessage(err));
-      }
-    } finally {
-      if (!isContextStale(gen, capturedUid)) {
-        setSyncing(false);
-      }
-    }
-  }, [uid, enabled, configured, isContextStale, applyRemoteSafely]);
+          if (changedCount > 0) {
+            await applyRemoteSafely(
+              mergedFiles.map((wf) =>
+                workspaceFileToSyncRecord(wf, activeDevice.id, activeDevice.label)
+              ),
+              gen,
+              capturedUid,
+              true
+            );
+            if (isContextStale(gen, capturedUid)) return;
+            effectiveFiles = mergedFiles;
+          }
 
-  // Debounced local workspace push (1.5s) with echo-loop and mode-switch guards
+          await pushWorkspaceFiles(capturedUid, activeDevice.id, activeDevice.syncMode, effectiveFiles, {
+            deviceLabel: activeDevice.label,
+            allowDeletes: hasBaselineRef.current,
+            ...(activeDevice.syncMode === 'merged'
+              ? { excludedPaths: getCloudExcludedPaths(capturedUid, activeDevice.id) }
+              : {}),
+          });
+          if (isContextStale(gen, capturedUid)) return;
+          lastSyncedSignatureRef.current = computeFilesSignature(effectiveFiles);
+          const now = Date.now();
+          setLastSyncedAt(now);
+          setDevice((prev) =>
+            prev ? { ...prev, fileCount: effectiveFiles.length, lastSeenAt: now } : prev
+          );
+          const [refreshedDevices, refreshedShared] = await Promise.all([
+            listDevices(capturedUid),
+            activeDevice.syncMode === 'merged'
+              ? listSharedFiles(capturedUid, false)
+              : Promise.resolve(null),
+          ]);
+          if (isContextStale(gen, capturedUid)) return;
+          setAllDevices(refreshedDevices);
+          if (refreshedShared !== null) {
+            setCloudFiles(refreshedShared.filter((f) => !f.deleted));
+          }
+        } catch (err) {
+          if (!isContextStale(gen, capturedUid)) {
+            setSyncError(toErrorMessage(err));
+          }
+        } finally {
+          if (syncInFlightRef.current === task) {
+            syncInFlightRef.current = null;
+          }
+          endSyncOp(gen, capturedUid);
+        }
+      })();
+
+      syncInFlightRef.current = task;
+      return task;
+    },
+    [uid, enabled, configured, isContextStale, applyRemoteSafely, beginSyncOp, endSyncOp, checkLoopGuard]
+  );
+
+  const deviceIdForPush = device?.id ?? null;
+  const deviceSyncModeForPush = device?.syncMode ?? null;
+
+  // Debounced local workspace push (1.5s) with echo-loop, circuit-breaker, and mode-switch guards
   useEffect(() => {
-    if (!uid || !enabled || !configured || !device || shouldPromptMerge) return;
+    if (!uid || !enabled || !configured || !deviceIdForPush || shouldPromptMerge) return;
     if (applyingRemoteRef.current) return;
+    if (loopGuardRef.current.trippedUntil > Date.now()) return;
     if (awaitingModeSwitchFilesRef.current) {
       // Absorb the file-list swap caused by switching disk <-> indexeddb without pushing.
       awaitingModeSwitchFilesRef.current = false;
@@ -1409,7 +1560,16 @@ export function useCloudSync({
         pushTimerRef.current = null;
       }
     };
-  }, [uid, enabled, configured, device, shouldPromptMerge, filesSignature, syncNow]);
+  }, [
+    uid,
+    enabled,
+    configured,
+    deviceIdForPush,
+    deviceSyncModeForPush,
+    shouldPromptMerge,
+    filesSignature,
+    syncNow,
+  ]);
 
   const answerMergePrompt = useCallback(
     async (choice: 'merge' | 'separate') => {
@@ -1798,36 +1958,57 @@ export function useCloudSync({
     [uid, configured, localDeviceId, isContextStale]
   );
 
-  const refreshCloudFiles = useCallback(async () => {
-    if (!uid || !enabled || !configured) return;
-    const capturedUid = uid;
-    const gen = uidGenRef.current;
-    setSyncing(true);
-    setSyncError(null);
-    try {
-      const [shared, devices, loadedSnapshots] = await Promise.all([
-        listSharedFiles(capturedUid, false),
-        listDevices(capturedUid),
-        listSnapshots(capturedUid),
-      ]);
-      if (isContextStale(gen, capturedUid)) return;
-      setCloudFiles(shared.filter((f) => !f.deleted));
-      setAllDevices(devices);
-      setSnapshots(loadedSnapshots);
-      const mine = devices.find((d) => d.id === localDeviceId);
-      if (mine) {
-        setDevice((prev) => (prev ? { ...prev, ...mine } : mine));
+  const refreshCloudFiles = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!uid || !enabled || !configured) return;
+      if (refreshInFlightRef.current) return refreshInFlightRef.current;
+
+      const force = Boolean(options?.force);
+      const now = Date.now();
+      if (!force && now - lastRefreshCompletedAtRef.current < REFRESH_MIN_INTERVAL_MS) {
+        return;
       }
-    } catch (err) {
-      if (!isContextStale(gen, capturedUid)) {
-        setSyncError(toErrorMessage(err));
-      }
-    } finally {
-      if (!isContextStale(gen, capturedUid)) {
-        setSyncing(false);
-      }
-    }
-  }, [uid, enabled, configured, localDeviceId, isContextStale]);
+      if (!checkLoopGuard(force)) return;
+
+      const capturedUid = uid;
+      const gen = uidGenRef.current;
+
+      let task!: Promise<void>;
+      task = (async () => {
+        beginSyncOp();
+        setSyncError(null);
+        try {
+          const [shared, devices, loadedSnapshots] = await Promise.all([
+            listSharedFiles(capturedUid, false),
+            listDevices(capturedUid),
+            listSnapshots(capturedUid),
+          ]);
+          if (isContextStale(gen, capturedUid)) return;
+          setCloudFiles(shared.filter((f) => !f.deleted));
+          setAllDevices(devices);
+          setSnapshots(loadedSnapshots);
+          const mine = devices.find((d) => d.id === localDeviceId);
+          if (mine) {
+            setDevice((prev) => mergeDeviceIfChanged(prev, mine));
+          }
+          lastRefreshCompletedAtRef.current = Date.now();
+        } catch (err) {
+          if (!isContextStale(gen, capturedUid)) {
+            setSyncError(toErrorMessage(err));
+          }
+        } finally {
+          if (refreshInFlightRef.current === task) {
+            refreshInFlightRef.current = null;
+          }
+          endSyncOp(gen, capturedUid);
+        }
+      })();
+
+      refreshInFlightRef.current = task;
+      return task;
+    },
+    [uid, enabled, configured, localDeviceId, isContextStale, beginSyncOp, endSyncOp, checkLoopGuard]
+  );
 
   const saveFilesToCloud = useCallback(
     async (filePathsOrIds: string[]): Promise<SyncActionSummary> => {

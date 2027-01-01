@@ -233,7 +233,7 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
               type="button"
               disabled={cloudSync?.syncing}
               data-testid="sync-now-btn"
-              onClick={() => void cloudSync?.syncNow()}
+              onClick={() => void cloudSync?.syncNow({ force: true })}
               className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${cloudSync?.syncing ? 'animate-spin' : ''}`} />

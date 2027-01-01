@@ -34,7 +34,7 @@ const KIND_META: Record<
     label: CHANGELOG_KIND_LABELS.improved,
     icon: ArrowUpRight,
     className:
-      'border-[var(--border-strong)] bg-[rgba(244,248,252,0.6)] text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.08)]',
+      'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]',
   },
   fix: {
     label: CHANGELOG_KIND_LABELS.fix,
@@ -117,7 +117,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs">
           <p className="leading-5 text-[var(--text-secondary)]">{entry.summary}</p>
 
-          <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[rgba(244,248,252,0.58)] dark:bg-[rgba(9,16,28,0.46)]">
+          <ul className="divide-y divide-[var(--border-subtle)] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
             {entry.items.map((item) => {
               const meta = KIND_META[item.kind];
               const Icon = meta.icon;
@@ -150,12 +150,12 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--border-subtle)] bg-[rgba(236,242,250,0.50)] px-4 py-3 dark:bg-[rgba(16,23,34,0.42)] sm:flex-row sm:items-center sm:justify-between">
+        <div className="v3-glass-modal-header flex shrink-0 flex-col-reverse gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
             data-testid="whats-new-view-all-btn"
             onClick={onViewAll}
-            className="v3-interactive inline-flex min-h-[44px] items-center justify-center rounded-lg border bg-[rgba(244,248,252,0.62)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(210,232,255,0.06)] md:min-h-[34px]"
+            className="v3-glass-btn inline-flex min-h-[44px] items-center justify-center rounded-[6px] px-3 text-xs font-medium text-[var(--text-primary)] md:min-h-[34px]"
           >
             View all updates
           </button>
@@ -164,7 +164,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             type="button"
             data-testid="whats-new-dismiss-btn"
             onClick={onDismiss}
-            className="v3-run-btn inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] md:min-h-[34px]"
+            className="v3-glass-primary-btn inline-flex min-h-[44px] items-center justify-center rounded-[6px] px-4 text-xs font-medium md:min-h-[34px]"
           >
             Got it
           </button>

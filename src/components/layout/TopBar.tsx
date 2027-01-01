@@ -1049,7 +1049,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain">
               {activeLanguage === 'cpp' && (
-                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.58)] px-3 dark:bg-[rgba(16,23,34,0.44)]">
+                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">C++ Standard</span>
                   <div className="vesper-top-pill relative inline-flex min-h-[36px] items-center gap-1.5 px-2.5">
                     <span className="pointer-events-none whitespace-nowrap font-mono text-xs font-medium text-[var(--text-primary)]">
@@ -1076,7 +1076,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
 
               {activeLanguage === 'pseudocode' && (
-                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.58)] px-3 dark:bg-[rgba(16,23,34,0.44)]">
+                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">Dialect</span>
                   <div className="vesper-top-pill relative inline-flex min-h-[36px] max-w-[190px] items-center gap-1.5 px-2.5">
                     <span className="pointer-events-none truncate text-xs font-medium text-[var(--text-primary)]">
@@ -1142,7 +1142,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
 
               {showBuildModeToggle && (activeLanguage === 'cpp' || activeLanguage === 'c') && (
-                <div className="flex min-h-[44px] items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.58)] px-3 dark:bg-[rgba(16,23,34,0.44)]">
+                <div className="flex min-h-[44px] items-center justify-between rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">Build Scope</span>
                   <div className="flex gap-1">
                     {(['single', 'multi'] as BuildMode[]).map((mode) => (

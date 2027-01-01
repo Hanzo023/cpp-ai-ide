@@ -67,14 +67,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             A component failed to render cleanly. Your workspace files in IndexedDB or local disk
             were not discarded.
           </p>
-          <pre className="mb-4 max-h-32 overflow-auto rounded-lg border border-[color-mix(in_srgb,var(--status-error)_30%,var(--border-subtle))] bg-[rgba(227,232,240,0.84)] p-2.5 font-mono text-[12px] text-[var(--status-error)] dark:bg-[rgba(9,16,28,0.55)]">
+          <pre className="mb-4 max-h-32 overflow-auto rounded-[8px] border border-[color-mix(in_srgb,var(--status-error)_40%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_8%,var(--bg-canvas))] p-2.5 font-mono text-[12px] text-[var(--status-error)]">
             {this.state.errorMessage}
           </pre>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={this.handleReset}
-              className="v3-run-btn inline-flex min-h-[44px] md:min-h-[36px] items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,white_26%,var(--accent))] bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+              className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[36px] items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium"
             >
               <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
               Retry Render
@@ -82,14 +82,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleResetLayout}
-              className="v3-interactive inline-flex min-h-[44px] md:min-h-[36px] items-center rounded-lg border bg-[rgba(222,230,240,0.66)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--glass-hover-bg)] dark:bg-[rgba(210,232,255,0.06)]"
+              className="v3-glass-btn inline-flex min-h-[44px] md:min-h-[36px] items-center rounded-[6px] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
             >
               Reset Panel Layout
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="vesper-icon-ghost inline-flex min-h-[44px] md:min-h-[36px] items-center rounded-lg border border-transparent px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="vesper-icon-ghost inline-flex min-h-[44px] md:min-h-[36px] items-center rounded-[6px] border border-transparent px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               Reload Page
             </button>

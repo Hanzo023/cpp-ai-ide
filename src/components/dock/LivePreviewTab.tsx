@@ -174,9 +174,9 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
       data-testid="live-preview-tab-panel"
       className="flex h-full min-h-0 flex-col bg-transparent text-[var(--text-primary)]"
     >
-      {/* Recessed Translucent Hairline Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[rgba(214,222,234,0.62)] px-2.5 py-1.5 dark:bg-[rgba(16,23,34,0.45)]">
-        <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(222,230,240,0.56)] p-0.5 dark:bg-[rgba(9,16,28,0.45)]">
+      {/* Flat 1px Drafting Slate Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+        <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
           {(
             [
               { id: 'fit', label: 'Fit' },
@@ -214,7 +214,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
             className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-md border px-2.5 md:px-2 text-[12px] font-medium transition-all ${
               showConsole
                 ? 'v3-active-pill text-[var(--text-primary)]'
-                : 'border-[var(--border-subtle)] bg-[rgba(222,230,240,0.66)] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Terminal className="h-3 w-3" strokeWidth={1.75} />
@@ -233,7 +233,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
               setLogs([]);
               setReloadKey((k) => k + 1);
             }}
-            className="v3-interactive inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded-md border bg-[rgba(222,230,240,0.66)] text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)] dark:bg-[rgba(210,232,255,0.06)]"
+            className="v3-interactive inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
           </button>
@@ -243,7 +243,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
       {/* Sandboxed Canvas with Proportional Scaling (zero backdrop-filter behind iframe) */}
       <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-2.5">
         <div
-          className="mx-auto overflow-hidden rounded-lg border border-[var(--glass-border)] bg-[var(--bg-canvas)] shadow-sm"
+          className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
           style={{
             width: preset === 'fit' ? '100%' : `${Math.round(targetWidth * scale)}px`,
             height: preset === 'fit' ? '100%' : `${Math.round(targetHeight * scale)}px`,
@@ -270,7 +270,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
 
       {/* Mini Preview Console (zero backdrop-filter behind log output) */}
       {showConsole && (
-        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[rgba(227,232,240,0.82)] p-2.5 font-mono text-[12px] dark:bg-[rgba(9,16,28,0.58)]">
+        <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[12px]">
           <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <span>Preview Console</span>
             <button
