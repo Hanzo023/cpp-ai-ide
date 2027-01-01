@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Database,
   Download,
@@ -11,7 +12,21 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { getDefaultNewFileBoilerplate } from '@shared/starterTemplates';
 import type { StorageMode, WorkspaceFile, WorkspaceFileInput } from '@shared/types';
+
+export const NEW_FILE_BOILERPLATE_STORAGE_KEY = 'cpp_studio_new_file_boilerplate_v1';
+
+export function readNewFileBoilerplateEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(NEW_FILE_BOILERPLATE_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 interface FileRailProps {
   files: WorkspaceFile[];
@@ -20,10 +35,11 @@ interface FileRailProps {
   diskAvailable: boolean;
   onChangeStorageMode: (mode: StorageMode) => void;
   onSelectFile: (id: string) => void;
-  onCreateFile: (name: string) => Promise<void>;
+  onCreateFile: (name: string, content?: string) => Promise<void>;
   onRenameFile: (id: string, newName: string) => Promise<void>;
   onDeleteFile: (id: string) => Promise<void>;
   onImportFiles: (files: WorkspaceFileInput[]) => Promise<void>;
+  onOpenTemplates?: () => void;
   onOpenImport?: () => void;
   onOpenExport: () => void;
   onCloseMobile?: () => void;
@@ -62,17 +78,30 @@ export const FileRail: React.FC<FileRailProps> = ({
   onRenameFile,
   onDeleteFile,
   onImportFiles,
+  onOpenTemplates,
   onOpenImport,
   onOpenExport,
   onCloseMobile,
 }) => {
   const [creating, setCreating] = useState(false);
   const [newFileName, setNewFileName] = useState('');
+  const [useBoilerplate, setUseBoilerplate] = useState<boolean>(readNewFileBoilerplateEnabled);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  const handleToggleBoilerplate = (checked: boolean) => {
+    setUseBoilerplate(checked);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(NEW_FILE_BOILERPLATE_STORAGE_KEY, String(checked));
+      }
+    } catch {
+      // Ignore storage quota or restricted-environment errors
+    }
+  };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +109,8 @@ export const FileRail: React.FC<FileRailProps> = ({
     if (!trimmed) return;
     setErrorMsg(null);
     try {
-      await onCreateFile(trimmed);
+      const initialContent = useBoilerplate ? getDefaultNewFileBoilerplate(trimmed) : '';
+      await onCreateFile(trimmed, initialContent);
       setNewFileName('');
       setCreating(false);
     } catch (err) {
@@ -150,6 +180,18 @@ export const FileRail: React.FC<FileRailProps> = ({
           >
             <FilePlus className="h-4 w-4 md:h-[15px] md:w-[15px]" strokeWidth={1.75} />
           </button>
+          {onOpenTemplates && (
+            <button
+              type="button"
+              data-testid="open-templates-btn"
+              title="Starter Templates"
+              aria-label="Open Starter Templates"
+              onClick={onOpenTemplates}
+              className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
+            >
+              <BookOpen className="h-4 w-4 md:h-[15px] md:w-[15px]" strokeWidth={1.75} />
+            </button>
+          )}
           <button
             type="button"
             data-testid="upload-file-btn"
@@ -230,36 +272,48 @@ export const FileRail: React.FC<FileRailProps> = ({
       {creating && (
         <form
           onSubmit={handleCreateSubmit}
-          className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
+          className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
         >
-          <input
-            type="text"
-            autoFocus
-            data-testid="new-file-input"
-            value={newFileName}
-            onChange={(e) => setNewFileName(e.target.value)}
-            placeholder="e.g. sort.cpp"
-            className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[16px] md:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
-          />
-          <button
-            type="submit"
-            data-testid="confirm-new-file-btn"
-            aria-label="Create file"
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded bg-[var(--accent)] text-[var(--accent-fg)]"
-          >
-            <Check className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Cancel new file"
-            onClick={() => {
-              setCreating(false);
-              setNewFileName('');
-            }}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              autoFocus
+              data-testid="new-file-input"
+              value={newFileName}
+              onChange={(e) => setNewFileName(e.target.value)}
+              placeholder="e.g. sort.cpp"
+              className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[16px] md:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              data-testid="confirm-new-file-btn"
+              aria-label="Create file"
+              className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded bg-[var(--accent)] text-[var(--accent-fg)]"
+            >
+              <Check className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Cancel new file"
+              onClick={() => {
+                setCreating(false);
+                setNewFileName('');
+              }}
+              className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <label className="flex min-h-[32px] md:min-h-[22px] cursor-pointer items-center gap-2 px-0.5 text-[11.5px] text-[var(--text-secondary)] select-none">
+            <input
+              type="checkbox"
+              data-testid="new-file-boilerplate-toggle"
+              checked={useBoilerplate}
+              onChange={(e) => handleToggleBoilerplate(e.target.checked)}
+              className="h-3.5 w-3.5 rounded-[3px] border border-[var(--border-strong)] accent-[var(--accent)]"
+            />
+            <span>Starter boilerplate</span>
+          </label>
         </form>
       )}
 

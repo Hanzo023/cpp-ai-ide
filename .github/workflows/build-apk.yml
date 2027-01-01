@@ -55,14 +55,40 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x android/gradlew
 
-      - name: Build Standalone Debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Locate & Rename APK
+      - name: Build Android APK (Signed Release or Debug Fallback)
+        id: build_apk
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APP_VERSION_NAME: "3.3.8"
         run: |
+          set -euo pipefail
           mkdir -p release-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/cpp-ai-studio-offline.apk
+          KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+          cleanup() {
+            rm -f "$KEYSTORE_PATH"
+          }
+          trap cleanup EXIT
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && \
+             [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && \
+             [ -n "${ANDROID_KEY_ALIAS:-}" ] && \
+             [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "Release signing secrets detected — building signed Release APK (versionCode=${GITHUB_RUN_NUMBER})."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+            (cd android && ./gradlew assembleRelease --stacktrace)
+            cp android/app/build/outputs/apk/release/app-release.apk release-apk/cpp-ai-studio-offline.apk
+            echo "build_variant=release (signed)" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release signing secrets not configured — falling back to Debug APK (versionCode=${GITHUB_RUN_NUMBER})."
+            (cd android && ./gradlew assembleDebug --stacktrace)
+            cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/cpp-ai-studio-offline.apk
+            echo "build_variant=debug (unsigned)" >> "$GITHUB_OUTPUT"
+          fi
+
           echo "APK successfully built:"
           ls -lh release-apk/cpp-ai-studio-offline.apk
 
@@ -81,6 +107,9 @@ jobs:
           name: "C++ AI Studio v3.3.8 - Android APK (${{ github.run_number }})"
           body: |
             ## C++ AI Studio v3.3.8 — Android APK
+
+            - **Build Variant**: `${{ steps.build_apk.outputs.build_variant }}`
+            - **Version Code**: `${{ github.run_number }}`
 
             ### Included Capabilities
             - **In-App Offline Execution**: Runs **Pseudocode** (5 dialects with step-by-step memory inspector), **JavaScript**, **TypeScript**, **SQL (WebAssembly sql.js)**, and **HTML/CSS/JS live preview** directly on-device.

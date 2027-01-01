@@ -77,10 +77,47 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 4000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'monaco-core': ['monaco-editor', '@monaco-editor/react'],
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-icons': ['lucide-react'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            (normalized.includes('/node_modules/monaco-editor/') &&
+              !normalized.includes('/basic-languages/') &&
+              !normalized.includes('/esm/vs/language/')) ||
+            normalized.includes('/node_modules/@monaco-editor/react/')
+          ) {
+            return 'monaco-core';
+          }
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (normalized.includes('/node_modules/lucide-react/')) {
+            return 'vendor-icons';
+          }
+          if (
+            normalized.includes('/node_modules/firebase/') ||
+            normalized.includes('/node_modules/@firebase/')
+          ) {
+            return 'vendor-firebase';
+          }
+          if (
+            normalized.includes('/node_modules/jspdf/') ||
+            normalized.includes('/node_modules/html2canvas/') ||
+            normalized.includes('/node_modules/canvg/')
+          ) {
+            return 'export-pdf';
+          }
+          if (normalized.includes('/node_modules/docx/')) {
+            return 'export-docx';
+          }
+          if (normalized.includes('/node_modules/jszip/')) {
+            return 'export-zip';
+          }
+          return undefined;
         },
       },
     },

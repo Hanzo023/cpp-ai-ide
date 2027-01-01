@@ -1,4 +1,9 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
+
+async function loadJsZip(): Promise<typeof JSZip> {
+  const mod = await import('jszip');
+  return (mod.default ?? mod) as typeof JSZip;
+}
 import {
   DEFAULT_GEMINI_FAST_MODEL,
   getGeminiFallbackChain,
@@ -295,7 +300,8 @@ async function importDocxBytes(
   options?.onProgress?.({ stage: 'Reading DOCX document...', percent: 25 });
   throwIfAborted(options?.signal);
 
-  const zip = await JSZip.loadAsync(bytes);
+  const JSZipLib = await loadJsZip();
+  const zip = await JSZipLib.loadAsync(bytes);
   const docEntry = zip.file('word/document.xml');
   if (!docEntry) {
     throw new Error('Invalid DOCX archive: missing word/document.xml.');
@@ -696,7 +702,8 @@ async function importZipFile(
   options?.onProgress?.({ stage: 'Opening ZIP archive...', percent: 10 });
   throwIfAborted(options?.signal);
 
-  const zip = await JSZip.loadAsync(bytes);
+  const JSZipLib = await loadJsZip();
+  const zip = await JSZipLib.loadAsync(bytes);
   const entries = Object.values(zip.files).filter(
     (entry) => !entry.dir && !isIgnoredZipEntry(entry.name)
   );

@@ -5,6 +5,8 @@ import { Toaster, toast } from 'sonner';
 import { LATEST_UPDATE_ID } from '@shared/changelog';
 import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
+import { buildShareUrl, hasShareHash, parseShareHash } from '@shared/shareCodec';
+import { getDefaultNewFileBoilerplate, type StarterTemplate } from '@shared/starterTemplates';
 import type {
   CapabilitiesResponse,
   CompilerDiagnostic,
@@ -18,7 +20,7 @@ import { BottomDock } from '@/components/dock/BottomDock';
 import type { FailingTestCasePayload } from '@/components/dock/TestCasesTab';
 import { CodeEditor, type CodeEditorHandle, type DiffPreviewState } from '@/components/editor/CodeEditor';
 import { AnnouncementBannerStack } from '@/components/layout/AnnouncementBanner';
-import { FileRail } from '@/components/layout/FileRail';
+import { FileRail, readNewFileBoilerplateEnabled } from '@/components/layout/FileRail';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { ResizableSplitter } from '@/components/layout/ResizableSplitter';
 import { SecurityAlertBanner } from '@/components/layout/SecurityAlertBanner';
@@ -26,12 +28,11 @@ import { TopBar } from '@/components/layout/TopBar';
 import { AuthModal } from '@/components/modals/AuthModal';
 import { MaintenanceScreen } from '@/components/modals/MaintenanceScreen';
 import { CommandPalette } from '@/components/modals/CommandPalette';
-import { ExportModal } from '@/components/modals/ExportModal';
-import { ImportFileModal, type SyntaxCheckPreviewResult } from '@/components/modals/ImportFileModal';
-import { SettingsModal, type SettingsTab } from '@/components/modals/SettingsModal';
+import type { SyntaxCheckPreviewResult } from '@/components/modals/ImportFileModal';
+import type { SettingsTab } from '@/components/modals/SettingsModal';
 import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
 import { SyncSidePanel } from '@/components/modals/SyncSidePanel';
-import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
+import type { TemplatesShareTab } from '@/components/modals/TemplatesAndShareModal';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import { isEligibleOwnerCandidate, useAnnouncements, type UseAnnouncementsResult } from '@/hooks/useAnnouncements';
 import { useAuth, type UseAuthResult } from '@/hooks/useAuth';
@@ -68,6 +69,23 @@ import type {
   UseThemeResult,
 } from '@/types/workbench';
 
+const ExportModal = lazy(() =>
+  import('@/components/modals/ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const ImportFileModal = lazy(() =>
+  import('@/components/modals/ImportFileModal').then((m) => ({ default: m.ImportFileModal }))
+);
+const SettingsModal = lazy(() =>
+  import('@/components/modals/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const WhatsNewModal = lazy(() =>
+  import('@/components/modals/WhatsNewModal').then((m) => ({ default: m.WhatsNewModal }))
+);
+const TemplatesAndShareModal = lazy(() =>
+  import('@/components/modals/TemplatesAndShareModal').then((m) => ({
+    default: m.TemplatesAndShareModal,
+  }))
+);
 const AnnouncementComposerModal =
   typeof __ENABLE_ANNOUNCEMENTS__ !== 'undefined' && __ENABLE_ANNOUNCEMENTS__
     ? lazy(() =>
@@ -76,6 +94,38 @@ const AnnouncementComposerModal =
         }))
       )
     : null;
+
+function resolveUniqueFileName(
+  desiredName: string,
+  existingFiles: WorkspaceFile[],
+  preferSharedPrefix = false
+): string {
+  const used = new Set(
+    existingFiles.flatMap((f) => [
+      f.name.toLowerCase(),
+      normalizeRelPath(f.path).toLowerCase(),
+    ])
+  );
+  if (!used.has(desiredName.toLowerCase())) {
+    return desiredName;
+  }
+
+  const dotIdx = desiredName.lastIndexOf('.');
+  const stem = dotIdx > 0 ? desiredName.slice(0, dotIdx) : desiredName;
+  const ext = dotIdx > 0 ? desiredName.slice(dotIdx) : '';
+  const baseStem =
+    preferSharedPrefix && !stem.toLowerCase().startsWith('shared_') ? `shared_${stem}` : stem;
+
+  if (!used.has(`${baseStem}${ext}`.toLowerCase())) {
+    return `${baseStem}${ext}`;
+  }
+
+  let idx = 2;
+  while (used.has(`${baseStem}_${idx}${ext}`.toLowerCase())) {
+    idx += 1;
+  }
+  return `${baseStem}_${idx}${ext}`;
+}
 
 const VALID_DOCK_TABS = new Set<DockTabId>([
   'console',
@@ -417,6 +467,9 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     }
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [templatesShareModalTab, setTemplatesShareModalTab] = useState<TemplatesShareTab | null>(
+    null
+  );
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [loginPreviewOpen, setLoginPreviewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -441,6 +494,8 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     ts: null,
   });
   const lastRemoteSyncAtRef = useRef<number | null>(null);
+  const hydratedShareHashRef = useRef<string | null>(null);
+  const workspaceFilesRef = useRef<WorkspaceFile[]>([]);
 
 
 
@@ -604,6 +659,71 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     files: workspace.files,
     capabilities,
   });
+  workspaceFilesRef.current = workspace.files;
+
+  // Hydrate zero-backend shareable permalinks (#s=...) on boot and hashchange
+  // without clobbering any existing user workspace files.
+  useEffect(() => {
+    if (typeof window === 'undefined' || workspace.isLoading) return;
+
+    let cancelled = false;
+    const clearShareHash = () => {
+      try {
+        const cleanUrl = `${window.location.pathname}${window.location.search}`;
+        window.history.replaceState(window.history.state, '', cleanUrl);
+      } catch {
+        // Ignore restricted history environments
+      }
+    };
+
+    const hydrateCurrentHash = async () => {
+      const currentHash = window.location.hash;
+      if (!hasShareHash(currentHash)) return;
+      if (hydratedShareHashRef.current === currentHash) return;
+      hydratedShareHashRef.current = currentHash;
+
+      const parsed = await parseShareHash(currentHash);
+      if (cancelled || !parsed) return;
+
+      clearShareHash();
+
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
+      }
+
+      const uniqueName = resolveUniqueFileName(
+        parsed.payload.name,
+        workspaceFilesRef.current,
+        true
+      );
+      try {
+        await workspace.createFile(uniqueName, parsed.payload.code, parsed.payload.language);
+        if (parsed.payload.stdin) {
+          compiler.setBatchStdin(parsed.payload.stdin);
+        }
+        toast.success(
+          parsed.payload.stdin
+            ? `Opened shared snippet as ${uniqueName} (with stdin)`
+            : `Opened shared snippet as ${uniqueName}`
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : 'Failed to open shared snippet in workspace.'
+        );
+      }
+    };
+
+    void hydrateCurrentHash();
+    const onHashChange = () => {
+      void hydrateCurrentHash();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [compiler.setBatchStdin, workspace.createFile, workspace.isLoading]);
 
   // Trigger polite earcon + subtle TopBar pulse when a run finishes
   useEffect(() => {
@@ -1026,8 +1146,77 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     while (used.has(`untitled_${idx}.cpp`)) {
       idx += 1;
     }
-    void workspace.createFile(`untitled_${idx}.cpp`);
+    const nextName = `untitled_${idx}.cpp`;
+    const initialContent = readNewFileBoilerplateEnabled()
+      ? getDefaultNewFileBoilerplate(nextName)
+      : '';
+    void workspace.createFile(nextName, initialContent);
   }, [workspace]);
+
+  const handleCreateFromTemplate = useCallback(
+    async (template: StarterTemplate) => {
+      const uniqueName = resolveUniqueFileName(template.fileName, workspace.files, false);
+      await workspace.createFile(uniqueName, template.code, template.language);
+      if (template.stdin !== undefined) {
+        compiler.setBatchStdin(template.stdin);
+      }
+      if (template.dialect) {
+        compiler.setPseudocodeDialect(template.dialect);
+      }
+      if (isMobile) setLayout((p) => ({ ...p, mobileTab: 'code' }));
+      toast.success(`Created ${uniqueName} from "${template.title}"`);
+    },
+    [compiler, isMobile, workspace]
+  );
+
+  const handleReplaceActiveWithTemplate = useCallback(
+    (template: StarterTemplate) => {
+      const active = workspace.activeFile;
+      if (!active) return;
+      workspace.updateFileContent(active.id, template.code);
+      if (active.language !== template.language) {
+        workspace.updateFileLanguage(active.id, template.language);
+      }
+      if (template.stdin !== undefined) {
+        compiler.setBatchStdin(template.stdin);
+      }
+      if (template.dialect) {
+        compiler.setPseudocodeDialect(template.dialect);
+      }
+      if (isMobile) setLayout((p) => ({ ...p, mobileTab: 'code' }));
+      toast.success(`Loaded "${template.title}" into ${active.name}`);
+    },
+    [compiler, isMobile, workspace]
+  );
+
+  const handleQuickCopyShareLink = useCallback(async () => {
+    const active = workspace.activeFile;
+    if (!active) {
+      toast.error('No active file to share.');
+      return;
+    }
+    const baseUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}${window.location.search}`
+        : 'https://cpp-ai-studio.local/';
+    try {
+      const res = await buildShareUrl(baseUrl, {
+        name: active.name,
+        language: active.language,
+        code: active.content,
+        ...(compiler.batchStdin.length > 0 ? { stdin: compiler.batchStdin } : {}),
+      });
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(res.url);
+        toast.success(`Copied shareable link for ${active.name} (${res.urlLength} chars)`);
+      } else {
+        setTemplatesShareModalTab('share');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to copy shareable link.');
+      setTemplatesShareModalTab('share');
+    }
+  }, [compiler.batchStdin, workspace.activeFile]);
 
   const handleJumpToLocation = useCallback(
     (line: number, column = 1, fileName?: string) => {
@@ -1159,6 +1348,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         !settingsOpen &&
         !syncPanelOpen &&
         !exportOpen &&
+        templatesShareModalTab === null &&
         !importOpen &&
         !authModalOpen &&
         !announceModalOpen &&
@@ -1188,6 +1378,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     settingsOpen,
     syncMergeModalOpen,
     syncPanelOpen,
+    templatesShareModalTab,
     toggleAiRail,
     toggleBottomDock,
     toggleFocusMode,
@@ -1297,12 +1488,13 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       storageMode={workspace.storageMode}
       diskAvailable={workspace.diskAvailable}
       onChangeStorageMode={workspace.setStorageMode}
-      onCreateFile={async (n) => {
-        await workspace.createFile(n);
+      onCreateFile={async (n, content) => {
+        await workspace.createFile(n, content);
       }}
       onRenameFile={workspace.renameFile}
       onDeleteFile={workspace.deleteFile}
       onImportFiles={workspace.importFiles}
+      onOpenTemplates={() => setTemplatesShareModalTab('templates')}
       onOpenImport={() => openImportModal()}
       onOpenExport={() => setExportOpen(true)}
       onSelectFile={(id) => {
@@ -1548,6 +1740,8 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onToggleFocusMode={toggleFocusMode}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
+        onOpenShare={() => setTemplatesShareModalTab('share')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
         onOpenSettings={() => openSettingsOnTab()}
@@ -1760,83 +1954,87 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         }
         isAiStreaming={ai.isStreaming}
       />
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => {
-          setSettingsOpen(false);
-          setSettingsInitialTab(undefined);
-        }}
-        initialTab={settingsInitialTab}
-        theme={theme}
-        onSetTheme={setTheme}
-        fontSize={fontSize}
-        onSetFontSize={setFontSize}
-        storageMode={workspace.storageMode}
-        diskAvailable={workspace.diskAvailable}
-        onSetStorageMode={workspace.setStorageMode}
-        aiSettings={ai.settings}
-        onUpdateAiSettings={ai.updateSettings}
-        cppStandard={compiler.cppStandard}
-        onSetCppStandard={compiler.setCppStandard}
-        cppOptimization={compiler.cppOptimization}
-        onSetCppOptimization={compiler.setCppOptimization}
-        cppSanitizer={compiler.cppSanitizer}
-        onSetCppSanitizer={compiler.setCppSanitizer}
-        warningsAsErrors={compiler.warningsAsErrors}
-        onSetWarningsAsErrors={compiler.setWarningsAsErrors}
-        buildMode={compiler.buildMode}
-        onSetBuildMode={compiler.setBuildMode}
-        pseudocodeDialect={compiler.pseudocodeDialect}
-        onSetPseudocodeDialect={compiler.setPseudocodeDialect}
-        capabilities={capabilities}
-        onRefreshCapabilities={() => void refreshCapabilities(true)}
-        adminKeyLock={ai.adminKeyLock}
-        onUnlockAdminKey={ai.unlockAdminKey}
-        onLockAdminKey={ai.lockAdminKey}
-        cloudSync={cloudSync}
-        authUserEmail={auth.user?.email ?? null}
-        authUser={auth.user}
-        authConfigured={auth.configured}
-        onOpenAuth={
-          auth.configured
-            ? () => {
-                setSettingsOpen(false);
-                setAuthModalOpen(true);
-              }
-            : undefined
-        }
-        onSignOut={auth.configured ? handleSignOut : undefined}
-        onUpdateDisplayName={auth.updateDisplayName}
-        onResetPassword={auth.resetPassword}
-        deviceSecurity={deviceSecurity}
-        localFiles={workspace.files}
-        onRestoreWorkspaceFiles={workspace.applySyncedFiles}
-        hasUnreadUpdates={hasUnreadUpdates}
-        onMarkUpdatesSeen={markUpdatesSeen}
-        onOpenWhatsNew={openWhatsNew}
-        solidMode={uiPrefs.solidMode}
-        onSetSolidMode={uiPrefs.setSolidMode}
-        reducedMotion={uiPrefs.reducedMotion}
-        onSetReducedMotion={uiPrefs.setReducedMotion}
-        audioEnabled={uiPrefs.audioEnabled}
-        onSetAudioEnabled={uiPrefs.setAudioEnabled}
-        deepCheck={uiPrefs.deepCheck}
-        onSetDeepCheck={uiPrefs.setDeepCheck}
-        strictMode={uiPrefs.strictMode}
-        onSetStrictMode={uiPrefs.setStrictMode}
-        onPreviewLogin={
-          announcements.canAnnounce
-            ? () => {
-                setSettingsOpen(false);
-                setLoginPreviewOpen(true);
-              }
-            : undefined
-        }
-        onOpenSyncPanel={() => {
-          setSettingsOpen(false);
-          setSyncPanelOpen(true);
-        }}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => {
+              setSettingsOpen(false);
+              setSettingsInitialTab(undefined);
+            }}
+            initialTab={settingsInitialTab}
+            theme={theme}
+            onSetTheme={setTheme}
+            fontSize={fontSize}
+            onSetFontSize={setFontSize}
+            storageMode={workspace.storageMode}
+            diskAvailable={workspace.diskAvailable}
+            onSetStorageMode={workspace.setStorageMode}
+            aiSettings={ai.settings}
+            onUpdateAiSettings={ai.updateSettings}
+            cppStandard={compiler.cppStandard}
+            onSetCppStandard={compiler.setCppStandard}
+            cppOptimization={compiler.cppOptimization}
+            onSetCppOptimization={compiler.setCppOptimization}
+            cppSanitizer={compiler.cppSanitizer}
+            onSetCppSanitizer={compiler.setCppSanitizer}
+            warningsAsErrors={compiler.warningsAsErrors}
+            onSetWarningsAsErrors={compiler.setWarningsAsErrors}
+            buildMode={compiler.buildMode}
+            onSetBuildMode={compiler.setBuildMode}
+            pseudocodeDialect={compiler.pseudocodeDialect}
+            onSetPseudocodeDialect={compiler.setPseudocodeDialect}
+            capabilities={capabilities}
+            onRefreshCapabilities={() => void refreshCapabilities(true)}
+            adminKeyLock={ai.adminKeyLock}
+            onUnlockAdminKey={ai.unlockAdminKey}
+            onLockAdminKey={ai.lockAdminKey}
+            cloudSync={cloudSync}
+            authUserEmail={auth.user?.email ?? null}
+            authUser={auth.user}
+            authConfigured={auth.configured}
+            onOpenAuth={
+              auth.configured
+                ? () => {
+                    setSettingsOpen(false);
+                    setAuthModalOpen(true);
+                  }
+                : undefined
+            }
+            onSignOut={auth.configured ? handleSignOut : undefined}
+            onUpdateDisplayName={auth.updateDisplayName}
+            onResetPassword={auth.resetPassword}
+            deviceSecurity={deviceSecurity}
+            localFiles={workspace.files}
+            onRestoreWorkspaceFiles={workspace.applySyncedFiles}
+            hasUnreadUpdates={hasUnreadUpdates}
+            onMarkUpdatesSeen={markUpdatesSeen}
+            onOpenWhatsNew={openWhatsNew}
+            solidMode={uiPrefs.solidMode}
+            onSetSolidMode={uiPrefs.setSolidMode}
+            reducedMotion={uiPrefs.reducedMotion}
+            onSetReducedMotion={uiPrefs.setReducedMotion}
+            audioEnabled={uiPrefs.audioEnabled}
+            onSetAudioEnabled={uiPrefs.setAudioEnabled}
+            deepCheck={uiPrefs.deepCheck}
+            onSetDeepCheck={uiPrefs.setDeepCheck}
+            strictMode={uiPrefs.strictMode}
+            onSetStrictMode={uiPrefs.setStrictMode}
+            onPreviewLogin={
+              announcements.canAnnounce
+                ? () => {
+                    setSettingsOpen(false);
+                    setLoginPreviewOpen(true);
+                  }
+                : undefined
+            }
+            onOpenSyncPanel={() => {
+              setSettingsOpen(false);
+              setSyncPanelOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       <SyncSidePanel
         open={syncPanelOpen}
         onClose={() => setSyncPanelOpen(false)}
@@ -1848,26 +2046,47 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           openSettingsOnTab('sync');
         }}
       />
-      <ExportModal
-        open={exportOpen}
-        onClose={() => setExportOpen(false)}
-        activeFile={workspace.activeFile}
-        allFiles={workspace.files}
-        compilerOutput={{
-          stdout: compiler.stdout,
-          stderr: compiler.stderr,
-          exitCode: compiler.exitCode,
-        }}
-      />
-      <ImportFileModal
-        open={importOpen}
-        initialFiles={importInitialFiles}
-        initialImageBlob={importInitialImageBlob}
-        initialDriveUrl={importInitialDriveUrl}
-        onClose={closeImportModal}
-        onInsertFiles={workspace.importFiles}
-        onCheckSyntax={handleCheckImportedSyntax}
-      />
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <ExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            activeFile={workspace.activeFile}
+            allFiles={workspace.files}
+            compilerOutput={{
+              stdout: compiler.stdout,
+              stderr: compiler.stderr,
+              exitCode: compiler.exitCode,
+            }}
+          />
+        </Suspense>
+      )}
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportFileModal
+            open={importOpen}
+            initialFiles={importInitialFiles}
+            initialImageBlob={importInitialImageBlob}
+            initialDriveUrl={importInitialDriveUrl}
+            onClose={closeImportModal}
+            onInsertFiles={workspace.importFiles}
+            onCheckSyntax={handleCheckImportedSyntax}
+          />
+        </Suspense>
+      )}
+      {templatesShareModalTab !== null && (
+        <Suspense fallback={null}>
+          <TemplatesAndShareModal
+            open
+            initialTab={templatesShareModalTab}
+            onClose={() => setTemplatesShareModalTab(null)}
+            activeFile={workspace.activeFile}
+            batchStdin={compiler.batchStdin}
+            onCreateFromTemplate={handleCreateFromTemplate}
+            onReplaceActiveWithTemplate={handleReplaceActiveWithTemplate}
+          />
+        </Suspense>
+      )}
       <AuthModal
         open={authModalOpen || loginPreviewOpen}
         gateMode={false}
@@ -1970,18 +2189,22 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onMerge={() => void cloudSync.answerMergePrompt('merge')}
         onKeepSeparate={() => void cloudSync.answerMergePrompt('separate')}
       />
-      <WhatsNewModal
-        open={whatsNewModalOpen}
-        onDismiss={() => {
-          setWhatsNewForcedOpen(false);
-          markUpdatesSeen();
-        }}
-        onViewAll={() => {
-          setWhatsNewForcedOpen(false);
-          markUpdatesSeen();
-          openSettingsOnTab('news');
-        }}
-      />
+      {whatsNewModalOpen && (
+        <Suspense fallback={null}>
+          <WhatsNewModal
+            open={whatsNewModalOpen}
+            onDismiss={() => {
+              setWhatsNewForcedOpen(false);
+              markUpdatesSeen();
+            }}
+            onViewAll={() => {
+              setWhatsNewForcedOpen(false);
+              markUpdatesSeen();
+              openSettingsOnTab('news');
+            }}
+          />
+        </Suspense>
+      )}
       <CommandPalette
         open={paletteQuery !== null}
         initialQuery={paletteQuery ?? ''}
@@ -2003,6 +2226,8 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onToggleFocusMode={toggleFocusMode}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onCopyShareLink={() => void handleQuickCopyShareLink()}
+        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
         onOpenSettings={() => openSettingsOnTab()}

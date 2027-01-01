@@ -25,3 +25,22 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     </ErrorBoundary>
   </React.StrictMode>
 );
+
+// Register Offline PWA Service Worker only on production web builds.
+// Skip under Capacitor native shells and localhost dev/HMR environments.
+if (typeof window !== 'undefined' && import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const win = window as Window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  const isNativeCapacitor = Boolean(win.Capacitor?.isNativePlatform?.());
+  const host = window.location.hostname;
+  const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+
+  if (!isNativeCapacitor && !isLocalhost) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+        // Non-fatal: app functions normally if SW registration is blocked
+      });
+    });
+  }
+}

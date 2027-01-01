@@ -2,9 +2,11 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import { Command } from 'cmdk';
 import {
+  BookOpen,
   Cpu,
   Download,
   FileCode2,
+  Link2,
   Maximize2,
   Moon,
   PanelBottom,
@@ -44,6 +46,8 @@ interface CommandPaletteProps {
   onToggleFocusMode: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onCopyShareLink?: () => void;
+  onOpenTemplates?: () => void;
   onOpenImport?: () => void;
   onOpenExport: () => void;
   onOpenSettings: () => void;
@@ -77,6 +81,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleFocusMode,
   theme,
   onToggleTheme,
+  onCopyShareLink,
+  onOpenTemplates,
   onOpenImport,
   onOpenExport,
   onOpenSettings,
@@ -212,6 +218,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 <span>Switch to {theme === 'dark' ? 'Daylight Light' : 'Obsidian Dark'} Theme</span>
               </span>
             </Command.Item>
+            {onCopyShareLink && (
+              <Command.Item value="Copy Shareable Link Permalink URL" onSelect={() => runAction(onCopyShareLink)} className={itemClass}>
+                <span className="flex items-center gap-2.5">
+                  <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Copy Shareable Link</span>
+                </span>
+              </Command.Item>
+            )}
+            {onOpenTemplates && (
+              <Command.Item value="Open Starter Templates Examples Presets" onSelect={() => runAction(onOpenTemplates)} className={itemClass}>
+                <span className="flex items-center gap-2.5">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Open Starter Templates</span>
+                </span>
+              </Command.Item>
+            )}
             {onOpenImport && (
               <Command.Item value="Import File Google Drive Screenshot OCR Scan" onSelect={() => runAction(onOpenImport)} className={itemClass}>
                 <span className="flex items-center gap-2.5">

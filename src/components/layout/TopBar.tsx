@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  BookOpen,
   Check,
   ChevronDown,
   Cloud,
@@ -20,6 +21,7 @@ import {
   Play,
   ScanLine,
   Settings,
+  Share2,
   Shield,
   Square,
   StepForward,
@@ -77,6 +79,8 @@ interface TopBarProps {
   onToggleFocusMode: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onOpenTemplates?: () => void;
+  onOpenShare?: () => void;
   onOpenImport?: () => void;
   onOpenExport: () => void;
   onOpenSettings: () => void;
@@ -131,6 +135,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleFocusMode,
   theme,
   onToggleTheme,
+  onOpenTemplates,
+  onOpenShare,
   onOpenImport,
   onOpenExport,
   onOpenSettings,
@@ -694,7 +700,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="hidden lg:block h-4 w-[1px] shrink-0 bg-[var(--border-subtle)] mx-0.5"
         />
 
-        {/* Utility Strip: Import, Export, Focus, Audio, Theme */}
+        {/* Utility Strip: Share, Import, Export, Focus, Audio, Theme */}
+        {onOpenShare && (
+          <button
+            type="button"
+            data-testid="share-btn"
+            title="Share Permalink (#s=...)"
+            aria-label="Share Permalink"
+            onClick={onOpenShare}
+            className="vesper-icon-well hidden lg:inline-flex h-8 w-8 2xl:w-auto shrink-0 items-center justify-center gap-1.5 whitespace-nowrap 2xl:px-2.5 text-xs"
+          >
+            <Share2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="hidden 2xl:inline">Share</span>
+          </button>
+        )}
+
         {onOpenImport && (
           <button
             type="button"
@@ -1241,6 +1261,36 @@ export const TopBar: React.FC<TopBarProps> = ({
                   {errorCount}E · {warningCount}W · {foreignCount}F
                 </span>
               </button>
+
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  data-testid="mobile-templates-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenTemplates();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <BookOpen className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Starter Templates</span>
+                </button>
+              )}
+
+              {onOpenShare && (
+                <button
+                  type="button"
+                  data-testid="mobile-share-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenShare();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <Share2 className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Share Permalink</span>
+                </button>
+              )}
 
               {onOpenImport && (
                 <button
