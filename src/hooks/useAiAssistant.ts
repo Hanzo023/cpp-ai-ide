@@ -37,14 +37,95 @@ import type {
 
 const AI_SETTINGS_KEY = 'cpp_studio_ai_settings';
 
+export type AiSlashCommandName =
+  | '/clear'
+  | '/explain'
+  | '/fix'
+  | '/tests'
+  | '/complexity'
+  | '/convert';
+
 export interface AiSlashCommand {
-  command: '/clear';
+  command: AiSlashCommandName;
+  usage?: string;
   description: string;
+  takesArgs?: boolean;
 }
 
 export const AI_SLASH_COMMANDS: readonly AiSlashCommand[] = [
   { command: '/clear', description: 'Clear active chat messages' },
+  { command: '/explain', description: 'Explain selected code or active file step by step' },
+  {
+    command: '/fix',
+    description: 'Diagnose and fix compiler/runtime errors (or Auto-Fix C/C++)',
+  },
+  {
+    command: '/tests',
+    description: 'Generate 4–6 edge-case test cases as importable JSON',
+  },
+  {
+    command: '/complexity',
+    description: 'Analyze time & space Big-O complexity and bottlenecks',
+  },
+  {
+    command: '/convert',
+    usage: '/convert <lang>',
+    description: 'Convert active file to another language (e.g. /convert python)',
+    takesArgs: true,
+  },
 ] as const;
+
+export interface ParsedSlashCommand {
+  command: AiSlashCommandName;
+  args: string;
+}
+
+export interface SlashCommandExpansionContext {
+  fileName?: string;
+  language?: SupportedLanguageId;
+  selection?: EditorSelectionRange;
+  diagnosticsCount?: number;
+  terminalOutput?: string;
+  preferAutoFix?: boolean;
+}
+
+export type SlashCommandAction =
+  | { kind: 'clear' }
+  | { kind: 'agent_repair'; userGoal: string }
+  | {
+      kind: 'prompt';
+      command: Exclude<AiSlashCommandName, '/clear'>;
+      displayPrompt: string;
+      expandedPrompt: string;
+      includeFile: boolean;
+      includeDiagnostics: boolean;
+      includeTerminal: boolean;
+    };
+
+const CONVERT_LANGUAGE_ALIASES: Record<string, string> = {
+  py: 'Python',
+  python: 'Python',
+  python3: 'Python',
+  cpp: 'C++',
+  'c++': 'C++',
+  cxx: 'C++',
+  c: 'C',
+  js: 'JavaScript',
+  javascript: 'JavaScript',
+  ts: 'TypeScript',
+  typescript: 'TypeScript',
+  rs: 'Rust',
+  rust: 'Rust',
+  go: 'Go',
+  golang: 'Go',
+  java: 'Java',
+  cs: 'C#',
+  csharp: 'C#',
+  'c#': 'C#',
+  pseudo: 'Pseudocode',
+  pseudocode: 'Pseudocode',
+  sql: 'SQL',
+};
 
 export function isClearSlashCommand(input: string): boolean {
   return input.trim().toLowerCase() === '/clear';
@@ -55,6 +136,143 @@ export function matchSlashCommands(input: string): readonly AiSlashCommand[] {
   if (!trimmed.startsWith('/') || /\s/.test(trimmed)) return [];
   const token = trimmed.toLowerCase();
   return AI_SLASH_COMMANDS.filter((cmd) => cmd.command.startsWith(token));
+}
+
+export function parseSlashCommand(input: string): ParsedSlashCommand | null {
+  const trimmed = input.trim();
+  if (!trimmed.startsWith('/')) return null;
+
+  const firstSpace = trimmed.search(/\s/);
+  const rawCmd = (firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace)).toLowerCase();
+  const args = firstSpace === -1 ? '' : trimmed.slice(firstSpace).trim();
+
+  const matched = AI_SLASH_COMMANDS.find((entry) => entry.command === rawCmd);
+  if (!matched) return null;
+
+  // Keep /clear strict: trailing arguments should not accidentally wipe the thread
+  if (matched.command === '/clear' && args.length > 0) {
+    return null;
+  }
+
+  return { command: matched.command, args };
+}
+
+export function resolveConvertTargetLanguage(
+  rawArg: string,
+  currentLanguage?: SupportedLanguageId
+): string {
+  const firstToken = rawArg.trim().split(/\s+/)[0] ?? '';
+  if (firstToken) {
+    const normalized = CONVERT_LANGUAGE_ALIASES[firstToken.toLowerCase()];
+    return normalized ?? firstToken;
+  }
+  return currentLanguage === 'cpp' || currentLanguage === 'c' ? 'Python' : 'C++';
+}
+
+export function expandSlashCommand(
+  input: string,
+  context: SlashCommandExpansionContext = {}
+): SlashCommandAction | null {
+  const parsed = parseSlashCommand(input);
+  if (!parsed) return null;
+
+  const fileLabel = context.fileName?.trim() || 'the active file';
+  const langLabel = context.language ?? 'cpp';
+  const extraNote = parsed.args ? `\n\nAdditional focus from user: ${parsed.args}` : '';
+
+  switch (parsed.command) {
+    case '/clear':
+      return { kind: 'clear' };
+
+    case '/explain': {
+      const targetDesc = context.selection
+        ? `lines ${context.selection.startLine}–${context.selection.endLine} in ${fileLabel}`
+        : fileLabel;
+      return {
+        kind: 'prompt',
+        command: '/explain',
+        displayPrompt: parsed.args ? `/explain ${parsed.args}` : '/explain',
+        expandedPrompt:
+          `Explain ${targetDesc} step by step. Break down the control flow, key variables/invariants, ` +
+          `edge cases, and reference specific lines using [Line X] anchors.${extraNote}`,
+        includeFile: true,
+        includeDiagnostics: false,
+        includeTerminal: false,
+      };
+    }
+
+    case '/fix': {
+      const isCppOrC = langLabel === 'cpp' || langLabel === 'c';
+      const userGoal = parsed.args
+        ? `Diagnose and fix ${fileLabel}: ${parsed.args}`
+        : `Diagnose and fix current compiler and runtime errors in ${fileLabel}.`;
+      if (isCppOrC && context.preferAutoFix) {
+        return {
+          kind: 'agent_repair',
+          userGoal,
+        };
+      }
+      return {
+        kind: 'prompt',
+        command: '/fix',
+        displayPrompt: parsed.args ? `/fix ${parsed.args}` : '/fix',
+        expandedPrompt:
+          `Diagnose and fix all current compiler diagnostics and runtime errors in ${fileLabel} (${langLabel}). ` +
+          `Explain the root cause concisely with [Line X] references and propose a minimal SEARCH/REPLACE patch.${extraNote}`,
+        includeFile: true,
+        includeDiagnostics: true,
+        includeTerminal: true,
+      };
+    }
+
+    case '/tests':
+      return {
+        kind: 'prompt',
+        command: '/tests',
+        displayPrompt: parsed.args ? `/tests ${parsed.args}` : '/tests',
+        expandedPrompt:
+          `Generate 4 to 6 high-value test cases for ${fileLabel} (${langLabel}) covering: ` +
+          `typical input, boundary conditions, empty or minimal input, large/stress values, and tricky edge cases. ` +
+          `Output a single fenced \`\`\`json code block containing ONLY a valid JSON array with exact keys:\n` +
+          `[{"name": "Short case name", "stdin": "exact stdin (empty string if none)", "expectedStdout": "exact expected stdout"}]\n` +
+          `Double-check every expectedStdout against the intended specification, then briefly list what each case verifies.${extraNote}`,
+        includeFile: true,
+        includeDiagnostics: false,
+        includeTerminal: false,
+      };
+
+    case '/complexity':
+      return {
+        kind: 'prompt',
+        command: '/complexity',
+        displayPrompt: parsed.args ? `/complexity ${parsed.args}` : '/complexity',
+        expandedPrompt:
+          `Analyze the Time Complexity (best, average, and worst-case Big-O) and Space Complexity ` +
+          `(auxiliary memory + recursion stack) of ${fileLabel} (${langLabel}). ` +
+          `Pinpoint concrete performance bottlenecks using [Line X] references and suggest practical optimizations with trade-offs.${extraNote}`,
+        includeFile: true,
+        includeDiagnostics: false,
+        includeTerminal: false,
+      };
+
+    case '/convert': {
+      const targetLang = resolveConvertTargetLanguage(parsed.args, context.language);
+      const restNotes = parsed.args.trim().split(/\s+/).slice(1).join(' ');
+      const extraConvertNote = restNotes ? `\n\nAdditional conversion requirements: ${restNotes}` : '';
+      return {
+        kind: 'prompt',
+        command: '/convert',
+        displayPrompt: `/convert ${parsed.args || targetLang.toLowerCase()}`,
+        expandedPrompt:
+          `Convert ${fileLabel} from ${langLabel} to idiomatic ${targetLang}. ` +
+          `Preserve exact I/O behavior and edge-case semantics, include the complete converted code in a fenced code block, ` +
+          `and briefly note any important language differences (types, memory, standard library).${extraConvertNote}`,
+        includeFile: true,
+        includeDiagnostics: false,
+        includeTerminal: false,
+      };
+    }
+  }
 }
 
 export function clearThreadMessages(thread: ChatThread, now = Date.now()): ChatThread {
@@ -179,7 +397,7 @@ export function useAiAssistant({
   diagnostics,
   foreignDiagnostics,
   cursorLine,
-  selection: _selection,
+  selection,
   terminalOutput,
   capabilities = null,
   onAdminKeyLockChange,
@@ -208,6 +426,11 @@ export function useAiAssistant({
   threadsRef.current = threads;
   const activeThreadIdRef = useRef<string | null>(activeThreadId);
   activeThreadIdRef.current = activeThreadId;
+  const settingsRef = useRef<AISettings>(settings);
+  settingsRef.current = settings;
+  const runAgentRepairRef = useRef<((options?: RunAgentRepairOptions) => Promise<void>) | null>(
+    null
+  );
 
   // Load persisted threads from IndexedDB on mount
   useEffect(() => {
@@ -326,8 +549,11 @@ export function useAiAssistant({
   }, [rateLimitRetrySeconds]);
 
   const updateSettings = useCallback((partial: Partial<AISettings>) => {
+    const optimisticNext = { ...settingsRef.current, ...partial };
+    settingsRef.current = optimisticNext;
     setSettings((prev) => {
       const next = { ...prev, ...partial };
+      settingsRef.current = next;
       try {
         localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(next));
       } catch {
@@ -461,11 +687,38 @@ export function useAiAssistant({
   const sendMessage = useCallback(
     async (text: string, options: SendMessageOptions = {}) => {
       const trimmed = text.trim();
-      if (isClearSlashCommand(trimmed)) {
+      const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
+      const effectiveSelection = options.selection ?? selection;
+      const slashAction = expandSlashCommand(trimmed, {
+        fileName: activeFile?.name,
+        language: activeFile?.language,
+        selection: effectiveSelection,
+        diagnosticsCount: diagnostics.length,
+        terminalOutput: options.terminalOutput ?? terminalOutput,
+        preferAutoFix:
+          backendOnline &&
+          activeFile !== null &&
+          (activeFile.language === 'cpp' || activeFile.language === 'c'),
+      });
+
+      if (slashAction?.kind === 'clear' || isClearSlashCommand(trimmed)) {
         await clearActiveThread();
         return;
       }
+
+      if (slashAction?.kind === 'agent_repair') {
+        if (runAgentRepairRef.current) {
+          await runAgentRepairRef.current({ userGoal: slashAction.userGoal });
+          return;
+        }
+      }
+
       if (!trimmed && (!options.attachments || options.attachments.length === 0)) return;
+
+      const displayText =
+        slashAction?.kind === 'prompt' ? slashAction.displayPrompt : trimmed;
+      const llmPromptText =
+        slashAction?.kind === 'prompt' ? slashAction.expandedPrompt : trimmed;
 
       stopStream();
 
@@ -481,18 +734,27 @@ export function useAiAssistant({
       const threadId = targetThread.id;
       streamingThreadIdRef.current = threadId;
 
-      const includeFile = options.includeFile !== false;
-      const includeDiagnostics = options.includeDiagnostics !== false;
+      const includeFile =
+        slashAction?.kind === 'prompt' ? slashAction.includeFile : options.includeFile !== false;
+      const includeDiagnostics =
+        slashAction?.kind === 'prompt'
+          ? slashAction.includeDiagnostics
+          : options.includeDiagnostics !== false;
+      const includeTerminal =
+        slashAction?.kind === 'prompt' ? slashAction.includeTerminal : true;
       const code = includeFile && activeFile ? activeFile.content : '';
       const baseHash = activeFile ? await computeSha256(activeFile.content) : '';
       if (!mountedRef.current || controller.signal.aborted) return;
       const { totalLines, numberedCodeWindow } = buildNumberedCodeWindow(code, cursorLine);
 
       const contextLabels: string[] = [];
+      if (slashAction?.kind === 'prompt') {
+        contextLabels.push(slashAction.command);
+      }
       if (includeFile && activeFile) contextLabels.push(`@${activeFile.name}`);
-      if (options.selection) {
+      if (effectiveSelection && (options.selection || slashAction?.kind === 'prompt')) {
         contextLabels.push(
-          `L${options.selection.startLine}-${options.selection.endLine}`
+          `L${effectiveSelection.startLine}-${effectiveSelection.endLine}`
         );
       }
       if (includeDiagnostics && diagnostics.length > 0) {
@@ -504,19 +766,20 @@ export function useAiAssistant({
         baseHash,
         totalLines,
         cursorLine,
-        selectionRange: options.selection,
+        selectionRange:
+          options.selection ?? (slashAction?.kind === 'prompt' ? effectiveSelection : undefined),
         activeLanguage: activeFile?.language ?? 'cpp',
         diagnostics: includeDiagnostics ? diagnostics : [],
         foreignDiagnostics: includeDiagnostics ? foreignDiagnostics : [],
         numberedCodeWindow,
         attachedFiles: options.extraFiles,
-        terminalOutput: options.terminalOutput ?? terminalOutput,
+        terminalOutput: includeTerminal ? (options.terminalOutput ?? terminalOutput) : undefined,
       };
 
       const userMsg: ChatMessage = {
         id: createUuid(),
         role: 'user',
-        content: trimmed,
+        content: displayText,
         attachments: options.attachments,
         contextLabels,
         timestamp: Date.now(),
@@ -535,7 +798,7 @@ export function useAiAssistant({
 
       const isFirstMessage = targetThread.messages.length === 0;
       const updatedTitle = isFirstMessage
-        ? trimmed.slice(0, 48) || targetThread.title
+        ? displayText.slice(0, 48) || targetThread.title
         : targetThread.title;
 
       const nextMessages = [...targetThread.messages, userMsg, assistantPlaceholder];
@@ -559,28 +822,37 @@ export function useAiAssistant({
       setRateLimitRetrySeconds(null);
 
       try {
-        const serverHasEnvKey = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
-        const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
+        const activeSettings = settingsRef.current;
+        const serverHasEnvKey = Boolean(
+          capabilities?.aiServerKeysConfigured?.[activeSettings.provider]
+        );
+        const useServerEnvKey = activeSettings.keySource !== 'vault' && serverHasEnvKey;
         const apiKey = useServerEnvKey
           ? null
-          : await cryptoVault.getActiveApiKey(settings.provider);
+          : await cryptoVault.getActiveApiKey(activeSettings.provider);
         if (!mountedRef.current || controller.signal.aborted) return;
-        const historyTurns = [...targetThread.messages, userMsg].map((m) => ({
-          role: m.role,
-          content: m.content,
-          attachments: m.attachments,
-        }));
+        const historyTurns = [
+          ...targetThread.messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            attachments: m.attachments,
+          })),
+          {
+            role: userMsg.role,
+            content: llmPromptText,
+            attachments: userMsg.attachments,
+          },
+        ];
 
-        const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
         const streamReq = {
-          provider: settings.provider,
-          model: settings.model,
-          thinkingLevel: settings.thinkingLevel,
-          agentMode: settings.agentMode,
-          explanationLanguage: settings.explanationLanguage,
+          provider: activeSettings.provider,
+          model: activeSettings.model,
+          thinkingLevel: activeSettings.thinkingLevel,
+          agentMode: activeSettings.agentMode,
+          explanationLanguage: activeSettings.explanationLanguage,
           messages: historyTurns,
           context,
-          customEndpoint: settings.customEndpoint,
+          customEndpoint: activeSettings.customEndpoint,
         };
 
         let streamSource: AsyncGenerator<import('@shared/types').AIStreamEvent>;
@@ -725,6 +997,7 @@ export function useAiAssistant({
       settings.model,
       settings.provider,
       settings.thinkingLevel,
+      selection,
       stopStream,
       terminalOutput,
     ]
@@ -1014,6 +1287,7 @@ export function useAiAssistant({
       stopStream,
     ]
   );
+  runAgentRepairRef.current = runAgentRepair;
 
   const triggerConvertWithAi = useCallback(
     async (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => {

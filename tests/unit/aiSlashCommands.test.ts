@@ -36,11 +36,18 @@ describe('AI /clear slash command helpers', () => {
     expect(isClearSlashCommand('please /clear')).toBe(false);
   });
 
-  it('suggests /clear only while typing a matching slash command token', () => {
+  it('suggests matching slash commands only while typing a single slash command token', () => {
+    const clearCmd = AI_SLASH_COMMANDS.find((cmd) => cmd.command === '/clear');
+    expect(clearCmd).toBeDefined();
+
     expect(matchSlashCommands('/')).toEqual(AI_SLASH_COMMANDS);
-    expect(matchSlashCommands('/c')).toEqual(AI_SLASH_COMMANDS);
-    expect(matchSlashCommands('/CL')).toEqual(AI_SLASH_COMMANDS);
-    expect(matchSlashCommands('  /clear')).toEqual(AI_SLASH_COMMANDS);
+    expect(matchSlashCommands('/c').map((c) => c.command)).toEqual([
+      '/clear',
+      '/complexity',
+      '/convert',
+    ]);
+    expect(matchSlashCommands('/CL')).toEqual([clearCmd]);
+    expect(matchSlashCommands('  /clear')).toEqual([clearCmd]);
 
     expect(matchSlashCommands('')).toEqual([]);
     expect(matchSlashCommands('hello')).toEqual([]);

@@ -15,6 +15,7 @@ import type {
 } from '@shared/types';
 import { AiRail } from '@/components/ai/AiRail';
 import { BottomDock } from '@/components/dock/BottomDock';
+import type { FailingTestCasePayload } from '@/components/dock/TestCasesTab';
 import { CodeEditor, type CodeEditorHandle, type DiffPreviewState } from '@/components/editor/CodeEditor';
 import { AnnouncementBannerStack } from '@/components/layout/AnnouncementBanner';
 import { FileRail } from '@/components/layout/FileRail';
@@ -50,6 +51,14 @@ import {
 import { playUiSound } from '@/services/uiAudio';
 import { clearProviderKeys } from '@/storage/cryptoVault';
 import { setStorageScopeUid } from '@/storage/idbStore';
+import {
+  buildTestCaseFileKey,
+  createTestCaseId,
+  loadTestCases,
+  saveTestCases,
+  type TestCase,
+  type TestCaseRunResult,
+} from '@/storage/testCasesStore';
 import type {
   AdminKeyLockState,
   DockTabId,
@@ -70,6 +79,7 @@ const AnnouncementComposerModal =
 
 const VALID_DOCK_TABS = new Set<DockTabId>([
   'console',
+  'tests',
   'problems',
   'step',
   'assembly',
@@ -763,6 +773,56 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     applyEditorPatch,
   });
 
+  const activeTestFileKey = useMemo(
+    () => buildTestCaseFileKey(workspace.activeFile),
+    [workspace.activeFile?.id, workspace.activeFile?.path, workspace.activeFile?.name]
+  );
+  const [testCases, setTestCases] = useState<TestCase[]>(() =>
+    loadTestCases(buildTestCaseFileKey(workspace.activeFile))
+  );
+  const [testResults, setTestResults] = useState<Record<string, TestCaseRunResult>>({});
+
+  useEffect(() => {
+    setTestCases(loadTestCases(activeTestFileKey));
+    setTestResults({});
+  }, [activeTestFileKey]);
+
+  const handleChangeTestCases = useCallback(
+    (next: TestCase[]) => {
+      setTestCases(next);
+      saveTestCases(activeTestFileKey, next);
+    },
+    [activeTestFileKey]
+  );
+
+  const handleImportTestCases = useCallback(
+    (incoming: TestCase[]) => {
+      if (incoming.length === 0) return;
+      const stamped = incoming.map((tc) => ({ ...tc, id: createTestCaseId() }));
+      setTestCases((prev) => {
+        const merged = [...prev, ...stamped];
+        saveTestCases(activeTestFileKey, merged);
+        return merged;
+      });
+      setLayout((p) => ({
+        ...p,
+        focusMode: false,
+        bottomDockOpen: true,
+        bottomDockMinimized: false,
+        bottomDockHeight: Math.max(
+          viewportWidth >= 768 && viewportWidth < COMPACT_WORKBENCH_BREAKPOINT ? 180 : 240,
+          p.bottomDockHeight
+        ),
+        activeDockTab: 'tests',
+        mobileTab: 'console',
+      }));
+      toast.success(
+        `Added ${stamped.length} test ${stamped.length === 1 ? 'case' : 'cases'} to Test Runner.`
+      );
+    },
+    [activeTestFileKey, viewportWidth]
+  );
+
   const activeContent = workspace.activeFile?.content;
   useEffect(() => {
     let active = true;
@@ -1252,6 +1312,51 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onCloseMobile={() => setLayout((p) => ({ ...p, mobileTab: 'code' }))}
     />
   );
+  const handleGenerateTestsWithAi = useCallback(() => {
+    openAiAction(() => ai.sendMessage('/tests'));
+  }, [ai, openAiAction]);
+
+  const handleSendFailingTestsToAutoFix = useCallback(
+    (failures: FailingTestCasePayload[]) => {
+      if (failures.length === 0) return;
+      const first = failures[0];
+      const summary = failures
+        .map(
+          (f, idx) =>
+            `Case ${idx + 1} (${f.testCase.name}):\nstdin:\n${f.testCase.stdin || '(empty)'}\nexpected:\n${f.testCase.expectedStdout}\nactual:\n${f.result.actualStdout}${f.result.stderr ? `\nstderr:\n${f.result.stderr}` : ''}`
+        )
+        .join('\n\n');
+      openAiAction(() =>
+        ai.runAgentRepair({
+          userGoal: `Fix ${workspace.activeFile?.name ?? 'the active file'} so these ${failures.length} failing test case(s) pass:\n\n${summary}`,
+          stdin: first.testCase.stdin.length > 0 ? first.testCase.stdin : undefined,
+          expectedOutput: first.testCase.expectedStdout,
+        })
+      );
+    },
+    [ai, openAiAction, workspace.activeFile?.name]
+  );
+
+  const handleAskSocraticTutorAboutTests = useCallback(
+    (failures: FailingTestCasePayload[]) => {
+      if (failures.length === 0) return;
+      ai.updateSettings({ agentMode: 'socratic_tutor' });
+      const summary = failures
+        .map(
+          (f, idx) =>
+            `### Failing Case ${idx + 1}: ${f.testCase.name}\n- stdin: \`${JSON.stringify(f.testCase.stdin)}\`\n- expected stdout: \`${JSON.stringify(f.testCase.expectedStdout)}\`\n- actual stdout: \`${JSON.stringify(f.result.actualStdout)}\`${f.result.stderr ? `\n- stderr: \`${f.result.stderr.slice(0, 400)}\`` : ''}`
+        )
+        .join('\n\n');
+      openAiAction(() =>
+        ai.sendMessage(
+          `My code failed ${failures.length} test case(s). Guide me with Socratic hints so I can discover the bug myself:\n\n${summary}`,
+          { includeFile: true, includeDiagnostics: true }
+        )
+      );
+    },
+    [ai, openAiAction]
+  );
+
   const aiRailNode = (
     <AiRail
       ai={ai}
@@ -1264,6 +1369,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onRefreshCapabilities={() => void refreshCapabilities(true)}
       onOpenAiSettings={() => openSettingsOnTab('ai')}
       onJumpToLine={(line) => handleJumpToLocation(line, 1)}
+      onImportTestCases={handleImportTestCases}
       onPreviewPatch={handlePreviewPatch}
       onInsertSnippet={(code) => {
         editorRef.current?.insertAtCursor(code);
@@ -1298,6 +1404,18 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onHeaderDragEnd={handleResizeDockEnd}
       activeLanguage={workspace.activeFile?.language ?? 'cpp'}
       activeCode={workspace.activeFile?.content ?? ''}
+      activeFile={workspace.activeFile}
+      files={workspace.files}
+      cppStandard={compiler.cppStandard}
+      buildMode={compiler.buildMode}
+      pseudocodeDialect={compiler.pseudocodeDialect}
+      testCases={testCases}
+      testResults={testResults}
+      onChangeTestCases={handleChangeTestCases}
+      onChangeTestResults={setTestResults}
+      onGenerateTestsWithAi={handleGenerateTestsWithAi}
+      onSendFailingTestsToAutoFix={handleSendFailingTestsToAutoFix}
+      onAskSocraticTutorAboutTests={handleAskSocraticTutorAboutTests}
       compilerStatus={compiler.status}
       stdout={compiler.stdout}
       stderr={compiler.stderr}

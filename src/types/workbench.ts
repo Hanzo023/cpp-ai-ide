@@ -33,7 +33,7 @@ import type {
 export type ThemeMode = 'dark' | 'light';
 export type MonacoThemeName = 'workbench-dark' | 'workbench-light';
 
-export type DockTabId = 'console' | 'problems' | 'step' | 'assembly' | 'sql' | 'preview';
+export type DockTabId = 'console' | 'tests' | 'problems' | 'step' | 'assembly' | 'sql' | 'preview';
 export type MobileNavTab = 'code' | 'console' | 'ai' | 'files';
 
 export type CompilerStatus =

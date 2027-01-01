@@ -8,6 +8,7 @@ import {
   Cpu,
   Database,
   Eye,
+  FlaskConical,
   GitBranch,
   Terminal,
   Trash2,
@@ -17,12 +18,17 @@ import {
 import { toast } from 'sonner';
 import type {
   AssemblyResult,
+  BuildMode,
   CapabilitiesResponse,
   CompilerDiagnostic,
+  CppStandard,
   ForeignSyntaxDiagnostic,
+  PseudocodeDialectId,
   SqlResultSet,
   SupportedLanguageId,
+  WorkspaceFile,
 } from '@shared/types';
+import type { TestCase, TestCaseRunResult } from '@/storage/testCasesStore';
 import type { CompilerStatus, DockTabId, UseDebuggerResult } from '@/types/workbench';
 import { AssemblyTab } from './AssemblyTab';
 import { ConsoleTab } from './ConsoleTab';
@@ -30,6 +36,7 @@ import { LivePreviewTab } from './LivePreviewTab';
 import { ProblemsTab } from './ProblemsTab';
 import { SqlResultsTab } from './SqlResultsTab';
 import { StepMemoryTab } from './StepMemoryTab';
+import { TestCasesTab, type FailingTestCasePayload } from './TestCasesTab';
 
 interface BottomDockProps {
   activeTab: DockTabId;
@@ -42,6 +49,18 @@ interface BottomDockProps {
   onHeaderDragEnd?: () => void;
   activeLanguage: SupportedLanguageId;
   activeCode: string;
+  activeFile?: WorkspaceFile | null;
+  files?: WorkspaceFile[];
+  cppStandard?: CppStandard;
+  buildMode?: BuildMode;
+  pseudocodeDialect?: PseudocodeDialectId;
+  testCases?: TestCase[];
+  testResults?: Record<string, TestCaseRunResult>;
+  onChangeTestCases?: (next: TestCase[]) => void;
+  onChangeTestResults?: React.Dispatch<React.SetStateAction<Record<string, TestCaseRunResult>>>;
+  onGenerateTestsWithAi?: () => void;
+  onSendFailingTestsToAutoFix?: (failures: FailingTestCasePayload[]) => void;
+  onAskSocraticTutorAboutTests?: (failures: FailingTestCasePayload[]) => void;
   compilerStatus: CompilerStatus;
   stdout: string;
   stderr: string;
@@ -82,6 +101,18 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onHeaderDragEnd,
   activeLanguage,
   activeCode,
+  activeFile = null,
+  files = [],
+  cppStandard = 'c++23',
+  buildMode = 'single',
+  pseudocodeDialect = 'universal',
+  testCases = [],
+  testResults = {},
+  onChangeTestCases,
+  onChangeTestResults,
+  onGenerateTestsWithAi,
+  onSendFailingTestsToAutoFix,
+  onAskSocraticTutorAboutTests,
   compilerStatus,
   stdout,
   stderr,
@@ -149,15 +180,45 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   );
   const foreignCount = foreignDiagnostics.length;
 
+  const testBadge = useMemo<{
+    badge?: string | number;
+    badgeKind?: 'error' | 'success' | 'foreign' | 'neutral';
+  }>(() => {
+    if (testCases.length === 0) return {};
+    let ran = 0;
+    let passed = 0;
+    for (const tc of testCases) {
+      const res = testResults[tc.id];
+      if (!res) continue;
+      ran += 1;
+      if (res.passed) passed += 1;
+    }
+    if (ran === 0) {
+      return { badge: testCases.length, badgeKind: 'neutral' };
+    }
+    const hasFail = passed < ran;
+    return {
+      badge: `${passed}/${testCases.length}`,
+      badgeKind: hasFail ? 'error' : 'success',
+    };
+  }, [testCases, testResults]);
+
   const tabs = useMemo(() => {
     const core: Array<{
       id: DockTabId;
       label: string;
       icon: React.ComponentType<{ className?: string }>;
       badge?: string | number;
-      badgeKind?: 'error' | 'foreign' | 'neutral';
+      badgeKind?: 'error' | 'success' | 'foreign' | 'neutral';
     }> = [
       { id: 'console', label: 'Console', icon: Terminal },
+      {
+        id: 'tests',
+        label: 'Test Cases',
+        icon: FlaskConical,
+        badge: testBadge.badge,
+        badgeKind: testBadge.badgeKind,
+      },
       {
         id: 'problems',
         label: 'Problems',
@@ -176,7 +237,15 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       core.push({ id: 'preview', label: 'Live Preview', icon: Eye });
     }
     return core;
-  }, [activeLanguage, errorCount, warningCount, foreignCount, sqlResults.length]);
+  }, [
+    activeLanguage,
+    errorCount,
+    warningCount,
+    foreignCount,
+    sqlResults.length,
+    testBadge.badge,
+    testBadge.badgeKind,
+  ]);
 
   const handleCopyConsole = async () => {
     const combined = [stdout, stderr].filter(Boolean).join('\n');
@@ -271,9 +340,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                     className={`rounded-[3px] px-1.5 font-mono text-[11px] leading-4 tabular-nums ${
                       badgeKind === 'error'
                         ? 'bg-[var(--status-error)] text-[var(--accent-fg)]'
-                        : badgeKind === 'foreign'
-                          ? 'bg-[var(--diag-foreign-bg)] text-[var(--diag-foreign)]'
-                          : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                        : badgeKind === 'success'
+                          ? 'bg-[var(--status-success)] text-[var(--accent-fg)]'
+                          : badgeKind === 'foreign'
+                            ? 'bg-[var(--diag-foreign-bg)] text-[var(--diag-foreign)]'
+                            : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                     }`}
                   >
                     {badge}
@@ -418,6 +489,24 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               onAskAiExplain={onAskAiExplain}
               showBatchDrawer={showBatchDrawer}
               onToggleBatchDrawer={() => setShowBatchDrawer((prev) => !prev)}
+            />
+          )}
+
+          {activeTab === 'tests' && (
+            <TestCasesTab
+              activeFile={activeFile}
+              files={files}
+              testCases={testCases}
+              results={testResults}
+              onChangeTestCases={onChangeTestCases ?? (() => {})}
+              onChangeResults={onChangeTestResults ?? (() => {})}
+              cppStandard={cppStandard}
+              buildMode={buildMode}
+              pseudocodeDialect={pseudocodeDialect}
+              capabilities={capabilities}
+              onGenerateWithAi={onGenerateTestsWithAi ?? (() => {})}
+              onSendFailingToAutoFix={onSendFailingTestsToAutoFix ?? (() => {})}
+              onAskSocraticTutor={onAskSocraticTutorAboutTests ?? (() => {})}
             />
           )}
 

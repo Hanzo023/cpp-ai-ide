@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  FlaskConical,
   GraduationCap,
   History,
   KeyRound,
@@ -14,6 +15,7 @@ import {
   Lock,
   MessageSquare,
   Paperclip,
+  Plus,
   Send,
   SlidersHorizontal,
   Square,
@@ -33,8 +35,14 @@ import type {
   ThinkingLevel,
   WorkspaceFile,
 } from '@shared/types';
-import { isClearSlashCommand, matchSlashCommands } from '@/hooks/useAiAssistant';
+import {
+  isClearSlashCommand,
+  matchSlashCommands,
+  parseSlashCommand,
+  type AiSlashCommand,
+} from '@/hooks/useAiAssistant';
 import * as cryptoVault from '@/storage/cryptoVault';
+import { parseGeneratedTestCases, type TestCase } from '@/storage/testCasesStore';
 import type { UseAiAssistantResult } from '@/types/workbench';
 import { AgentTraceTimeline } from './AgentTraceTimeline';
 import { DiffProposalCard } from './DiffProposalCard';
@@ -52,6 +60,7 @@ interface AiRailProps {
   onOpenAiSettings?: () => void;
   onJumpToLine: (line: number) => void;
   onInsertSnippet: (code: string) => void;
+  onImportTestCases?: (cases: TestCase[]) => void;
   onPreviewPatch: (messageId: string, patch: ProposedPatch) => void;
   onCollapseRail: () => void;
   isMobile?: boolean;
@@ -268,6 +277,7 @@ export const AiRail: React.FC<AiRailProps> = ({
   onOpenAiSettings,
   onJumpToLine,
   onInsertSnippet,
+  onImportTestCases,
   onPreviewPatch,
   onCollapseRail,
   isMobile = false,
@@ -294,6 +304,9 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [agentStdin, setAgentStdin] = useState('');
   const [agentExpectedOutput, setAgentExpectedOutput] = useState('');
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  const [slashDismissedPrompt, setSlashDismissedPrompt] = useState<string | null>(null);
+  const [importedTestMsgIds, setImportedTestMsgIds] = useState<Record<string, number>>({});
   const clearNoticeTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -459,41 +472,118 @@ export const AiRail: React.FC<AiRailProps> = ({
   const isCppOrCFile =
     activeFile !== null && (activeFile.language === 'cpp' || activeFile.language === 'c');
 
-  const handleSend = async () => {
-    const trimmed = prompt.trim();
-    // Allow /clear even while an AI response is streaming
-    if (trimmed && isClearSlashCommand(trimmed)) {
-      await handleClearChat();
-      return;
-    }
-    if (ai.isStreaming) return;
+  const rawSlashSuggestions = matchSlashCommands(prompt);
+  const slashSuggestions =
+    slashDismissedPrompt !== null && slashDismissedPrompt === prompt
+      ? []
+      : rawSlashSuggestions;
 
-    if (agentMode === 'agent_repair') {
-      if (!isCppOrCFile) return;
+  useEffect(() => {
+    setSlashActiveIndex((prev) =>
+      slashSuggestions.length === 0 ? 0 : Math.min(prev, slashSuggestions.length - 1)
+    );
+  }, [slashSuggestions.length]);
+
+  const executePromptText = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      // Allow /clear even while an AI response is streaming
+      if (trimmed && isClearSlashCommand(trimmed)) {
+        await handleClearChat();
+        return;
+      }
+      if (ai.isStreaming) return;
+
+      const parsedSlash = parseSlashCommand(trimmed);
+      if (parsedSlash) {
+        setPrompt('');
+        setSlashDismissedPrompt(null);
+        await ai.sendMessage(trimmed, {
+          includeFile,
+          selection: includeSelection ? selection : undefined,
+          includeDiagnostics,
+          terminalOutput: includeTerminal ? terminalOutput : undefined,
+        });
+        return;
+      }
+
+      if (agentMode === 'agent_repair') {
+        if (!isCppOrCFile) return;
+        setPrompt('');
+        await ai.runAgentRepair({
+          userGoal: trimmed || undefined,
+          stdin: agentStdin.length > 0 ? agentStdin : undefined,
+          expectedOutput: agentExpectedOutput.length > 0 ? agentExpectedOutput : undefined,
+        });
+        return;
+      }
+
+      if (!trimmed) return;
+      const currentAttachments = attachments;
       setPrompt('');
-      await ai.runAgentRepair({
-        userGoal: trimmed || undefined,
-        stdin: agentStdin.length > 0 ? agentStdin : undefined,
-        expectedOutput: agentExpectedOutput.length > 0 ? agentExpectedOutput : undefined,
+      setAttachments([]);
+      setAttachmentError(null);
+      await ai.sendMessage(trimmed, {
+        includeFile,
+        selection: includeSelection ? selection : undefined,
+        includeDiagnostics,
+        attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
+        terminalOutput: includeTerminal ? terminalOutput : undefined,
       });
-      return;
-    }
-
-    if (!trimmed) return;
-    const currentAttachments = attachments;
-    setPrompt('');
-    setAttachments([]);
-    setAttachmentError(null);
-    await ai.sendMessage(trimmed, {
-      includeFile,
-      selection: includeSelection ? selection : undefined,
+    },
+    [
+      agentExpectedOutput,
+      agentMode,
+      agentStdin,
+      ai,
+      attachments,
+      handleClearChat,
       includeDiagnostics,
-      attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
-      terminalOutput: includeTerminal ? terminalOutput : undefined,
-    });
+      includeFile,
+      includeSelection,
+      includeTerminal,
+      isCppOrCFile,
+      selection,
+      terminalOutput,
+    ]
+  );
+
+  const handleSend = async () => {
+    await executePromptText(prompt);
   };
 
-  const slashSuggestions = matchSlashCommands(prompt);
+  const handleSelectSlashSuggestion = useCallback(
+    (cmd: AiSlashCommand, mode: 'complete' | 'activate') => {
+      if (cmd.command === '/clear') {
+        if (mode === 'complete') {
+          setPrompt('/clear');
+          composerInputRef.current?.focus();
+          return;
+        }
+        void handleClearChat();
+        return;
+      }
+
+      if (cmd.takesArgs) {
+        const alreadyExact = prompt.trim().toLowerCase() === cmd.command;
+        if (mode === 'complete' || !alreadyExact) {
+          setPrompt(`${cmd.command} `);
+          setSlashDismissedPrompt(null);
+          composerInputRef.current?.focus();
+          return;
+        }
+      }
+
+      if (mode === 'complete') {
+        setPrompt(cmd.command);
+        composerInputRef.current?.focus();
+        return;
+      }
+
+      void executePromptText(cmd.command);
+    },
+    [executePromptText, handleClearChat, prompt]
+  );
 
   const baseModelChoices = PROVIDER_MODELS[ai.settings.provider] ?? PROVIDER_MODELS.gemini;
   const modelChoices = baseModelChoices.some((m) => m.value === ai.settings.model)
@@ -1345,6 +1435,60 @@ export const AiRail: React.FC<AiRailProps> = ({
                 onInsertSnippet={onInsertSnippet}
               />
 
+              {/* 1-Click Import Banner when /tests emits structured JSON test cases */}
+              {!isUser &&
+                !msg.isStreaming &&
+                onImportTestCases &&
+                (() => {
+                  const detectedCases = parseGeneratedTestCases(msg.content);
+                  if (detectedCases.length === 0) return null;
+                  const importedCount = importedTestMsgIds[msg.id];
+                  return (
+                    <div
+                      data-testid="ai-generated-tests-card"
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+                        <FlaskConical
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                          {detectedCases.length}
+                        </span>
+                        <span className="truncate">
+                          test {detectedCases.length === 1 ? 'case' : 'cases'} ready to import
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="ai-add-test-cases-btn"
+                        onClick={() => {
+                          onImportTestCases(detectedCases);
+                          setImportedTestMsgIds((prev) => ({
+                            ...prev,
+                            [msg.id]: detectedCases.length,
+                          }));
+                        }}
+                        className="v3-run-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-2.5 text-[12px] font-semibold text-[var(--accent-fg)] md:h-7 md:min-h-0"
+                      >
+                        {importedCount ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                            <span>Added to Test Cases</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                            <span>Add to Test Cases</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
+
               {msg.isStreaming &&
                 !msg.content &&
                 !msg.thought &&
@@ -1607,8 +1751,8 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ai-slash-menu"
               className="v3-glass-popover v3-panel-enter mb-1 flex flex-col gap-0.5 rounded-[10px] p-1"
             >
-              {slashSuggestions.map((cmd) => {
-                const selected = isClearSlashCommand(prompt);
+              {slashSuggestions.map((cmd, idx) => {
+                const selected = idx === slashActiveIndex;
                 return (
                   <button
                     key={cmd.command}
@@ -1616,20 +1760,25 @@ export const AiRail: React.FC<AiRailProps> = ({
                     role="option"
                     aria-selected={selected}
                     data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
-                    onClick={() => void handleClearChat()}
+                    onMouseEnter={() => setSlashActiveIndex(idx)}
+                    onClick={() => handleSelectSlashSuggestion(cmd, 'activate')}
                     className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] transition-colors md:min-h-0 ${
                       selected
                         ? 'v3-active-pill'
                         : 'border-transparent hover:bg-[var(--bg-hover)]'
                     }`}
                   >
-                    <span className="font-mono font-medium text-[var(--accent)]">
-                      {cmd.command}
+                    <span className="shrink-0 font-mono font-medium text-[var(--accent)]">
+                      {cmd.usage ?? cmd.command}
                     </span>
                     <span className="truncate text-[var(--text-muted)]">{cmd.description}</span>
                   </button>
                 );
               })}
+              <div className="hidden items-center justify-between border-t border-[var(--border-subtle)] px-2 pt-1 font-mono text-[10.5px] text-[var(--text-muted)] md:flex">
+                <span>↑↓ select · Tab complete · Enter run</span>
+                <span>Esc dismiss</span>
+              </div>
             </div>
           )}
 
@@ -1653,12 +1802,41 @@ export const AiRail: React.FC<AiRailProps> = ({
               rows={isMobile ? 1 : 2}
               data-testid="ai-composer-input"
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => {
+                setPrompt(e.target.value);
+                setSlashDismissedPrompt(null);
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Tab' && slashSuggestions.length === 1) {
-                  e.preventDefault();
-                  setPrompt(slashSuggestions[0].command);
-                  return;
+                if (slashSuggestions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSlashActiveIndex((prev) => (prev + 1) % slashSuggestions.length);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSlashActiveIndex(
+                      (prev) => (prev - 1 + slashSuggestions.length) % slashSuggestions.length
+                    );
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setSlashDismissedPrompt(prompt);
+                    return;
+                  }
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const chosen = slashSuggestions[slashActiveIndex] ?? slashSuggestions[0];
+                    if (chosen) handleSelectSlashSuggestion(chosen, 'complete');
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    const chosen = slashSuggestions[slashActiveIndex] ?? slashSuggestions[0];
+                    if (chosen) handleSelectSlashSuggestion(chosen, 'activate');
+                    return;
+                  }
                 }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
@@ -1668,17 +1846,17 @@ export const AiRail: React.FC<AiRailProps> = ({
               placeholder={
                 agentMode === 'agent_repair'
                   ? isMobile
-                    ? 'Repair goal (optional)...'
-                    : 'Optional repair goal (or press Enter to auto-fix & verify)...'
+                    ? 'Repair goal or /commands...'
+                    : 'Optional repair goal (or type / for commands, Enter to auto-fix)...'
                   : agentMode === 'socratic_tutor'
                     ? explanationLanguage === 'km'
                       ? 'សួរសំណួរអំពីកូដរបស់អ្នក...'
                       : isMobile
-                        ? 'Ask for a hint...'
-                        : 'Ask for a hint or conceptual walkthrough (Socratic Tutor)...'
+                        ? 'Ask for a hint or /...'
+                        : 'Ask for a hint or type / for commands (/explain, /tests, /complexity)...'
                     : isMobile
-                      ? 'Ask AI or /clear...'
-                      : 'Ask AI, describe an edit, or type /clear...'
+                      ? 'Ask AI or /commands...'
+                      : 'Ask AI, describe an edit, or type / for commands (/explain, /fix, /tests)...'
               }
               className={`w-full resize-none bg-transparent font-sans text-[16px] leading-[1.45] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-[13.5px] md:leading-[1.55] ${
                 isMobile ? 'max-h-28 min-h-[44px] min-w-0 flex-1 py-2.5' : 'max-h-32'
