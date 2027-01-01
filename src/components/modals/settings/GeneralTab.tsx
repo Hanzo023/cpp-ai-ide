@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Moon, Sun, Volume2 } from 'lucide-react';
+import { Check, ChevronDown, Moon, Sun, Volume2 } from 'lucide-react';
 import type { StorageMode } from '@shared/types';
 import {
   getConfiguredBackendUrl,
@@ -58,6 +58,8 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
   const [backendSaved, setBackendSaved] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const fontMenuRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -66,6 +68,24 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+        setFontMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFontMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [fontMenuOpen]);
 
   const handleSaveBackendUrl = () => {
     const validation = validateBackendUrl(backendUrlInput);
@@ -98,25 +118,34 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           label="Color Theme"
           description="Applies to workbench chrome and Monaco Editor"
           control={
-            <SettingsSegmented<ThemeMode>
-              ariaLabel="Color theme"
-              value={theme}
-              onChange={onSetTheme}
-              options={[
-                {
-                  id: 'dark',
-                  label: 'Dark',
-                  icon: <Moon className="h-3.5 w-3.5" />,
-                  testId: 'settings-theme-dark',
-                },
-                {
-                  id: 'light',
-                  label: 'Light',
-                  icon: <Sun className="h-3.5 w-3.5" />,
-                  testId: 'settings-theme-light',
-                },
-              ]}
-            />
+            <button
+              type="button"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              data-testid="settings-theme-toggle"
+              title={`Switch to ${theme === 'dark' ? 'Daylight Light' : 'Obsidian Dark'} Theme`}
+              aria-label="Toggle color theme"
+              onClick={() => onSetTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="vesper-theme-toggle"
+            >
+              <Sun
+                className="vesper-theme-toggle-glyph vesper-theme-toggle-glyph-sun h-3 w-3"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <Moon
+                className="vesper-theme-toggle-glyph vesper-theme-toggle-glyph-moon h-3 w-3"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span className="vesper-theme-toggle-thumb" aria-hidden="true">
+                {theme === 'dark' ? (
+                  <Moon className="h-2.5 w-2.5" strokeWidth={1.9} />
+                ) : (
+                  <Sun className="h-2.5 w-2.5" strokeWidth={1.9} />
+                )}
+              </span>
+            </button>
           }
         />
 
@@ -124,18 +153,61 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           label="Editor Font Size"
           description={`Monospace code font (${fontSize}px)`}
           control={
-            <select
-              aria-label="Editor font size"
-              value={fontSize}
-              onChange={(e) => onSetFontSize(Number(e.target.value))}
-              className="v3-glass-field min-h-[44px] rounded-[6px] px-3 py-1.5 font-mono text-xs transition-colors duration-150 md:min-h-[32px]"
-            >
-              {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => (
-                <option key={sz} value={sz}>
-                  {sz}px
-                </option>
-              ))}
-            </select>
+            <div ref={fontMenuRef} className="relative">
+              <button
+                type="button"
+                aria-label="Editor font size"
+                aria-haspopup="listbox"
+                aria-expanded={fontMenuOpen}
+                data-testid="settings-font-size-trigger"
+                onClick={() => setFontMenuOpen((prev) => !prev)}
+                className="inline-flex min-h-[44px] min-w-[88px] items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-[13px] font-medium tabular-nums text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:min-h-[34px]"
+              >
+                <span>{fontSize}px</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                    fontMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {fontMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Editor font size options"
+                  data-testid="settings-font-size-menu"
+                  className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 min-w-[104px] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg"
+                >
+                  {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => {
+                    const selected = sz === fontSize;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          onSetFontSize(sz);
+                          setFontMenuOpen(false);
+                        }}
+                        className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 font-sans text-[13px] tabular-nums transition-colors md:min-h-[30px] ${
+                          selected
+                            ? 'bg-[var(--accent-subtle)] font-medium text-[var(--accent)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span>{sz}px</span>
+                        {selected && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={2} aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           }
         />
 
