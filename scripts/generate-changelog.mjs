@@ -48,6 +48,13 @@ const POST_ANCHOR_VERSION_PINS = new Map([
   ['5a34d95', { major: 3, minor: 3, patch: 2 }], // hotfix(mobile): compact mobile AI panel & collapsible key guide
   ['a118c0d', { major: 3, minor: 3, patch: 4 }], // fix(announcements): allow stacking up to 3 active notices
   ['3672d49', { major: 3, minor: 3, patch: 7 }], // fix(debug,ui): harden g++ toolchain probe recovery & Softglass Settings UI
+  // Pin the v3.4.0 feature swarm commits to 3.4.0 so they collapse cleanly into the curated v3.4.0 release card
+  ['1bf1b5c', { major: 3, minor: 4, patch: 0 }], // feat(compiler): optimization, ASan/UBSan sanitizer controls
+  ['07bfdec', { major: 3, minor: 4, patch: 0 }], // feat(tests,ai): multi-case test runner & AI slash commands
+  ['4ee6044', { major: 3, minor: 4, patch: 0 }], // feat(share,pwa,perf): permalinks, templates, offline SW, lazy modals
+  ['41bfdd2', { major: 3, minor: 4, patch: 0 }], // feat(forum): Drafting Slate discussion forum with runnable snippets
+  ['0af1254', { major: 3, minor: 4, patch: 0 }], // chore(integration): wire compiler flags & boilerplate
+  ['28757fa', { major: 3, minor: 4, patch: 0 }], // feat(forum): 7-day auto-clear & Backblaze B2 capacity pruning
 ]);
 const HOLD_RELEASE_FLOOR = { major: 2, minor: 0, patch: 11 };
 const HOTFIX_RE = /^(?:hotfix(?:\([^)]*\))?!?:|fix(?:\([^)]*\))?!?:\s*hotfix\b)|\[hotfix\]/i;

@@ -8,6 +8,10 @@ export interface ChangelogItem {
   kind: ChangelogItemKind;
   text: string;
   detail?: string;
+  /** Promote this item into the visual Spotlight Highlights grid. */
+  highlight?: boolean;
+  /** Group this item into the collapsible "Under the hood & security" drawer. */
+  technical?: boolean;
 }
 
 export interface ChangelogEntry {
@@ -33,51 +37,116 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
-    id: '2026-12-30-v3-3-8-web-security-hardening',
-    version: '3.3.8',
+    id: '2027-01-01-v3-4-0-forum-tests-updates-board',
+    version: '3.4.0',
     date: '2027-01-01',
-    title: 'Security & Storage Upgrade: Strict CSP, Sandbox Isolation & 10 GB Backblaze B2',
+    title: 'Community Forum, Multi-Case Test Runner & Redesigned Updates Board',
     summary:
-      'Comprehensive full-stack security, storage & UI upgrade adding Backblaze B2 free 10 GB workspace backups (no card required for private buckets, hard-capped at 9.5 GB), redesigned Settings / AI Vault & Broadcast Announcement modals, enforced HTTP security headers, opaque-origin JS/TS & preview sandboxing, hardened C++/GDB/SQLite execution, verified non-disposable email access, per-account vault isolation, and persistent live announcements across Render rebuilds.',
+      'Discuss code with runnable snippets, test programs against multiple cases with AI slash commands, share code via instant permalinks, and browse updates in a cleaner Drafting Slate board.',
     items: [
       {
         kind: 'new',
-        text: 'Backblaze B2 free 10 GB cloud workspace backups (no card required)',
+        highlight: true,
+        text: 'Community Forum with runnable code snippets',
         detail:
-          'Back up and restore gzipped multi-file workspaces directly in Settings -> Sync & Devices without hitting Firestore 1 MiB document limits, using private S3-compatible B2 buckets with per-account isolation, sensitive-file exclusion, and a hard 9.5 GB safety cap.',
+          'Post questions and solutions in the new Drafting Slate forum, attach your active file in one click, and open any shared snippet straight into the editor.',
+      },
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Multi-case Test Runner & expanded AI slash commands',
+        detail:
+          'Test files against multiple inputs with inline output diffs, send failed cases to AI Auto-Fix, and use /explain, /fix, /tests, /complexity, /convert, and /clear.',
+      },
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Shareable permalinks, optional templates & starter boilerplate',
+        detail:
+          'Share code with zero-backend #s= links, browse 6 optional Starter Templates, and get automatic starter code in new files with a 1-click blank-file toggle.',
       },
       {
         kind: 'improved',
-        text: 'Redesigned Settings, AI & Vault, and Broadcast Announcement modals',
+        highlight: true,
+        text: 'Redesigned News & Updates board',
         detail:
-          'Upgraded both modals with elevated layered cards, concentric hairline borders, segmented controls, masked inline API key slots with quick copy/reveal/delete actions, a live announcement banner preview, severity selector cards, tactile pill switches, and full dark/light + mobile ergonomics.',
+          'New two-column timeline, spotlight highlight cards, category filters, instant search, quick version jump pills, and a collapsible drawer for technical details.',
+      },
+      {
+        kind: 'improved',
+        text: 'Compiler optimization & sanitizer controls',
+        detail:
+          'Switch between -O0/-O2/-O3, enable -Werror, and run AddressSanitizer/UBSan with clickable trace diagnostics right from the Compiler tab.',
+      },
+      {
+        kind: 'improved',
+        technical: true,
+        text: 'Offline PWA Service Worker, lazy-loaded modals & bundle chunking',
+        detail:
+          'Added a scoped offline Service Worker (public/sw.js), lazy-loaded heavy modals including Forum and What’s New, split vendor chunks, and added signed Android release APK support.',
       },
       {
         kind: 'security',
+        technical: true,
+        text: '7-day forum auto-clear, Backblaze B2 pruning & rate limiting',
+        detail:
+          'Enforced weekly thread retention, Backblaze B2 capacity pruning, per-client rate limits, and Linux ulimit -v safety guards for Render’s 512 MB tier.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-30-v3-3-8-web-security-hardening',
+    version: '3.3.8',
+    date: '2027-01-01',
+    title: 'Free 10 GB Cloud Backups, Cleaner Settings & Stronger Security',
+    summary:
+      'Back up entire multi-file projects for free without a credit card, enjoy redesigned Settings and AI Vault controls, and stay protected with major under-the-hood sandbox hardening.',
+    items: [
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Free 10 GB cloud workspace backups',
+        detail:
+          'Save and restore full multi-file workspaces in Settings -> Sync & Devices with private Backblaze B2 storage, automatic sensitive-file exclusion, and no credit card required.',
+      },
+      {
+        kind: 'improved',
+        highlight: true,
+        text: 'Redesigned Settings, AI Vault & Announcements',
+        detail:
+          'Cleaner elevated cards, masked API key slots with 1-click copy/reveal, live announcement previews, and smoother dark/light and mobile layouts.',
+      },
+      {
+        kind: 'security',
+        technical: true,
         text: 'Enforced HTTP security headers, strict CSP without unsafe-inline, and tightened CORS',
         detail:
           'Added server-enforced Content-Security-Policy, HSTS, X-Frame-Options, COOP/CORP, Referrer-Policy, and Permissions-Policy headers, extracted the inline theme bootstrap script, and removed localhost dev origins from production CORS.',
       },
       {
         kind: 'security',
+        technical: true,
         text: 'Hardened C++/GDB/polyglot execution sandbox and read-only production app tree',
         detail:
           'Locked /app/dist and /app/sandbox read-only in Docker, decoupled GDB/MI inferior stdin to block command injection, added preprocessor/assembler file-read guards, installed a strict SQLite authorizer, and hardened C#/Go/linter checks.',
       },
       {
         kind: 'security',
+        technical: true,
         text: 'Verified, non-disposable email gate, password safety notice, and per-account local isolation',
         detail:
           'Requires verified, valid email addresses to access the workspace, warns users never to enter their real email/Google account password, partitions IndexedDB & CryptoVault storage per user UID, and hardens Firestore Security Rules.',
       },
       {
         kind: 'security',
+        technical: true,
         text: 'SSRF redirect protection, WebSocket crash/rate guards, and DOCX/CSV import defenses',
         detail:
           'Blocks redirect SSRF and server API key forwarding on custom endpoints, isolates browser JS/TS execution in an opaque-origin sandbox, bounds DOCX decompression and AI attachments, and neutralizes CSV formula injection.',
       },
       {
         kind: 'fix',
+        technical: true,
         text: 'Persistent live announcements across Render rebuilds',
         detail:
           'Added Backblaze B2 (S3-compatible), Firestore, and owner auto-restore persistence so active site announcements survive Render redeploys and container restarts with zero service account required.',
@@ -88,33 +157,36 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
     id: '2026-12-29-v3-3-7-security-settings-update',
     version: '3.3.7',
     date: '2026-12-29',
-    title: 'Security & Settings Update: Gmail Login Alerts, Account Tab & Directional Sync',
+    title: 'Account & Sessions Tab, Login Alerts & Two-Way Device Sync',
     summary:
-      'Redesigned split-pane Settings workbench with a dedicated Account & Security tab, real-time new-device Gmail alerts with remote sign-out, and an intuitive directional From -> To Backup & Merge tool with live cross-device sync.',
+      'See every device signed into your account, get instant Gmail alerts for new sign-ins, and move workspaces cleanly between desktop and Android.',
     items: [
       {
-        kind: 'security',
-        text: 'New-device Gmail login alerts with Log Out & Keep Signed In controls',
-        detail:
-          'When another device signs into your account, active devices display an instant security alert banner and the server emails a signed confirmation link to log the new device out remotely or mark it trusted.',
-      },
-      {
         kind: 'new',
-        text: 'Dedicated Account & Active Sessions tab in Settings',
+        highlight: true,
+        text: 'Dedicated Account & Active Sessions tab',
         detail:
-          'Manage your profile display name, connected Google/Email provider, security notification preferences, pending sign-in alerts, and revoke individual or all other active devices in one click.',
+          'Manage your display name, sign-in alerts, and active devices in Settings, and sign out any other session in one click.',
       },
       {
         kind: 'improved',
-        text: 'Directional From -> To Backup & Merge workflow with live cross-device pull',
+        highlight: true,
+        text: 'Two-way From -> To device backup & sync',
         detail:
-          'Choose both Source and Destination (with a 1-click Swap button) to push files straight from Windows to Android or pull back with automatic pre-merge backups and real-time Firestore sync.',
+          'Pick Source and Destination with a 1-click Swap button to push or pull files between Windows and Android with automatic safety backups.',
       },
       {
         kind: 'improved',
-        text: 'Refreshed split-pane Settings UI with zero-clipping mobile layout',
+        text: 'Refreshed split-pane Settings layout',
         detail:
-          'Rebuilt Settings with a crisp left navigation rail on desktop, segmented mobile tabs, hairline grouped controls, and a modernized API Key Vault.',
+          'Left navigation rail on desktop, segmented mobile tabs, and a cleaner API Key Vault with zero horizontal clipping.',
+      },
+      {
+        kind: 'security',
+        technical: true,
+        text: 'New-device Gmail login alerts with remote Log Out controls',
+        detail:
+          'When another device signs into your account, active devices show an instant security banner and the server emails a signed link to log the new device out remotely or mark it trusted.',
       },
     ],
   },
