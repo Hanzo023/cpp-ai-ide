@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Moon, Sun, Volume2 } from 'lucide-react';
 import type { StorageMode } from '@shared/types';
 import {
@@ -59,6 +60,8 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
   const [backendSaved, setBackendSaved] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const [fontMenuPos, setFontMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const fontTriggerRef = useRef<HTMLButtonElement>(null);
   const fontMenuRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -71,8 +74,23 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
 
   useEffect(() => {
     if (!fontMenuOpen) return;
+    const updatePosition = () => {
+      const rect = fontTriggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setFontMenuPos({
+        top: rect.bottom + 6,
+        right: window.innerWidth - rect.right,
+      });
+    };
+    updatePosition();
     const handlePointerDown = (e: MouseEvent) => {
-      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        fontMenuRef.current &&
+        !fontMenuRef.current.contains(target) &&
+        fontTriggerRef.current &&
+        !fontTriggerRef.current.contains(target)
+      ) {
         setFontMenuOpen(false);
       }
     };
@@ -81,9 +99,13 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
     };
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
     };
   }, [fontMenuOpen]);
 
@@ -153,8 +175,9 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           label="Editor Font Size"
           description={`Monospace code font (${fontSize}px)`}
           control={
-            <div ref={fontMenuRef} className="relative">
+            <div className="relative">
               <button
+                ref={fontTriggerRef}
                 type="button"
                 aria-label="Editor font size"
                 aria-haspopup="listbox"
@@ -173,40 +196,55 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 />
               </button>
 
-              {fontMenuOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Editor font size options"
-                  data-testid="settings-font-size-menu"
-                  className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 min-w-[104px] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg"
-                >
-                  {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => {
-                    const selected = sz === fontSize;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        onClick={() => {
-                          onSetFontSize(sz);
-                          setFontMenuOpen(false);
-                        }}
-                        className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 font-sans text-[13px] tabular-nums transition-colors md:min-h-[30px] ${
-                          selected
-                            ? 'bg-[var(--accent-subtle)] font-medium text-[var(--accent)]'
-                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <span>{sz}px</span>
-                        {selected && (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={2} aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {fontMenuOpen &&
+                fontMenuPos &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    ref={fontMenuRef}
+                    role="listbox"
+                    aria-label="Editor font size options"
+                    data-testid="settings-font-size-menu"
+                    style={{
+                      position: 'fixed',
+                      top: fontMenuPos.top,
+                      right: fontMenuPos.right,
+                      zIndex: 9999,
+                    }}
+                    className="v3-glass-popover v3-panel-enter min-w-[104px] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl"
+                  >
+                    {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => {
+                      const selected = sz === fontSize;
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            onSetFontSize(sz);
+                            setFontMenuOpen(false);
+                          }}
+                          className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 font-sans text-[13px] tabular-nums transition-colors md:min-h-[30px] ${
+                            selected
+                              ? 'bg-[var(--accent-subtle)] font-medium text-[var(--accent)]'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span>{sz}px</span>
+                          {selected && (
+                            <Check
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>,
+                  document.body
+                )}
             </div>
           }
         />
