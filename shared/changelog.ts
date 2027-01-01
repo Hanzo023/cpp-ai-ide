@@ -40,7 +40,7 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
     id: '2027-01-01-v3-4-0-forum-tests-updates-board',
     version: '3.4.0',
     date: '2027-01-01',
-    title: 'Community Forum, Test Runner & Instant Code Sharing',
+    title: 'Community Forum, Test Runner (Beta) & Instant Code Sharing',
     summary:
       'Discuss code with runnable snippets, test programs against multiple cases at once, share files with a single link, and browse updates more easily.',
     items: [
@@ -61,13 +61,18 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
       {
         kind: 'new',
         highlight: true,
-        text: 'Instant share links & starter boilerplate',
+        text: 'Instant share links',
         detail:
-          'Share any file with a single link and get ready-to-run starter code in new files (with a 1-click blank toggle).',
+          'Share any file with a single link (with optional program input)—stored right in the URL so anyone can open a copy without overwriting their workspace.',
       },
       {
         kind: 'improved',
-        highlight: true,
+        text: 'Auto-filled new files',
+        detail:
+          'New C++ files now start ready to run with #include <iostream>, using namespace std;, and int main(), with a 1-click toggle when you want a blank file.',
+      },
+      {
+        kind: 'improved',
         text: 'Compiler speed & bug-checking controls',
         detail:
           'Choose optimization levels and turn on memory and crash checks right from Compiler Settings, with clickable error links.',
@@ -77,6 +82,13 @@ export const CURATED_CHANGELOG: ChangelogEntry[] = [
         text: 'Cleaner News & Updates board',
         detail:
           'Filter by category, search past releases, and jump straight to any version without digging through raw commit logs.',
+      },
+      {
+        kind: 'fix',
+        technical: true,
+        text: 'Smoother AI Watchdog status indicator',
+        detail:
+          'Stopped the Watchdog pill from flickering between Checking and Clean on cursor movement or fast responses.',
       },
       {
         kind: 'improved',
