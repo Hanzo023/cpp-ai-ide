@@ -87,6 +87,14 @@ export const FORUM_MAX_THREADS = 500;
 export const FORUM_MAX_REPLIES_PER_THREAD = 150;
 export const FORUM_MAX_WRITE_PAYLOAD_BYTES = 48 * 1024; // 48 KB
 
+// Retention & storage-pressure policy: user messages auto-clear weekly, and are
+// evicted early whenever the Backblaze B2 / R2 bucket nears its free-tier safety cap
+// (workspace backups always take priority over forum chatter).
+export const FORUM_RETENTION_DAYS = 7;
+export const FORUM_RETENTION_MS = FORUM_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+export const FORUM_STORAGE_PRUNE_THRESHOLD_RATIO = 0.85;
+export const FORUM_STORE_MAX_BYTES = 2 * 1024 * 1024; // 2 MiB forum JSON ceiling
+
 export interface ForumSnippet {
   fileName: string;
   language: string;
@@ -144,11 +152,20 @@ export interface ForumThreadDetail extends ForumThreadSummary {
   replies: ForumReply[];
 }
 
+export interface ForumRetentionInfo {
+  maxAgeDays: number;
+  /** True when the most recent automatic clear was triggered by storage pressure. */
+  storagePressureCleared: boolean;
+  /** ISO timestamp of the most recent automatic clear, or null if none has occurred. */
+  lastClearedAt: string | null;
+}
+
 export interface ForumListResponse {
   threads: ForumThreadSummary[];
   total: number;
   categoryCounts: Record<ForumCategory, number>;
   viewer: ForumViewerInfo;
+  retention?: ForumRetentionInfo;
 }
 
 export interface ForumThreadDetailResponse {

@@ -354,8 +354,7 @@ export function parseListObjectsV2Xml(xml: string): {
 } {
   const items: R2ListObjectItem[] = [];
   const contentsRe = /<Contents>([\s\S]*?)<\/Contents>/g;
-  let match: RegExpExecArray | null;
-  while ((match = contentsRe.exec(xml)) !== null) {
+  for (const match of xml.matchAll(contentsRe)) {
     const block = match[1];
     const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block);
     const sizeMatch = /<Size>(\d+)<\/Size>/.exec(block);
@@ -498,6 +497,8 @@ export interface R2StorageService {
   isConfigured: () => boolean;
   getConfig: () => R2StorageConfig | null;
   getUserStatus: (uid: string) => Promise<R2StorageStatus>;
+  /** Cached (5 min TTL) total bucket usage vs. the 9.5 GiB free-tier safety cap; null when unconfigured. */
+  getBucketUsage: () => Promise<{ usedBytes: number; capBytes: number } | null>;
   listUserBackups: (uid: string) => Promise<{ status: R2StorageStatus; backups: R2BackupSummary[] }>;
   createUserBackup: (
     uid: string,
@@ -1090,10 +1091,18 @@ export function createR2StorageService(
     }
   }
 
+  async function getBucketUsage(): Promise<{ usedBytes: number; capBytes: number } | null> {
+    const config = getActiveConfig();
+    if (!config) return null;
+    const usedBytes = await getBucketUsedBytes(config);
+    return { usedBytes, capBytes: config.freeTierSafeCapBytes };
+  }
+
   return {
     isConfigured: () => getActiveConfig() !== null,
     getConfig: getActiveConfig,
     getUserStatus,
+    getBucketUsage,
     listUserBackups,
     createUserBackup,
     getUserBackup,

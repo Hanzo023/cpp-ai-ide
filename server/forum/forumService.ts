@@ -8,6 +8,10 @@ import {
   FORUM_MAX_REPLIES_PER_THREAD,
   FORUM_MAX_THREADS,
   FORUM_MAX_WRITE_PAYLOAD_BYTES,
+  FORUM_RETENTION_DAYS,
+  FORUM_RETENTION_MS,
+  FORUM_STORAGE_PRUNE_THRESHOLD_RATIO,
+  FORUM_STORE_MAX_BYTES,
   isValidForumCategory,
   isValidForumId,
   isValidForumSort,
@@ -17,6 +21,7 @@ import {
   type ForumCategory,
   type ForumListResponse,
   type ForumReply,
+  type ForumRetentionInfo,
   type ForumSnippet,
   type ForumSort,
   type ForumThreadDetail,
@@ -30,6 +35,7 @@ import {
   type FirebaseTokenVerifier,
 } from '../announcements/announcementService';
 import {
+  createR2StorageService,
   loadR2StorageConfig,
   signR2Request,
   type R2StorageConfig,
@@ -48,6 +54,27 @@ export const FORUM_CLOUD_STORAGE_KEY = 'system/forum-data.json';
 const FORUM_CLOUD_TIMEOUT_MS = 10_000;
 const FORUM_CLOUD_MAX_BYTES = 4 * 1024 * 1024; // 4 MiB ceiling for JSON store
 const MAX_RATE_BUCKETS = 10_000;
+const FORUM_RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000; // hourly
+const FORUM_STORAGE_PROBE_TTL_MS = 5 * 60 * 1000; // avoid spamming ListObjects
+
+export interface ForumStorageUsage {
+  usedBytes: number;
+  capBytes: number;
+}
+
+export type ForumStorageUsageProbe = () => Promise<ForumStorageUsage | null>;
+
+export interface ForumStoredRetentionMeta {
+  lastClearedAt: number | null;
+  storagePressureCleared: boolean;
+}
+
+export interface ForumPruneSummary {
+  expiredThreads: number;
+  expiredReplies: number;
+  sizeEvictedThreads: number;
+  changed: boolean;
+}
 
 export interface ForumActor {
   authorId: string;
@@ -90,6 +117,7 @@ export interface ForumStoreDocument {
   version: 1;
   updatedAt: number;
   threads: StoredForumThread[];
+  retention?: ForumStoredRetentionMeta;
 }
 
 export interface ForumListQuery {
@@ -114,6 +142,13 @@ export interface ForumServiceOptions {
   seedIfEmpty?: boolean;
   now?: () => number;
   cloudAdapter?: ForumCloudAdapter | null;
+  /** Reports total B2/R2 bucket usage vs. cap; when >= 85% user forum content is auto-cleared. */
+  storageUsageProbe?: ForumStorageUsageProbe | null;
+  storageProbeTtlMs?: number;
+  /** Hourly sweep interval (0 disables the timer). */
+  retentionSweepIntervalMs?: number;
+  /** Forum JSON payload ceiling in bytes (default 2 MiB). */
+  maxStoreBytes?: number;
 }
 
 export interface ForumService {
@@ -157,6 +192,12 @@ export interface ForumService {
   ) => ForumServiceResult<{ deleted: true; thread: ForumThreadDetail }>;
   hydrateFromCloud: () => Promise<{ ok: boolean; hydrated: number }>;
   getStoreSnapshot: () => ForumStoreDocument;
+  /** Removes expired (>7d) user threads/replies and evicts oldest content past the JSON ceiling. Starter threads are kept. */
+  pruneExpiredAndOverQuota: () => ForumPruneSummary;
+  /** Probes B2/R2 bucket usage (TTL-cached) and clears all user content when >= 85% of cap. Resolves true if a clear happened. */
+  checkStoragePressure: (options?: { force?: boolean }) => Promise<boolean>;
+  getRetentionInfo: () => ForumRetentionInfo;
+  dispose: () => void;
 }
 
 export function deriveForumAuthorId(uid: string): string {
@@ -588,12 +629,39 @@ function sanitizeStoreDocument(raw: unknown): ForumStoreDocument | null {
     if (threads.length >= FORUM_MAX_THREADS) break;
   }
 
+  let retention: ForumStoredRetentionMeta | undefined;
+  if (rec.retention && typeof rec.retention === 'object' && !Array.isArray(rec.retention)) {
+    const rr = rec.retention as Record<string, unknown>;
+    retention = {
+      lastClearedAt:
+        typeof rr.lastClearedAt === 'number' && Number.isFinite(rr.lastClearedAt)
+          ? rr.lastClearedAt
+          : null,
+      storagePressureCleared: rr.storagePressureCleared === true,
+    };
+  }
+
   return {
     version: 1,
     updatedAt:
       typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : Date.now(),
     threads,
+    ...(retention ? { retention } : {}),
   };
+}
+
+let cachedStarterIds: { threads: Set<string>; replies: Set<string> } | null = null;
+
+/** IDs of the built-in starter threads/replies; exempt from retention sweeps so the forum is never empty. */
+function getStarterIds(): { threads: Set<string>; replies: Set<string> } {
+  if (!cachedStarterIds) {
+    const seeds = createSeedThreads(0);
+    cachedStarterIds = {
+      threads: new Set(seeds.map((t) => t.id)),
+      replies: new Set(seeds.flatMap((t) => t.replies.map((r) => r.id))),
+    };
+  }
+  return cachedStarterIds;
 }
 
 function toPublicReply(reply: StoredForumReply, viewerAuthorId: string | null): ForumReply {
@@ -723,6 +791,163 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     persistToDisk();
   }
 
+  // ---------------------------------------------------------------------------
+  // Retention: 7-day auto-clear, JSON ceiling, and B2/R2 storage-pressure eviction
+  // ---------------------------------------------------------------------------
+  const storageProbe = options?.storageUsageProbe ?? null;
+  const storageProbeTtlMs = options?.storageProbeTtlMs ?? FORUM_STORAGE_PROBE_TTL_MS;
+  const maxStoreBytes = options?.maxStoreBytes ?? FORUM_STORE_MAX_BYTES;
+  let lastProbeAtMs = Number.NEGATIVE_INFINITY;
+  let probeInFlight: Promise<boolean> | null = null;
+
+  function recordClear(storagePressure: boolean): void {
+    store.retention = { lastClearedAt: now(), storagePressureCleared: storagePressure };
+  }
+
+  function threadLastActivity(thread: StoredForumThread): number {
+    return Math.max(thread.updatedAt, thread.createdAt);
+  }
+
+  /** Removes non-starter replies matching `shouldRemove`; repairs `acceptedReplyId`. */
+  function stripReplies(
+    thread: StoredForumThread,
+    shouldRemove: (reply: StoredForumReply) => boolean
+  ): number {
+    const starterReplyIds = getStarterIds().replies;
+    const before = thread.replies.length;
+    thread.replies = thread.replies.filter((r) => starterReplyIds.has(r.id) || !shouldRemove(r));
+    const removed = before - thread.replies.length;
+    if (removed > 0 && thread.acceptedReplyId && !thread.replies.some((r) => r.id === thread.acceptedReplyId)) {
+      thread.acceptedReplyId = null;
+    }
+    return removed;
+  }
+
+  function ensureStarterThreadsIfEmpty(): void {
+    if (seedIfEmpty && store.threads.length === 0) {
+      store.threads = createSeedThreads(now());
+      persistToDisk();
+    }
+  }
+
+  function pruneExpiredAndOverQuota(): ForumPruneSummary {
+    const starterThreadIds = getStarterIds().threads;
+    const cutoff = now() - FORUM_RETENTION_MS;
+    let expiredThreads = 0;
+    let expiredReplies = 0;
+    let sizeEvictedThreads = 0;
+
+    const kept: StoredForumThread[] = [];
+    for (const thread of store.threads) {
+      const isStarter = starterThreadIds.has(thread.id);
+      if (!isStarter && threadLastActivity(thread) < cutoff) {
+        expiredThreads += 1;
+        continue;
+      }
+      expiredReplies += stripReplies(thread, (r) => r.createdAt < cutoff);
+      kept.push(thread);
+    }
+    if (kept.length !== store.threads.length) {
+      store.threads = kept;
+    }
+
+    let totalBytes = Buffer.byteLength(JSON.stringify(store), 'utf8');
+    if (totalBytes > maxStoreBytes) {
+      const evictable = store.threads
+        .filter((t) => !starterThreadIds.has(t.id))
+        .sort((a, b) => threadLastActivity(a) - threadLastActivity(b));
+      const evictedIds = new Set<string>();
+      for (const thread of evictable) {
+        if (totalBytes <= maxStoreBytes) break;
+        totalBytes -= Buffer.byteLength(JSON.stringify(thread), 'utf8') + 1;
+        evictedIds.add(thread.id);
+        sizeEvictedThreads += 1;
+      }
+      if (evictedIds.size > 0) {
+        store.threads = store.threads.filter((t) => !evictedIds.has(t.id));
+      }
+    }
+
+    const changed = expiredThreads > 0 || expiredReplies > 0 || sizeEvictedThreads > 0;
+    if (changed) {
+      recordClear(false);
+      persistAll();
+    }
+    ensureStarterThreadsIfEmpty();
+    return { expiredThreads, expiredReplies, sizeEvictedThreads, changed };
+  }
+
+  function clearAllUserContent(): boolean {
+    const starterThreadIds = getStarterIds().threads;
+    let removed = 0;
+    const kept: StoredForumThread[] = [];
+    for (const thread of store.threads) {
+      if (!starterThreadIds.has(thread.id)) {
+        removed += 1 + thread.replies.length;
+        continue;
+      }
+      removed += stripReplies(thread, () => true);
+      kept.push(thread);
+    }
+    store.threads = kept;
+    if (removed === 0) return false;
+    recordClear(true);
+    persistAll();
+    ensureStarterThreadsIfEmpty();
+    return true;
+  }
+
+  async function checkStoragePressure(opts?: { force?: boolean }): Promise<boolean> {
+    if (!storageProbe) return false;
+    if (probeInFlight) return probeInFlight;
+    const startedAtMs = now();
+    if (!opts?.force && startedAtMs - lastProbeAtMs < storageProbeTtlMs) return false;
+    lastProbeAtMs = startedAtMs;
+
+    probeInFlight = (async () => {
+      try {
+        const usage = await storageProbe();
+        if (!usage || !(usage.capBytes > 0) || !(usage.usedBytes >= 0)) return false;
+        if (usage.usedBytes / usage.capBytes < FORUM_STORAGE_PRUNE_THRESHOLD_RATIO) return false;
+        return clearAllUserContent();
+      } catch {
+        return false;
+      } finally {
+        probeInFlight = null;
+      }
+    })();
+    return probeInFlight;
+  }
+
+  function getRetentionInfo(): ForumRetentionInfo {
+    const meta = store.retention;
+    return {
+      maxAgeDays: FORUM_RETENTION_DAYS,
+      storagePressureCleared: meta?.storagePressureCleared ?? false,
+      lastClearedAt: meta?.lastClearedAt ? new Date(meta.lastClearedAt).toISOString() : null,
+    };
+  }
+
+  const sweepIntervalMs = options?.retentionSweepIntervalMs ?? FORUM_RETENTION_SWEEP_INTERVAL_MS;
+  let sweepTimer: ReturnType<typeof setInterval> | null = null;
+  if (sweepIntervalMs > 0) {
+    sweepTimer = setInterval(() => {
+      pruneExpiredAndOverQuota();
+      void checkStoragePressure().catch(() => {});
+    }, sweepIntervalMs);
+    sweepTimer.unref?.();
+  }
+
+  function dispose(): void {
+    if (sweepTimer) {
+      clearInterval(sweepTimer);
+      sweepTimer = null;
+    }
+  }
+
+  // Startup pass: clear anything that expired while the server was offline
+  pruneExpiredAndOverQuota();
+
   function computeCategoryCounts(): Record<ForumCategory, number> {
     const counts: Record<ForumCategory, number> = {
       'cpp-help': 0,
@@ -816,6 +1041,7 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
   }
 
   function createThread(input: unknown, actor: ForumActor): ForumServiceResult<ForumThreadDetail> {
+    pruneExpiredAndOverQuota();
     const validated = validateCreateThreadInput(input);
     if (!validated.ok) {
       return { ok: false, status: 400, code: 'VALIDATION_ERROR', error: validated.error };
@@ -872,6 +1098,7 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     input: unknown,
     actor: ForumActor
   ): ForumServiceResult<{ reply: ForumReply; thread: ForumThreadDetail }> {
+    pruneExpiredAndOverQuota();
     if (!isValidForumId(threadId)) {
       return { ok: false, status: 400, code: 'INVALID_THREAD_ID', error: 'Invalid thread identifier.' };
     }
@@ -1119,6 +1346,7 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     if (remote.threads.length > 0 && (!loadedFromDisk || remote.updatedAt >= store.updatedAt)) {
       store = remote;
       persistToDisk();
+      pruneExpiredAndOverQuota();
       return { ok: true, hydrated: remote.threads.length };
     }
     return { ok: true, hydrated: 0 };
@@ -1140,6 +1368,10 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     deleteReply,
     hydrateFromCloud,
     getStoreSnapshot,
+    pruneExpiredAndOverQuota,
+    checkStoragePressure,
+    getRetentionInfo,
+    dispose,
   };
 }
 
@@ -1225,6 +1457,8 @@ export interface CreateForumRouterOptions {
   service?: ForumService;
   dataFilePath?: string;
   enableCloudPersistence?: boolean;
+  /** Overrides the default B2/R2 bucket-usage probe (primarily for tests). */
+  storageUsageProbe?: ForumStorageUsageProbe | null;
   writeLimitPerMinute?: number;
   voteLimitPerMinute?: number;
 }
@@ -1233,6 +1467,22 @@ export interface ForumRouterBundle {
   router: Router;
   service: ForumService;
   dispose: () => void;
+}
+
+/**
+ * Default B2/R2 bucket-usage probe reuses `createR2StorageService().getBucketUsage()`
+ * (5-minute cached ListObjectsV2 total vs. the 9.5 GiB free-tier safety cap).
+ */
+function resolveStorageUsageProbe(
+  options: CreateForumRouterOptions,
+  hasCloudAdapter: boolean
+): ForumStorageUsageProbe | null {
+  if (options.storageUsageProbe !== undefined) return options.storageUsageProbe;
+  if (!hasCloudAdapter) return null;
+  const config = loadR2StorageConfig();
+  if (!config) return null;
+  const r2 = createR2StorageService(config);
+  return () => r2.getBucketUsage();
 }
 
 export function createForumRouter(options: CreateForumRouterOptions): ForumRouterBundle {
@@ -1252,10 +1502,19 @@ export function createForumRouter(options: CreateForumRouterOptions): ForumRoute
     createForumService({
       dataFilePath: defaultDiskPath,
       cloudAdapter,
+      storageUsageProbe: resolveStorageUsageProbe(options, cloudAdapter !== null),
     });
 
   if (cloudAdapter && !process.env.VITEST) {
-    void service.hydrateFromCloud().catch(() => {});
+    void service
+      .hydrateFromCloud()
+      .catch(() => {})
+      .finally(() => {
+        service.pruneExpiredAndOverQuota();
+        void service.checkStoragePressure().catch(() => {});
+      });
+  } else {
+    void service.checkStoragePressure().catch(() => {});
   }
 
   const writeLimiter = createForumRateLimiter(options.writeLimitPerMinute ?? 12, 60_000);
@@ -1370,6 +1629,23 @@ export function createForumRouter(options: CreateForumRouterOptions): ForumRoute
     next();
   });
 
+  // Retention enforcement before reads/writes: cheap sync expiry sweep (throttled) plus a
+  // TTL-cached, non-blocking B2/R2 storage-pressure probe.
+  let lastRetentionSweepMs = 0;
+  router.use((_req, _res, next) => {
+    const nowMs = Date.now();
+    if (nowMs - lastRetentionSweepMs >= 30_000) {
+      lastRetentionSweepMs = nowMs;
+      try {
+        service.pruneExpiredAndOverQuota();
+      } catch {
+        // Retention must never break forum reads
+      }
+    }
+    void service.checkStoragePressure().catch(() => {});
+    next();
+  });
+
   router.get('/me', async (req, res) => {
     const { actor } = await resolveOptionalActor(req);
     res.json({ viewer: toViewerInfo(actor), categories: FORUM_CATEGORIES });
@@ -1389,6 +1665,7 @@ export function createForumRouter(options: CreateForumRouterOptions): ForumRoute
       total: result.total,
       categoryCounts: result.categoryCounts,
       viewer: toViewerInfo(actor),
+      retention: service.getRetentionInfo(),
     };
     res.json(payload);
   });
@@ -1548,6 +1825,7 @@ export function createForumRouter(options: CreateForumRouterOptions): ForumRoute
     dispose: () => {
       writeLimiter.dispose();
       voteLimiter.dispose();
+      service.dispose();
     },
   };
 }

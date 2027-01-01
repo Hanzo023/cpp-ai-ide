@@ -458,6 +458,22 @@ export const ForumModal: React.FC<ForumModalProps> = ({
             </main>
           )}
         </div>
+
+        {/* Retention notice — low-chrome single line */}
+        <footer
+          data-testid="forum-retention-notice"
+          className="flex min-h-[28px] shrink-0 items-center border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-1 md:px-4"
+        >
+          <p
+            className="min-w-0 truncate font-mono text-[11.5px] leading-[1.4] text-[var(--text-muted)]"
+            title="Messages auto-clear weekly (7d) or when Backblaze B2 storage nears capacity."
+          >
+            <span className="hidden sm:inline">
+              Messages auto-clear weekly (7d) or when Backblaze B2 storage nears capacity.
+            </span>
+            <span className="sm:hidden">Auto-clears weekly or when B2 storage is near full.</span>
+          </p>
+        </footer>
       </div>
     </div>
   );

@@ -8,6 +8,8 @@ import {
   buildForumExcerpt,
   containsUnsafeHtmlOrXss,
   FORUM_BODY_MAX_LENGTH,
+  FORUM_RETENTION_DAYS,
+  FORUM_RETENTION_MS,
   FORUM_SNIPPET_MAX_CODE_LENGTH,
   FORUM_TITLE_MAX_LENGTH,
   validateCreateReplyInput,
@@ -442,6 +444,25 @@ describe('createForumRouter HTTP endpoints, auth, rate-limit & payload caps', ()
     }
   });
 
+  it('exposes retention metadata (7-day policy) on GET /threads', async () => {
+    const srv = await startTestServer({ publicCloudMode: false });
+    try {
+      const res = await fetch(`${srv.baseUrl}/threads`);
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        retention: { maxAgeDays: number; storagePressureCleared: boolean; lastClearedAt: string | null };
+      };
+      expect(json.retention).toEqual({
+        maxAgeDays: FORUM_RETENTION_DAYS,
+        storagePressureCleared: false,
+        lastClearedAt: null,
+      });
+      expect(json.retention.maxAgeDays).toBe(7);
+    } finally {
+      await srv.close();
+    }
+  });
+
   it('allows local dev posting when publicCloudMode=false and enforces rate limit & payload cap', async () => {
     const srv = await startTestServer({ publicCloudMode: false, writeLimitPerMinute: 2 });
     try {
@@ -484,5 +505,231 @@ describe('createForumRouter HTTP endpoints, auth, rate-limit & payload caps', ()
     } finally {
       await srv.close();
     }
+  });
+});
+
+describe('server/forum retention: 7-day auto-clear & B2 capacity pruning', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const STARTER_THREAD_IDS = ['thr_welcome_khmer_cpp', 'thr_getline_after_cin', 'thr_prefix_sum_tle_cpp20'];
+  const B2_SAFE_CAP_BYTES = Math.floor(9.5 * 1024 * 1024 * 1024);
+
+  it('defines a 7-day retention window', () => {
+    expect(FORUM_RETENTION_DAYS).toBe(7);
+    expect(FORUM_RETENTION_MS).toBe(7 * DAY_MS);
+  });
+
+  it('clears threads and replies older than 7 days while keeping starter threads and fresh content', () => {
+    const t0 = 1_800_000_000_000;
+    let clock = t0;
+    const svc = createForumService({
+      seedIfEmpty: true,
+      now: () => clock,
+      retentionSweepIntervalMs: 0,
+    });
+
+    const oldThread = svc.createThread(
+      { title: 'Old thread that expires', body: 'This thread goes stale after a week.', category: 'general' },
+      ALICE
+    );
+    const activeThread = svc.createThread(
+      { title: 'Active thread stays alive', body: 'This thread keeps receiving replies.', category: 'cpp-help' },
+      BOB
+    );
+    expect(oldThread.ok && activeThread.ok).toBe(true);
+    if (!oldThread.ok || !activeThread.ok) return;
+
+    const staleReply = svc.createReply(activeThread.data.id, { body: 'Stale reply from day zero.' }, ALICE);
+    const staleStarterReply = svc.createReply(
+      'thr_getline_after_cin',
+      { body: 'User reply on a starter thread from day zero.' },
+      BOB
+    );
+    expect(staleReply.ok && staleStarterReply.ok).toBe(true);
+    if (!staleReply.ok || !staleStarterReply.ok) return;
+
+    // Day 6: still inside the retention window, so a fresh reply keeps the active thread alive.
+    clock = t0 + 6 * DAY_MS;
+    const freshReply = svc.createReply(activeThread.data.id, { body: 'Fresh reply on day six.' }, ALICE);
+    expect(freshReply.ok).toBe(true);
+    if (!freshReply.ok) return;
+    expect(svc.getThread(oldThread.data.id)).not.toBeNull();
+
+    // Day 8: a new write triggers the prune pass first.
+    clock = t0 + 8 * DAY_MS;
+    const freshThread = svc.createThread(
+      { title: 'Brand new thread today', body: 'Created well inside the window.', category: 'algorithms' },
+      BOB
+    );
+    expect(freshThread.ok).toBe(true);
+
+    expect(svc.getThread(oldThread.data.id)).toBeNull();
+    expect(svc.getThread(activeThread.data.id)).not.toBeNull();
+    const active = svc.getThread(activeThread.data.id);
+    expect(active?.replies.map((r) => r.id)).toEqual([freshReply.data.reply.id]);
+
+    const listedIds = svc.listThreads({ limit: 100 }).threads.map((t) => t.id);
+    for (const starterId of STARTER_THREAD_IDS) {
+      expect(listedIds).toContain(starterId);
+    }
+    if (freshThread.ok) expect(listedIds).toContain(freshThread.data.id);
+
+    // Starter reply + accepted answer survive, but the stale user reply on a starter thread is cleared.
+    const getline = svc.getThread('thr_getline_after_cin');
+    expect(getline?.replies.some((r) => r.id === 'rep_getline_cin_ignore')).toBe(true);
+    expect(getline?.acceptedReplyId).toBe('rep_getline_cin_ignore');
+    expect(getline?.replies.some((r) => r.id === staleStarterReply.data.reply.id)).toBe(false);
+    expect(svc.getThread('thr_welcome_khmer_cpp')?.replies.some((r) => r.id === 'rep_welcome_tip')).toBe(true);
+
+    const retention = svc.getRetentionInfo();
+    expect(retention.maxAgeDays).toBe(7);
+    expect(retention.storagePressureCleared).toBe(false);
+    expect(retention.lastClearedAt).toBe(new Date(t0 + 8 * DAY_MS).toISOString());
+    svc.dispose();
+  });
+
+  it('never empties the forum: weeks later only starter threads remain', () => {
+    const t0 = 1_800_000_000_000;
+    let clock = t0;
+    const svc = createForumService({ seedIfEmpty: true, now: () => clock, retentionSweepIntervalMs: 0 });
+    svc.createThread({ title: 'Will expire soon', body: 'Temporary discussion content.', category: 'general' }, ALICE);
+
+    clock = t0 + 30 * DAY_MS;
+    const summary = svc.pruneExpiredAndOverQuota();
+    expect(summary.expiredThreads).toBe(1);
+
+    const ids = svc.listThreads({ limit: 100 }).threads.map((t) => t.id).sort();
+    expect(ids).toEqual([...STARTER_THREAD_IDS].sort());
+    svc.dispose();
+  });
+
+  it('applies the sweep on startup when loading an expired on-disk store', () => {
+    const filePath = createTempForumFile();
+    const t0 = 1_800_000_000_000;
+    const first = createForumService({
+      dataFilePath: filePath,
+      seedIfEmpty: true,
+      now: () => t0,
+      retentionSweepIntervalMs: 0,
+    });
+    first.createThread({ title: 'Persisted then expired', body: 'Stored before the server went offline.', category: 'general' }, ALICE);
+    first.dispose();
+
+    const restarted = createForumService({
+      dataFilePath: filePath,
+      seedIfEmpty: true,
+      now: () => t0 + 9 * DAY_MS,
+      retentionSweepIntervalMs: 0,
+    });
+    const titles = restarted.listThreads({ limit: 100 }).threads.map((t) => t.title);
+    expect(titles).not.toContain('Persisted then expired');
+    expect(titles).toHaveLength(STARTER_THREAD_IDS.length);
+    restarted.dispose();
+  });
+
+  it('auto-clears user content and re-persists trimmed JSON when B2 usage reaches 85% of the cap', async () => {
+    const filePath = createTempForumFile();
+    const remoteBox: { doc: ForumStoreDocument | null } = { doc: null };
+    const cloudAdapter: ForumCloudAdapter = {
+      readStore: vi.fn(async () => remoteBox.doc),
+      writeStore: vi.fn(async (doc) => {
+        remoteBox.doc = doc;
+        return true;
+      }),
+    };
+    const probe = vi.fn(async () => ({ usedBytes: Math.ceil(B2_SAFE_CAP_BYTES * 0.9), capBytes: B2_SAFE_CAP_BYTES }));
+
+    const svc = createForumService({
+      dataFilePath: filePath,
+      seedIfEmpty: true,
+      cloudAdapter,
+      storageUsageProbe: probe,
+      retentionSweepIntervalMs: 0,
+    });
+    const created = svc.createThread(
+      { title: 'User thread before storage pressure', body: 'Should be evicted when B2 is nearly full.', category: 'general' },
+      ALICE
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    svc.createReply('thr_getline_after_cin', { body: 'User reply on starter thread.' }, BOB);
+
+    const cleared = await svc.checkStoragePressure({ force: true });
+    expect(cleared).toBe(true);
+    expect(probe).toHaveBeenCalledTimes(1);
+
+    expect(svc.getThread(created.data.id)).toBeNull();
+    const ids = svc.listThreads({ limit: 100 }).threads.map((t) => t.id).sort();
+    expect(ids).toEqual([...STARTER_THREAD_IDS].sort());
+    expect(svc.getThread('thr_getline_after_cin')?.replies.map((r) => r.id)).toEqual(['rep_getline_cin_ignore']);
+
+    const retention = svc.getRetentionInfo();
+    expect(retention.storagePressureCleared).toBe(true);
+    expect(retention.lastClearedAt).not.toBeNull();
+
+    // Trimmed JSON is persisted locally and pushed to the cloud adapter
+    await new Promise((r) => setTimeout(r, 20));
+    const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8')) as ForumStoreDocument;
+    expect(onDisk.threads.map((t) => t.id).sort()).toEqual([...STARTER_THREAD_IDS].sort());
+    expect(onDisk.retention?.storagePressureCleared).toBe(true);
+    expect(remoteBox.doc?.threads).toHaveLength(STARTER_THREAD_IDS.length);
+    svc.dispose();
+  });
+
+  it('keeps forum content below the threshold and caches the storage probe within its TTL', async () => {
+    const clock = 1_800_000_000_000;
+    const probe = vi.fn(async () => ({ usedBytes: Math.floor(B2_SAFE_CAP_BYTES * 0.5), capBytes: B2_SAFE_CAP_BYTES }));
+    const svc = createForumService({
+      seedIfEmpty: true,
+      now: () => clock,
+      storageUsageProbe: probe,
+      retentionSweepIntervalMs: 0,
+    });
+    const created = svc.createThread(
+      { title: 'Healthy storage thread', body: 'Stays because the bucket is only half full.', category: 'general' },
+      ALICE
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    expect(await svc.checkStoragePressure()).toBe(false);
+    expect(await svc.checkStoragePressure()).toBe(false); // served from TTL cache; no second ListObjects
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(svc.getThread(created.data.id)).not.toBeNull();
+    expect(svc.getRetentionInfo().storagePressureCleared).toBe(false);
+    svc.dispose();
+  });
+
+  it('evicts oldest user threads first when the forum JSON exceeds its size ceiling', () => {
+    let clock = 1_800_000_000_000;
+    const baseline = createForumService({ seedIfEmpty: true, now: () => clock, retentionSweepIntervalMs: 0 });
+    const seedBytes = Buffer.byteLength(JSON.stringify(baseline.getStoreSnapshot()), 'utf8');
+    baseline.dispose();
+
+    const svc = createForumService({
+      seedIfEmpty: true,
+      now: () => clock,
+      maxStoreBytes: seedBytes + 2_500,
+      retentionSweepIntervalMs: 0,
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      clock += 1000;
+      const res = svc.createThread(
+        { title: `Bulky thread number ${i}`, body: `${'a'.repeat(900)} ${i}`, category: 'general' },
+        ALICE
+      );
+      expect(res.ok).toBe(true);
+      if (res.ok) ids.push(res.data.id);
+    }
+
+    const summary = svc.pruneExpiredAndOverQuota();
+    expect(summary.sizeEvictedThreads).toBeGreaterThan(0);
+    expect(svc.getThread(ids[0])).toBeNull();
+    expect(svc.getThread(ids[4])).not.toBeNull();
+    expect(Buffer.byteLength(JSON.stringify(svc.getStoreSnapshot()), 'utf8')).toBeLessThanOrEqual(seedBytes + 2_500);
+    for (const starterId of STARTER_THREAD_IDS) {
+      expect(svc.getThread(starterId)).not.toBeNull();
+    }
+    svc.dispose();
   });
 });
