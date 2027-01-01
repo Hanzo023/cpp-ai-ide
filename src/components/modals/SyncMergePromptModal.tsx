@@ -36,7 +36,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
       <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
         <div className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
-          <h2 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
+          <h2 className="font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
             Other devices found on your account
           </h2>
           <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">

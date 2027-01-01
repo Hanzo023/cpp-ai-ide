@@ -212,7 +212,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
         {/* Top Modal Header (52px) */}
         <header className="v3-glass-modal-header flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2 md:flex-nowrap md:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <h2 className="truncate font-serif text-[19px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+            <h2 className="truncate font-sans text-[19px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
               Community Forum
             </h2>
             <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">

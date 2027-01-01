@@ -105,7 +105,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   if (!thread) {
     return (
       <div className="flex flex-1 flex-col items-start justify-center gap-2 p-8">
-        <h3 className="font-serif text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+        <h3 className="font-sans text-[19px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
           Select a discussion
         </h3>
         <p className="max-w-[46ch] text-[14px] leading-[1.55] text-[var(--text-secondary)]">

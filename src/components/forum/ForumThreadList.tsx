@@ -59,7 +59,7 @@ export const ForumThreadList: React.FC<ForumThreadListProps> = ({
   if (threads.length === 0) {
     return (
       <div className="flex flex-col items-start gap-3 px-5 py-10">
-        <h3 className="font-serif text-[19px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+        <h3 className="font-sans text-[18px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
           No matching discussions
         </h3>
         <p className="max-w-[38ch] text-[13.5px] leading-[1.55] text-[var(--text-secondary)]">

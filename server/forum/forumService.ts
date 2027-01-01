@@ -726,7 +726,7 @@ function toPublicThreadDetail(
 export function createForumService(options?: ForumServiceOptions): ForumService {
   const now = options?.now ?? Date.now;
   const dataFilePath = options?.dataFilePath?.trim() || undefined;
-  const seedIfEmpty = options?.seedIfEmpty !== false;
+  const seedIfEmpty = options?.seedIfEmpty === true;
   const cloudAdapter = options?.cloudAdapter ?? null;
 
   let store: ForumStoreDocument = {

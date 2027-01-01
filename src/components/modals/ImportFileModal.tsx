@@ -684,10 +684,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               <CloudUpload className="h-4 w-4" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
+              <h2 className="truncate font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
                 Upload files
               </h2>
-              <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
+              <p className="mt-0.5 truncate text-[13px] text-[var(--text-secondary)]">
                 Drop code, PDF, DOCX, ZIP, screenshots, or paste a Drive link
               </p>
             </div>

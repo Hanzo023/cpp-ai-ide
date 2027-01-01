@@ -166,7 +166,7 @@ const SyncDeleteConfirmModal: React.FC<SyncDeleteConfirmModalProps> = ({
             <div className="min-w-0 flex-1 space-y-1">
               <h3
                 id="sync-delete-confirm-title"
-                className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]"
+                className="font-sans text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)]"
               >
                 {title} ({count} {count === 1 ? 'file' : 'files'})
               </h3>

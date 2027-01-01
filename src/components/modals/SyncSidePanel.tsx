@@ -167,7 +167,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Zap className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-              <h2 className="truncate font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+              <h2 className="truncate font-sans text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
                 Cloud Sync
               </h2>
             </div>

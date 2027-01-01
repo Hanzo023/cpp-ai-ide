@@ -296,7 +296,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             <div className="min-w-0">
               <h2
                 id="announcement-composer-title"
-                className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]"
+                className="font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]"
               >
                 Broadcast Announcement
               </h2>

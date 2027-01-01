@@ -21,21 +21,21 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   children,
   testId,
 }) => (
-  <section data-testid={testId} className="space-y-2">
+  <section data-testid={testId} className="space-y-2.5">
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div className="min-w-0">
-        <h3 className="text-[13px] font-semibold leading-snug tracking-[-0.01em] text-[var(--text-primary)]">
+        <h3 className="font-sans text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--text-primary)]">
           {title}
         </h3>
         {description && (
-          <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
             {description}
           </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    <div className="v3-glass-card overflow-hidden rounded-[10px] border border-[var(--border-subtle)] px-4 divide-y divide-[var(--border-subtle)]">
+    <div className="overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 divide-y divide-[var(--border-subtle)]">
       {children}
     </div>
   </section>
@@ -55,14 +55,14 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   className = '',
 }) => (
   <div
-    className={`flex min-h-[56px] flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
+    className={`flex min-h-[58px] flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
   >
     <div className="min-w-0 flex-1">
-      <div className="text-[13.5px] font-medium leading-snug text-[var(--text-primary)]">
+      <div className="font-sans text-[14px] font-medium leading-snug text-[var(--text-primary)]">
         {label}
       </div>
       {description && (
-        <div className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+        <div className="mt-0.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {description}
         </div>
       )}
@@ -148,7 +148,7 @@ export function SettingsSegmented<T extends string>({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
+      className="no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[12.5px]"
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -161,9 +161,9 @@ export function SettingsSegmented<T extends string>({
             title={opt.title}
             data-testid={opt.testId}
             onClick={() => onChange(opt.id)}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
               active
-                ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >

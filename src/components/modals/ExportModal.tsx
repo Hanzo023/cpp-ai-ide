@@ -696,16 +696,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
+                <h3 className="font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
                   {activeFormatMeta.title}
                 </h3>
-                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} ·{' '}
                   {format === 'raw' ? '' : '~'}
                   {formatBytes(metrics.estimatedBytes)}
                 </span>
               </div>
-              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+              <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
                 {activeFormatMeta.desc}
               </p>
             </div>

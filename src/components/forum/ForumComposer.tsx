@@ -108,7 +108,7 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
           </div>
         )}
         <div className="flex flex-1 flex-col items-start justify-center gap-3 p-6 md:p-8">
-          <h2 className="font-serif text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+          <h2 className="font-sans text-[20px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Sign in to start a discussion
           </h2>
           <p className="max-w-[46ch] text-[14px] leading-[1.55] text-[var(--text-secondary)]">
@@ -157,7 +157,7 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
               <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
             </button>
           )}
-          <h2 className="truncate font-serif text-[18px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+          <h2 className="truncate font-sans text-[18px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             New discussion
           </h2>
         </div>
