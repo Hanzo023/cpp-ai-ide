@@ -342,9 +342,9 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                     disabled={cloudSync?.syncing || Boolean(deviceBusyId)}
                     data-testid={`pull-device-btn-${dev.id}`}
                     onClick={() => void handlePullFromDevice(dev.id, dev.label)}
-                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
+                    className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
                   >
-                    <CloudDownload className="h-3 w-3 text-[var(--accent)]" />
+                    <CloudDownload className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
                     <span>{pulling ? 'Pulling...' : `Pull from ${dev.label}`}</span>
                   </button>
                   <button
@@ -352,9 +352,9 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                     disabled={cloudSync?.syncing || Boolean(deviceBusyId) || localFiles.length === 0}
                     data-testid={`send-device-btn-${dev.id}`}
                     onClick={() => void handleSendWorkspaceToDevice(dev.id)}
-                    className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
+                    className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[28px]"
                   >
-                    <Send className="h-3 w-3 text-[var(--accent)]" />
+                    <Send className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
                     <span>{sending ? 'Sending...' : 'Send files'}</span>
                   </button>
                 </div>
@@ -405,9 +405,9 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
                 disabled={cloudSync.syncing}
                 data-testid={`unmerge-snapshot-btn-${snap.id}`}
                 onClick={() => void handleUnmergeSnapshot(snap.id)}
-                className="v3-glass-btn inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
               >
-                <RotateCcw className="h-3 w-3" />
+                <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                 <span>Restore</span>
               </button>
             </div>

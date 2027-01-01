@@ -283,20 +283,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       />
 
       {/* L1 Shell: Drafting Slate 2-pane Settings Dialog (14px outer radius) */}
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-[14px] text-[var(--text-primary)] md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
         {/* Single Close Button (aligned in mobile top bar and sticky desktop header) */}
         <button
           type="button"
           aria-label="Close settings"
           data-testid="settings-close-btn"
           onClick={onClose}
-          className="vesper-icon-ghost absolute right-1.5 top-1 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] border border-transparent transition-colors duration-150 hover:border-[var(--border-subtle)] md:right-4 md:top-4 md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--glass-modal-btn-bg)]"
+          className="vesper-icon-ghost absolute right-1.5 top-1 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] border border-transparent transition-colors duration-150 hover:border-[var(--border-subtle)] md:right-4 md:top-4 md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
         {/* Left Navigation Rail (Desktop >=768px: 232px) / Mobile Horizontal Tab Strip */}
-        <aside className="v3-glass-modal-rail flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] md:w-[232px] md:border-b-0 md:border-r">
+        <aside className="v3-glass-modal-rail flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:w-[232px] md:border-b-0 md:border-r">
           <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] px-4 pr-14 md:h-14 md:px-4 md:pr-4">
             <Settings2 className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.85} />
             <div className="min-w-0">
@@ -376,19 +376,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </nav>
 
           {/* User Footer Card (Desktop >=768px) */}
-          <div className="hidden shrink-0 border-t border-[var(--glass-modal-divider)] p-3 md:block">
+          <div className="hidden shrink-0 border-t border-[var(--border-subtle)] p-3 md:block">
             {authUser ? (
               <button
                 type="button"
                 onClick={() => setTab('account')}
-                className="v3-glass-subpanel flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors duration-150 hover:border-[var(--glass-border-highlight)] hover:bg-[var(--glass-hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45"
+                className="flex w-full items-center gap-2.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
               >
                 {authUser.photoURL ? (
                   <img
                     src={authUser.photoURL}
                     alt={authUser.displayName || resolvedEmail || 'Account avatar'}
                     referrerPolicy="no-referrer"
-                    className="size-7 shrink-0 rounded-full border border-[var(--glass-border-highlight)] object-cover"
+                    className="size-7 shrink-0 rounded-full border border-[var(--border-subtle)] object-cover"
                   />
                 ) : (
                   <span className="v3-glass-badge inline-flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold text-[var(--accent)]">
@@ -414,9 +414,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setTab('account');
                   }
                 }}
-                className="v3-glass-btn flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45"
+                className="v3-glass-btn flex w-full items-center gap-2 rounded-[6px] px-2.5 py-2 text-xs font-medium transition-colors duration-150"
               >
-                <LogIn className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <LogIn className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                 <span className="truncate">
                   {authConfigured ? 'Sign In to Sync' : 'Local Workbench'}
                 </span>
@@ -426,9 +426,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </aside>
 
         {/* Right Pane: Sticky Section Header + Independent Contained Scroller */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="v3-glass-modal-header shrink-0 border-b border-[var(--glass-modal-divider)] px-4 py-3 md:flex md:h-16 md:flex-col md:justify-center md:px-7 md:pr-16">
-            <h3 className="truncate font-serif text-[22px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-surface)]">
+          <header className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:flex md:h-16 md:flex-col md:justify-center md:px-7 md:pr-16">
+            <h3 className="truncate font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
               {activeNav.title}
             </h3>
             <p className="truncate text-xs leading-relaxed text-[var(--text-secondary)]">

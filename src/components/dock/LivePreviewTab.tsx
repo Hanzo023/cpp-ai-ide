@@ -172,11 +172,11 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
   return (
     <div
       data-testid="live-preview-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-transparent text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-shell,var(--bg-canvas))] text-[var(--text-primary)]"
     >
       {/* Flat 1px Drafting Slate Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-        <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+        <div className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5">
           {(
             [
               { id: 'fit', label: 'Fit' },
@@ -193,7 +193,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
                 aria-pressed={active}
                 data-testid={`preview-preset-${item.id}`}
                 onClick={() => setPreset(item.id)}
-                className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-md border px-2.5 md:px-2 font-mono text-[12px] font-medium tabular-nums transition-all ${
+                className={`min-h-[44px] md:min-h-0 md:h-[22px] rounded-[6px] border px-2.5 md:px-2 font-mono text-[12px] font-medium tabular-nums transition-colors ${
                   active
                     ? 'v3-active-pill text-[var(--text-primary)]'
                     : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -211,13 +211,13 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
             data-testid="preview-console-toggle"
             aria-pressed={showConsole}
             onClick={() => setShowConsole((prev) => !prev)}
-            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-md border px-2.5 md:px-2 text-[12px] font-medium transition-all ${
+            className={`inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1.5 rounded-[6px] border px-2.5 md:px-2 text-[12px] font-medium transition-colors ${
               showConsole
                 ? 'v3-active-pill text-[var(--text-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Terminal className="h-3 w-3" strokeWidth={1.75} />
+            <Terminal className="h-3 w-3 shrink-0" strokeWidth={1.75} />
             <span>Console ({logs.length})</span>
           </button>
           <button
@@ -233,9 +233,9 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
               setLogs([]);
               setReloadKey((k) => k + 1);
             }}
-            className="v3-interactive inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
-            <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
+            <RefreshCw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -243,7 +243,7 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
       {/* Sandboxed Canvas with Proportional Scaling (zero backdrop-filter behind iframe) */}
       <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-2.5">
         <div
-          className="mx-auto overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+          className="mx-auto overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))]"
           style={{
             width: preset === 'fit' ? '100%' : `${Math.round(targetWidth * scale)}px`,
             height: preset === 'fit' ? '100%' : `${Math.round(targetHeight * scale)}px`,
@@ -272,10 +272,10 @@ export const LivePreviewTab: React.FC<LivePreviewTabProps> = ({ htmlCode }) => {
       {showConsole && (
         <div className="max-h-28 shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[12px]">
           <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Preview Console</span>
+            <span>Preview console</span>
             <button
               type="button"
-              className="vesper-icon-ghost min-h-[44px] md:min-h-0 px-2"
+              className="vesper-icon-ghost min-h-[44px] md:min-h-0 rounded-[6px] px-2"
               onClick={() => setLogs([])}
             >
               Clear

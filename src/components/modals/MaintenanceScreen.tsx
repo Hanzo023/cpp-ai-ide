@@ -35,7 +35,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
       data-testid="maintenance-lock-screen"
       className="v3-ambient-shell relative flex h-dvh-screen w-full items-center justify-center overflow-y-auto p-4 text-[var(--text-primary)]"
     >
-      <div className="v3-glass-modal w-full max-w-[min(460px,calc(100vw-24px))] rounded-[14px] border border-[var(--border-strong)] p-6">
+      <div className="v3-glass-modal v3-panel-enter w-full max-w-[min(460px,calc(100vw-16px))] rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] p-6 shadow-overlay">
         <div className="flex flex-col items-center text-center">
           <div
             className="mb-4 flex h-11 w-11 items-center justify-center rounded-[6px] border"
@@ -108,7 +108,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
                     type="button"
                     data-testid="maintenance-signout-btn"
                     onClick={onSignOut}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[36px]"
                   >
                     <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>Sign out or switch account</span>
@@ -121,7 +121,7 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
                   type="button"
                   data-testid="maintenance-owner-signin-btn"
                   onClick={onOwnerSignIn}
-                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[36px]"
                 >
                   <Shield className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Owner Sign In</span>

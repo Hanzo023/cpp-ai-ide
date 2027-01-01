@@ -57,10 +57,10 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => (
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="v3-active-pill rounded-full border px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-[var(--text-primary)]">
+            <span className="v3-active-pill rounded-[3px] border px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-[var(--text-primary)]">
               v{entry.version}
             </span>
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
               {entry.title}
             </h3>
             <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
@@ -72,7 +72,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => (
               type="button"
               data-testid="settings-show-whats-new-btn"
               onClick={onOpenWhatsNew}
-              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[12px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-150 md:min-h-[28px] md:text-[12px]"
             >
               <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>What&apos;s New</span>
@@ -80,7 +80,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => (
           )}
         </div>
 
-        <ul className="v3-glass-card overflow-hidden rounded-xl px-4 divide-y divide-[var(--glass-modal-divider)] text-xs">
+        <ul className="v3-glass-card overflow-hidden rounded-[10px] border border-[var(--border-subtle)] px-4 divide-y divide-[var(--border-subtle)] text-xs">
           {entry.items.map((item) => {
             const meta = CHANGELOG_KIND_META[item.kind];
             const Icon = meta.icon;
@@ -91,7 +91,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => (
               >
                 <span
                   style={meta.style}
-                  className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none ${meta.className}`}
+                  className={`mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-1.5 py-0.5 text-[11px] font-medium leading-none ${meta.className}`}
                 >
                   <Icon className="h-2.5 w-2.5 shrink-0" />
                   <span>{meta.label}</span>

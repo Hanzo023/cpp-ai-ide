@@ -1380,16 +1380,16 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onDragOver={handleShellDragOver}
       onDragLeave={handleShellDragLeave}
       onDrop={handleShellDrop}
-      className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)] lg:gap-1.5 lg:p-1.5 xl:gap-2.5 xl:p-3"
+      className="v3-ambient-shell relative flex h-dvh-screen w-full flex-col overflow-hidden text-[var(--text-primary)] lg:gap-1.5 lg:p-1.5 xl:gap-2 xl:p-2"
     >
       <Toaster theme={theme} position="bottom-right" />
       {isDragOverShell && (
         <div
           data-testid="global-drop-overlay"
           className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center border-2 border-dashed border-[var(--accent)] p-6"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)' }}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--bg-shell) 82%, transparent)' }}
         >
-          <div className="flex flex-col items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-5 text-center shadow-overlay">
+          <div className="flex flex-col items-center gap-2 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-5 text-center shadow-overlay">
             <ScanLine className="h-6 w-6 text-[var(--accent)]" />
             <div className="text-sm font-semibold text-[var(--text-primary)]">
               Drop file, screenshot, or Google Drive link
@@ -1511,12 +1511,12 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           {layout.mobileTab === 'files' && fileRailNode}
         </main>
       ) : (
-        <main className="relative z-10 flex min-h-0 flex-1 overflow-hidden lg:gap-2">
+        <main className="relative z-10 flex min-h-0 flex-1 overflow-hidden lg:gap-0.5">
           {!isTablet && layout.leftRailOpen && !layout.focusMode && (
             <>
               <div
                 style={{ width: effectiveLeftRailWidth }}
-                className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-xl"
+                className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-[10px]"
               >
                 {fileRailNode}
               </div>
@@ -1536,8 +1536,8 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
               />
             </>
           )}
-          <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:gap-2">
-            <div className="v3-enter-editor min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)] lg:rounded-xl lg:border lg:border-[var(--border-subtle)]">
+          <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:gap-0.5">
+            <div className="v3-enter-editor min-h-0 flex-1 overflow-hidden bg-[var(--bg-editor)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]">
               {editorNode}
             </div>
             {layout.bottomDockOpen && !layout.focusMode && (
@@ -1561,7 +1561,9 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
                       ? { height: 40 }
                       : { height: layout.bottomDockHeight, maxHeight: isTablet ? '55%' : '75%' }
                   }
-                  className="v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-xl lg:border-t-0"
+                  className={`v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-[10px] lg:border-t-0 ${
+                    layout.bottomDockMinimized ? 'lg:mt-1' : ''
+                  }`}
                 >
                   {dockNode}
                 </div>
@@ -1586,7 +1588,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
               />
               <div
                 style={{ width: effectiveAiRailWidth }}
-                className="v3-enter-right h-full shrink-0 overflow-hidden lg:rounded-xl"
+                className="v3-enter-right h-full shrink-0 overflow-hidden lg:rounded-[10px]"
               >
                 {aiRailNode}
               </div>
@@ -1599,7 +1601,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
                 aria-label="Close drawer"
                 tabIndex={-1}
                 className="absolute inset-0 cursor-default border-0 p-0"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 65%, transparent)' }}
+                style={{ backgroundColor: 'color-mix(in srgb, var(--bg-shell) 68%, transparent)' }}
                 onClick={() => setLayout((p) => ({ ...p, leftRailOpen: false, aiRailOpen: false }))}
               />
               {layout.leftRailOpen && (

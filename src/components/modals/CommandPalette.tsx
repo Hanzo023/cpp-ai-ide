@@ -109,10 +109,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   const itemClass =
-    'flex min-h-[44px] md:min-h-[34px] cursor-pointer items-center justify-between gap-2 rounded-[6px] border border-transparent px-2.5 py-1.5 text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] aria-selected:border-[var(--border-strong)] aria-selected:bg-[var(--bg-active-row)]';
+    'flex min-h-[44px] md:min-h-[34px] cursor-pointer items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] aria-selected:bg-[var(--bg-active-row)] aria-selected:shadow-[inset_2px_0_0_var(--accent)]';
 
   const groupHeadingClass =
-    '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--text-muted)]';
+    '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-[0.02em] [&_[cmdk-group-heading]]:text-[var(--text-muted)]';
 
   return (
     <div
@@ -132,10 +132,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
       <Command
         label="Workbench Command Palette"
-        className="v3-glass-modal v3-panel-enter relative z-10 flex w-full max-w-[min(580px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay"
+        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(580px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay"
       >
-        {/* Drafting Slate Search Input Strip */}
-        <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+        {/* Studio Precision Search Input Strip (unified surface with list) */}
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-3">
           <Search className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
           <Command.Input
             autoFocus
@@ -148,7 +148,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <kbd className="vesper-kbd hidden shrink-0 sm:inline-flex">ESC</kbd>
         </div>
 
-        <Command.List className="max-h-[400px] overflow-y-auto p-1.5">
+        <Command.List className="min-h-0 max-h-[min(400px,calc(90dvh-110px))] flex-1 overflow-y-auto p-1.5">
           <Command.Empty className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
             No matching commands or files.
           </Command.Empty>
@@ -247,7 +247,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                   <span className="font-mono">{f.name}</span>
                 </span>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                   {f.language}
                 </span>
               </Command.Item>
@@ -266,7 +266,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>Language: {lang.name}</span>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                   {lang.executable ? lang.runtime : 'Highlight-Only'}
                 </span>
               </Command.Item>
@@ -282,7 +282,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>C++ Standard: {std.label}</span>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                   {std.flag}
                 </span>
               </Command.Item>
@@ -295,13 +295,32 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className={itemClass}
               >
                 <span>Pseudocode Dialect: {d.name}</span>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                   {d.badge}
                 </span>
               </Command.Item>
             ))}
           </Command.Group>
         </Command.List>
+
+        {/* Footer Shortcut Legend */}
+        <div className="hidden shrink-0 items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-[11.5px] text-[var(--text-muted)] sm:flex">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="vesper-kbd text-[11px]">↑</kbd>
+              <kbd className="vesper-kbd text-[11px]">↓</kbd>
+              <span>Navigate</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="vesper-kbd text-[11px]">↵</kbd>
+              <span>Open</span>
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="vesper-kbd text-[11px]">Esc</kbd>
+            <span>Close</span>
+          </span>
+        </div>
       </Command>
     </div>
   );

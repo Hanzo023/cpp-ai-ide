@@ -43,44 +43,48 @@ function StepTypeIcon({ type }: { type: AgentStepType }) {
   const cls = 'h-3 w-3 shrink-0 text-[var(--text-muted)]';
   switch (type) {
     case 'compile':
-      return <Cpu className={cls} strokeWidth={1.75} />;
+      return <Cpu className={cls} strokeWidth={1.75} aria-hidden="true" />;
     case 'run':
-      return <Play className={cls} strokeWidth={1.75} />;
+      return <Play className={cls} strokeWidth={1.75} aria-hidden="true" />;
     case 'diagnose':
-      return <Search className={cls} strokeWidth={1.75} />;
+      return <Search className={cls} strokeWidth={1.75} aria-hidden="true" />;
     case 'patch':
-      return <FileDiff className={cls} strokeWidth={1.75} />;
+      return <FileDiff className={cls} strokeWidth={1.75} aria-hidden="true" />;
     case 'verify':
-      return <ShieldCheck className={cls} strokeWidth={1.75} />;
+      return <ShieldCheck className={cls} strokeWidth={1.75} aria-hidden="true" />;
   }
 }
 
-function StatusIndicator({ status }: { status: AgentTraceStep['status'] }) {
+function StatusNode({ status }: { status: AgentTraceStep['status'] }) {
   if (status === 'running') {
     return (
-      <Loader2
+      <span
+        role="img"
         aria-label="Running"
-        className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]"
-        strokeWidth={2}
-      />
+        className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]"
+      >
+        <Loader2 className="h-2.5 w-2.5 animate-spin" strokeWidth={2.25} aria-hidden="true" />
+      </span>
     );
   }
   if (status === 'passed') {
     return (
       <span
+        role="img"
         aria-label="Passed"
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-success)_40%,transparent)] bg-[var(--diff-add-bg)] text-[var(--status-success)]"
+        className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-success)_45%,transparent)] bg-[var(--diff-add-bg)] text-[var(--status-success)]"
       >
-        <Check className="h-2.5 w-2.5" strokeWidth={2.25} />
+        <Check className="h-2.5 w-2.5" strokeWidth={2.25} aria-hidden="true" />
       </span>
     );
   }
   return (
     <span
+      role="img"
       aria-label="Failed"
-      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[var(--diff-del-bg)] text-[var(--status-error)]"
+      className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-error)_45%,transparent)] bg-[var(--diff-del-bg)] text-[var(--status-error)]"
     >
-      <X className="h-2.5 w-2.5" strokeWidth={2.25} />
+      <X className="h-2.5 w-2.5" strokeWidth={2.25} aria-hidden="true" />
     </span>
   );
 }
@@ -115,7 +119,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
   return (
     <div
       data-testid="agent-trace-timeline"
-      className="mb-2.5 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+      className="mb-2.5 overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
     >
       {/* Collapsible Header */}
       <button
@@ -123,18 +127,28 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
         data-testid="agent-trace-toggle"
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+        className={`flex w-full items-center justify-between gap-2 bg-[var(--bg-elevated)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)] ${
+          collapsed ? '' : 'border-b border-[var(--border-subtle)]'
+        }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {collapsed ? (
-            <ChevronRight className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+            <ChevronRight
+              className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           ) : (
-            <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+            <ChevronDown
+              className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           )}
           <span className="truncate font-mono text-[12px] font-medium text-[var(--text-primary)]">
             Agent Trace
           </span>
-          <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
+          <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
             {steps.length} {steps.length === 1 ? 'step' : 'steps'} · {maxIter}{' '}
             {maxIter === 1 ? 'iter' : 'iters'}
           </span>
@@ -142,6 +156,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
             <Loader2
               className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]"
               strokeWidth={2}
+              aria-hidden="true"
             />
           )}
         </div>
@@ -149,93 +164,109 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
         {isVerified && (
           <span
             data-testid="verified-gcc-sandbox-badge"
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--status-success)_40%,transparent)] bg-[var(--diff-add-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-[var(--status-success)]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[color-mix(in_srgb,var(--status-success)_40%,transparent)] bg-[var(--diff-add-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-[var(--status-success)]"
           >
-            <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={2} />
+            <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
             <span>Verified by GCC + Sandbox</span>
           </span>
         )}
       </button>
 
-      {/* Step Rows */}
+      {/* Architectural Vertical Timeline Rail */}
       {!collapsed && (
-        <div className="divide-y divide-[var(--border-subtle)]">
-          {steps.map((step) => {
+        <div className="px-2.5 py-2">
+          {steps.map((step, idx) => {
             const hasDetails = Boolean(step.details && step.details.trim().length > 0);
             const detailsOpen = Boolean(expandedSteps[step.id]);
             const durationLabel = formatDuration(step.durationMs);
+            const isFirst = idx === 0;
+            const isLast = idx === steps.length - 1;
 
             return (
               <div
                 key={step.id}
                 data-testid={`agent-trace-step-${step.type}`}
                 data-status={step.status}
-                className="bg-transparent"
+                className="flex items-stretch gap-2.5"
               >
-                <div
-                  className={`flex items-start gap-2 px-2.5 py-1.5 text-[12px] ${
-                    hasDetails
-                      ? 'cursor-pointer transition-colors hover:bg-[var(--bg-hover)]'
-                      : ''
-                  }`}
-                  onClick={hasDetails ? () => toggleStepDetails(step.id) : undefined}
-                >
-                  <div className="mt-0.5 flex shrink-0 items-center">
-                    <StatusIndicator status={step.status} />
-                  </div>
+                {/* Left 1px Vertical Architectural Rail + 16px Status Node */}
+                <div className="relative flex w-4 shrink-0 flex-col items-center">
+                  <div
+                    aria-hidden="true"
+                    className={`w-px ${isFirst ? 'h-1.5 bg-transparent' : 'h-1.5 bg-[var(--border-subtle)]'}`}
+                  />
+                  <StatusNode status={step.status} />
+                  {!isLast && (
+                    <div
+                      aria-hidden="true"
+                      className="w-px flex-1 bg-[var(--border-subtle)]"
+                    />
+                  )}
+                </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--text-primary)]">
+                {/* Right Step Content */}
+                <div className={`min-w-0 flex-1 ${isLast ? 'pb-0.5' : 'pb-3'}`}>
+                  <div
+                    className={`rounded-[6px] px-1.5 py-1 text-[12px] ${
+                      hasDetails
+                        ? 'cursor-pointer transition-colors hover:bg-[var(--bg-hover)]'
+                        : ''
+                    }`}
+                    onClick={hasDetails ? () => toggleStepDetails(step.id) : undefined}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] font-semibold text-[var(--text-primary)]">
                         <StepTypeIcon type={step.type} />
                         <span>{STEP_LABELS[step.type] ?? step.type}</span>
                       </span>
 
-                      <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
-                        Iter {step.iteration}
-                      </span>
-
-                      {durationLabel && (
-                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                          {durationLabel}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
+                          Iter {step.iteration}
                         </span>
-                      )}
 
-                      {hasDetails && (
-                        <button
-                          type="button"
-                          aria-label={detailsOpen ? 'Hide step details' : 'Show step details'}
-                          aria-expanded={detailsOpen}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleStepDetails(step.id);
-                          }}
-                          className="ml-auto inline-flex items-center gap-0.5 font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        >
-                          {detailsOpen ? (
-                            <ChevronDown className="h-3 w-3" strokeWidth={1.75} />
-                          ) : (
-                            <ChevronRight className="h-3 w-3" strokeWidth={1.75} />
-                          )}
-                          <span>Details</span>
-                        </button>
-                      )}
+                        {durationLabel && (
+                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                            {durationLabel}
+                          </span>
+                        )}
+
+                        {hasDetails && (
+                          <button
+                            type="button"
+                            aria-label={detailsOpen ? 'Hide step details' : 'Show step details'}
+                            aria-expanded={detailsOpen}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleStepDetails(step.id);
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded-[4px] px-1 py-0.5 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          >
+                            {detailsOpen ? (
+                              <ChevronDown className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                            )}
+                            <span>Details</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <p className="mt-0.5 break-words text-[12px] leading-4 text-[var(--text-secondary)]">
+                    <p className="mt-0.5 break-words text-[12px] leading-[1.45] text-[var(--text-secondary)]">
                       {step.summary}
                     </p>
                   </div>
-                </div>
 
-                {hasDetails && detailsOpen && (
-                  <pre
-                    data-testid={`agent-trace-details-${step.id}`}
-                    className="max-h-44 overflow-auto border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] leading-4 text-[var(--text-muted)] whitespace-pre-wrap"
-                  >
-                    {step.details}
-                  </pre>
-                )}
+                  {hasDetails && detailsOpen && (
+                    <pre
+                      data-testid={`agent-trace-details-${step.id}`}
+                      className="mt-1.5 max-h-44 overflow-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2.5 py-2 font-mono text-[11px] leading-[1.45] text-[var(--text-muted)] whitespace-pre-wrap"
+                    >
+                      {step.details}
+                    </pre>
+                  )}
+                </div>
               </div>
             );
           })}

@@ -3,12 +3,13 @@ version: "alpha"
 name: "Drafting Slate"
 description: "Universal anti-slop design system for editorial sites, documentation, SaaS apps, dashboards, and reactive C++/Wasm web notebooks."
 colors:
-  canvas: "#F7F8FA"
+  shell: "#EAEFF4"
+  canvas: "#F5F7FA"
   surface: "#FFFFFF"
-  surface-subtle: "#EEF1F4"
-  surface-sunken: "#E4E8EE"
-  border: "#D1D7E0"
-  border-strong: "#788392"
+  surface-subtle: "#EEF1F5"
+  surface-sunken: "#E5EAF0"
+  border: "#D5DCE4"
+  border-strong: "#768291"
   ink: "#14181F"
   ink-muted: "#4A5463"
   primary: "#0E5A64"
@@ -26,16 +27,18 @@ colors:
   status-info: "#184E77"
   status-info-subtle: "#E8F0F6"
   dark:
+    shell: "#0A0D11"
     canvas: "#0F1216"
-    surface: "#161B22"
-    surface-raised: "#1F2630"
-    border: "#2C3542"
-    border-strong: "#6B7A8E"
+    surface: "#151A21"
+    surface-raised: "#1D242E"
+    border: "#252E3A"
+    border-strong: "#627185"
     ink: "#E6EBF2"
     ink-muted: "#96A3B5"
     primary: "#4EB6C2"
     primary-hover: "#69C5D0"
     on-primary: "#071A1D"
+    accent: "#E68A5C"
     status-success: "#5AC47D"
     status-warning: "#E8B24B"
     status-danger: "#F28076"
@@ -293,11 +296,11 @@ If the user's explicit brief specifies a brand palette, typeface, or layout dire
 
 Tokens follow a three-tier discipline: base values live in the YAML header above; components reference semantic roles (`surface`, `ink`, `primary`, `status-*`), never arbitrary inline hex literals. Roughly 70% or more of every screen stays neutral canvas, surface, and ink.
 
-- **Canvas & Surfaces (Light):** `canvas` (`#F7F8FA`) is the page shell, `surface` (`#FFFFFF`) elevates primary content cards, forms, and inputs, `surface-subtle` (`#EEF1F4`) recesses code cells, table headers, and gutters, and `surface-sunken` (`#E4E8EE`) marks active gutters and subtle hover states.
-- **Canvas & Surfaces (Dark):** Avoid pure `#000000` for large reading planes to prevent harsh halation. Start at `dark.canvas` (`#0F1216`), step up to `dark.surface` (`#161B22`) for panels and code cells, and `dark.surface-raised` (`#1F2630`) for popovers, modals, and tooltips.
+- **Canvas & Surfaces (Light):** `shell` (`#EAEFF4`) frames the recessed drafting desk shell, `canvas` (`#F5F7FA`) backs recessed tracks and modal rails, `surface` (`#FFFFFF`) elevates primary content panels, editors, forms, and inputs, `surface-subtle` (`#EEF1F5`) recesses code cells, table headers, and gutters, and `surface-sunken` (`#E5EAF0`) marks active gutters and subtle hover states.
+- **Canvas & Surfaces (Dark):** Avoid pure `#000000` for large reading planes to prevent harsh halation. Frame the outer shell at `dark.shell` (`#0A0D11`), anchor the code canvas at `dark.canvas` (`#0F1216`), step up to `dark.surface` (`#151A21`) for panels and modals, and `dark.surface-raised` (`#1D242E`) for popovers, active controls, and tooltips.
 - **Primary (`#0E5A64` light / `#4EB6C2` dark):** Deep verdigris-petrol. Reserve it strictly for the primary CTA per view, active navigation indicators, focused selections, and inline links. Never paint decorative hero backgrounds or multi-stop gradients with it. On dark surfaces, pair `dark.primary` with deep `dark.on-primary` (`#071A1D`) text, never white.
-- **Accent (`#B44318`):** Drafting burnt ochre. Use sparingly for editorial markers, active breakpoints, or one highlighted data series—never for ordinary buttons alongside `primary`.
-- **Borders:** `border` (`#D1D7E0` light / `#2C3542` dark) is for structural hairlines. Interactive controls (inputs, checkboxes, unfocused toggles, select triggers) must use `border-strong` (`#788392` light / `#6B7A8E` dark) so control boundaries clear 3:1 non-text contrast against even muted or raised adjacent surfaces.
+- **Accent (`#B44318` light / `#E68A5C` dark):** Drafting burnt ochre. Use sparingly for editorial markers, active breakpoints, or one highlighted data series—never for ordinary buttons alongside `primary`.
+- **Borders:** `border` (`#D5DCE4` light / `#252E3A` dark) is for structural hairlines. Interactive controls (inputs, checkboxes, unfocused toggles, select triggers) must use `border-strong` (`#768291` light / `#627185` dark) so control boundaries clear 3:1 non-text contrast against even muted or raised adjacent surfaces.
 - **Semantic Status Tokens:** `status-success` (deep green—darkened because green carries higher intrinsic luminance at equal perceived lightness), `status-warning` (deep ochre, never washed-out yellow), `status-danger` (crimson brick for destructive actions and compiler errors), and `status-info` (slate steel for compiler notes and neutral callouts). Use `dark.status-*` on dark surfaces, paired with dark translucent background tints (`12%` opacity on lines/banners, `20%` on gutters) instead of bright pastel fills. Always pair status text with an icon or explicit word—never communicate state by color alone.
 - **Syntax & Diff Highlighting:** Use `colors.syntax.*` on light `surface-subtle`; keep comments at AA-readable contrast (`#525D6D`), never faint grey. On dark diff lines, layer translucent tints of solid status colors (`12%` opacity on line backgrounds, `20%` opacity on gutters) rather than opaque dark semantic fills, which overpower syntax tokens. Extend this translucent pattern to inline diagnostic lines in dark mode.
 - **Contrast Floor:** Body and UI text must hit at least 4.5:1 (AA) against every surface it actually sits on, including muted/sunken surfaces and active states. Large headings must hit at least 3:1. High-contrast themes target 7:1. When tuning editor syntax palettes further, verify readability with APCA (target Lc 60+ against page and diff backgrounds) while choosing dark hairline borders by step value rather than APCA.
@@ -312,7 +315,7 @@ Use three coordinated roles and never ship bare `Inter` with system defaults as 
 
 ### Sizing & Fluidity Rules
 
-- **Context-Specific Base Sizes:** Long-form reading uses `body-editorial` (`1.125rem` / 18px); standard docs and marketing body use `body-lg` (`1rem` / 16px); dashboards and form apps use `body-md` (`0.875rem` / 14px); dense IDE and notebook chrome uses `ui-compact` (`0.8125rem` / 13px).
+- **Context-Specific Base Sizes:** Long-form reading uses `body-editorial` (`1.125rem` / 18px); standard docs and marketing body use `body-lg` (`1rem` / 16px); dashboards and form apps use `body-md` (`0.90625rem` / 14.5px); dense IDE and notebook chrome uses `ui-compact` (`0.8125rem` / 13px).
 - **Fluid Display Only, Fixed Body:** In CSS, display titles may scale smoothly with `clamp(2rem, 1.5rem + 2.5vw, 3rem)`. Never make body copy fluid—browser zoom and user font-size preferences must win.
 - **Weight & Tracking:** Rely on three weights only (`400` body, `500` UI/labels, `600` headings). Use tight negative tracking (`-0.025em` to `-0.015em`) only on display and heading sizes; reset body copy (16px and smaller) to `0em`.
 - **Measure:** As a default readability ceiling, cap prose reading columns at `62ch`–`70ch`. Widen only for data tables, code editors, matrices, and visual outputs.
@@ -407,7 +410,7 @@ Use depth strictly to explain stacking relationships—never as a decorative bad
 - **Two-Layer Shadows (Overlays Only):** Single wide blurry shadows read like floating stickers. When elevation is warranted (popovers, dropdowns, modals, drag handles), pair a tight contact shadow with a diffuse ambient shadow:
   - Light `shadow-sm` (popover/menu): `0 1px 2px rgba(20, 24, 31, 0.08), 0 4px 12px rgba(20, 24, 31, 0.06)`
   - Light `shadow-lg` (modal/palette): `0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12)`
-- **Dark Mode Depth Inversion:** Light-mode shadows vanish or create muddy halos on dark backgrounds. In dark mode, separate raised layers via **lighter surface steps** (`#0F1216` → `#161B22` → `#1F2630`) plus crisp `1px` translucent borders (`rgba(230, 235, 242, 0.10)`).
+- **Dark Mode Depth Inversion:** Light-mode shadows vanish or create muddy halos on dark backgrounds. In dark mode, separate raised layers via **lighter surface steps** (`#0A0D11` → `#0F1216` → `#151A21` → `#1D242E`) plus crisp `1px` translucent borders (`rgba(230, 235, 242, 0.09)`).
 
 ## Shapes
 
@@ -488,7 +491,7 @@ Apply these mandatory rules whenever building code playgrounds, reactive noteboo
 - **Deterministic Reactivity & No Hidden State:** Visually tie upstream/downstream cell dependencies when hovered or selected, and reflect deleted-variable invalidation immediately so outputs never silently lie about stale state.
 - **Wasm Kernel Lifecycle Banner:** Client-side C++ Wasm runtimes (`xeus-cpp`, Emscripten toolchains) have visible cold-start downloads and compilation phases. Show a compact, non-blocking status chip (`Fetching toolchain…`, `Compiling cell…`, `Kernel ready — C++20`, `Out of memory — Restart kernel`) inside the top chrome—never a full-screen spinner locking the editor while users want to read or edit code.
 - **Split-Pane & Gutter Integrity:** Keep line-number and diagnostic gutters fixed during horizontal code scrolling (`fixedGutter` behavior) with an explicit opaque surface filler beside horizontal scrollbars so code never bleeds behind numbers. Provide code-folding arrows, pinned scope headers (sticky scroll) inside long functions or namespaces, and clickable diagnostic markers in the gutter that reveal an inline peek view rather than jumping users away from context. Use resizable split handles with `role="separator"`, `aria-orientation`, keyboard arrow resizing, double-click reset, and `min-width: 0` on both panes so long mangled C++ template errors wrap or scroll inside their pane instead of collapsing the editor.
-- **Editor Composition & Browser Bug Defenses:** Never style `::selection` as `transparent` or rely on custom transparent overlays that break native selection rendering across browsers. Do not insert adjacent whitespace marker spans or reconstruct DOM widget buffers in ways that split active IME composition preedit text or break CJK/dead-key input. Offload or throttle heavy syntax parsing and AST linting off the main thread on budget mobile WebViews so typing remains responsive. Keep editor font sizing readable (`code-md` 14px, `1.55` line-height), offer toggleable word-wrap, and separate `stdout`, `stderr`, structured plots/tables, and disassembly views as switchable output tabs with copy/clear controls and bounded max-height scrolling.
+- **Editor Composition & Browser Bug Defenses:** Never style `::selection` as `transparent` or rely on custom transparent overlays that break native selection rendering across browsers. Do not insert adjacent whitespace marker spans or reconstruct DOM widget buffers in ways that split active IME composition preedit text or break CJK/dead-key input. Offload or throttle heavy syntax parsing and AST linting off the main thread on budget mobile WebViews so typing remains responsive. Keep editor font sizing readable (`code-md` 15px, `1.6` line-height), offer toggleable word-wrap, and separate `stdout`, `stderr`, structured plots/tables, and disassembly views as switchable output tabs with copy/clear controls and bounded max-height scrolling.
 - **Keyboard-First Conflict Hygiene:** Document shortcuts via compact `<kbd>` caps (`Shift+Enter` run & advance, `Ctrl/Cmd+Enter` run, `Ctrl/Cmd+K` command palette). Support Vim/Emacs opt-in keymaps without hijacking browser essentials (`Ctrl/Cmd+L`, `Ctrl/Cmd+T`, or trapping `Tab`—provide an explicit keyboard exit mode from the editor).
 
 ## Do's and Don'ts

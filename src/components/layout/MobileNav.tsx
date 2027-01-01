@@ -34,9 +34,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     <nav
       aria-label="Mobile workspace navigation"
       data-testid="mobile-nav"
-      className="v3-glass-chrome md:hidden shrink-0 border-t border-[var(--glass-border)] pb-[env(safe-area-inset-bottom)]"
+      className="v3-glass-chrome md:hidden shrink-0 border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid h-[48px] grid-cols-4 gap-1 px-1.5 py-0.5">
+      <div className="grid h-[48px] grid-cols-4 gap-0.5 px-1">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           const showProblemBadge = id === 'console' && (problemCount > 0 || foreignCount > 0);
@@ -50,14 +50,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               data-testid={`mobile-nav-${id}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(id)}
-              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border text-[12px] font-medium transition-all ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[6px] text-[12px] font-medium transition-colors duration-150 ${
                 active
-                  ? 'v3-active-pill text-[var(--accent)]'
-                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               {active && (
-                <span className="v3-tab-indicator absolute inset-x-4 top-0 h-[2px] rounded-full bg-[var(--accent)]" />
+                <span
+                  aria-hidden="true"
+                  className="v3-tab-indicator absolute inset-x-3 top-0 h-[2px] rounded-b-full bg-[var(--accent)]"
+                />
               )}
               <span className="relative inline-flex items-center justify-center">
                 <Icon className="h-4 w-4" strokeWidth={1.75} />

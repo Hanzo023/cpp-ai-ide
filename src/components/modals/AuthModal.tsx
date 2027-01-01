@@ -313,7 +313,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="v3-panel-enter w-full">
           <div className="v3-vesper-card">
             <div className="v3-vesper-card-inner flex max-h-[90dvh] flex-col text-[var(--text-primary)]">
-              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-6">
+              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-6 sm:p-7">
                 <div className="space-y-4">
                   {/* Brand Row + Optional Close (never rendered in gate or verification state) */}
                   <div className="flex items-center justify-between gap-2">
@@ -331,16 +331,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         aria-label="Close sign-in dialog"
                         data-testid="auth-close-btn"
                         onClick={onClose}
-                        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-transparent text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
+                        className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-8 md:w-8 md:min-h-0 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
                       >
-                        <X className="h-4 w-4" />
+                        <X className="h-4 w-4" strokeWidth={1.75} />
                       </button>
                     )}
                   </div>
 
                   {/* Display Serif heading in Newsreader (Drafting Monograph) */}
                   <div className="space-y-1.5">
-                    <h2 className="font-serif text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)]">
+                    <h2 className="font-serif text-[26px] font-medium leading-[1.15] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[28px]">
                       {verificationPending
                         ? 'Verify your email'
                         : mode === 'signin'
@@ -443,7 +443,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <>
                       {/* Understated Mode Switcher Tabs (preserves data-testid contract) */}
                       {mode !== 'forgot' && (
-                        <div className="grid grid-cols-2 gap-1 rounded-md border border-[var(--border-subtle)] p-0.5">
+                        <div className="v3-glass-segmented grid grid-cols-2 gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5">
                           {(
                             [
                               { id: 'signin', label: 'Sign In' },
@@ -458,10 +458,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 data-testid={`auth-tab-${tab.id}`}
                                 disabled={busy}
                                 onClick={() => switchMode(tab.id)}
-                                className={`min-h-[44px] rounded px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
+                                className={`min-h-[44px] rounded-[4px] border px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
                                   active
-                                    ? 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                                 }`}
                               >
                                 {tab.label}
@@ -601,7 +601,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     data-testid="auth-forgot-link"
                                     disabled={busy}
                                     onClick={() => switchMode('forgot')}
-                                    className="min-h-[32px] text-[12px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
+                                    className="inline-flex min-h-[44px] items-center text-[12px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
                                   >
                                     Forgot password?
                                   </button>
@@ -780,7 +780,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => switchMode('signup')}
-                                    className="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
                                   >
                                     Sign up
                                   </button>
@@ -792,7 +792,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => switchMode('signin')}
-                                    className="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
                                   >
                                     Sign in
                                   </button>

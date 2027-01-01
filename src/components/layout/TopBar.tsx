@@ -7,21 +7,20 @@ import {
   Cloud,
   Command,
   Download,
+  FileCode2,
   LogIn,
   LogOut,
   Maximize2,
   Megaphone,
+  MessageSquareCode,
   Minimize2,
   Moon,
   MoreHorizontal,
   PanelLeft,
-  PanelRight,
   Play,
   ScanLine,
-  Server,
   Settings,
   Shield,
-  MessageSquareCode,
   Square,
   StepForward,
   Sun,
@@ -257,7 +256,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const renderLanguagePopover = () => (
     <div
       data-testid="language-picker-popover"
-      className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-50 mt-1.5 flex max-h-[420px] w-[300px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-xl"
+      className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-50 mt-1.5 flex max-h-[420px] w-[300px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px]"
     >
       <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
         <input
@@ -338,7 +337,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       data-testid="top-bar"
-      className={`v3-glass-chrome v3-enter-topbar ${pulseClass} relative z-40 flex min-h-[48px] py-0.5 md:min-h-0 md:h-12 md:py-0 shrink-0 items-center justify-between gap-2 md:gap-2.5 border-b border-[var(--glass-border)] px-2 md:px-3.5 lg:rounded-xl lg:border`}
+      className={`v3-glass-chrome v3-enter-topbar ${pulseClass} relative z-40 flex min-h-[52px] py-1 md:min-h-0 md:h-12 md:py-0 shrink-0 items-center justify-between gap-2 md:gap-2.5 border-b border-[var(--glass-border)] px-2.5 md:px-3 lg:rounded-[10px] lg:border`}
     >
       {(compilerStatus === 'compiling' || compilerStatus === 'running') && (
         <div
@@ -347,7 +346,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="v3-run-shimmer"
         />
       )}
-      {/* Left Cluster: Rail toggle + Breadcrumb + Searchable Language Pill */}
+      {/* Left Cluster: Rail toggle + Breadcrumb + Divider + Language / Standard Cluster */}
       <div className="flex min-w-0 shrink items-center gap-1.5 md:gap-2">
         <button
           type="button"
@@ -358,133 +357,151 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onToggleLeftRail}
           className="vesper-icon-well hidden md:inline-flex h-8 w-8 shrink-0 items-center justify-center"
         >
-          <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <PanelLeft
+            className={`h-3.5 w-3.5 ${
+              leftRailOpen && !focusMode ? 'text-[var(--accent)]' : ''
+            }`}
+            strokeWidth={1.75}
+          />
         </button>
 
         <span
           title={activeFileName}
-          className="hidden 2xl:inline-block max-w-[160px] truncate font-mono text-xs text-[var(--text-secondary)]"
+          className="hidden xl:inline-flex max-w-[140px] min-w-0 items-center gap-1.5 px-0.5 font-mono text-xs text-[var(--text-secondary)]"
         >
-          {activeFileName}
+          <FileCode2
+            className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span className="truncate">{activeFileName}</span>
         </span>
 
-        {/* Searchable Language Picker */}
-        <div ref={langMenuRef} className="relative min-w-0">
-          <button
-            type="button"
-            data-testid="language-picker-btn"
-            aria-expanded={langMenuOpen}
-            onClick={() => setLangMenuOpen((prev) => !prev)}
-            className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-8 max-w-full md:max-w-[min(200px,100%)] items-center gap-1.5 px-2.5 text-xs font-medium"
-          >
-            <span className="truncate">{langDef.name}</span>
-            <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
-          </button>
-          {langMenuOpen && renderLanguagePopover()}
-        </div>
+        <span
+          aria-hidden="true"
+          className="hidden xl:block h-4 w-[1px] shrink-0 bg-[var(--border-subtle)]"
+        />
 
-        {/* Standard / Dialect Contextual Pill (strictly C++ only for C++ Standard) */}
-        {activeLanguage === 'cpp' && (
-          <div ref={cppMenuRef} className="relative hidden sm:block shrink-0">
+        {/* Language + Standard / Dialect Control Cluster */}
+        <div className="flex min-w-0 items-center gap-1">
+          {/* Searchable Language Picker */}
+          <div ref={langMenuRef} className="relative min-w-0">
             <button
               type="button"
-              aria-label="C++ Standard"
-              aria-haspopup="listbox"
-              aria-expanded={cppMenuOpen}
-              data-testid="cpp-standard-trigger"
-              onClick={() => setCppMenuOpen((prev) => !prev)}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5"
+              data-testid="language-picker-btn"
+              aria-expanded={langMenuOpen}
+              onClick={() => setLangMenuOpen((prev) => !prev)}
+              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] md:min-h-0 md:h-8 max-w-full md:max-w-[min(200px,100%)] items-center gap-1.5 px-2.5 text-xs font-medium"
             >
-              <span className="whitespace-nowrap font-mono text-[12px] font-medium leading-none text-[var(--text-primary)]">
-                {CPP_STANDARDS.find((std) => std.id === cppStandard)?.label ?? cppStandard}
+              <span className="truncate">{langDef.name}</span>
+              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+            </button>
+            {langMenuOpen && renderLanguagePopover()}
+          </div>
+
+          {/* Standard / Dialect Contextual Pill (strictly C++ only for C++ Standard) */}
+          {activeLanguage === 'cpp' && (
+            <div ref={cppMenuRef} className="relative hidden sm:block shrink-0">
+              <button
+                type="button"
+                aria-label="C++ Standard"
+                aria-haspopup="listbox"
+                aria-expanded={cppMenuOpen}
+                data-testid="cpp-standard-trigger"
+                onClick={() => setCppMenuOpen((prev) => !prev)}
+                className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5"
+              >
+                <span className="whitespace-nowrap font-mono text-[12px] font-medium leading-none text-[var(--text-primary)]">
+                  {CPP_STANDARDS.find((std) => std.id === cppStandard)?.label ?? cppStandard}
+                </span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 text-[var(--text-muted)] transition-transform ${
+                    cppMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  strokeWidth={1.75}
+                />
+              </button>
+              {/* Synchronized sr-only native select preserves Playwright selectOption() & form semantics */}
+              <select
+                aria-label="C++ Standard"
+                data-testid="cpp-standard-select"
+                tabIndex={-1}
+                value={cppStandard}
+                onChange={(e) => onChangeCppStandard(e.target.value as CppStandard)}
+                className="sr-only"
+              >
+                {CPP_STANDARDS.map((std) => (
+                  <option key={std.id} value={std.id}>
+                    {std.label}
+                  </option>
+                ))}
+              </select>
+              {cppMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="C++ Standard options"
+                  data-testid="cpp-standard-popover"
+                  className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-50 mt-1.5 min-w-[132px] rounded-[10px] p-1"
+                >
+                  {CPP_STANDARDS.map((std) => {
+                    const selected = std.id === cppStandard;
+                    return (
+                      <button
+                        key={std.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        data-testid={`cpp-standard-option-${std.id}`}
+                        onClick={() => {
+                          onChangeCppStandard(std.id);
+                          setCppMenuOpen(false);
+                        }}
+                        className={`flex min-h-[32px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left font-mono text-xs transition-colors ${
+                          selected
+                            ? 'v3-active-pill font-medium text-[var(--text-primary)]'
+                            : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span>{std.label}</span>
+                        {selected && (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                            strokeWidth={1.75}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeLanguage === 'pseudocode' && (
+            <div className="vesper-top-pill relative hidden sm:inline-flex h-8 max-w-[160px] shrink-0 items-center gap-1.5 px-2.5">
+              <span className="pointer-events-none truncate text-[12px] font-medium leading-none text-[var(--text-primary)]">
+                {PSEUDOCODE_DIALECTS.find((d) => d.id === pseudocodeDialect)?.name ?? pseudocodeDialect}
               </span>
               <ChevronDown
-                className={`h-3 w-3 shrink-0 text-[var(--text-muted)] transition-transform ${
-                  cppMenuOpen ? 'rotate-180' : ''
-                }`}
+                className="pointer-events-none h-3 w-3 shrink-0 text-[var(--text-muted)]"
                 strokeWidth={1.75}
               />
-            </button>
-            {/* Synchronized sr-only native select preserves Playwright selectOption() & form semantics */}
-            <select
-              aria-label="C++ Standard"
-              data-testid="cpp-standard-select"
-              tabIndex={-1}
-              value={cppStandard}
-              onChange={(e) => onChangeCppStandard(e.target.value as CppStandard)}
-              className="sr-only"
-            >
-              {CPP_STANDARDS.map((std) => (
-                <option key={std.id} value={std.id}>
-                  {std.label}
-                </option>
-              ))}
-            </select>
-            {cppMenuOpen && (
-              <div
-                role="listbox"
-                aria-label="C++ Standard options"
-                data-testid="cpp-standard-popover"
-                className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-50 mt-1.5 min-w-[132px] rounded-xl p-1"
+              <select
+                aria-label="Pseudocode Dialect"
+                data-testid="pseudocode-dialect-select"
+                value={pseudocodeDialect}
+                onChange={(e) => onChangePseudocodeDialect(e.target.value as PseudocodeDialectId)}
+                className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
               >
-                {CPP_STANDARDS.map((std) => {
-                  const selected = std.id === cppStandard;
-                  return (
-                    <button
-                      key={std.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      data-testid={`cpp-standard-option-${std.id}`}
-                      onClick={() => {
-                        onChangeCppStandard(std.id);
-                        setCppMenuOpen(false);
-                      }}
-                      className={`flex min-h-[32px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left font-mono text-xs transition-all ${
-                        selected
-                          ? 'v3-active-pill font-medium text-[var(--text-primary)]'
-                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span>{std.label}</span>
-                      {selected && (
-                        <Check
-                          className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                          strokeWidth={1.75}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeLanguage === 'pseudocode' && (
-          <div className="vesper-top-pill relative hidden sm:inline-flex h-8 max-w-[160px] shrink-0 items-center gap-1.5 px-2.5">
-            <span className="pointer-events-none truncate text-[12px] font-medium leading-none text-[var(--text-primary)]">
-              {PSEUDOCODE_DIALECTS.find((d) => d.id === pseudocodeDialect)?.name ?? pseudocodeDialect}
-            </span>
-            <ChevronDown
-              className="pointer-events-none h-3 w-3 shrink-0 text-[var(--text-muted)]"
-              strokeWidth={1.75}
-            />
-            <select
-              aria-label="Pseudocode Dialect"
-              data-testid="pseudocode-dialect-select"
-              value={pseudocodeDialect}
-              onChange={(e) => onChangePseudocodeDialect(e.target.value as PseudocodeDialectId)}
-              className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
-            >
-              {PSEUDOCODE_DIALECTS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+                {PSEUDOCODE_DIALECTS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Center Cluster: Primary Run / Stop + Step + Single/Multi */}
@@ -494,7 +511,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="stop-btn"
             onClick={onStop}
-            className="v3-run-btn v3-run-btn-active inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded-[9px] bg-[var(--status-error)] px-3.5 text-xs font-medium text-[var(--accent-fg)]"
+            className="v3-run-btn v3-run-btn-active inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded-[6px] bg-[var(--status-error)] px-3.5 text-xs font-semibold text-[var(--accent-fg)]"
           >
             <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
             <span>Stop</span>
@@ -512,7 +529,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   : 'Compile & Run (Ctrl+Enter)'
             }
             onClick={onRun}
-            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded-[9px] bg-[var(--accent)] px-3.5 text-xs font-medium text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="v3-run-btn inline-flex min-h-[44px] md:min-h-0 md:h-8 items-center gap-1.5 rounded-[6px] bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Play className="h-3 w-3 fill-current" strokeWidth={1.75} />
             <span>Run</span>
@@ -545,7 +562,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="build-mode-toggle"
             role="group"
             aria-label="C++ Build Scope"
-            className="vesper-top-pill hidden lg:inline-flex h-8 shrink-0 items-center gap-0.5 p-0.5 text-[12px]"
+            className="hidden lg:inline-flex h-8 shrink-0 items-center gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[12px]"
           >
             {(['single', 'multi'] as BuildMode[]).map((mode) => (
               <button
@@ -553,10 +570,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 data-testid={`build-mode-${mode}`}
                 onClick={() => onChangeBuildMode(mode)}
-                className={`h-full rounded-[6px] px-2.5 font-medium capitalize transition-colors ${
+                className={`h-full rounded-[4px] border px-2.5 font-medium capitalize transition-colors ${
                   buildMode === mode
-                    ? 'v3-active-pill border text-[var(--text-primary)]'
-                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    ? 'v3-active-pill text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {mode}
@@ -566,9 +583,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Right Cluster: Desktop Controls + Mobile Overflow Trigger */}
+      {/* Right Cluster: Telemetry | Utility Strip | Workspace & AI */}
       <div className="flex shrink-0 items-center justify-end gap-1 md:gap-1.5">
-        {/* Runtime Environment Indicator */}
+        {/* Telemetry Group: Runtime + Diagnostics */}
         <div ref={runtimeRef} className="relative hidden shrink-0 lg:block">
           <button
             type="button"
@@ -576,17 +593,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => setRuntimePopoverOpen((prev) => !prev)}
             className="vesper-top-pill vesper-top-pill-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <Server className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                capabilities ? 'bg-[var(--status-success)]' : 'bg-[var(--text-muted)]'
+              }`}
+            />
             <span>{runtimeLabel}</span>
           </button>
           {runtimePopoverOpen && (
             <div
               data-testid="runtime-popover"
-              className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl p-3 text-xs"
+              className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 w-64 rounded-[10px] p-3 text-xs"
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[var(--text-primary)]">Environment</span>
-                <span className="v3-active-pill rounded-md border px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                <span className="v3-active-pill rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
                   {runtimeLabel}
                 </span>
               </div>
@@ -602,7 +624,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   .map((cap) => (
                     <div
                       key={cap.id}
-                      className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                      className="flex items-center justify-between gap-2 rounded-[6px] px-1.5 py-1 text-[12px] transition-colors hover:bg-[var(--glass-hover-bg)]"
                     >
                       <span className="font-mono text-[var(--text-primary)]">{cap.id}</span>
                       <span
@@ -627,22 +649,52 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="problems-badge"
           title="Open Problems Dock"
           onClick={onClickProblems}
+          style={
+            errorCount > 0
+              ? {
+                  borderColor: 'color-mix(in srgb, var(--status-error) 40%, var(--border-subtle))',
+                  backgroundColor: 'color-mix(in srgb, var(--status-error) 8%, var(--bg-surface))',
+                }
+              : warningCount > 0
+                ? {
+                    borderColor: 'color-mix(in srgb, var(--status-warning) 40%, var(--border-subtle))',
+                    backgroundColor: 'color-mix(in srgb, var(--status-warning) 8%, var(--bg-surface))',
+                  }
+                : undefined
+          }
           className="vesper-top-pill vesper-top-pill-btn hidden md:inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 font-mono text-[12px] tabular-nums"
         >
-          <span className={errorCount > 0 ? 'text-[var(--status-error)]' : 'text-[var(--text-secondary)]'}>
+          <span
+            className={
+              errorCount > 0
+                ? 'font-medium text-[var(--status-error)]'
+                : 'text-[var(--text-muted)]'
+            }
+          >
             {errorCount}E
           </span>
-          <span className={warningCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--text-muted)]'}>
+          <span
+            className={
+              warningCount > 0
+                ? 'font-medium text-[var(--status-warning)]'
+                : 'text-[var(--text-muted)]'
+            }
+          >
             {warningCount}W
           </span>
           {foreignCount > 0 && (
-            <span className="rounded bg-[var(--diag-foreign-bg)] px-1 text-[11px] font-medium text-[var(--diag-foreign)]">
+            <span className="rounded-[3px] bg-[var(--diag-foreign-bg)] px-1 text-[11px] font-medium text-[var(--diag-foreign)]">
               {foreignCount}F
             </span>
           )}
         </button>
 
-        {/* Import File / Drive / Screenshot Trigger */}
+        <span
+          aria-hidden="true"
+          className="hidden lg:block h-4 w-[1px] shrink-0 bg-[var(--border-subtle)] mx-0.5"
+        />
+
+        {/* Utility Strip: Import, Export, Focus, Audio, Theme */}
         {onOpenImport && (
           <button
             type="button"
@@ -657,7 +709,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {/* Unified Export Trigger */}
         <button
           type="button"
           data-testid="export-btn"
@@ -670,7 +721,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden 2xl:inline">Export</span>
         </button>
 
-        {/* Focus / Zen Mode */}
         <button
           type="button"
           data-testid="focus-mode-btn"
@@ -682,14 +732,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           }`}
         >
           {focusMode ? (
-            <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <Minimize2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
           ) : (
             <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           )}
           {focusMode && <span className="text-[12px] font-medium">Exit Focus</span>}
         </button>
 
-        {/* Audio Cues Mute/Unmute Toggle */}
+        {/* Audio Cues Mute/Unmute Toggle — calm ghost icon (zero teal box noise) */}
         {onToggleAudio && (
           <button
             type="button"
@@ -698,17 +748,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label={audioEnabled ? 'Mute UI audio cues' : 'Unmute UI audio cues'}
             aria-pressed={audioEnabled}
             onClick={onToggleAudio}
-            className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 shrink-0 items-center justify-center"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 shrink-0 items-center justify-center"
           >
             {audioEnabled ? (
               <Volume2 className="h-4 w-4 md:h-3.5 md:w-3.5" strokeWidth={1.75} />
             ) : (
-              <VolumeX className="h-4 w-4 md:h-3.5 md:w-3.5" strokeWidth={1.75} />
+              <VolumeX className="h-4 w-4 md:h-3.5 md:w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
             )}
           </button>
         )}
 
-        {/* Liquid Glass Slide Theme Toggle */}
+        {/* Compact Studio Slide Theme Toggle */}
         <button
           type="button"
           role="switch"
@@ -731,12 +781,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
           <span className="vesper-theme-toggle-thumb" aria-hidden="true">
             {theme === 'dark' ? (
-              <Moon className="h-3 w-3" strokeWidth={1.9} />
+              <Moon className="h-2.5 w-2.5" strokeWidth={1.9} />
             ) : (
-              <Sun className="h-3 w-3" strokeWidth={1.9} />
+              <Sun className="h-2.5 w-2.5" strokeWidth={1.9} />
             )}
           </span>
         </button>
+
+        <span
+          aria-hidden="true"
+          className="hidden md:block h-4 w-[1px] shrink-0 bg-[var(--border-subtle)] mx-0.5"
+        />
 
         {/* Owner-only Announce & Maintenance shortcut (lg+; tablet/mobile keep the menu entries) */}
         {authUser && canAnnounce && onOpenAnnounce && (
@@ -752,7 +807,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   backgroundColor: 'color-mix(in srgb, var(--status-warning) 14%, transparent)',
                   color: 'var(--status-warning)',
                 }}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[12px] font-semibold transition-colors duration-150 hover:opacity-90"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2.5 text-[12px] font-semibold transition-colors duration-150 hover:opacity-90"
               >
                 <span
                   aria-hidden="true"
@@ -887,7 +942,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {accountMenuOpen && (
                   <div
                     data-testid="auth-user-menu"
-                    className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 w-56 rounded-xl p-2"
+                    className="v3-glass-popover v3-panel-enter absolute right-0 top-full z-50 mt-1.5 w-56 rounded-[10px] p-2"
                   >
                     <div className="mb-1.5 border-b border-[var(--border-subtle)] px-2 pb-1.5">
                       <div className="truncate text-xs font-medium text-[var(--text-primary)]">
@@ -991,10 +1046,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           aria-label="Toggle AI Assistant"
           aria-pressed={rightRailOpen && !focusMode}
           onClick={onToggleRightRail}
-          className="vesper-icon-well hidden md:inline-flex h-8 shrink-0 items-center justify-center gap-1 px-2 text-xs"
+          className="vesper-icon-well hidden md:inline-flex h-8 w-8 xl:w-auto shrink-0 items-center justify-center gap-1.5 xl:px-2.5 text-xs font-medium"
         >
-          <MessageSquareCode className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
-          <PanelRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <MessageSquareCode
+            className={`h-3.5 w-3.5 shrink-0 ${
+              rightRailOpen && !focusMode ? 'text-[var(--accent)]' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+          <span className="hidden xl:inline text-[12px]">AI</span>
         </button>
 
         {/* Mobile Overflow Tools Trigger */}
@@ -1003,7 +1063,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="mobile-overflow-btn"
           aria-label="More tools and settings"
           onClick={() => setMobileSheetOpen(true)}
-          className="vesper-icon-well relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:hidden"
+          className="vesper-icon-ghost relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center md:hidden"
         >
           <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
           {pendingSecurityAlertCount > 0 && (
@@ -1028,12 +1088,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="mobile-overflow-sheet"
             className="v3-glass-popover v3-panel-enter relative z-10 mb-2 flex max-h-[85dvh] w-full max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[14px] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
           >
-            <div className="mb-2 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+            <div className="mb-2.5 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
               <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                <div className="truncate font-serif text-[17px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
                   Workbench Actions
                 </div>
-                <div className="truncate font-mono text-[12px] text-[var(--text-secondary)]">
+                <div className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--text-secondary)]">
                   {runtimeLabel} · {storageMode === 'disk' ? 'Disk' : 'IndexedDB'}
                 </div>
               </div>
@@ -1047,9 +1107,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain">
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
               {activeLanguage === 'cpp' && (
-                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
+                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">C++ Standard</span>
                   <div className="vesper-top-pill relative inline-flex min-h-[36px] items-center gap-1.5 px-2.5">
                     <span className="pointer-events-none whitespace-nowrap font-mono text-xs font-medium text-[var(--text-primary)]">
@@ -1076,7 +1136,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
 
               {activeLanguage === 'pseudocode' && (
-                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
+                <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">Dialect</span>
                   <div className="vesper-top-pill relative inline-flex min-h-[36px] max-w-[190px] items-center gap-1.5 px-2.5">
                     <span className="pointer-events-none truncate text-xs font-medium text-[var(--text-primary)]">
@@ -1142,7 +1202,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
 
               {showBuildModeToggle && (activeLanguage === 'cpp' || activeLanguage === 'c') && (
-                <div className="flex min-h-[44px] items-center justify-between rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
+                <div className="flex min-h-[44px] items-center justify-between rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-3">
                   <span className="text-xs font-medium text-[var(--text-primary)]">Build Scope</span>
                   <div className="flex gap-1">
                     {(['single', 'multi'] as BuildMode[]).map((mode) => (
@@ -1150,7 +1210,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         key={mode}
                         type="button"
                         onClick={() => onChangeBuildMode(mode)}
-                        className={`min-h-[44px] rounded-lg border px-3 text-xs font-medium capitalize transition-all ${
+                        className={`min-h-[44px] rounded-[6px] border px-3 text-xs font-medium capitalize transition-colors ${
                           buildMode === mode
                             ? 'v3-active-pill text-[var(--text-primary)]'
                             : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)]'
@@ -1163,13 +1223,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </div>
               )}
 
+              <div className="my-1 border-t border-[var(--border-subtle)]" />
+
               <button
                 type="button"
                 onClick={() => {
                   setMobileSheetOpen(false);
                   onClickProblems();
                 }}
-                className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                className="flex min-h-[44px] w-full items-center justify-between rounded-[6px] px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
               >
                 <span className="flex items-center gap-2.5">
                   <AlertCircle className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
@@ -1206,12 +1268,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <span>Export (PDF / Word .docx / ZIP)</span>
               </button>
 
+              <div className="my-1 border-t border-[var(--border-subtle)]" />
+
               <button
                 type="button"
                 onClick={() => {
                   onToggleTheme();
                 }}
-                className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                className="flex min-h-[44px] w-full items-center justify-between rounded-[6px] px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
               >
                 <span className="flex items-center gap-2.5">
                   {theme === 'dark' ? (

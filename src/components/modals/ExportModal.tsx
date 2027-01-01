@@ -195,9 +195,11 @@ interface SwitchRowProps {
 const SwitchRow: React.FC<SwitchRowProps> = ({ label, description, checked, onChange }) => (
   <div className="flex items-center justify-between gap-3 py-2.5">
     <div className="min-w-0">
-      <div className="text-[12px] font-medium text-[var(--text-primary)]">{label}</div>
+      <div className="text-[13px] font-medium leading-snug text-[var(--text-primary)]">{label}</div>
       {description && (
-        <div className="text-[12px] text-[var(--text-secondary)]">{description}</div>
+        <div className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+          {description}
+        </div>
       )}
     </div>
     <button
@@ -206,15 +208,13 @@ const SwitchRow: React.FC<SwitchRowProps> = ({ label, description, checked, onCh
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 ${
-        checked
-          ? 'border-[var(--accent)] bg-[var(--accent)]'
-          : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
-      }`}
+      className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 before:absolute before:-inset-2.5 before:content-[''] md:before:hidden"
     >
       <span
-        className={`pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-surface)] shadow-xs transition-transform duration-150 ${
-          checked ? 'translate-x-[17px]' : 'translate-x-[2px]'
+        className={`pointer-events-none inline-block h-[18px] w-[18px] rounded-full shadow-sm transition-transform duration-150 ease-out ${
+          checked
+            ? 'translate-x-5 bg-[var(--accent-fg)]'
+            : 'translate-x-0 bg-[var(--text-secondary)]'
         }`}
       />
     </button>
@@ -524,7 +524,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               type="button"
               aria-label="Close export dialog"
               onClick={onClose}
-              className="vesper-icon-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] md:hidden"
+              className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] md:hidden"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -541,16 +541,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   type="button"
                   data-testid={`export-format-${item.id}`}
                   onClick={() => handleFormatChange(item.id)}
-                  className={`relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-2 text-left transition-colors duration-150 ${
+                  className={`relative flex min-h-[44px] items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left transition-colors duration-150 md:min-h-[34px] ${
                     selected
-                      ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                      : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
+                      : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {selected && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r bg-[var(--accent)]"
+                      className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-full bg-[var(--accent)]"
                     />
                   )}
                   <span className="flex min-w-0 items-center gap-2">
@@ -693,13 +693,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {/* Right Pane: Configuration + Actions */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-surface)]">
           {/* Header */}
-          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5">
+          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+                <h3 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
                   {activeFormatMeta.title}
                 </h3>
-                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} ·{' '}
                   {format === 'raw' ? '' : '~'}
                   {formatBytes(metrics.estimatedBytes)}
@@ -714,7 +714,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               aria-label="Close export dialog"
               data-testid="export-close-btn"
               onClick={onClose}
-              className="vesper-icon-ghost hidden h-7 w-7 shrink-0 items-center justify-center rounded-[6px] md:inline-flex"
+              className="vesper-icon-ghost hidden h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] md:inline-flex"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -776,7 +776,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="export-select-all-btn"
                     disabled={availableFiles.length === 0}
                     onClick={handleSelectAll}
-                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                    className="v3-glass-btn min-h-[44px] rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px] md:px-2"
                   >
                     Select all
                   </button>
@@ -785,7 +785,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="export-select-active-btn"
                     disabled={!activeFile}
                     onClick={handleSelectActiveOnly}
-                    className="v3-glass-btn min-h-[34px] rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px]"
+                    className="v3-glass-btn min-h-[44px] rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 md:min-h-[26px] md:px-2"
                   >
                     Active only
                   </button>
@@ -881,7 +881,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   data-testid="export-copy-gdocs-btn"
                   disabled={selectedFiles.length === 0}
                   onClick={() => void handleCopyForGoogleDocs()}
-                  className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[30px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[30px]"
                 >
                   {copiedForDocs ? (
                     <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
@@ -894,7 +894,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   href="https://docs.new"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] md:min-h-[30px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[var(--accent)] md:min-h-[30px]"
                 >
                   <span>docs.new</span>
                   <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
@@ -923,7 +923,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
+          <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3">
             <span className="hidden min-w-0 truncate font-mono text-[12px] text-[var(--text-muted)] sm:inline">
               {selectedFiles.length === 0 ? 'Select at least one file' : resolvedOutputName}
             </span>
@@ -931,7 +931,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="v3-glass-btn min-h-[38px] rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-[34px]"
+                className="v3-glass-btn min-h-[44px] rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-[34px]"
               >
                 Cancel
               </button>
@@ -939,7 +939,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 type="submit"
                 data-testid="export-download-btn"
                 disabled={exporting || selectedFiles.length === 0}
-                className="v3-glass-primary-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-4 py-1.5 text-[13px] font-medium disabled:opacity-45 md:min-h-[34px]"
+                className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-4 py-1.5 text-[13px] font-medium disabled:opacity-45 md:min-h-[34px]"
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
                 <span>

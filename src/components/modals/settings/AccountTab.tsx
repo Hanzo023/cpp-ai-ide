@@ -261,7 +261,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
       {pendingAlerts.length > 0 && (
         <section
           data-testid="account-pending-alerts"
-          className="divide-y divide-[var(--glass-modal-divider)] overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--status-warning)_50%,var(--glass-border))]"
+          className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--status-warning)_50%,var(--border-subtle))]"
           style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 9%, transparent)' }}
         >
           <div className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[var(--status-warning)]">
@@ -297,7 +297,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   onClick={() =>
                     void handleRevokeOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
                   }
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[color-mix(in_srgb,white_22%,var(--status-error))] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-90 disabled:opacity-50 md:min-h-[28px]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--status-error)] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 md:min-h-[28px]"
                 >
                   <LogOut className="h-3 w-3" />
                   <span>Log Device Out</span>
@@ -343,7 +343,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </span>
                 <span
                   data-testid="account-email-verified-badge"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
                     authUser.emailVerified
                       ? 'border-[var(--status-success)]/40 text-[var(--status-success)]'
                       : 'border-[var(--status-warning)]/40 text-[var(--status-warning)]'
@@ -490,7 +490,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   setReauthPassword('');
                   setReauthError(null);
                 }}
-                className="v3-glass-btn min-h-[36px] rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+                className="v3-glass-btn min-h-[44px] rounded-[6px] px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
               >
                 Cancel
               </button>
@@ -498,7 +498,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 type="submit"
                 disabled={reauthBusy}
                 data-testid="account-confirm-disable-alert-btn"
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-warning)] bg-[var(--status-warning)]/20 px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--status-warning)]/30 disabled:opacity-50 md:min-h-[28px]"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-warning)] bg-[var(--status-warning)]/20 px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--status-warning)]/30 disabled:opacity-50 md:min-h-[28px]"
               >
                 <span>
                   {reauthBusy
@@ -547,7 +547,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               disabled={deviceSecurity?.busy}
               data-testid="account-revoke-all-btn"
               onClick={() => void handleRevokeAllOthers()}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
             >
               <LogOut className="h-3 w-3" />
               <span>Sign Out Others</span>
@@ -618,9 +618,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           disabled={deviceSecurity?.busy}
                           data-testid={`session-trust-btn-${dev.id}`}
                           onClick={() => void handleApproveOne(dev.id, dev.label, dev.sessionId)}
-                          className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium disabled:opacity-50 md:min-h-[26px]"
+                          className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-50 md:min-h-[26px] md:px-2"
                         >
-                          <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
+                          <UserCheck className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
                           <span>Trust</span>
                         </button>
                       )}
@@ -629,9 +629,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                         disabled={deviceSecurity?.busy}
                         data-testid={`session-revoke-btn-${dev.id}`}
                         onClick={() => void handleRevokeOne(dev.id, dev.label, dev.sessionId)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[var(--status-error)]/50 px-2 py-1 font-mono text-[11.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 font-mono text-[11.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px] md:px-2"
                       >
-                        <LogOut className="h-3 w-3" />
+                        <LogOut className="h-3 w-3" strokeWidth={1.75} />
                         <span>Revoke</span>
                       </button>
                     </div>
@@ -652,10 +652,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             <button
               type="button"
               onClick={onNavigateToSync}
-              className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium md:min-h-[28px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium md:min-h-[28px]"
             >
               <span>Sync &amp; Devices</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           }
         />
@@ -668,9 +668,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 type="button"
                 disabled={resetSent}
                 onClick={() => void handleSendPasswordReset()}
-                className="v3-glass-btn inline-flex min-h-[40px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
               >
-                <KeyRound className="h-3.5 w-3.5" />
+                <KeyRound className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>{resetSent ? 'Sent' : 'Reset Link'}</span>
               </button>
             }

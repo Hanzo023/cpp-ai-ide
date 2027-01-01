@@ -128,7 +128,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               aria-label="Editor font size"
               value={fontSize}
               onChange={(e) => onSetFontSize(Number(e.target.value))}
-              className="v3-glass-field min-h-[44px] rounded-lg px-3 py-1.5 font-mono text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px]"
+              className="v3-glass-field min-h-[44px] rounded-[6px] px-3 py-1.5 font-mono text-xs transition-colors duration-150 md:min-h-[32px]"
             >
               {[12, 13, 14, 15, 16, 18, 20, 22].map((sz) => (
                 <option key={sz} value={sz}>
@@ -188,9 +188,9 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 type="button"
                 data-testid="settings-preview-chime-btn"
                 onClick={() => playUiSound('pass', true)}
-                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 md:min-h-[28px]"
               >
-                <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                <Volume2 className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                 <span>Chime</span>
               </button>
               {onPreviewLogin && (
@@ -198,7 +198,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                   type="button"
                   data-testid="preview-login-btn"
                   onClick={onPreviewLogin}
-                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 md:min-h-[28px]"
                 >
                   <span>Preview Login</span>
                 </button>
@@ -219,7 +219,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
         <div className="space-y-2.5 py-3.5">
           <label
             htmlFor="settings-backend-url-input"
-            className="block text-sm font-medium text-[var(--text-primary)]"
+            className="block text-[13.5px] font-medium text-[var(--text-primary)]"
           >
             Backend Server URL Override
           </label>
@@ -233,14 +233,14 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 if (backendError) setBackendError(null);
               }}
               placeholder="https://your-docker-runner.example.com"
-              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-lg px-3 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-[6px] px-3 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 md:min-h-[34px] md:text-xs"
             />
             <button
               type="button"
               onClick={handleSaveBackendUrl}
-              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[34px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 md:min-h-[34px]"
             >
-              {backendSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
+              {backendSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />}
               <span>Save</span>
             </button>
           </div>
@@ -248,7 +248,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
             <div
               role="alert"
               data-testid="settings-backend-url-error"
-              className="rounded-lg border border-[color-mix(in_srgb,var(--status-error)_45%,var(--glass-border))] px-3 py-2 text-xs text-[var(--status-error)]"
+              className="rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] px-3 py-2 text-xs text-[var(--status-error)]"
               style={{ backgroundColor: 'color-mix(in srgb, var(--status-error) 10%, transparent)' }}
             >
               {backendError}

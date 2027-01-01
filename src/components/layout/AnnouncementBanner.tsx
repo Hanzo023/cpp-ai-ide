@@ -81,13 +81,15 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
       data-testid={compact ? 'auth-announcement-banner' : 'announcement-banner'}
       data-severity={announcement.severity}
       style={{
-        backgroundColor: `color-mix(in srgb, ${config.tokenVar} 8%, var(--bg-surface))`,
-        borderColor: `color-mix(in srgb, ${config.tokenVar} 42%, var(--border-subtle))`,
+        backgroundColor: `color-mix(in srgb, ${config.tokenVar} 7%, var(--bg-surface))`,
+        borderColor: `color-mix(in srgb, ${config.tokenVar} 34%, var(--border-subtle))`,
+        borderLeftWidth: '2px',
+        borderLeftColor: config.tokenVar,
       }}
       className={`relative z-30 flex w-full shrink-0 items-start gap-2.5 border text-[var(--text-primary)] ${
         compact
-          ? 'rounded-lg px-3 py-2 text-xs'
-          : 'border-x-0 border-t-0 px-3 py-2 text-xs lg:rounded-lg lg:border lg:px-3.5 md:items-center md:py-1.5'
+          ? 'rounded-[8px] px-3 py-2 text-xs'
+          : 'border-r-0 border-t-0 px-3 py-2 text-xs lg:rounded-[10px] lg:border lg:px-3.5 md:items-center md:py-1.5'
       }`}
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">

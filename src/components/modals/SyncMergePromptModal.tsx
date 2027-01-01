@@ -33,13 +33,13 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
     >
       <div className="v3-modal-backdrop absolute inset-0" />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg text-[var(--text-primary)]">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
-        <div className="v3-glass-modal-header shrink-0 border-b px-4 py-3">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+        <div className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
+          <h2 className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
             Other devices found on your account
           </h2>
-          <p className="mt-1 text-xs leading-4 text-[var(--text-secondary)]">
+          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
             Choose whether <span className="font-medium text-[var(--text-primary)]">{currentDeviceLabel}</span>{' '}
             ({currentFileCount} {currentFileCount === 1 ? 'file' : 'files'}) should share one
             workspace across devices or stay separate.
@@ -47,18 +47,18 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs">
           {/* Detected Devices */}
           {otherDevices.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              <div className="text-[12px] font-medium text-[var(--text-secondary)]">
                 Synced devices
               </div>
-              <ul className="v3-glass-subpanel divide-y divide-[var(--glass-modal-divider)] rounded-lg">
+              <ul className="divide-y divide-[var(--border-subtle)] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
                 {otherDevices.map((dev) => (
                   <li
                     key={dev.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-[var(--glass-hover-bg)]"
+                    className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors hover:bg-[var(--bg-hover)]"
                   >
                     <div className="min-w-0">
                       <div className="truncate font-medium text-[var(--text-primary)]">
@@ -67,10 +67,10 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
                       <div className="text-[12px] text-[var(--text-muted)]">{dev.platform}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                         {dev.fileCount} {dev.fileCount === 1 ? 'file' : 'files'}
                       </span>
-                      <span className="v3-glass-badge rounded-md px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                         {dev.syncMode === 'merged' ? 'Merged' : 'Separate'}
                       </span>
                     </div>
@@ -87,7 +87,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
               disabled={busy}
               data-testid="sync-prompt-merge-btn"
               onClick={onMerge}
-              className="v3-run-btn v3-glass-primary-btn flex min-h-[44px] w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
+              className="v3-run-btn v3-glass-primary-btn flex min-h-[44px] w-full items-start gap-3 rounded-[6px] px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? (
                 <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" strokeWidth={1.75} />
@@ -108,7 +108,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
               disabled={busy}
               data-testid="sync-prompt-separate-btn"
               onClick={onKeepSeparate}
-              className="v3-glass-btn flex min-h-[44px] w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
+              className="v3-glass-btn flex min-h-[44px] w-full items-start gap-3 rounded-[6px] px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
             >
               <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               <div className="min-w-0">
@@ -122,7 +122,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
           </div>
 
           {/* Safety & Ask-Once Guarantee */}
-          <div className="v3-glass-subpanel flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] leading-4 text-[var(--text-secondary)]">
+          <div className="flex items-start gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[12px] leading-4 text-[var(--text-secondary)]">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" strokeWidth={1.75} />
             <div>
               <span className="font-medium text-[var(--text-primary)]">

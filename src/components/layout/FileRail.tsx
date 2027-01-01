@@ -35,6 +35,22 @@ function fileBadgeText(name: string): string {
   return name.slice(idx + 1, idx + 5).toUpperCase();
 }
 
+function fileIconToneClass(name: string, isActive: boolean): string {
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (isActive) {
+    if (ext === 'py' || ext === 'sql') return 'text-[var(--status-info)]';
+    if (ext === 'js' || ext === 'jsx' || ext === 'ts' || ext === 'tsx') {
+      return 'text-[var(--status-warning)]';
+    }
+    if (ext === 'html' || ext === 'css') return 'text-[var(--diag-foreign)]';
+    return 'text-[var(--accent)]';
+  }
+  if (ext === 'cpp' || ext === 'cc' || ext === 'cxx' || ext === 'hpp' || ext === 'h' || ext === 'c') {
+    return 'text-[var(--accent)] opacity-70 group-hover:opacity-100';
+  }
+  return 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]';
+}
+
 export const FileRail: React.FC<FileRailProps> = ({
   files,
   activeFileId,
@@ -108,15 +124,15 @@ export const FileRail: React.FC<FileRailProps> = ({
     <aside
       aria-label="Workspace Files"
       data-testid="file-rail"
-      className="v3-glass-chrome v3-panel-enter flex h-full w-full flex-col rounded-none text-[var(--text-primary)] select-none lg:rounded-xl lg:border lg:border-[var(--glass-border)]"
+      className="v3-glass-chrome v3-panel-enter flex h-full w-full flex-col rounded-none text-[var(--text-primary)] select-none lg:rounded-[10px] lg:border lg:border-[var(--glass-border)]"
     >
       {/* Header */}
-      <div className="flex min-h-[44px] md:min-h-0 md:h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="font-serif text-[18px] font-medium leading-none tracking-[-0.015em] text-[var(--text-primary)]">
+      <div className="flex min-h-[44px] md:min-h-0 md:h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-serif text-[17px] font-medium leading-none tracking-[-0.015em] text-[var(--text-primary)]">
             Files
           </span>
-          <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+          <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
             {files.length}
           </span>
         </div>
@@ -130,9 +146,9 @@ export const FileRail: React.FC<FileRailProps> = ({
               setCreating((prev) => !prev);
               setErrorMsg(null);
             }}
-            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 items-center justify-center"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
           >
-            <FilePlus className="h-[17px] w-[17px]" strokeWidth={1.7} />
+            <FilePlus className="h-4 w-4 md:h-[15px] md:w-[15px]" strokeWidth={1.75} />
           </button>
           <button
             type="button"
@@ -140,9 +156,9 @@ export const FileRail: React.FC<FileRailProps> = ({
             title="Upload / Drag & Drop / Scan Code"
             aria-label="Upload / Drag & Drop / Scan Code"
             onClick={() => (onOpenImport ? onOpenImport() : uploadInputRef.current?.click())}
-            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 items-center justify-center"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
           >
-            <Upload className="h-[17px] w-[17px]" strokeWidth={1.7} />
+            <Upload className="h-4 w-4 md:h-[15px] md:w-[15px]" strokeWidth={1.75} />
           </button>
           <button
             type="button"
@@ -150,9 +166,9 @@ export const FileRail: React.FC<FileRailProps> = ({
             title="Export File / Workspace..."
             aria-label="Export Workspace"
             onClick={onOpenExport}
-            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 items-center justify-center"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 items-center justify-center"
           >
-            <Download className="h-[17px] w-[17px]" strokeWidth={1.7} />
+            <Download className="h-4 w-4 md:h-[15px] md:w-[15px]" strokeWidth={1.75} />
           </button>
         </div>
         <input
@@ -165,12 +181,12 @@ export const FileRail: React.FC<FileRailProps> = ({
       </div>
 
       {/* Storage Mode Switcher */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-[12.5px] leading-none">
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px] leading-none">
           {storageMode === 'disk' ? (
-            <HardDrive className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.7} />
+            <HardDrive className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
           ) : (
-            <Database className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.7} />
+            <Database className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
           )}
           <span className="min-w-0 truncate text-[var(--text-secondary)]">
             {storageMode === 'disk' ? (
@@ -189,7 +205,7 @@ export const FileRail: React.FC<FileRailProps> = ({
         {diskAvailable && (
           <div
             data-testid="storage-mode-toggle"
-            className="grid w-full grid-cols-2 gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12.5px]"
+            className="grid w-full grid-cols-2 gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[12px]"
           >
             {(['disk', 'indexeddb'] as StorageMode[]).map((mode) => (
               <button
@@ -197,10 +213,10 @@ export const FileRail: React.FC<FileRailProps> = ({
                 type="button"
                 data-testid={`storage-mode-${mode}`}
                 onClick={() => onChangeStorageMode(mode)}
-                className={`min-h-[44px] md:min-h-[30px] rounded-[4px] px-2 py-1 font-medium transition-colors ${
+                className={`min-h-[44px] md:min-h-[26px] rounded-[4px] border px-2 py-0.5 font-medium transition-colors ${
                   storageMode === mode
-                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)]/60'
-                    : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    ? 'v3-active-pill text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {mode === 'disk' ? 'Local Disk' : 'Sandbox'}
@@ -250,14 +266,19 @@ export const FileRail: React.FC<FileRailProps> = ({
       {errorMsg && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[12px] text-[var(--status-error)]">
           <span className="truncate">{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg(null)}>
-            <X className="h-3 w-3" />
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setErrorMsg(null)}
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-6 md:w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-hover)]"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
       {/* File List */}
-      <div className="flex-1 space-y-0.5 overflow-y-auto p-2" data-testid="file-list">
+      <div className="flex-1 space-y-0.5 overflow-y-auto p-1.5" data-testid="file-list">
         {files.map((file) => {
           const isActive = file.id === activeFileId;
           const isRenaming = renamingId === file.id;
@@ -301,7 +322,7 @@ export const FileRail: React.FC<FileRailProps> = ({
             <div
               key={file.id}
               data-testid={`file-row-${file.name}`}
-              className={`group relative flex min-h-[44px] md:min-h-[34px] items-center justify-between gap-2 rounded-[6px] px-2.5 py-1 transition-colors duration-100 ${
+              className={`group relative flex min-h-[44px] md:min-h-[30px] items-center justify-between gap-2 rounded-[6px] px-2.5 py-0.5 transition-colors duration-100 ${
                 isActive
                   ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -310,7 +331,7 @@ export const FileRail: React.FC<FileRailProps> = ({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-[var(--accent)]"
+                  className="absolute inset-y-1 left-0 w-[2px] rounded-full bg-[var(--accent)]"
                 />
               )}
               <button
@@ -319,18 +340,17 @@ export const FileRail: React.FC<FileRailProps> = ({
                   onSelectFile(file.id);
                   onCloseMobile?.();
                 }}
-                className="flex min-h-[44px] md:min-h-0 min-w-0 flex-1 items-center gap-2.5 py-1 text-left"
+                className="flex min-h-[44px] md:min-h-0 min-w-0 flex-1 items-center gap-2 py-0.5 text-left"
               >
                 <FileCode2
-                  className={`h-[17px] w-[17px] shrink-0 ${
+                  className={`h-4 w-4 md:h-[15px] md:w-[15px] shrink-0 transition-opacity ${fileIconToneClass(
+                    file.name,
                     isActive
-                      ? 'text-[var(--accent)]'
-                      : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
-                  }`}
-                  strokeWidth={1.7}
+                  )}`}
+                  strokeWidth={1.75}
                 />
                 <span
-                  className={`truncate font-sans text-[13.5px] leading-snug tracking-[-0.005em] ${
+                  className={`truncate font-sans text-[13px] leading-snug tracking-[-0.005em] ${
                     isActive ? 'font-medium text-[var(--text-primary)]' : 'font-normal'
                   }`}
                 >
@@ -367,7 +387,7 @@ export const FileRail: React.FC<FileRailProps> = ({
                 </div>
               ) : (
                 <div className="flex shrink-0 items-center gap-0.5">
-                  <span className="mr-0.5 font-mono text-[11px] text-[var(--text-muted)] md:group-hover:hidden">
+                  <span className="mr-0.5 font-mono text-[11px] text-[var(--text-muted)] opacity-65 transition-opacity group-hover:opacity-100 md:group-hover:hidden">
                     {fileBadgeText(file.name)}
                   </span>
                   {!file.isReadOnly && (

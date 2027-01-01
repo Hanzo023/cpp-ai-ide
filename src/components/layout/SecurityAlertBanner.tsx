@@ -37,10 +37,12 @@ export const SecurityAlertBanner: React.FC<SecurityAlertBannerProps> = ({
       aria-live="assertive"
       data-testid="security-alert-banner"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, var(--bg-surface))',
-        borderColor: 'color-mix(in srgb, var(--status-warning) 48%, var(--border-subtle))',
+        backgroundColor: 'color-mix(in srgb, var(--status-warning) 8%, var(--bg-surface))',
+        borderColor: 'color-mix(in srgb, var(--status-warning) 36%, var(--border-subtle))',
+        borderLeftWidth: '2px',
+        borderLeftColor: 'var(--status-warning)',
       }}
-      className="relative z-30 flex w-full shrink-0 flex-col gap-2 border border-x-0 border-t-0 px-3 py-2 text-xs text-[var(--text-primary)] lg:rounded-lg lg:border lg:px-3.5 md:flex-row md:items-center md:justify-between md:gap-3 md:py-1.5"
+      className="relative z-30 flex w-full shrink-0 flex-col gap-2 border border-r-0 border-t-0 px-3 py-2 text-xs text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:px-3.5 md:flex-row md:items-center md:justify-between md:gap-3 md:py-1.5"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span

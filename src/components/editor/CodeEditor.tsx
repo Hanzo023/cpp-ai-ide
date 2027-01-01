@@ -78,24 +78,24 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
     colors: {
       'editor.background': '#0F1216',
       'editor.foreground': '#E6EBF2',
-      'editor.lineHighlightBackground': '#161B22',
-      'editorLineNumber.foreground': '#6B7A8E',
+      'editor.lineHighlightBackground': '#151A21',
+      'editorLineNumber.foreground': '#627185',
       'editorLineNumber.activeForeground': '#E6EBF2',
       'editor.selectionBackground': '#4EB6C233',
       'editor.inactiveSelectionBackground': '#4EB6C21A',
       'editorCursor.foreground': '#4EB6C2',
       'editorGutter.background': '#0F1216',
-      'editorIndentGuide.background1': '#2C3542',
-      'editorIndentGuide.activeBackground1': '#6B7A8E',
-      'editorRuler.foreground': '#2C3542',
+      'editorIndentGuide.background1': '#252E3A',
+      'editorIndentGuide.activeBackground1': '#627185',
+      'editorRuler.foreground': '#252E3A',
       'editorBracketMatch.background': '#4EB6C224',
       'editorBracketMatch.border': '#4EB6C288',
-      'editorWidget.background': '#1F2630',
-      'editorWidget.border': '#2C3542',
-      'editorSuggestWidget.background': '#1F2630',
-      'editorSuggestWidget.border': '#2C3542',
-      'editorSuggestWidget.selectedBackground': '#2C3542',
-      'scrollbarSlider.background': '#6B7A8E40',
+      'editorWidget.background': '#1D242E',
+      'editorWidget.border': '#252E3A',
+      'editorSuggestWidget.background': '#1D242E',
+      'editorSuggestWidget.border': '#252E3A',
+      'editorSuggestWidget.selectedBackground': '#242D39',
+      'scrollbarSlider.background': '#62718540',
       'scrollbarSlider.hoverBackground': '#96A3B566',
       'diffEditor.insertedTextBackground': '#5AC47D1F',
       'diffEditor.insertedLineBackground': '#5AC47D1F',
@@ -119,23 +119,23 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
     colors: {
       'editor.background': '#FFFFFF',
       'editor.foreground': '#14181F',
-      'editor.lineHighlightBackground': '#EEF1F4',
-      'editorLineNumber.foreground': '#788392',
+      'editor.lineHighlightBackground': '#F5F7FA',
+      'editorLineNumber.foreground': '#768291',
       'editorLineNumber.activeForeground': '#14181F',
       'editor.selectionBackground': '#0E5A6424',
       'editor.inactiveSelectionBackground': '#0E5A6414',
       'editorCursor.foreground': '#0E5A64',
-      'editorGutter.background': '#EEF1F4',
-      'editorIndentGuide.background1': '#D1D7E0',
-      'editorIndentGuide.activeBackground1': '#788392',
-      'editorRuler.foreground': '#D1D7E0',
+      'editorGutter.background': '#F5F7FA',
+      'editorIndentGuide.background1': '#D5DCE4',
+      'editorIndentGuide.activeBackground1': '#768291',
+      'editorRuler.foreground': '#D5DCE4',
       'editorBracketMatch.background': '#0E5A641A',
       'editorBracketMatch.border': '#0E5A6466',
       'editorWidget.background': '#FFFFFF',
-      'editorWidget.border': '#D1D7E0',
+      'editorWidget.border': '#D5DCE4',
       'editorSuggestWidget.background': '#FFFFFF',
-      'editorSuggestWidget.border': '#D1D7E0',
-      'editorSuggestWidget.selectedBackground': '#E4E8EE',
+      'editorSuggestWidget.border': '#D5DCE4',
+      'editorSuggestWidget.selectedBackground': '#E5EAF0',
       'diffEditor.insertedTextBackground': '#1665341A',
       'diffEditor.insertedLineBackground': '#E8F3EC',
       'diffEditor.removedTextBackground': '#B423181A',
@@ -366,6 +366,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1280 : false
   );
+  const [cursorPos, setCursorPos] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
 
   useEffect(() => {
     try {
@@ -586,6 +587,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     editorDisposablesRef.current = [
       editor.onDidChangeCursorSelection((e) => {
         const sel = e.selection;
+        setCursorPos({ line: sel.positionLineNumber, col: sel.positionColumn });
         const hasRange =
           sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn;
         onCursorChangeRef.current(
@@ -613,6 +615,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       editor.onDidChangeModel(() => {
         // Run after @monaco-editor/react completes restoreViewState() for the new model
         queueMicrotask(() => {
+          const pos = editor.getPosition();
+          if (pos) {
+            setCursorPos({ line: pos.lineNumber, col: pos.column });
+          }
           tryApplyPendingJump();
         });
       }),
@@ -695,22 +701,22 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           value: `**Error (Line ${lineNum})**\n\n${messages.map((m) => `- ${m}`).join('\n')}`,
         },
         overviewRuler: {
-          color: '#ef4444',
+          color: monacoTheme === 'workbench-dark' ? '#F28076' : '#B42318',
           position: monacoApi.editor.OverviewRulerLane.Right,
         },
       },
     }));
 
     errorDecoIdsRef.current = editor.deltaDecorations(errorDecoIdsRef.current, errorDecos);
-  }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, filePathsKey]);
+  }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, filePathsKey, monacoTheme]);
 
-  // Sync Violet Foreign Syntax decorations
+  // Sync Ochre Foreign Syntax decorations
   useEffect(() => {
     const editor = editorRef.current;
     const monacoApi = monacoRef.current;
     if (!editor || !monacoApi) return;
 
-    const rulerColor = monacoTheme === 'workbench-dark' ? '#a855f7' : '#9333ea';
+    const rulerColor = monacoTheme === 'workbench-dark' ? '#E68A5C' : '#B44318';
     const nextDecorations: monaco.editor.IModelDeltaDecoration[] = foreignDiagnostics.map(
       (diag) => {
         const targetLang = getLanguageDefinition(diag.detectedLanguage);
@@ -839,14 +845,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   return (
     <div
       data-testid="code-editor-pane"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border-0 bg-[var(--bg-editor,var(--bg-canvas))]"
     >
-      {/* Flat Drafting Slate Tab Strip (44px mobile / 36px desktop) */}
-      <div className="flex h-11 md:h-[36px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {/* Flush Architectural Tab Strip (44px mobile / 36px desktop) */}
+      <div
+        className="flex h-11 md:h-[36px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)]"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-surface) 50%, var(--bg-elevated))' }}
+      >
         <div
           ref={tabBarRef}
           data-testid="editor-tabs"
-          className="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-0 md:gap-1 overflow-x-auto md:px-1.5"
+          className="no-scrollbar flex h-full min-w-0 flex-1 items-stretch gap-0 overflow-x-auto"
         >
           {openTabs.map((tab) => {
             const active = activeFile?.id === tab.id;
@@ -855,16 +864,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 key={tab.id}
                 ref={active ? activeTabRef : undefined}
                 data-testid={`editor-tab-${tab.name}`}
-                className={`group relative flex h-11 md:h-[28px] max-w-[220px] md:max-w-[200px] shrink-0 items-center gap-1 md:rounded-[6px] pl-2.5 pr-1 md:pr-1.5 text-[13px] transition-colors ${
+                className={`group relative flex h-full max-w-[220px] md:max-w-[200px] shrink-0 items-center gap-1 rounded-none border-r border-[var(--border-subtle)] pl-3 pr-1 md:pr-1.5 text-[13px] transition-colors ${
                   active
-                    ? 'border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] md:border md:border-[var(--border-subtle)]'
-                    : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:border md:border-transparent'
+                    ? 'bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]'
+                    : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-[var(--accent)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent)]"
                   />
                 )}
                 <button
@@ -887,7 +896,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   aria-label={`Close ${tab.name}`}
                   data-testid={`close-tab-${tab.name}`}
                   onClick={() => onCloseTab(tab.id)}
-                  className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-5 md:w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className={`inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-5 md:w-5 shrink-0 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition-[opacity,color,background-color] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+                    active
+                      ? 'opacity-100'
+                      : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100'
+                  }`}
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
@@ -899,7 +912,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             title="New File"
             aria-label="New tab file"
             onClick={onCreateNewTab}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-7 md:w-7 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:my-auto md:ml-1 md:h-7 md:w-7 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -910,7 +923,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           title="Toggle Symbol Quick-Keys Bar"
           aria-label="Toggle Symbol Quick-Keys"
           onClick={() => setShowSymbolBar((prev) => !prev)}
-          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+          className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)] md:hidden ${
+            showSymbolBar ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+          }`}
         >
           <Keyboard className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -920,10 +935,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {primaryForeign && primaryForeignTarget && !diffPreview && (
         <div
           data-testid="foreign-syntax-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] border-l-2 border-l-[var(--diag-foreign)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 rounded border border-[var(--diag-foreign)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--diag-foreign)]">
+            <span className="shrink-0 rounded-[3px] border border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--diag-foreign)]">
               Foreign Syntax
             </span>
             <span className="truncate text-[var(--text-primary)]">
@@ -935,9 +950,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="banner-switch-language-btn"
               onClick={() => onSwitchLanguage(primaryForeign.detectedLanguage)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--diag-foreign)] px-2 text-[12px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--diag-foreign)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90"
             >
-              <ArrowRightLeft className="h-3 w-3" />
+              <ArrowRightLeft className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Switch to {primaryForeignTarget.name}</span>
             </button>
             <button
@@ -946,9 +961,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               onClick={() =>
                 onConvertWithAi(primaryForeign.detectedLanguage, primaryForeign.selectedLanguage)
               }
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
-              <Wrench className="h-3 w-3 text-[var(--accent)]" />
+              <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
               <span>Convert with AI</span>
             </button>
           </div>
@@ -959,10 +974,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       {diffPreview && (
         <div
           data-testid="diff-editor-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] border-l-2 border-l-[var(--accent)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="rounded bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
+            <span className="rounded-[3px] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--accent)]">
               Diff Preview
             </span>
             <span className="truncate font-mono text-[var(--text-primary)]">
@@ -974,24 +989,24 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="diff-banner-accept-btn"
               onClick={() => onAcceptDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded bg-[var(--status-success)] px-2 text-[12px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--status-success)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90"
             >
-              <Check className="h-3 w-3" />
+              <Check className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Accept</span>
             </button>
             <button
               type="button"
               data-testid="diff-banner-reject-btn"
               onClick={() => onRejectDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--status-error)] transition-colors hover:bg-[var(--bg-hover)]"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Reject</span>
             </button>
             <button
               type="button"
               onClick={onCloseDiffPreview}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded-[6px] px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               Close
             </button>
@@ -1063,7 +1078,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   folding: !isMobileViewport,
                   lineNumbersMinChars: isCompactViewport ? 3 : 4,
                   wordWrap: isCompactViewport ? 'on' : 'off',
-                  padding: { top: 8, bottom: 12 },
+                  padding: { top: 12, bottom: 16 },
+                  renderLineHighlight: 'all',
                   smoothScrolling: true,
                   renderWhitespace: 'selection',
                   fixedOverflowWidgets: true,
@@ -1095,11 +1111,37 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         )}
       </div>
 
+      {/* Desktop Studio Status Micro-Bar (24px) */}
+      {activeFile && (
+        <div
+          data-testid="editor-status-bar"
+          className="hidden md:flex h-6 shrink-0 items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 font-mono text-[11px] leading-none text-[var(--text-muted)] tabular-nums select-none"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span>
+              Ln {cursorPos.line}, Col {cursorPos.col}
+            </span>
+            {breakpoints.length > 0 && (
+              <span className="text-[var(--ochre-accent)]">
+                {breakpoints.length} {breakpoints.length === 1 ? 'breakpoint' : 'breakpoints'}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <span>Spaces: 4</span>
+            <span>UTF-8</span>
+            <span className="font-medium text-[var(--text-secondary)]">
+              {getLanguageDefinition(activeFile.language).name}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Symbol Quick-Keys Bar */}
       {isMobileViewport && showSymbolBar && activeFile && !diffPreview && (
         <div
           data-testid="mobile-symbol-bar"
-          className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 md:hidden"
+          className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] px-2 py-1 md:hidden"
         >
           {MOBILE_SYMBOL_KEYS.map((key) => (
             <button
@@ -1115,7 +1157,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 ]);
                 editor.focus();
               }}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] active:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] shadow-[0_1px_0_var(--border-subtle)] transition-colors active:bg-[var(--bg-hover)]"
             >
               {key.label}
             </button>

@@ -676,15 +676,15 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
         {/* 1. Card Header */}
-        <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5">
+        <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--accent)]">
               <CloudUpload className="h-4 w-4" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+              <h2 className="truncate font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
                 Upload files
               </h2>
               <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
@@ -697,7 +697,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
             aria-label="Close upload dialog"
             data-testid="import-close-btn"
             onClick={onClose}
-            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -724,10 +724,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
             className={`rounded-[10px] border border-dashed px-4 py-6 text-center transition-colors ${
               dragActive
                 ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
-                : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--accent)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-shell,var(--bg-canvas))] hover:border-[var(--accent)]'
             }`}
           >
-            <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+            <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
               <CloudUpload className="h-5 w-5" strokeWidth={1.75} />
             </div>
             <div className="text-[13px] font-semibold text-[var(--text-primary)]">
@@ -851,7 +851,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   <div
                     key={row.id}
                     data-testid={isErr ? 'import-row-error' : 'import-progress'}
-                    className={`overflow-hidden rounded-[8px] border bg-[var(--bg-canvas)] ${
+                    className={`overflow-hidden rounded-[10px] border bg-[var(--bg-canvas)] ${
                       isErr
                         ? 'border-[color-mix(in_srgb,var(--status-error)_55%,var(--border-subtle))]'
                         : 'border-[var(--border-subtle)]'
@@ -921,7 +921,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   <div
                     key={item.id}
                     data-testid="import-result-row"
-                    className={`flex items-center gap-3 rounded-[8px] border px-3 py-2.5 transition-colors ${
+                    className={`flex items-center gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${
                       selected
                         ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
@@ -930,7 +930,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setExpandedId(selected ? null : item.id)}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left md:min-h-0"
                     >
                       <div className="flex h-9 w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-[11px] font-semibold text-[var(--text-primary)]">
                         {badgeText}
@@ -1002,11 +1002,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     }}
                     className="min-h-[36px] min-w-0 max-w-[190px] flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 font-mono text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none md:min-h-[28px] md:text-xs"
                   />
-                  <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                     {expandedItem.language}
                   </span>
                   <span
-                    className={`shrink-0 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${CONFIDENCE_META[expandedItem.confidence].className}`}
+                    className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${CONFIDENCE_META[expandedItem.confidence].className}`}
                   >
                     {CONFIDENCE_META[expandedItem.confidence].label}
                   </span>
@@ -1218,7 +1218,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="v3-glass-modal-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
+        <div className="v3-glass-modal-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3">
           <div className="text-[12px] text-[var(--text-secondary)]">
             {items.length > 0
               ? `${items.length} file${items.length > 1 ? 's' : ''} ready • ${pendingCount} not yet added`

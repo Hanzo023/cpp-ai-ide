@@ -278,31 +278,31 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
 
       <div
         ref={dialogPanelRef}
-        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[min(92dvh,calc(100dvh-16px))] w-full max-w-[min(560px,calc(100vw-16px))] flex-col overflow-hidden rounded-2xl text-[var(--text-primary)]"
+        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[min(90dvh,calc(100dvh-16px))] w-full max-w-[min(560px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay"
       >
         {/* Header */}
-        <div className="v3-glass-modal-header flex shrink-0 items-start justify-between gap-3 border-b border-[var(--glass-modal-divider)] px-4 py-3.5 sm:px-5">
+        <div className="v3-glass-modal-header flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5 sm:px-5">
           <div className="flex min-w-0 items-start gap-3">
             <div
               aria-hidden="true"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--accent) 12%, var(--glass-modal-card-bg))',
-                borderColor: 'color-mix(in srgb, var(--accent) 32%, var(--glass-border))',
+                backgroundColor: 'color-mix(in srgb, var(--accent) 12%, var(--bg-canvas))',
+                borderColor: 'color-mix(in srgb, var(--accent) 32%, var(--border-subtle))',
               }}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-[var(--accent)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border text-[var(--accent)]"
             >
               <Megaphone className="h-4 w-4" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
               <h2
                 id="announcement-composer-title"
-                className="text-base font-semibold leading-5 tracking-tight text-[var(--text-primary)]"
+                className="font-serif text-[20px] font-medium leading-tight tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]"
               >
                 Broadcast Announcement
               </h2>
               <p
                 id="announcement-composer-desc"
-                className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]"
+                className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]"
               >
                 Broadcasts live to hosted web users only (excluded from Android APK).
               </p>
@@ -315,7 +315,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             data-testid="announcement-composer-close-btn"
             disabled={isAnyBusy}
             onClick={onClose}
-            className="v3-glass-btn inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-50 md:h-8 md:min-h-0 md:w-8 md:min-w-0"
+            className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 md:h-8 md:min-h-0 md:w-8 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -339,7 +339,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       }
                     : undefined
                 }
-                className="v3-glass-card space-y-3 rounded-xl border p-3.5 transition-colors duration-150"
+                className="v3-glass-card space-y-3 rounded-[10px] border border-[var(--border-subtle)] p-3.5 transition-colors duration-150"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-2.5">
@@ -356,17 +356,17 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                             }
                           : undefined
                       }
-                      className="v3-glass-subpanel flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[var(--text-secondary)]"
+                      className="v3-glass-subpanel flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border text-[var(--text-secondary)]"
                     >
                       <Wrench className="h-4 w-4" strokeWidth={1.75} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-[var(--text-primary)]">
+                        <span className="text-[13.5px] font-medium text-[var(--text-primary)]">
                           Maintenance Mode
                         </span>
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider"
+                          className="inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium"
                           style={
                             maintenance.enabled
                               ? {
@@ -378,7 +378,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                                 }
                               : {
                                   borderColor: 'var(--border-subtle)',
-                                  backgroundColor: 'var(--glass-hover-bg)',
+                                  backgroundColor: 'var(--bg-elevated)',
                                   color: 'var(--text-muted)',
                                 }
                           }
@@ -422,7 +422,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                           }
                         : undefined
                     }
-                    className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-warning)] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 before:absolute before:-inset-2.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50 md:before:hidden"
                   >
                     <span
                       aria-hidden="true"
@@ -439,9 +439,9 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="maintenance-message-input"
-                      className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="text-[12px] font-medium text-[var(--text-secondary)]"
                     >
-                      Lock Screen Message
+                      Lock screen message
                     </label>
                     <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                       {maintenanceDraftMsg.length}/{MAINTENANCE_MAX_MESSAGE_LENGTH}
@@ -457,7 +457,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       value={maintenanceDraftMsg}
                       onChange={(e) => setMaintenanceDraftMsg(e.target.value)}
                       placeholder={DEFAULT_MAINTENANCE_MESSAGE}
-                      className="v3-glass-field min-h-[40px] flex-1 rounded-lg px-3 py-1.5 text-[16px] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-warning)] disabled:opacity-50 md:min-h-[34px] md:text-xs"
+                      className="v3-glass-field min-h-[44px] flex-1 rounded-[6px] px-3 py-1.5 text-[16px] placeholder:text-[var(--text-muted)] disabled:opacity-50 md:min-h-[34px] md:text-xs"
                     />
                     {maintenance.enabled && (
                       <button
@@ -470,7 +470,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                         onClick={() => {
                           void onToggleMaintenance(true, maintenanceDraftMsg).catch(() => {});
                         }}
-                        className="v3-glass-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
+                        className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
                       >
                         {maintenanceBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>Update Message</span>
@@ -501,10 +501,10 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                      Active
+                    <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+                      Active banners
                     </span>
-                    <span className="v3-glass-badge inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                    <span className="v3-glass-badge inline-flex items-center gap-1.5 rounded-[3px] px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                       <span className="flex items-center gap-0.5" aria-hidden="true">
                         {Array.from({ length: ANNOUNCEMENT_MAX_ACTIVE }, (_, i) => i + 1).map(
                           (slotNumber) => (
@@ -554,7 +554,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                             backgroundColor: `color-mix(in srgb, ${meta.tokenVar} 7%, var(--glass-modal-card-bg))`,
                             borderColor: `color-mix(in srgb, ${meta.tokenVar} 34%, var(--glass-border))`,
                           }}
-                          className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-start sm:justify-between"
+                          className="flex flex-col gap-2 rounded-[10px] border p-3 sm:flex-row sm:items-start sm:justify-between"
                         >
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -634,17 +634,17 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             <section
               aria-label="Live banner preview"
               data-testid="announcement-live-preview"
-              className="v3-glass-subpanel space-y-2.5 rounded-xl border border-dashed border-[var(--border-strong)] p-3"
+              className="v3-glass-subpanel space-y-2.5 rounded-[10px] border border-dashed border-[var(--border-strong)] p-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  Live Preview
+                <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+                  Live preview
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                     {selectedTtl.shortLabel}
                   </span>
-                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span className="v3-glass-badge inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                     {dismissible ? 'Dismissible' : 'Pinned'}
                   </span>
                 </div>
@@ -655,7 +655,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   backgroundColor: `color-mix(in srgb, ${selectedSeverity.tokenVar} 8%, var(--bg-surface))`,
                   borderColor: `color-mix(in srgb, ${selectedSeverity.tokenVar} 42%, var(--border-subtle))`,
                 }}
-                className="flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-xs text-[var(--text-primary)] md:items-center md:py-1.5"
+                className="flex w-full items-start gap-2.5 rounded-[6px] border px-3 py-2 text-xs text-[var(--text-primary)] md:items-center md:py-1.5"
               >
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                   <span
@@ -730,13 +730,13 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   if (localError) setLocalError(null);
                 }}
                 placeholder="e.g. Deploying v3.3.8 hotfix in 5 minutes. Save your work."
-                className="v3-glass-field w-full resize-y rounded-lg px-3 py-2.5 text-[16px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] disabled:opacity-55 md:text-xs"
+                className="v3-glass-field w-full resize-y rounded-[6px] px-3 py-2.5 text-[16px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] disabled:opacity-55 md:text-xs"
               />
             </div>
 
             {/* Severity Selector Cards */}
             <fieldset className="space-y-2 border-0 p-0">
-              <legend className="block text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              <legend className="block text-[12px] font-medium text-[var(--text-secondary)]">
                 Severity
               </legend>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -755,15 +755,15 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                         selected
                           ? {
                               backgroundColor: `color-mix(in srgb, ${opt.tokenVar} ${opt.tintPercent}%, var(--bg-surface))`,
-                              borderColor: `color-mix(in srgb, ${opt.tokenVar} 58%, var(--glass-border))`,
+                              borderColor: `color-mix(in srgb, ${opt.tokenVar} 58%, var(--border-subtle))`,
                               boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${opt.tokenVar} 34%, transparent)`,
                             }
                           : undefined
                       }
-                      className={`flex min-h-[44px] flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 ${
+                      className={`flex min-h-[44px] flex-col items-start gap-1.5 rounded-[10px] border p-2.5 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
                         selected
                           ? 'text-[var(--text-primary)]'
-                          : 'v3-glass-card text-[var(--text-secondary)] hover:border-[var(--glass-border-highlight)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                          : 'v3-glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
@@ -807,10 +807,10 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
 
             {/* Segmented Duration Control */}
             <fieldset className="space-y-2 border-0 p-0">
-              <legend className="block text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              <legend className="block text-[12px] font-medium text-[var(--text-secondary)]">
                 Auto-clear after
               </legend>
-              <div className="v3-glass-segmented grid w-full grid-cols-3 gap-1 rounded-lg p-1 sm:grid-cols-5">
+              <div className="v3-glass-segmented grid w-full grid-cols-3 gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 sm:grid-cols-5">
                 {TTL_OPTIONS.map((opt) => {
                   const selected = ttlMinutes === opt.value;
                   return (
@@ -821,12 +821,12 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       data-testid={`announcement-ttl-${opt.value ?? 'none'}`}
                       disabled={busy}
                       onClick={() => setTtlMinutes(opt.value)}
-                      className={`inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md border px-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 sm:px-2 md:min-h-[30px] ${
+                      className={`inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-[4px] border px-1.5 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2 md:min-h-[30px] ${
                         opt.value === null ? 'col-span-2 sm:col-span-1' : ''
                       } ${
                         selected
                           ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {opt.label}
@@ -837,7 +837,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
             </fieldset>
 
             {/* Tactile Pill Toggle Switch Card */}
-            <div className="v3-glass-card flex items-center justify-between gap-3 rounded-xl p-3">
+            <div className="v3-glass-card flex items-center justify-between gap-3 rounded-[10px] border border-[var(--border-subtle)] p-3">
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <div
                   aria-hidden="true"
@@ -846,12 +846,12 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                       ? undefined
                       : {
                           backgroundColor: 'color-mix(in srgb, var(--status-warning) 12%, var(--bg-surface))',
-                          borderColor: 'color-mix(in srgb, var(--status-warning) 36%, var(--glass-border))',
+                          borderColor: 'color-mix(in srgb, var(--status-warning) 36%, var(--border-subtle))',
                         }
                   }
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150 ${
                     dismissible
-                      ? 'border-[var(--glass-border)] bg-[var(--glass-modal-subpanel-bg)] text-[var(--text-secondary)]'
+                      ? 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                       : 'text-[var(--status-warning)]'
                   }`}
                 >
@@ -866,7 +866,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                   htmlFor="announcement-dismissible-switch"
                   className="min-w-0 flex-1 cursor-pointer select-none"
                 >
-                  <span className="block text-sm font-medium leading-snug text-[var(--text-primary)]">
+                  <span className="block text-[13.5px] font-medium leading-snug text-[var(--text-primary)]">
                     Allow viewers to dismiss
                   </span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -884,14 +884,14 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                 data-testid="announcement-dismissible-toggle"
                 disabled={busy}
                 onClick={() => setDismissible((prev) => !prev)}
-                className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="v3-glass-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-150 before:absolute before:-inset-2.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50 md:before:hidden"
               >
                 <span
                   aria-hidden="true"
-                  className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-150 ${
+                  className={`pointer-events-none inline-block h-[18px] w-[18px] rounded-full shadow-sm transition-transform duration-150 ease-out ${
                     dismissible
                       ? 'translate-x-5 bg-[var(--accent-fg)]'
-                      : 'translate-x-1 bg-[var(--text-secondary)]'
+                      : 'translate-x-0 bg-[var(--text-secondary)]'
                   }`}
                 />
               </button>
@@ -902,10 +902,10 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                 role="alert"
                 data-testid="announcement-composer-error"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--status-error) 10%, var(--glass-modal-card-bg))',
-                  borderColor: 'color-mix(in srgb, var(--status-error) 44%, var(--glass-border))',
+                  backgroundColor: 'color-mix(in srgb, var(--status-error) 10%, var(--bg-canvas))',
+                  borderColor: 'color-mix(in srgb, var(--status-error) 44%, var(--border-subtle))',
                 }}
-                className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs leading-relaxed text-[var(--status-error)]"
+                className="flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-xs leading-relaxed text-[var(--status-error)]"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 break-words">{displayError}</span>
@@ -914,7 +914,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
           </div>
 
           {/* Action Footer */}
-          <div className="v3-glass-modal-header flex shrink-0 flex-col gap-3 border-t border-[var(--glass-modal-divider)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="v3-glass-modal-header flex shrink-0 flex-col gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="min-w-0 text-xs text-[var(--text-secondary)]">
               {isFull ? (
                 <span className="font-medium text-[var(--status-warning)]">
@@ -932,7 +932,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                 type="button"
                 disabled={busy}
                 onClick={onClose}
-                className="v3-glass-btn inline-flex min-h-[44px] items-center justify-center rounded-lg px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-50 md:min-h-[36px]"
+                className="v3-glass-btn inline-flex min-h-[44px] items-center justify-center rounded-[6px] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 disabled:opacity-50 md:min-h-[36px]"
               >
                 Cancel
               </button>
@@ -940,7 +940,7 @@ export const AnnouncementComposerModal: React.FC<AnnouncementComposerModalProps>
                 type="submit"
                 data-testid="announcement-send-btn"
                 disabled={busy || isFull || trimmed.length === 0}
-                className="v3-glass-primary-btn v3-run-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                className="v3-glass-primary-btn v3-run-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
               >
                 {busy ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />

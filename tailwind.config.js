@@ -5,6 +5,8 @@ export default {
   theme: {
     extend: {
       colors: {
+        shell: 'var(--bg-shell)',
+        editor: 'var(--bg-editor)',
         canvas: 'var(--bg-canvas)',
         surface: 'var(--bg-surface)',
         elevated: 'var(--bg-elevated)',

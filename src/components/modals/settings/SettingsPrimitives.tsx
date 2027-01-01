@@ -35,7 +35,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
-    <div className="v3-glass-card overflow-hidden rounded-[10px] px-4 divide-y divide-[var(--border-subtle)]">
+    <div className="v3-glass-card overflow-hidden rounded-[10px] border border-[var(--border-subtle)] px-4 divide-y divide-[var(--border-subtle)]">
       {children}
     </div>
   </section>
@@ -58,11 +58,11 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
     className={`flex min-h-[56px] flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
   >
     <div className="min-w-0 flex-1">
-      <div className="text-sm font-medium leading-snug text-[var(--text-primary)]">
+      <div className="text-[13.5px] font-medium leading-snug text-[var(--text-primary)]">
         {label}
       </div>
       {description && (
-        <div className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+        <div className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
           {description}
         </div>
       )}
@@ -146,7 +146,7 @@ export function SettingsSegmented<T extends string>({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-[6px] p-0.5 text-[12px]"
+      className="v3-glass-segmented no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -161,7 +161,7 @@ export function SettingsSegmented<T extends string>({
             className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
               active
                 ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--glass-hover-bg)] hover:text-[var(--text-primary)]'
+                : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {opt.icon}
@@ -190,10 +190,10 @@ export const DevicePlatformTile: React.FC<{ platform: string; active?: boolean }
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
+      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150 ${
         active
-          ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--glass-border))] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-[var(--accent)]'
-          : 'v3-glass-badge text-[var(--text-muted)]'
+          ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--bg-active-row)] text-[var(--accent)]'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
       }`}
     >
       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />

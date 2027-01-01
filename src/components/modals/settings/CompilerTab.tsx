@@ -111,7 +111,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
               aria-label="Pseudocode Dialect"
               value={pseudocodeDialect}
               onChange={(e) => onSetPseudocodeDialect(e.target.value as PseudocodeDialectId)}
-              className="v3-glass-field min-h-[44px] rounded-lg px-3 py-1.5 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[32px]"
+              className="v3-glass-field min-h-[44px] rounded-[6px] px-3 py-1.5 text-xs transition-colors duration-150 md:min-h-[32px]"
             >
               {PSEUDOCODE_DIALECTS.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -130,9 +130,9 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
             <button
               type="button"
               onClick={onRefreshCapabilities}
-              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/45 md:min-h-[28px] md:text-[12px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-xs font-medium transition-colors duration-150 md:min-h-[28px] md:text-[12px]"
             >
-              <RefreshCw className="h-3 w-3 shrink-0" />
+              <RefreshCw className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Re-probe</span>
             </button>
           ) : undefined
@@ -178,13 +178,13 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                       ? {
                           color: 'var(--status-success)',
                           borderColor:
-                            'color-mix(in srgb, var(--status-success) 42%, var(--glass-border))',
+                            'color-mix(in srgb, var(--status-success) 42%, var(--border-subtle))',
                           backgroundColor:
                             'color-mix(in srgb, var(--status-success) 10%, transparent)',
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] tabular-nums leading-tight ${
+                  className={`inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-0.5 font-mono text-[11.5px] tabular-nums leading-tight ${
                     available
                       ? ''
                       : 'v3-glass-badge text-[var(--text-muted)]'
