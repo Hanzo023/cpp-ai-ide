@@ -363,8 +363,7 @@ export function parseGeneratedTestCases(aiMarkdown: string): TestCase[] {
 
   const fencedBlocks: Array<{ lang: string; body: string }> = [];
   const fenceRegex = /```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```/g;
-  let match: RegExpExecArray | null;
-  while ((match = fenceRegex.exec(aiMarkdown)) !== null) {
+  for (const match of aiMarkdown.matchAll(fenceRegex)) {
     fencedBlocks.push({
       lang: (match[1] ?? '').trim().toLowerCase(),
       body: match[2] ?? '',

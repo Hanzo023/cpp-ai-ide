@@ -15,9 +15,12 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { buildCppExtraFlags } from '@shared/compilerFlags';
 import type {
   BuildMode,
   CapabilitiesResponse,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   ExecutionResult,
   PseudocodeDialectId,
@@ -25,6 +28,7 @@ import type {
   WorkspaceFile,
   WorkspaceFileInput,
 } from '@shared/types';
+import { resolveAvailableSanitizer } from '@/hooks/useCompiler';
 import * as apiClient from '@/services/apiClient';
 import {
   cancelActiveWorkers,
@@ -53,6 +57,9 @@ interface TestCasesTabProps {
   onChangeTestCases: (next: TestCase[]) => void;
   onChangeResults: React.Dispatch<React.SetStateAction<Record<string, TestCaseRunResult>>>;
   cppStandard: CppStandard;
+  cppOptimization?: CppOptimizationLevel;
+  cppSanitizer?: CppSanitizerMode;
+  warningsAsErrors?: boolean;
   buildMode: BuildMode;
   pseudocodeDialect: PseudocodeDialectId;
   capabilities: CapabilitiesResponse | null;
@@ -82,6 +89,9 @@ async function executeSingleTestCase(
   testCase: TestCase,
   options: {
     cppStandard: CppStandard;
+    cppOptimization: CppOptimizationLevel;
+    cppSanitizer: CppSanitizerMode;
+    warningsAsErrors: boolean;
     buildMode: BuildMode;
     pseudocodeDialect: PseudocodeDialectId;
     capabilities: CapabilitiesResponse | null;
@@ -193,6 +203,18 @@ async function executeSingleTestCase(
       };
     }
 
+    const isCppOrC = language === 'cpp' || language === 'c';
+    const effectiveSanitizer = isCppOrC
+      ? resolveAvailableSanitizer(options.cppSanitizer, options.capabilities)
+      : 'none';
+    const extraFlags = isCppOrC
+      ? buildCppExtraFlags({
+          optimization: options.cppOptimization,
+          sanitizer: effectiveSanitizer,
+          warningsAsErrors: options.warningsAsErrors,
+        })
+      : undefined;
+
     const request: RunRequest = {
       language,
       files: allInputs,
@@ -202,6 +224,14 @@ async function executeSingleTestCase(
       buildMode: options.buildMode,
       dialect: options.pseudocodeDialect,
       unbufferedStdout: true,
+      ...(isCppOrC
+        ? {
+            optimization: options.cppOptimization,
+            sanitizer: effectiveSanitizer,
+            warningsAsErrors: options.warningsAsErrors,
+            extraFlags,
+          }
+        : {}),
     };
 
     const res = await apiClient.runBatch(request, options.signal);
@@ -343,6 +373,9 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
   onChangeTestCases,
   onChangeResults,
   cppStandard,
+  cppOptimization = 'O0',
+  cppSanitizer = 'none',
+  warningsAsErrors = false,
   buildMode,
   pseudocodeDialect,
   capabilities,
@@ -359,6 +392,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
   const abortRef = useRef<AbortController | null>(null);
   const runSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const prevActiveFileIdRef = useRef<string | undefined>(activeFile?.id);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -372,6 +406,9 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
 
   // Stop any running batch when active file changes
   useEffect(() => {
+    const nextFileId = activeFile?.id;
+    if (prevActiveFileIdRef.current === nextFileId) return;
+    prevActiveFileIdRef.current = nextFileId;
     runSeqRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -423,6 +460,9 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
 
           const result = await executeSingleTestCase(activeFile, files, tc, {
             cppStandard,
+            cppOptimization,
+            cppSanitizer,
+            warningsAsErrors,
             buildMode,
             pseudocodeDialect,
             capabilities,
@@ -453,11 +493,14 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
       activeFile,
       buildMode,
       capabilities,
+      cppOptimization,
+      cppSanitizer,
       cppStandard,
       files,
       onChangeResults,
       pseudocodeDialect,
       stopRun,
+      warningsAsErrors,
     ]
   );
 

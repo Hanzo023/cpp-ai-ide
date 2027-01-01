@@ -369,7 +369,7 @@ export function getDefaultNewFileBoilerplate(fileName: string): string {
     case '.cpp':
     case '.cc':
     case '.cxx':
-      return `#include <iostream>\n\nint main() {\n    \n    return 0;\n}\n`;
+      return `#include <iostream>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n`;
     case '.c':
       return `#include <stdio.h>\n\nint main(void) {\n    \n    return 0;\n}\n`;
     case '.h':

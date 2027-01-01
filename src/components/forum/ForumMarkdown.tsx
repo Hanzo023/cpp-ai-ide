@@ -157,12 +157,12 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
   // Matches `code`, **bold**, *italic*, or [label](url)
   const tokenRe = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(([^)\s]+)\))/g;
   let lastIdx = 0;
-  let match: RegExpExecArray | null;
   let partIdx = 0;
 
-  while ((match = tokenRe.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      nodes.push(text.slice(lastIdx, match.index));
+  for (const match of text.matchAll(tokenRe)) {
+    const matchIndex = match.index ?? 0;
+    if (matchIndex > lastIdx) {
+      nodes.push(text.slice(lastIdx, matchIndex));
     }
     const token = match[0];
     const key = `${keyPrefix}-${partIdx++}`;
@@ -208,7 +208,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
     } else {
       nodes.push(token);
     }
-    lastIdx = match.index + token.length;
+    lastIdx = matchIndex + token.length;
   }
 
   if (lastIdx < text.length) {
@@ -225,18 +225,18 @@ function splitFencedCode(source: string): MarkdownSegment[] {
   const segments: MarkdownSegment[] = [];
   const fenceRe = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
   let lastIdx = 0;
-  let match: RegExpExecArray | null;
 
-  while ((match = fenceRe.exec(source)) !== null) {
-    if (match.index > lastIdx) {
-      segments.push({ kind: 'text', value: source.slice(lastIdx, match.index) });
+  for (const match of source.matchAll(fenceRe)) {
+    const matchIndex = match.index ?? 0;
+    if (matchIndex > lastIdx) {
+      segments.push({ kind: 'text', value: source.slice(lastIdx, matchIndex) });
     }
     segments.push({
       kind: 'code',
       language: (match[1] || 'text').toLowerCase(),
       code: match[2].replace(/\n$/, ''),
     });
-    lastIdx = match.index + match[0].length;
+    lastIdx = matchIndex + match[0].length;
   }
 
   if (lastIdx < source.length) {
@@ -252,10 +252,13 @@ export interface ForumMarkdownProps {
 
 export const ForumMarkdown: React.FC<ForumMarkdownProps> = ({ content, onOpenSnippet }) => {
   const segments = splitFencedCode(content);
+  let segmentOffset = 0;
 
   return (
     <div className="min-w-0 space-y-2.5 text-[14.5px] leading-[1.58] text-[var(--text-primary)] break-words">
-      {segments.map((segment, segIdx) => {
+      {segments.map((segment) => {
+        const segKey = segmentOffset;
+        segmentOffset += segment.kind === 'code' ? segment.code.length + 6 : segment.value.length;
         if (segment.kind === 'code') {
           const runnable = RUNNABLE_EXT_BY_LANG[segment.language];
           const snippet: ForumSnippet = {
@@ -265,7 +268,7 @@ export const ForumMarkdown: React.FC<ForumMarkdownProps> = ({ content, onOpenSni
           };
           return (
             <ForumSnippetCard
-              key={`code-${segIdx}`}
+              key={`code-${segKey}-${segment.language}`}
               snippet={snippet}
               onOpenSnippet={runnable ? onOpenSnippet : undefined}
             />
@@ -277,8 +280,10 @@ export const ForumMarkdown: React.FC<ForumMarkdownProps> = ({ content, onOpenSni
           .map((b) => b.trim())
           .filter(Boolean);
 
-        return blocks.map((block, blockIdx) => {
-          const key = `txt-${segIdx}-${blockIdx}`;
+        let blockOffset = 0;
+        return blocks.map((block) => {
+          const key = `txt-${segKey}-${blockOffset}`;
+          blockOffset += block.length + 2;
           const lines = block.split('\n');
 
           // Heading (### or ##)
@@ -296,40 +301,55 @@ export const ForumMarkdown: React.FC<ForumMarkdownProps> = ({ content, onOpenSni
 
           // Blockquote
           if (lines.every((l) => l.trim().startsWith('>'))) {
+            let lineOffset = 0;
             return (
               <blockquote
                 key={key}
                 className="max-w-[68ch] border-l-2 border-[var(--border-strong)] pl-3 text-[var(--text-secondary)]"
               >
-                {lines.map((line, i) => (
-                  <p key={`${key}-q-${i}`}>{renderInlineMarkdown(line.replace(/^\s*>\s?/, ''), `${key}-q-${i}`)}</p>
-                ))}
+                {lines.map((line) => {
+                  const lineKey = `${key}-q-${lineOffset}`;
+                  lineOffset += line.length + 1;
+                  return (
+                    <p key={lineKey}>{renderInlineMarkdown(line.replace(/^\s*>\s?/, ''), lineKey)}</p>
+                  );
+                })}
               </blockquote>
             );
           }
 
           // Unordered list
           if (lines.every((l) => /^\s*[-*+]\s+/.test(l))) {
+            let lineOffset = 0;
             return (
               <ul key={key} className="max-w-[68ch] list-disc space-y-1 pl-5 text-[var(--text-primary)]">
-                {lines.map((line, i) => (
-                  <li key={`${key}-li-${i}`}>
-                    {renderInlineMarkdown(line.replace(/^\s*[-*+]\s+/, ''), `${key}-li-${i}`)}
-                  </li>
-                ))}
+                {lines.map((line) => {
+                  const lineKey = `${key}-li-${lineOffset}`;
+                  lineOffset += line.length + 1;
+                  return (
+                    <li key={lineKey}>
+                      {renderInlineMarkdown(line.replace(/^\s*[-*+]\s+/, ''), lineKey)}
+                    </li>
+                  );
+                })}
               </ul>
             );
           }
 
           // Ordered list
           if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+            let lineOffset = 0;
             return (
               <ol key={key} className="max-w-[68ch] list-decimal space-y-1 pl-5 text-[var(--text-primary)]">
-                {lines.map((line, i) => (
-                  <li key={`${key}-ol-${i}`}>
-                    {renderInlineMarkdown(line.replace(/^\s*\d+\.\s+/, ''), `${key}-ol-${i}`)}
-                  </li>
-                ))}
+                {lines.map((line) => {
+                  const lineKey = `${key}-ol-${lineOffset}`;
+                  lineOffset += line.length + 1;
+                  return (
+                    <li key={lineKey}>
+                      {renderInlineMarkdown(line.replace(/^\s*\d+\.\s+/, ''), lineKey)}
+                    </li>
+                  );
+                })}
               </ol>
             );
           }

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -78,7 +78,12 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   const [confirmDeleteThread, setConfirmDeleteThread] = useState(false);
   const [confirmDeleteReplyId, setConfirmDeleteReplyId] = useState<string | null>(null);
 
+  const prevThreadIdRef = useRef<string | undefined>(thread?.id);
+
   useEffect(() => {
+    const nextId = thread?.id;
+    if (prevThreadIdRef.current === nextId) return;
+    prevThreadIdRef.current = nextId;
     setReplyBody('');
     setReplyPreview(false);
     setReplySnippet(null);

@@ -21,6 +21,8 @@ import type {
   BuildMode,
   CapabilitiesResponse,
   CompilerDiagnostic,
+  CppOptimizationLevel,
+  CppSanitizerMode,
   CppStandard,
   ForeignSyntaxDiagnostic,
   PseudocodeDialectId,
@@ -52,6 +54,9 @@ interface BottomDockProps {
   activeFile?: WorkspaceFile | null;
   files?: WorkspaceFile[];
   cppStandard?: CppStandard;
+  cppOptimization?: CppOptimizationLevel;
+  cppSanitizer?: CppSanitizerMode;
+  warningsAsErrors?: boolean;
   buildMode?: BuildMode;
   pseudocodeDialect?: PseudocodeDialectId;
   testCases?: TestCase[];
@@ -104,6 +109,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   activeFile = null,
   files = [],
   cppStandard = 'c++23',
+  cppOptimization = 'O0',
+  cppSanitizer = 'none',
+  warningsAsErrors = false,
   buildMode = 'single',
   pseudocodeDialect = 'universal',
   testCases = [],
@@ -501,6 +509,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               onChangeTestCases={onChangeTestCases ?? (() => {})}
               onChangeResults={onChangeTestResults ?? (() => {})}
               cppStandard={cppStandard}
+              cppOptimization={cppOptimization}
+              cppSanitizer={cppSanitizer}
+              warningsAsErrors={warningsAsErrors}
               buildMode={buildMode}
               pseudocodeDialect={pseudocodeDialect}
               capabilities={capabilities}

@@ -43,8 +43,8 @@ export const ForumThreadList: React.FC<ForumThreadListProps> = ({
   if (loading && threads.length === 0) {
     return (
       <div className="divide-y divide-[var(--border-subtle)]" aria-busy="true">
-        {Array.from({ length: 5 }).map((_, idx) => (
-          <div key={idx} className="flex items-start gap-3 px-3.5 py-3.5">
+        {['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5'].map((skKey) => (
+          <div key={skKey} className="flex items-start gap-3 px-3.5 py-3.5">
             <div className="h-10 w-[38px] shrink-0 rounded-[6px] bg-[var(--bg-elevated)]" />
             <div className="min-w-0 flex-1 space-y-2">
               <div className="h-4 w-4/5 rounded-[3px] bg-[var(--bg-elevated)]" />
@@ -91,7 +91,6 @@ export const ForumThreadList: React.FC<ForumThreadListProps> = ({
 
   return (
     <ul
-      role="listbox"
       aria-label="Forum discussions"
       data-testid="forum-thread-list"
       className="divide-y divide-[var(--border-subtle)]"
@@ -103,8 +102,6 @@ export const ForumThreadList: React.FC<ForumThreadListProps> = ({
         return (
           <li
             key={thread.id}
-            role="option"
-            aria-selected={isSelected}
             data-testid={`forum-thread-row-${thread.id}`}
             className={`group flex items-start gap-3 px-3.5 py-3 transition-colors ${
               isSelected

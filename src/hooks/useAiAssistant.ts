@@ -859,7 +859,7 @@ export function useAiAssistant({
         if (backendOnline) {
           streamSource = apiClient.streamAiResponse(streamReq, apiKey, controller.signal);
         } else {
-          if (!apiKey || !apiKey.trim()) {
+          if (!apiKey?.trim()) {
             throw new Error(
               `Offline / Standalone mode: Add a ${settings.provider} API key in Settings → AI & Connection (Encrypted Browser Vault), or configure a Backend Server URL.`
             );
@@ -990,13 +990,7 @@ export function useAiAssistant({
       foreignDiagnostics,
       markAdminKeyLocked,
       mutateThreadMessage,
-      settings.agentMode,
-      settings.customEndpoint,
-      settings.explanationLanguage,
-      settings.keySource,
-      settings.model,
       settings.provider,
-      settings.thinkingLevel,
       selection,
       stopStream,
       terminalOutput,

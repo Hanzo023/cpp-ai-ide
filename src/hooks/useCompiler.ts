@@ -86,7 +86,7 @@ function readWarningsAsErrors(): boolean {
   return false;
 }
 
-function resolveAvailableSanitizer(
+export function resolveAvailableSanitizer(
   requested: CppSanitizerMode,
   capabilities: CapabilitiesResponse | null
 ): CppSanitizerMode {

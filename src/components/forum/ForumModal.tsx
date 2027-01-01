@@ -109,7 +109,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [composerOpen, forum, isDesktopSplit, onClose, singlePaneView]);
+  }, [composerOpen, forum, isDesktopSplit, onClose, open, singlePaneView]);
 
   if (!open) return null;
 
@@ -338,10 +338,9 @@ export const ForumModal: React.FC<ForumModalProps> = ({
             </div>
 
             {/* Sort Segmented Bar */}
-            <div
-              role="group"
+            <fieldset
               aria-label="Sort discussions"
-              className="v3-glass-segmented grid shrink-0 grid-cols-4 rounded-[6px] p-0.5 md:inline-flex"
+              className="v3-glass-segmented m-0 grid shrink-0 grid-cols-4 rounded-[6px] border-0 p-0.5 md:inline-flex"
             >
               {FORUM_SORT_OPTIONS.map((opt) => {
                 const active = forum.sort === opt.id;
@@ -361,7 +360,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                   </button>
                 );
               })}
-            </div>
+            </fieldset>
           </div>
         )}
 

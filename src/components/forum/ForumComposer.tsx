@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileCode2, LogIn, Send, X } from 'lucide-react';
 import {
   FORUM_BODY_MAX_LENGTH,
@@ -43,6 +43,11 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
   const [preview, setPreview] = useState(false);
   const [snippet, setSnippet] = useState<ForumSnippet | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    titleInputRef.current?.focus();
+  }, []);
 
   const handleAttachActiveFile = () => {
     if (!activeFile) return;
@@ -176,10 +181,10 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
             Title
           </label>
           <input
+            ref={titleInputRef}
             id="forum-composer-title"
             data-testid="forum-composer-title"
             type="text"
-            autoFocus
             maxLength={FORUM_TITLE_MAX_LENGTH}
             value={title}
             onChange={(e) => setTitle(e.target.value)}

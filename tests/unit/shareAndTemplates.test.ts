@@ -58,7 +58,7 @@ describe('shareCodec', () => {
     const decoded = await parseShareHash(built.hash);
     expect(decoded).not.toBeNull();
     expect(decoded?.ok).toBe(true);
-    if (decoded && decoded.ok) {
+    if (decoded?.ok) {
       expect(decoded.encoding).toBe('deflate-raw');
       expect(decoded.payload).toEqual({
         v: 1,
@@ -85,7 +85,7 @@ describe('shareCodec', () => {
 
     const decoded = await parseShareHash(encoded.hash);
     expect(decoded?.ok).toBe(true);
-    if (decoded && decoded.ok) {
+    if (decoded?.ok) {
       expect(decoded.encoding).toBe('raw');
       expect(decoded.payload.name).toBe('notes.sql');
       expect(decoded.payload.language).toBe('sql');
@@ -275,9 +275,10 @@ describe('starterTemplates', () => {
 describe('getDefaultNewFileBoilerplate', () => {
   it('provides minimal runnable stubs for C++, C, headers, Python, HTML, SQL, and Pseudocode', () => {
     expect(getDefaultNewFileBoilerplate('sort.cpp')).toBe(
-      '#include <iostream>\n\nint main() {\n    \n    return 0;\n}\n'
+      '#include <iostream>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n'
     );
     expect(getDefaultNewFileBoilerplate('src/helper.cc')).toContain('#include <iostream>');
+    expect(getDefaultNewFileBoilerplate('src/helper.cc')).toContain('using namespace std;');
     expect(getDefaultNewFileBoilerplate('MODULE.CXX')).toContain('int main()');
 
     expect(getDefaultNewFileBoilerplate('main.c')).toBe(

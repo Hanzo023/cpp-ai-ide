@@ -134,7 +134,7 @@ export function parseSanitizerDiagnostics(
   rawStderr: string,
   options: { workDir?: string; fallbackFile?: string } = {}
 ): CompilerDiagnostic[] {
-  if (!rawStderr || !rawStderr.trim()) return [];
+  if (!rawStderr?.trim()) return [];
 
   const { workDir, fallbackFile } = options;
   const lines = stripAnsi(rawStderr).split(/\r?\n/);
