@@ -1,0 +1,382 @@
+import type React from 'react';
+import { useState } from 'react';
+import { ArrowLeft, FileCode2, LogIn, Send, X } from 'lucide-react';
+import {
+  FORUM_BODY_MAX_LENGTH,
+  FORUM_BODY_MIN_LENGTH,
+  FORUM_CATEGORIES,
+  FORUM_TITLE_MAX_LENGTH,
+  FORUM_TITLE_MIN_LENGTH,
+  type CreateForumThreadInput,
+  type ForumCategory,
+  type ForumSnippet,
+  type ForumViewerInfo,
+} from '@shared/forum';
+import type { WorkspaceFile } from '@shared/types';
+import { ForumMarkdown, ForumSnippetCard } from './ForumMarkdown';
+
+export interface ForumComposerProps {
+  initialCategory?: ForumCategory;
+  activeFile: WorkspaceFile | null;
+  viewer: ForumViewerInfo | null;
+  submitting: boolean;
+  showBackButton: boolean;
+  onCancel: () => void;
+  onSubmit: (input: CreateForumThreadInput) => Promise<void>;
+  onOpenAuth?: () => void;
+}
+
+export const ForumComposer: React.FC<ForumComposerProps> = ({
+  initialCategory = 'cpp-help',
+  activeFile,
+  viewer,
+  submitting,
+  showBackButton,
+  onCancel,
+  onSubmit,
+  onOpenAuth,
+}) => {
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<ForumCategory>(initialCategory);
+  const [tagsRaw, setTagsRaw] = useState('');
+  const [body, setBody] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [snippet, setSnippet] = useState<ForumSnippet | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const handleAttachActiveFile = () => {
+    if (!activeFile) return;
+    setSnippet({
+      fileName: activeFile.name,
+      language: activeFile.language,
+      code: activeFile.content,
+    });
+    setLocalError(null);
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmedTitle = title.trim();
+    const trimmedBody = body.trim();
+    if (trimmedTitle.length < FORUM_TITLE_MIN_LENGTH) {
+      setLocalError(`Title must be at least ${FORUM_TITLE_MIN_LENGTH} characters.`);
+      return;
+    }
+    if (trimmedBody.length < FORUM_BODY_MIN_LENGTH) {
+      setLocalError(`Body must be at least ${FORUM_BODY_MIN_LENGTH} characters.`);
+      return;
+    }
+    setLocalError(null);
+
+    const tags = tagsRaw
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+
+    try {
+      await onSubmit({
+        title: trimmedTitle,
+        category,
+        body: trimmedBody,
+        tags,
+        snippet,
+      });
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Unable to create thread.');
+    }
+  };
+
+  if (viewer && !viewer.canPost) {
+    return (
+      <div className="flex h-full flex-col bg-[var(--bg-surface)]">
+        {showBackButton && (
+          <div className="flex h-12 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+              <span>Threads</span>
+            </button>
+          </div>
+        )}
+        <div className="flex flex-1 flex-col items-start justify-center gap-3 p-6 md:p-8">
+          <h2 className="font-serif text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+            Sign in to start a discussion
+          </h2>
+          <p className="max-w-[46ch] text-[14px] leading-[1.55] text-[var(--text-secondary)]">
+            Anyone can browse and open snippets into the IDE. Creating new threads requires a verified account.
+          </p>
+          <div className="flex items-center gap-2 pt-1">
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[34px] items-center gap-1.5 rounded-[6px] px-3.5 text-xs font-semibold"
+              >
+                <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Sign in</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCancel}
+              className="v3-glass-btn min-h-[44px] md:min-h-[34px] rounded-[6px] px-3 text-xs font-medium"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      data-testid="forum-composer"
+      onSubmit={(e) => void handleSubmit(e)}
+      className="flex h-full min-h-0 flex-1 flex-col bg-[var(--bg-surface)]"
+    >
+      {/* Composer Top Header */}
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          {showBackButton && (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Back to threads"
+              className="inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          )}
+          <h2 className="truncate font-serif text-[18px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+            New discussion
+          </h2>
+        </div>
+
+        <button
+          type="button"
+          onClick={onCancel}
+          className="v3-glass-btn min-h-[44px] md:min-h-[30px] rounded-[6px] px-2.5 text-xs font-medium"
+        >
+          Cancel
+        </button>
+      </div>
+
+      {/* Form Fields */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 md:px-6">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="forum-composer-title"
+            className="block text-xs font-semibold text-[var(--text-primary)]"
+          >
+            Title
+          </label>
+          <input
+            id="forum-composer-title"
+            data-testid="forum-composer-title"
+            type="text"
+            autoFocus
+            maxLength={FORUM_TITLE_MAX_LENGTH}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Why does std::vector::emplace_back invalidate my reference?"
+            className="v3-glass-field mobile-input-floor w-full rounded-[6px] px-3 py-2 text-[16px] md:text-[14px]"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="forum-composer-category"
+              className="block text-xs font-semibold text-[var(--text-primary)]"
+            >
+              Category
+            </label>
+            <select
+              id="forum-composer-category"
+              data-testid="forum-composer-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ForumCategory)}
+              className="v3-glass-field min-h-[44px] md:min-h-[36px] w-full rounded-[6px] px-3 py-1.5 text-[14px]"
+            >
+              {FORUM_CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="forum-composer-tags"
+              className="block text-xs font-semibold text-[var(--text-primary)]"
+            >
+              Tags <span className="font-normal text-[var(--text-muted)]">(optional, comma-separated)</span>
+            </label>
+            <input
+              id="forum-composer-tags"
+              type="text"
+              value={tagsRaw}
+              onChange={(e) => setTagsRaw(e.target.value)}
+              placeholder="stl, pointers, cpp20"
+              className="v3-glass-field mobile-input-floor w-full rounded-[6px] px-3 py-1.5 font-mono text-[16px] md:text-[13px]"
+            />
+          </div>
+        </div>
+
+        {/* Body Write / Preview */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="forum-composer-body"
+              className="text-xs font-semibold text-[var(--text-primary)]"
+            >
+              Details
+            </label>
+            <div className="v3-glass-segmented inline-flex rounded-[6px] p-0.5">
+              <button
+                type="button"
+                onClick={() => setPreview(false)}
+                className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                  !preview
+                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreview(true)}
+                className={`min-h-[36px] md:min-h-[26px] rounded-[4px] px-2.5 text-[11.5px] font-medium ${
+                  preview
+                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                Preview
+              </button>
+            </div>
+          </div>
+
+          {preview ? (
+            <div className="min-h-[160px] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+              {body.trim() ? (
+                <ForumMarkdown content={body} />
+              ) : (
+                <p className="text-xs text-[var(--text-muted)]">Nothing to preview yet.</p>
+              )}
+            </div>
+          ) : (
+            <textarea
+              id="forum-composer-body"
+              data-testid="forum-composer-body"
+              rows={7}
+              maxLength={FORUM_BODY_MAX_LENGTH}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSubmit();
+                }
+              }}
+              placeholder="Describe what you expected vs. what happened. Supports `inline code`, **bold**, quotes, and ```cpp fenced blocks."
+              className="v3-glass-field mobile-input-floor w-full resize-y rounded-[6px] px-3 py-2 text-[16px] leading-[1.55] md:text-[14px]"
+            />
+          )}
+        </div>
+
+        {/* 1-Click Attach Active File */}
+        <div className="space-y-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Runnable code attachment
+              </p>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Readers can open attached files directly in C++ AI Studio with one click.
+              </p>
+            </div>
+            {activeFile && (
+              <button
+                type="button"
+                data-testid="forum-attach-active-file-btn"
+                onClick={handleAttachActiveFile}
+                className="v3-glass-btn inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] px-3 text-xs font-medium"
+              >
+                <FileCode2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
+                <span className="max-w-[200px] truncate">
+                  Attach active file ({activeFile.name})
+                </span>
+              </button>
+            )}
+          </div>
+
+          {snippet && (
+            <div className="relative">
+              <div className="mb-1 flex items-center justify-between font-mono text-[11.5px] text-[var(--text-muted)]">
+                <span>
+                  Attached: <strong className="text-[var(--text-primary)]">{snippet.fileName}</strong> (
+                  {snippet.code.split('\n').length} lines · {snippet.language})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSnippet(null)}
+                  className="inline-flex min-h-[36px] md:min-h-[24px] items-center gap-1 rounded-[4px] px-1.5 text-[var(--text-secondary)] hover:text-[var(--status-error)]"
+                >
+                  <X className="h-3 w-3" />
+                  Remove
+                </button>
+              </div>
+              <ForumSnippetCard snippet={snippet} compact />
+            </div>
+          )}
+        </div>
+
+        {localError && (
+          <p
+            role="alert"
+            className="rounded-[6px] border border-[var(--status-error)] bg-[var(--diff-del-bg)] px-3 py-2 text-xs text-[var(--status-error)]"
+          >
+            {localError}
+          </p>
+        )}
+      </div>
+
+      {/* Composer Footer */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 md:px-6">
+        <span className="hidden items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] sm:inline-flex">
+          <kbd className="vesper-kbd text-[10.5px]">Ctrl</kbd>
+          <span>+</span>
+          <kbd className="vesper-kbd text-[10.5px]">↵</kbd>
+          <span>to publish</span>
+        </span>
+
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="v3-glass-btn min-h-[44px] md:min-h-[34px] rounded-[6px] px-3 text-xs font-medium"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            data-testid="forum-publish-thread-btn"
+            className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[34px] items-center gap-1.5 rounded-[6px] px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{submitting ? 'Publishing...' : 'Publish thread'}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+};

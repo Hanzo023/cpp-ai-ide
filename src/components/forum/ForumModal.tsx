@@ -1,0 +1,465 @@
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, RefreshCw, Search, X } from 'lucide-react';
+import {
+  FORUM_CATEGORIES,
+  FORUM_SORT_OPTIONS,
+  type CreateForumReplyInput,
+  type CreateForumThreadInput,
+  type ForumCategory,
+} from '@shared/forum';
+import type { WorkspaceFile } from '@shared/types';
+import { useForum } from '@/hooks/useForum';
+import { ForumComposer } from './ForumComposer';
+import { ForumThreadDetail } from './ForumThreadDetail';
+import { ForumThreadList } from './ForumThreadList';
+
+export interface ForumModalProps {
+  open: boolean;
+  onClose: () => void;
+  activeFile: WorkspaceFile | null;
+  displayName?: string | null;
+  onOpenSnippet: (fileName: string, language: string, code: string) => void;
+  onOpenAuth?: () => void;
+  onToast?: (kind: 'success' | 'error', message: string) => void;
+}
+
+type SinglePaneView = 'list' | 'detail' | 'composer';
+
+export const ForumModal: React.FC<ForumModalProps> = ({
+  open,
+  onClose,
+  activeFile,
+  displayName = null,
+  onOpenSnippet,
+  onOpenAuth,
+  onToast,
+}) => {
+  const [isDesktopSplit, setIsDesktopSplit] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [singlePaneView, setSinglePaneView] = useState<SinglePaneView>('list');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onResize = () => setIsDesktopSplit(window.innerWidth >= 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const forum = useForum({
+    enabled: open,
+    displayName,
+    autoSelectFirst: isDesktopSplit,
+  });
+
+  // Reset single-pane view when modal closes
+  useEffect(() => {
+    if (!open) {
+      setComposerOpen(false);
+      setSinglePaneView('list');
+    }
+  }, [open]);
+
+  // Keyboard ergonomics: Esc, /, j/k
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (composerOpen) {
+          setComposerOpen(false);
+          setSinglePaneView(forum.selectedThreadId ? 'detail' : 'list');
+        } else if (!isDesktopSplit && singlePaneView === 'detail') {
+          setSinglePaneView('list');
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if ((e.key === 'j' || e.key === 'k') && forum.threads.length > 0 && !composerOpen) {
+        e.preventDefault();
+        const currIdx = forum.threads.findIndex((t) => t.id === forum.selectedThreadId);
+        const nextIdx =
+          e.key === 'j'
+            ? Math.min(forum.threads.length - 1, currIdx + 1)
+            : Math.max(0, currIdx <= 0 ? 0 : currIdx - 1);
+        const nextThread = forum.threads[nextIdx];
+        if (nextThread) {
+          forum.selectThread(nextThread.id);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [composerOpen, forum, isDesktopSplit, onClose, singlePaneView]);
+
+  if (!open) return null;
+
+  const totalAcrossCategories = Object.values(forum.categoryCounts).reduce((a, b) => a + b, 0);
+  const hasActiveFilters =
+    forum.category !== 'all' || forum.search.trim().length > 0 || forum.sort !== 'recent';
+
+  const handleSelectThread = (threadId: string) => {
+    forum.selectThread(threadId);
+    setComposerOpen(false);
+    setSinglePaneView('detail');
+  };
+
+  const handleOpenNewThread = () => {
+    setComposerOpen(true);
+    setSinglePaneView('composer');
+  };
+
+  const handleCreateThread = async (input: CreateForumThreadInput) => {
+    const created = await forum.createThread(input);
+    setComposerOpen(false);
+    setSinglePaneView('detail');
+    onToast?.('success', `Published "${created.title}"`);
+  };
+
+  const handleCreateReply = async (threadId: string, input: CreateForumReplyInput) => {
+    await forum.createReply(threadId, input);
+    onToast?.('success', 'Reply posted.');
+  };
+
+  const handleUpvoteThread = async (threadId: string) => {
+    try {
+      await forum.toggleThreadUpvote(threadId);
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Sign in to upvote discussions.');
+    }
+  };
+
+  const handleUpvoteReply = async (threadId: string, replyId: string) => {
+    try {
+      await forum.toggleReplyUpvote(threadId, replyId);
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Sign in to upvote replies.');
+    }
+  };
+
+  const handleToggleAccepted = async (threadId: string, replyId: string) => {
+    try {
+      await forum.toggleAcceptedReply(threadId, replyId);
+      onToast?.('success', 'Updated accepted answer.');
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Unable to update accepted answer.');
+    }
+  };
+
+  const handleDeleteThread = async (threadId: string) => {
+    try {
+      await forum.deleteThread(threadId);
+      setSinglePaneView('list');
+      onToast?.('success', 'Thread deleted.');
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Unable to delete thread.');
+    }
+  };
+
+  const handleDeleteReply = async (threadId: string, replyId: string) => {
+    try {
+      await forum.deleteReply(threadId, replyId);
+      onToast?.('success', 'Reply deleted.');
+    } catch (err) {
+      onToast?.('error', err instanceof Error ? err.message : 'Unable to delete reply.');
+    }
+  };
+
+  const handleOpenSnippetAndClose = (fileName: string, language: string, code: string) => {
+    onOpenSnippet(fileName, language, code);
+    onClose();
+  };
+
+  const showListPane = isDesktopSplit || singlePaneView === 'list';
+  const showRightPane = isDesktopSplit || singlePaneView !== 'list';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Community Forum"
+      data-testid="forum-modal"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-0 md:p-4"
+    >
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Close community forum"
+        onClick={onClose}
+        className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
+      />
+
+      <div className="v3-glass-modal v3-panel-enter pt-safe pb-safe relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] md:h-[min(88dvh,820px)] md:w-[min(880px,94vw)] md:rounded-[14px] lg:h-[min(86dvh,820px)] lg:w-[min(1200px,94vw)]">
+        {/* Top Modal Header (52px) */}
+        <header className="v3-glass-modal-header flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2 md:flex-nowrap md:px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h2 className="truncate font-serif text-[19px] font-medium tracking-[-0.02em] text-[var(--text-primary)]">
+              Community Forum
+            </h2>
+            <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+              {forum.total}
+            </span>
+          </div>
+
+          <div className="flex w-full min-w-0 items-center justify-end gap-2 md:w-auto">
+            {/* Search Field */}
+            <div className="relative flex min-w-0 flex-1 items-center md:w-[240px] md:flex-initial lg:w-[280px]">
+              <Search
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                data-testid="forum-search-input"
+                value={forum.search}
+                onChange={(e) => forum.setSearch(e.target.value)}
+                placeholder="Search threads... (/)"
+                aria-label="Search forum threads"
+                className="v3-glass-field mobile-input-floor min-h-[44px] md:min-h-[32px] w-full rounded-[6px] pl-8 pr-7 text-[16px] md:text-[13px]"
+              />
+              {forum.search && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => forum.setSearch('')}
+                  className="absolute right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Refresh discussions"
+              title="Refresh discussions"
+              onClick={() => void forum.refresh()}
+              className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] shrink-0 items-center justify-center rounded-[6px]"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${forum.loadingList ? 'animate-spin' : ''}`}
+                strokeWidth={1.75}
+              />
+            </button>
+
+            <button
+              type="button"
+              data-testid="forum-new-thread-btn"
+              onClick={handleOpenNewThread}
+              className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[32px] shrink-0 items-center gap-1.5 rounded-[6px] px-3 text-xs font-semibold"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              <span className="hidden sm:inline">New thread</span>
+              <span className="sm:hidden">New</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Close forum"
+              data-testid="forum-close-btn"
+              onClick={onClose}
+              className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] shrink-0 items-center justify-center rounded-[6px]"
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </header>
+
+        {/* Filter & Sort Strip (Hidden on mobile when reading a thread or composing) */}
+        {(isDesktopSplit || singlePaneView === 'list') && (
+          <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 md:flex-row md:items-center md:justify-between md:px-4">
+            {/* Horizontal Category Pills */}
+            <div
+              role="tablist"
+              aria-label="Forum categories"
+              className="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={forum.category === 'all'}
+                onClick={() => forum.setCategory('all')}
+                className={`inline-flex min-h-[44px] md:min-h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors ${
+                  forum.category === 'all'
+                    ? 'border-[var(--accent)] bg-[var(--bg-active-row)] font-medium text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>All</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {totalAcrossCategories}
+                </span>
+              </button>
+
+              {FORUM_CATEGORIES.map((cat) => {
+                const active = forum.category === cat.id;
+                const count = forum.categoryCounts[cat.id] ?? 0;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => forum.setCategory(cat.id as ForumCategory)}
+                    className={`inline-flex min-h-[44px] md:min-h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--bg-active-row)] font-medium text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span>{cat.shortLabel}</span>
+                    {count > 0 && (
+                      <span className="font-mono text-[11px] tabular-nums opacity-75">{count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sort Segmented Bar */}
+            <div
+              role="group"
+              aria-label="Sort discussions"
+              className="v3-glass-segmented grid shrink-0 grid-cols-4 rounded-[6px] p-0.5 md:inline-flex"
+            >
+              {FORUM_SORT_OPTIONS.map((opt) => {
+                const active = forum.sort === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => forum.setSort(opt.id)}
+                    className={`min-h-[40px] md:min-h-[26px] whitespace-nowrap rounded-[4px] border px-2.5 text-center text-[11.5px] font-medium transition-colors ${
+                      active
+                        ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Inline Error Banner */}
+        {forum.error && (
+          <div
+            role="alert"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--status-error)] bg-[var(--diff-del-bg)] px-4 py-2 text-xs text-[var(--status-error)]"
+          >
+            <span className="min-w-0 truncate">{forum.error}</span>
+            <button
+              type="button"
+              onClick={forum.clearError}
+              className="shrink-0 font-mono text-[11px] underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Main Master-Detail Body */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {showListPane && (
+            <aside
+              aria-label="Thread index"
+              className="min-h-0 w-full shrink-0 overflow-y-auto bg-[var(--bg-canvas)] lg:w-[380px] lg:border-r lg:border-[var(--border-subtle)] xl:w-[420px]"
+            >
+              <ForumThreadList
+                threads={forum.threads}
+                selectedThreadId={forum.selectedThreadId}
+                loading={forum.loadingList}
+                hasActiveFilters={hasActiveFilters}
+                canPost={forum.viewer?.canPost ?? false}
+                onSelectThread={handleSelectThread}
+                onUpvoteThread={(id) => void handleUpvoteThread(id)}
+                onClearFilters={() => {
+                  forum.setCategory('all');
+                  forum.setSort('recent');
+                  forum.setSearch('');
+                }}
+                onStartNewThread={handleOpenNewThread}
+              />
+            </aside>
+          )}
+
+          {showRightPane && (
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-surface)]">
+              {composerOpen ? (
+                <ForumComposer
+                  initialCategory={forum.category === 'all' ? 'cpp-help' : forum.category}
+                  activeFile={activeFile}
+                  viewer={forum.viewer}
+                  submitting={forum.submitting}
+                  showBackButton={!isDesktopSplit}
+                  onCancel={() => {
+                    setComposerOpen(false);
+                    setSinglePaneView(forum.selectedThreadId ? 'detail' : 'list');
+                  }}
+                  onSubmit={handleCreateThread}
+                  onOpenAuth={
+                    onOpenAuth
+                      ? () => {
+                          onClose();
+                          onOpenAuth();
+                        }
+                      : undefined
+                  }
+                />
+              ) : (
+                <ForumThreadDetail
+                  thread={forum.activeThread}
+                  loading={forum.loadingDetail}
+                  submitting={forum.submitting}
+                  viewer={forum.viewer}
+                  activeFile={activeFile}
+                  showBackButton={!isDesktopSplit}
+                  onBack={() => setSinglePaneView('list')}
+                  onOpenSnippet={handleOpenSnippetAndClose}
+                  onUpvoteThread={(id) => void handleUpvoteThread(id)}
+                  onUpvoteReply={(tid, rid) => void handleUpvoteReply(tid, rid)}
+                  onToggleAcceptedReply={handleToggleAccepted}
+                  onCreateReply={handleCreateReply}
+                  onDeleteThread={handleDeleteThread}
+                  onDeleteReply={handleDeleteReply}
+                  onOpenAuth={
+                    onOpenAuth
+                      ? () => {
+                          onClose();
+                          onOpenAuth();
+                        }
+                      : undefined
+                  }
+                />
+              )}
+            </main>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -14,6 +14,7 @@ import {
   Maximize2,
   Megaphone,
   MessageSquareCode,
+  MessagesSquare,
   Minimize2,
   Moon,
   MoreHorizontal,
@@ -83,6 +84,7 @@ interface TopBarProps {
   onOpenShare?: () => void;
   onOpenImport?: () => void;
   onOpenExport: () => void;
+  onOpenForum?: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
   authUser?: { email: string | null; displayName: string | null; photoURL: string | null } | null;
@@ -139,6 +141,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenShare,
   onOpenImport,
   onOpenExport,
+  onOpenForum,
   onOpenSettings,
   onOpenCommandPalette,
   authUser,
@@ -855,6 +858,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
 
+        {/* Community Forum Trigger */}
+        {onOpenForum && (
+          <button
+            type="button"
+            data-testid="top-forum-btn"
+            title="Community Forum"
+            aria-label="Open Community Forum"
+            onClick={onOpenForum}
+            className="vesper-top-pill vesper-top-pill-btn hidden sm:inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 xl:px-2.5 text-xs font-medium"
+          >
+            <MessagesSquare
+              className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+              strokeWidth={1.75}
+            />
+            <span className="hidden xl:inline text-[12px]">Forum</span>
+          </button>
+        )}
+
         {/* Cloud Sync Floating Side Panel Trigger */}
         {onToggleSyncPanel && (
           <button
@@ -1363,6 +1384,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Command className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
                 <span>Command Palette</span>
               </button>
+
+              {onOpenForum && (
+                <button
+                  type="button"
+                  data-testid="mobile-forum-btn"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenForum();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--glass-hover-bg)]"
+                >
+                  <MessagesSquare className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Community Forum</span>
+                </button>
+              )}
 
               {onToggleSyncPanel && (
                 <button

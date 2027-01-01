@@ -4,6 +4,7 @@ import { ScanLine } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { LATEST_UPDATE_ID } from '@shared/changelog';
 import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
+import { SUPPORTED_LANGUAGES, detectLanguageFromFilename } from '@shared/languages';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import { buildShareUrl, hasShareHash, parseShareHash } from '@shared/shareCodec';
 import { getDefaultNewFileBoilerplate, type StarterTemplate } from '@shared/starterTemplates';
@@ -85,6 +86,9 @@ const TemplatesAndShareModal = lazy(() =>
   import('@/components/modals/TemplatesAndShareModal').then((m) => ({
     default: m.TemplatesAndShareModal,
   }))
+);
+const ForumModal = lazy(() =>
+  import('@/components/forum/ForumModal').then((m) => ({ default: m.ForumModal }))
 );
 const AnnouncementComposerModal =
   typeof __ENABLE_ANNOUNCEMENTS__ !== 'undefined' && __ENABLE_ANNOUNCEMENTS__
@@ -470,6 +474,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   const [templatesShareModalTab, setTemplatesShareModalTab] = useState<TemplatesShareTab | null>(
     null
   );
+  const [forumOpen, setForumOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [loginPreviewOpen, setLoginPreviewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -1744,6 +1749,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onOpenShare={() => setTemplatesShareModalTab('share')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
+        onOpenForum={() => setForumOpen(true)}
         onOpenSettings={() => openSettingsOnTab()}
         onOpenCommandPalette={() => setPaletteQuery('')}
         authUser={auth.user}
@@ -2205,6 +2211,49 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           />
         </Suspense>
       )}
+      {forumOpen && (
+        <Suspense fallback={null}>
+          <ForumModal
+            open={forumOpen}
+            onClose={() => setForumOpen(false)}
+            activeFile={workspace.activeFile}
+            displayName={auth.user?.displayName ?? null}
+            onOpenSnippet={(fileName, language, code) => {
+              const validLang = SUPPORTED_LANGUAGES.some((l) => l.id === language)
+                ? (language as SupportedLanguageId)
+                : detectLanguageFromFilename(fileName);
+              const existingNames = new Set(workspace.files.map((f) => f.name.toLowerCase()));
+              let targetName = fileName;
+              if (existingNames.has(targetName.toLowerCase())) {
+                const dotIdx = fileName.lastIndexOf('.');
+                const stem = dotIdx > 0 ? fileName.slice(0, dotIdx) : fileName;
+                const ext = dotIdx > 0 ? fileName.slice(dotIdx) : '';
+                let suffix = 2;
+                while (existingNames.has(`${stem}_${suffix}${ext}`.toLowerCase())) {
+                  suffix += 1;
+                }
+                targetName = `${stem}_${suffix}${ext}`;
+              }
+              void workspace
+                .createFile(targetName, code, validLang)
+                .then(() => {
+                  if (isMobile) setLayout((p) => ({ ...p, mobileTab: 'code' }));
+                  toast.success(`Opened ${targetName} in IDE.`);
+                })
+                .catch((err) => {
+                  toast.error(
+                    err instanceof Error ? err.message : 'Unable to open snippet in IDE.'
+                  );
+                });
+            }}
+            onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
+            onToast={(kind, msg) => {
+              if (kind === 'success') toast.success(msg);
+              else toast.error(msg);
+            }}
+          />
+        </Suspense>
+      )}
       <CommandPalette
         open={paletteQuery !== null}
         initialQuery={paletteQuery ?? ''}
@@ -2230,6 +2279,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
+        onOpenForum={() => setForumOpen(true)}
         onOpenSettings={() => openSettingsOnTab()}
       />
     </div>

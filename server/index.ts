@@ -63,6 +63,7 @@ import {
   createR2StorageService,
   R2StorageError,
 } from './storage/r2StorageService';
+import { createForumRouter } from './forum/forumService';
 import {
   createSecurityActionToken,
   createSecurityAlertRegistry,
@@ -853,6 +854,11 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   }
   const securityRegistry = createSecurityAlertRegistry();
   const firebaseTokenVerifier = createFirebaseTokenVerifier();
+  const forumBundle = createForumRouter({
+    publicCloudMode: config.publicCloudMode,
+    ownerConfig: config,
+    firebaseTokenVerifier,
+  });
   const announcementKeepaliveTimer = setInterval(() => {
     announcementHub.broadcastKeepalive();
     securityRegistry.broadcastKeepalive();
@@ -864,6 +870,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   let activeR2Transfers = 0;
 
   app.use('/api', rateLimiter.handler);
+  app.use('/api/forum', forumBundle.router);
   appMaintenanceRegistry.set(app, () => announcementHub.getMaintenance().enabled);
   appCleanupRegistry.set(app, () => {
     clearInterval(announcementKeepaliveTimer);
@@ -879,6 +886,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     r2WriteLimiter.dispose();
     announcementHub.dispose();
     securityRegistry.dispose();
+    forumBundle.dispose();
   });
 
   // ---------------------------------------------------------------------------

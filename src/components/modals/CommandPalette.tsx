@@ -8,6 +8,7 @@ import {
   FileCode2,
   Link2,
   Maximize2,
+  MessagesSquare,
   Moon,
   PanelBottom,
   PanelLeft,
@@ -50,6 +51,7 @@ interface CommandPaletteProps {
   onOpenTemplates?: () => void;
   onOpenImport?: () => void;
   onOpenExport: () => void;
+  onOpenForum?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -85,6 +87,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenTemplates,
   onOpenImport,
   onOpenExport,
+  onOpenForum,
   onOpenSettings,
 }) => {
   const [query, setQuery] = useState(initialQuery);
@@ -248,6 +251,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 <span>Export File / Workspace (PDF, Word .docx, ZIP)</span>
               </span>
             </Command.Item>
+            {onOpenForum && (
+              <Command.Item
+                value="Open Community Forum Discussions Snippets Khmer CS"
+                onSelect={() => runAction(onOpenForum)}
+                className={itemClass}
+              >
+                <span className="flex items-center gap-2.5">
+                  <MessagesSquare className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Open Community Forum</span>
+                </span>
+              </Command.Item>
+            )}
             <Command.Item value="Open Settings Vault" onSelect={() => runAction(onOpenSettings)} className={itemClass}>
               <span className="flex items-center gap-2.5">
                 <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
