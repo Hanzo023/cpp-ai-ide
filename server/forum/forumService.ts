@@ -765,6 +765,15 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     scheduleCloudSync();
   }
 
+  function purgeStarterThreadsIfDisabled(): boolean {
+    if (seedIfEmpty) return false;
+    const starterThreadIds = getStarterIds().threads;
+    const before = store.threads.length;
+    if (before === 0) return false;
+    store.threads = store.threads.filter((t) => !starterThreadIds.has(t.id));
+    return store.threads.length !== before;
+  }
+
   // Hydrate from local JSON file on boot if present
   let loadedFromDisk = false;
   if (dataFilePath) {
@@ -775,6 +784,9 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
         if (parsed) {
           store = parsed;
           loadedFromDisk = true;
+          if (purgeStarterThreadsIfDisabled()) {
+            persistToDisk();
+          }
         }
       }
     } catch {
@@ -1345,9 +1357,14 @@ export function createForumService(options?: ForumServiceOptions): ForumService 
     }
     if (remote.threads.length > 0 && (!loadedFromDisk || remote.updatedAt >= store.updatedAt)) {
       store = remote;
-      persistToDisk();
+      const purgedStarters = purgeStarterThreadsIfDisabled();
+      if (purgedStarters) {
+        persistAll();
+      } else {
+        persistToDisk();
+      }
       pruneExpiredAndOverQuota();
-      return { ok: true, hydrated: remote.threads.length };
+      return { ok: true, hydrated: store.threads.length };
     }
     return { ok: true, hydrated: 0 };
   }
