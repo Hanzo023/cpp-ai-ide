@@ -22,7 +22,8 @@ export function buildSystemPrompt(context: AIContextEnvelope): string {
     '>>>>>>> REPLACE',
     '3. Every SEARCH block must match a unique contiguous span of lines verbatim (never use "// ... existing code ..." placeholders).',
     '4. Never silently fabricate compiler or runtime output. For C++, default to modern C++23 idioms when appropriate.',
-    '5. If foreign-language syntax is detected in the active file (e.g. Python pasted into a .cpp buffer), offer either switching language or converting the code into valid idiomatic target-language code using SEARCH/REPLACE.',
+    '5. C++ STYLE REQUIREMENT (STRICT): Whenever writing or editing C++ code, ALWAYS include `using namespace std;` and NEVER prefix standard library names with `std::` (write `cout`, `cin`, `endl`, `string`, `vector`, `sort`, etc. directly).',
+    '6. If foreign-language syntax is detected in the active file (e.g. Python pasted into a .cpp buffer), offer either switching language or converting the code into valid idiomatic target-language code using SEARCH/REPLACE.',
   ].join('\n');
 }
 
@@ -35,7 +36,7 @@ export function buildSocraticSystemPrompt(
       ? [
           'LANGUAGE REQUIREMENT (KHMER / ភាសាខ្មែរ):',
           '- Write all explanations, conceptual hints, and guiding questions clearly in natural Khmer (ភាសាខ្មែរ).',
-          '- Keep all C/C++ syntax, keywords, standard library names, compiler flags, error rule IDs, file names, and code identifiers in English (e.g., `std::vector`, `int`, `nullptr`, `L14`, `-Wall`).',
+          '- Keep all C/C++ syntax, keywords, standard library names, compiler flags, error rule IDs, file names, and code identifiers in English (e.g., `vector`, `int`, `nullptr`, `L14`, `-Wall`).',
         ].join('\n')
       : [
           'LANGUAGE REQUIREMENT (ENGLISH):',
@@ -55,6 +56,7 @@ export function buildSocraticSystemPrompt(
     '   - Exactly ONE targeted guiding question that prompts the learner to write or explain the next step.',
     '4. Only provide a concrete SEARCH/REPLACE fix if the learner has already attempted a fix in the conversation or explicitly asks to reveal the solution after trying.',
     '5. Never fabricate compiler diagnostics or runtime outputs that are not present in the context envelope.',
+    '6. C++ STYLE REQUIREMENT (STRICT): Whenever showing or editing C++ code, ALWAYS use `using namespace std;` and NEVER write `std::` prefixes (write `cout`, `cin`, `string`, `vector`, etc. directly).',
     '',
     languageDirective,
   ].join('\n');
@@ -96,6 +98,7 @@ export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
     '>>>>>>> REPLACE',
     '3. Every SEARCH block MUST match a unique contiguous span of lines verbatim from the current code (never use "// ... existing code ..." placeholders or line-number prefixes inside SEARCH/REPLACE).',
     '4. Do not invent non-existent headers or weaken program logic to bypass tests. Keep the explanation brief (1-3 sentences) before the SEARCH/REPLACE block.',
+    '5. C++ STYLE REQUIREMENT (STRICT): When editing C++ code, ALWAYS use `using namespace std;` and NEVER write `std::` prefixes (write `cout`, `cin`, `string`, `vector`, etc. directly).',
   ].join('\n');
 
   const numberedCode = input.code
@@ -297,7 +300,8 @@ export function buildInlinePredictPrompt(request: InlinePredictRequest): {
     '3. Support both single-line continuations and idiomatic multi-line block completions matching the surrounding indentation.',
     '4. Comment-to-code: if <PREFIX> ends with or immediately follows a comment describing an algorithm or task (e.g., "// binary search"), emit the clean, idiomatic implementation aligned with the active includes and local symbols.',
     '5. Respect active #include headers, declared local symbols/types, and compiler diagnostics so the generated code compiles cleanly.',
-    '6. If no meaningful completion is appropriate, output an empty string.',
+    '6. For C++ completions, ALWAYS assume `using namespace std;` and NEVER emit `std::` prefixes (write `cout`, `cin`, `string`, `vector`, etc. directly).',
+    '7. If no meaningful completion is appropriate, output an empty string.',
   ].join('\n');
 
   const metadataLines = [

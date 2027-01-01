@@ -32,6 +32,7 @@ function buildDirectSystemPrompt(context: AIContextEnvelope): string {
     '>>>>>>> REPLACE',
     '3. Every SEARCH block must match a unique contiguous span of lines verbatim.',
     '4. Never silently fabricate compiler or runtime output.',
+    '5. C++ STYLE REQUIREMENT (STRICT): Whenever writing or editing C++ code, ALWAYS include `using namespace std;` and NEVER prefix standard library names with `std::` (write `cout`, `cin`, `endl`, `string`, `vector`, `sort`, etc. directly).',
   ].join('\n');
 }
 

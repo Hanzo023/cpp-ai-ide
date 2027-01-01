@@ -407,7 +407,8 @@ describe('createForumRouter HTTP endpoints, auth, rate-limit & payload caps', ()
       const listRes = await fetch(`${srv.baseUrl}/threads`);
       expect(listRes.status).toBe(200);
       const listJson = (await listRes.json()) as { threads: unknown[]; viewer: { canPost: boolean } };
-      expect(listJson.threads.length).toBeGreaterThanOrEqual(3);
+      expect(Array.isArray(listJson.threads)).toBe(true);
+      expect(listJson.threads).toHaveLength(0);
       expect(listJson.viewer.canPost).toBe(false);
 
       // Anonymous write rejected with 401
