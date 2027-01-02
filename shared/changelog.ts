@@ -37,13 +37,20 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
-    id: '2027-01-02-v3-4-1-free-gemini-session-storage',
-    version: '3.4.1',
+    id: '2027-01-02-v3-4-5-research-lab-free-gemini-storage',
+    version: '3.4.5',
     date: '2027-01-02',
-    title: 'Free Gemini 3.5–4 Models, Full Session Restore & Storage Tab',
+    title: 'Research Lab, Free Gemini 3.5–4 Models & Storage Dashboard',
     summary:
-      'Simplified AI to free Gemini models with adaptive thinking, added full session persistence across reloads, an Auto-Sync toggle, and a new Settings → Storage dashboard.',
+      'Introduced the new Research Lab with PDF/image pan & zoom reader, simplified AI to free Gemini models with adaptive thinking, added full session restore, an Auto-Sync toggle, and a Settings → Storage dashboard.',
     items: [
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Research Lab & PDF/Image Pan & Zoom Reader',
+        detail:
+          'Organize PDFs, slides, notes, and images into folders, inspect pages with smooth pan & zoom tools, and ask Gemini grounded questions directly against your documents.',
+      },
       {
         kind: 'new',
         highlight: true,
