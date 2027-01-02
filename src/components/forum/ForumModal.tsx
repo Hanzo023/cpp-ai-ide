@@ -10,16 +10,20 @@ import {
 } from '@shared/forum';
 import type { WorkspaceFile } from '@shared/types';
 import { useForum } from '@/hooks/useForum';
-import { ForumComposer } from './ForumComposer';
-import { ForumThreadDetail } from './ForumThreadDetail';
+import { ForumComposer, type ForumComposerDraft } from './ForumComposer';
+import { ForumThreadDetail, type ForumSaveToLabNotePayload } from './ForumThreadDetail';
 import { ForumThreadList } from './ForumThreadList';
+
+export type { ForumComposerDraft, ForumSaveToLabNotePayload };
 
 export interface ForumModalProps {
   open: boolean;
   onClose: () => void;
   activeFile: WorkspaceFile | null;
   displayName?: string | null;
+  composerDraft?: ForumComposerDraft | null;
   onOpenSnippet: (fileName: string, language: string, code: string) => void;
+  onSaveToLabNote?: (payload: ForumSaveToLabNotePayload) => void;
   onOpenAuth?: () => void;
   onToast?: (kind: 'success' | 'error', message: string) => void;
 }
@@ -31,7 +35,9 @@ export const ForumModal: React.FC<ForumModalProps> = ({
   onClose,
   activeFile,
   displayName = null,
+  composerDraft = null,
   onOpenSnippet,
+  onSaveToLabNote,
   onOpenAuth,
   onToast,
 }) => {
@@ -39,8 +45,10 @@ export const ForumModal: React.FC<ForumModalProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const [composerOpen, setComposerOpen] = useState(false);
+  const [activeDraft, setActiveDraft] = useState<ForumComposerDraft | null>(null);
   const [singlePaneView, setSinglePaneView] = useState<SinglePaneView>('list');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const lastAppliedDraftKeyRef = useRef<string | ForumComposerDraft | null>(null);
 
   useEffect(() => {
     const onResize = () => setIsDesktopSplit(window.innerWidth >= 1024);
@@ -54,13 +62,23 @@ export const ForumModal: React.FC<ForumModalProps> = ({
     autoSelectFirst: isDesktopSplit,
   });
 
-  // Reset single-pane view when modal closes
+  // Reset single-pane view when modal closes; auto-open composer on fresh draft/nonce
   useEffect(() => {
     if (!open) {
       setComposerOpen(false);
+      setActiveDraft(null);
       setSinglePaneView('list');
+      return;
     }
-  }, [open]);
+    if (!composerDraft) return;
+    const draftKey: string | ForumComposerDraft =
+      composerDraft.nonce !== undefined ? `nonce:${composerDraft.nonce}` : composerDraft;
+    if (lastAppliedDraftKeyRef.current === draftKey) return;
+    lastAppliedDraftKeyRef.current = draftKey;
+    setActiveDraft(composerDraft);
+    setComposerOpen(true);
+    setSinglePaneView('composer');
+  }, [open, composerDraft, composerDraft?.nonce]);
 
   // Keyboard ergonomics: Esc, /, j/k
   useEffect(() => {
@@ -124,6 +142,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
   };
 
   const handleOpenNewThread = () => {
+    setActiveDraft(null);
     setComposerOpen(true);
     setSinglePaneView('composer');
   };
@@ -131,6 +150,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
   const handleCreateThread = async (input: CreateForumThreadInput) => {
     const created = await forum.createThread(input);
     setComposerOpen(false);
+    setActiveDraft(null);
     setSinglePaneView('detail');
     onToast?.('success', `Published "${created.title}"`);
   };
@@ -411,12 +431,14 @@ export const ForumModal: React.FC<ForumModalProps> = ({
               {composerOpen ? (
                 <ForumComposer
                   initialCategory={forum.category === 'all' ? 'cpp-help' : forum.category}
+                  composerDraft={activeDraft}
                   activeFile={activeFile}
                   viewer={forum.viewer}
                   submitting={forum.submitting}
                   showBackButton={!isDesktopSplit}
                   onCancel={() => {
                     setComposerOpen(false);
+                    setActiveDraft(null);
                     setSinglePaneView(forum.selectedThreadId ? 'detail' : 'list');
                   }}
                   onSubmit={handleCreateThread}
@@ -439,6 +461,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                   showBackButton={!isDesktopSplit}
                   onBack={() => setSinglePaneView('list')}
                   onOpenSnippet={handleOpenSnippetAndClose}
+                  onSaveToLabNote={onSaveToLabNote}
                   onUpvoteThread={(id) => void handleUpvoteThread(id)}
                   onUpvoteReply={(tid, rid) => void handleUpvoteReply(tid, rid)}
                   onToggleAcceptedReply={handleToggleAccepted}

@@ -418,6 +418,83 @@ export interface CheckerCapability {
 
 export type CheckersCapabilitiesMap = Record<CheckerId, CheckerCapability>;
 
+export interface DocumentVaultCapabilities {
+  available: boolean;
+  mode: StorageMode;
+  maxFileBytes: number;
+  maxVaultBytes: number;
+  allowedExtensions: string[];
+}
+
+export interface WorkspaceDocumentMeta {
+  id: string;
+  name: string;
+  mime: string;
+  ext: string;
+  size: number;
+  pageCount?: number;
+  sha256: string;
+  createdAt: number;
+  updatedAt: number;
+  storage: StorageMode;
+  folder?: string;
+}
+
+export interface DocumentPageText {
+  page: number;
+  text: string;
+  charCount: number;
+  ocrUsed?: boolean;
+}
+
+export interface DocumentOutlineItem {
+  title: string;
+  page: number;
+}
+
+export interface DocumentChunk {
+  id: string;
+  pageStart: number;
+  pageEnd: number;
+  text: string;
+  estTokens: number;
+}
+
+export interface DocumentCachedSummary {
+  text: string;
+  coveredPages: string;
+  model: string;
+  generatedAt: number;
+}
+
+export interface DocumentTextIndex {
+  docId: string;
+  title: string;
+  sha256: string;
+  pageCount: number;
+  totalChars: number;
+  pages: DocumentPageText[];
+  outline: DocumentOutlineItem[];
+  chunks: DocumentChunk[];
+  cachedSummary?: DocumentCachedSummary;
+  lastPage?: number;
+  indexedAt: number;
+}
+
+export interface DocumentContextExcerpt {
+  docId: string;
+  title: string;
+  totalPages: number;
+  selection?: { page: number; text: string };
+  outline?: DocumentOutlineItem[];
+  chunks: Array<{ pageStart: number; pageEnd: number; text: string }>;
+  truncated: boolean;
+  coveredPageLabel?: string;
+  estTokens?: number;
+}
+
+export type AiTaskIntent = 'code_chat' | 'doc_qa' | 'code_vs_doc';
+
 export interface CapabilitiesResponse {
   hostingMode: HostingMode;
   publicCloudMode: boolean;
@@ -438,6 +515,7 @@ export interface CapabilitiesResponse {
     required: boolean;
     unlocked: boolean;
   };
+  documentVault?: DocumentVaultCapabilities;
 }
 
 export interface AdminUnlockStatusResponse {
@@ -557,6 +635,8 @@ export interface AIContextEnvelope {
   numberedCodeWindow: string;
   attachedFiles?: WorkspaceFileInput[];
   terminalOutput?: string;
+  includeActiveCode?: boolean;
+  documentSources?: DocumentContextExcerpt[];
 }
 
 export interface AIConversationTurn {
@@ -574,6 +654,7 @@ export interface AIStreamRequest {
   customEndpoint?: string;
   agentMode?: AgentMode;
   explanationLanguage?: ExplanationLanguage;
+  taskIntent?: AiTaskIntent;
 }
 
 export interface WatchdogRequest {
@@ -649,6 +730,7 @@ export interface ChatThread {
   createdAt: number;
   updatedAt: number;
   activeFileName?: string;
+  pinnedDocIds?: string[];
   messages: ChatMessage[];
 }
 

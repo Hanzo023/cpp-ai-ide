@@ -1,8 +1,21 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { ChatThread, LLMProvider, WorkspaceFile } from '@shared/types';
+import type {
+  ChatThread,
+  DocumentTextIndex,
+  LLMProvider,
+  WorkspaceDocumentMeta,
+  WorkspaceFile,
+} from '@shared/types';
 
 export const IDB_NAME = 'cpp-ai-studio-db';
-export const IDB_VERSION = 1;
+export const IDB_VERSION = 2;
+
+export interface DocumentBlobRecord {
+  docId: string;
+  blob: Blob;
+  mime: string;
+  updatedAt: number;
+}
 
 export type VaultRecord =
   | {
@@ -38,6 +51,20 @@ export interface WorkbenchDBSchema extends DBSchema {
     key: string;
     value: VaultRecord;
   };
+  documentMetas: {
+    key: string;
+    value: WorkspaceDocumentMeta;
+    indexes: { 'by-updated': number };
+  };
+  documentBlobs: {
+    key: string;
+    value: DocumentBlobRecord;
+  };
+  documentIndexes: {
+    key: string;
+    value: DocumentTextIndex;
+    indexes: { 'by-indexed': number };
+  };
 }
 
 let currentScopeUid: string | null = null;
@@ -47,6 +74,9 @@ interface MemoryFallbackStore {
   threads: Map<string, ChatThread>;
   sandboxFiles: Map<string, WorkspaceFile>;
   vaultKeys: Map<string, VaultRecord>;
+  documentMetas: Map<string, WorkspaceDocumentMeta>;
+  documentBlobs: Map<string, DocumentBlobRecord>;
+  documentIndexes: Map<string, DocumentTextIndex>;
 }
 
 // Per-UID in-memory fallback used only when IndexedDB is unavailable (e.g., Node Vitest without jsdom)
@@ -69,6 +99,9 @@ function getMemoryFallback(uid: string | null = currentScopeUid): MemoryFallback
       threads: new Map<string, ChatThread>(),
       sandboxFiles: new Map<string, WorkspaceFile>(),
       vaultKeys: new Map<string, VaultRecord>(),
+      documentMetas: new Map<string, WorkspaceDocumentMeta>(),
+      documentBlobs: new Map<string, DocumentBlobRecord>(),
+      documentIndexes: new Map<string, DocumentTextIndex>(),
     };
     memoryFallbacksByScope.set(key, store);
   }
@@ -87,7 +120,7 @@ export function getActiveIdbName(): string {
  * Switches the active IndexedDB database and in-memory fallback scope to a
  * specific authenticated user's UID (or `null` for the default local scope).
  * Closes any previously opened database handle so accounts never share
- * sandbox files, chat threads, or encrypted API keys on a shared browser.
+ * sandbox files, chat threads, documents, or encrypted API keys on a shared browser.
  */
 export function setStorageScopeUid(uid: string | null): void {
   const normalized = normalizeScopeUid(uid);
@@ -135,6 +168,36 @@ async function getDb(): Promise<IDBPDatabase<WorkbenchDBSchema> | null> {
         if (!db.objectStoreNames.contains('vaultKeys')) {
           db.createObjectStore('vaultKeys', { keyPath: 'id' });
         }
+        if (!db.objectStoreNames.contains('documentMetas')) {
+          const metaStore = db.createObjectStore('documentMetas', { keyPath: 'id' });
+          metaStore.createIndex('by-updated', 'updatedAt');
+        }
+        if (!db.objectStoreNames.contains('documentBlobs')) {
+          db.createObjectStore('documentBlobs', { keyPath: 'docId' });
+        }
+        if (!db.objectStoreNames.contains('documentIndexes')) {
+          const idxStore = db.createObjectStore('documentIndexes', { keyPath: 'docId' });
+          idxStore.createIndex('by-indexed', 'indexedAt');
+        }
+      },
+      blocked() {
+        // Another open tab is still holding an older IDB version connection.
+        // Avoid throwing so the UI degrades gracefully while waiting for the other tab to release.
+        console.warn(
+          `[idbStore] IndexedDB upgrade to v${IDB_VERSION} for "${dbName}" is blocked by another open tab.`
+        );
+      },
+      blocking(_currentVersion, _blockedVersion, event) {
+        // Close this tab's connection promptly so another tab's schema upgrade never stalls.
+        try {
+          (event.target as IDBDatabase | null)?.close();
+        } catch {
+          // Ignore close errors
+        }
+        dbPromise = null;
+      },
+      terminated() {
+        dbPromise = null;
       },
     });
   }
@@ -295,4 +358,137 @@ export async function getAllVaultRecords(): Promise<VaultRecord[]> {
     return Array.from(getMemoryFallback().vaultKeys.values());
   }
   return db.getAll('vaultKeys');
+}
+
+// -----------------------------------------------------------------------------
+// Document Vault Metadata (Lightweight listing without hydrating Blobs)
+// -----------------------------------------------------------------------------
+
+export async function listDocumentMetas(): Promise<WorkspaceDocumentMeta[]> {
+  const db = await getDb();
+  if (!db) {
+    return Array.from(getMemoryFallback().documentMetas.values()).sort(
+      (a, b) => b.updatedAt - a.updatedAt
+    );
+  }
+  const all = await db.getAll('documentMetas');
+  return all.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function getDocumentMeta(id: string): Promise<WorkspaceDocumentMeta | undefined> {
+  const db = await getDb();
+  if (!db) {
+    return getMemoryFallback().documentMetas.get(id);
+  }
+  return db.get('documentMetas', id);
+}
+
+export async function saveDocumentMeta(meta: WorkspaceDocumentMeta): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentMetas.set(meta.id, meta);
+    return;
+  }
+  await db.put('documentMetas', meta);
+}
+
+export async function deleteDocumentMeta(id: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentMetas.delete(id);
+    return;
+  }
+  await db.delete('documentMetas', id);
+}
+
+// -----------------------------------------------------------------------------
+// Document Blobs (Binary fallback for browser/cloud/Android mode)
+// -----------------------------------------------------------------------------
+
+export async function saveDocumentBlob(record: DocumentBlobRecord): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentBlobs.set(record.docId, record);
+    return;
+  }
+  await db.put('documentBlobs', record);
+}
+
+export async function getDocumentBlob(docId: string): Promise<DocumentBlobRecord | undefined> {
+  const db = await getDb();
+  if (!db) {
+    return getMemoryFallback().documentBlobs.get(docId);
+  }
+  return db.get('documentBlobs', docId);
+}
+
+export async function deleteDocumentBlob(docId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentBlobs.delete(docId);
+    return;
+  }
+  await db.delete('documentBlobs', docId);
+}
+
+// -----------------------------------------------------------------------------
+// Document Text Indexes (Extracted pages, outline, BM25 chunks, cached summary)
+// -----------------------------------------------------------------------------
+
+export async function listDocumentIndexes(): Promise<DocumentTextIndex[]> {
+  const db = await getDb();
+  if (!db) {
+    return Array.from(getMemoryFallback().documentIndexes.values()).sort(
+      (a, b) => b.indexedAt - a.indexedAt
+    );
+  }
+  const all = await db.getAll('documentIndexes');
+  return all.sort((a, b) => b.indexedAt - a.indexedAt);
+}
+
+export async function getDocumentIndex(docId: string): Promise<DocumentTextIndex | undefined> {
+  const db = await getDb();
+  if (!db) {
+    return getMemoryFallback().documentIndexes.get(docId);
+  }
+  return db.get('documentIndexes', docId);
+}
+
+export async function saveDocumentIndex(index: DocumentTextIndex): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentIndexes.set(index.docId, index);
+    return;
+  }
+  await db.put('documentIndexes', index);
+}
+
+export async function deleteDocumentIndex(docId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    getMemoryFallback().documentIndexes.delete(docId);
+    return;
+  }
+  await db.delete('documentIndexes', docId);
+}
+
+/**
+ * Deletes metadata, binary blob, and text index for a document together.
+ */
+export async function deleteDocumentArtifacts(docId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    const fallback = getMemoryFallback();
+    fallback.documentMetas.delete(docId);
+    fallback.documentBlobs.delete(docId);
+    fallback.documentIndexes.delete(docId);
+    return;
+  }
+  const tx = db.transaction(['documentMetas', 'documentBlobs', 'documentIndexes'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('documentMetas').delete(docId),
+    tx.objectStore('documentBlobs').delete(docId),
+    tx.objectStore('documentIndexes').delete(docId),
+    tx.done,
+  ]);
 }

@@ -1,19 +1,32 @@
-import React, { useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Columns2,
   Database,
   Download,
   FileCode2,
   FilePlus,
+  FileText,
   HardDrive,
+  Image as ImageIcon,
+  Loader2,
   Pencil,
+  Pin,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { getDefaultNewFileBoilerplate } from '@shared/starterTemplates';
-import type { StorageMode, WorkspaceFile, WorkspaceFileInput } from '@shared/types';
+import type {
+  StorageMode,
+  WorkspaceDocumentMeta,
+  WorkspaceFile,
+  WorkspaceFileInput,
+} from '@shared/types';
 import { SettingsCheckbox } from '@/components/modals/settings/SettingsPrimitives';
 
 export const NEW_FILE_BOILERPLATE_STORAGE_KEY = 'cpp_studio_new_file_boilerplate_v1';
@@ -29,7 +42,12 @@ export function readNewFileBoilerplateEnabled(): boolean {
   }
 }
 
-interface FileRailProps {
+export type FileRailFilter = 'all' | 'code' | 'pdfs' | 'notes';
+
+const DOCUMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.md,.txt';
+const DEFAULT_VAULT_MAX_BYTES = 250 * 1024 * 1024;
+
+export interface FileRailProps {
   files: WorkspaceFile[];
   activeFileId: string | null;
   storageMode: StorageMode;
@@ -44,6 +62,34 @@ interface FileRailProps {
   onOpenImport?: () => void;
   onOpenExport: () => void;
   onCloseMobile?: () => void;
+  // Optional Native Document Vault integration (backward-compatible)
+  documents?: WorkspaceDocumentMeta[];
+  activeDocumentId?: string | null;
+  pinnedDocIds?: string[];
+  indexingDocIds?: string[];
+  documentTotalBytes?: number;
+  documentMaxBytes?: number;
+  onOpenDocument?: (docId: string, options?: { split?: boolean }) => void;
+  onUploadDocument?: (file: File) => Promise<void>;
+  onDeleteDocument?: (docId: string) => Promise<void>;
+  onTogglePinDocument?: (docId: string) => void;
+}
+
+function formatMegabytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb < 0.1) return '<0.1 MB';
+  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+}
+
+function isImageExtension(ext: string): boolean {
+  const lower = ext.toLowerCase();
+  return lower === '.png' || lower === '.jpg' || lower === '.jpeg' || lower === '.webp';
+}
+
+function isNoteDocExtension(ext: string): boolean {
+  const lower = ext.toLowerCase();
+  return lower === '.md' || lower === '.txt' || lower === '.docx';
 }
 
 function fileBadgeText(name: string): string {
@@ -83,6 +129,16 @@ export const FileRail: React.FC<FileRailProps> = ({
   onOpenImport,
   onOpenExport,
   onCloseMobile,
+  documents,
+  activeDocumentId,
+  pinnedDocIds,
+  indexingDocIds,
+  documentTotalBytes,
+  documentMaxBytes,
+  onOpenDocument,
+  onUploadDocument,
+  onDeleteDocument,
+  onTogglePinDocument,
 }) => {
   const [creating, setCreating] = useState(false);
   const [newFileName, setNewFileName] = useState('');
@@ -90,8 +146,123 @@ export const FileRail: React.FC<FileRailProps> = ({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<FileRailFilter>('all');
+  const [docsCollapsed, setDocsCollapsed] = useState<boolean>(false);
+  const [docDragActive, setDocDragActive] = useState<boolean>(false);
+  const [docUploading, setDocUploading] = useState<boolean>(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const docUploadInputRef = useRef<HTMLInputElement>(null);
+  const newFileInputRef = useRef<HTMLInputElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (creating) {
+      newFileInputRef.current?.focus();
+    }
+  }, [creating]);
+
+  useEffect(() => {
+    if (renamingId) {
+      renameInputRef.current?.focus();
+    }
+  }, [renamingId]);
+
+  const safeDocuments = documents ?? [];
+  const hasDocumentSection = Boolean(onUploadDocument || safeDocuments.length > 0);
+  const showFilterChips = safeDocuments.length > 0;
+
+  const pinnedSet = useMemo(() => new Set(pinnedDocIds ?? []), [pinnedDocIds]);
+  const indexingSet = useMemo(() => new Set(indexingDocIds ?? []), [indexingDocIds]);
+
+  const effectiveDocTotalBytes = useMemo(() => {
+    if (typeof documentTotalBytes === 'number' && Number.isFinite(documentTotalBytes)) {
+      return documentTotalBytes;
+    }
+    return safeDocuments.reduce((sum, doc) => sum + (doc.size || 0), 0);
+  }, [documentTotalBytes, safeDocuments]);
+
+  const effectiveDocMaxBytes =
+    typeof documentMaxBytes === 'number' && documentMaxBytes > 0
+      ? documentMaxBytes
+      : DEFAULT_VAULT_MAX_BYTES;
+
+  const filteredFiles = useMemo(() => {
+    if (!showFilterChips || activeFilter === 'all') return files;
+    if (activeFilter === 'pdfs') return [];
+    if (activeFilter === 'notes') {
+      return files.filter((f) => f.name.toLowerCase().endsWith('.md'));
+    }
+    return files.filter((f) => !f.name.toLowerCase().endsWith('.md'));
+  }, [activeFilter, files, showFilterChips]);
+
+  const filteredDocuments = useMemo(() => {
+    if (!showFilterChips || activeFilter === 'all') return safeDocuments;
+    if (activeFilter === 'code') return [];
+    if (activeFilter === 'pdfs') {
+      return safeDocuments.filter((d) => d.ext.toLowerCase() === '.pdf');
+    }
+    return safeDocuments.filter((d) => isNoteDocExtension(d.ext));
+  }, [activeFilter, safeDocuments, showFilterChips]);
+
+  const showWorkspaceFilesList = !showFilterChips || activeFilter !== 'pdfs';
+  const showDocumentsBlock = hasDocumentSection && (!showFilterChips || activeFilter !== 'code');
+
+  const handleUploadDocumentsBatch = async (picked: File[]) => {
+    if (!onUploadDocument || picked.length === 0) return;
+    setErrorMsg(null);
+    setDocUploading(true);
+    try {
+      for (const file of picked) {
+        await onUploadDocument(file);
+      }
+      setDocsCollapsed(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Document upload failed.');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  const handleDocDragEnter = (e: React.DragEvent) => {
+    if (!onUploadDocument) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    if (dragDepthRef.current === 1) {
+      setDocDragActive(true);
+    }
+  };
+
+  const handleDocDragOver = (e: React.DragEvent) => {
+    if (!onUploadDocument) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDocDragLeave = (e: React.DragEvent) => {
+    if (!onUploadDocument) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDocDragActive(false);
+    }
+  };
+
+  const handleDocDrop = (e: React.DragEvent) => {
+    if (!onUploadDocument) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDocDragActive(false);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 0) {
+      void handleUploadDocumentsBatch(dropped);
+    }
+  };
 
   const handleToggleBoilerplate = (checked: boolean) => {
     setUseBoilerplate(checked);
@@ -277,8 +448,8 @@ export const FileRail: React.FC<FileRailProps> = ({
         >
           <div className="flex items-center gap-1">
             <input
+              ref={newFileInputRef}
               type="text"
-              autoFocus
               data-testid="new-file-input"
               value={newFileName}
               onChange={(e) => setNewFileName(e.target.value)}
@@ -305,7 +476,7 @@ export const FileRail: React.FC<FileRailProps> = ({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <label className="flex min-h-[32px] md:min-h-[24px] cursor-pointer items-center gap-2 px-0.5 font-sans text-[12px] text-[var(--text-secondary)] select-none">
+          <div className="flex min-h-[32px] md:min-h-[24px] items-center gap-2 px-0.5 font-sans text-[12px] text-[var(--text-secondary)] select-none">
             <SettingsCheckbox
               testId="new-file-boilerplate-toggle"
               ariaLabel="Starter boilerplate"
@@ -313,7 +484,7 @@ export const FileRail: React.FC<FileRailProps> = ({
               onChange={handleToggleBoilerplate}
             />
             <span>Starter boilerplate</span>
-          </label>
+          </div>
         </form>
       )}
 
@@ -331,9 +502,49 @@ export const FileRail: React.FC<FileRailProps> = ({
         </div>
       )}
 
-      {/* File List */}
-      <div className="flex-1 space-y-0.5 overflow-y-auto p-1.5" data-testid="file-list">
-        {files.map((file) => {
+      {/* Compact Filter Chips when Documents exist */}
+      {showFilterChips && (
+        <div
+          role="tablist"
+          aria-label="Filter workspace items"
+          data-testid="file-rail-filter-chips"
+          className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-2.5 py-1.5"
+        >
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'code', label: 'Code' },
+              { id: 'pdfs', label: 'PDFs' },
+              { id: 'notes', label: 'Notes' },
+            ] as const
+          ).map((chip) => {
+            const selected = activeFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                data-testid={`file-rail-filter-${chip.id}`}
+                onClick={() => setActiveFilter(chip.id)}
+                className={`min-h-[36px] shrink-0 rounded-md border px-2 font-sans text-[11.5px] font-medium transition-colors md:h-6 md:min-h-0 ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* File List & Documents Section */}
+      <div className="min-w-0 flex-1 overflow-y-auto p-1.5" data-testid="file-list">
+        {showWorkspaceFilesList && (
+          <div className="space-y-0.5">
+            {filteredFiles.map((file) => {
           const isActive = file.id === activeFileId;
           const isRenaming = renamingId === file.id;
           const isDeleting = confirmDeleteId === file.id;
@@ -346,8 +557,8 @@ export const FileRail: React.FC<FileRailProps> = ({
                 className="flex items-center gap-1 px-2 py-1"
               >
                 <input
+                  ref={renameInputRef}
                   type="text"
-                  autoFocus
                   data-testid={`rename-input-${file.name}`}
                   value={renameValue}
                   onChange={(e) => setRenameValue(e.target.value)}
@@ -473,10 +684,274 @@ export const FileRail: React.FC<FileRailProps> = ({
           );
         })}
 
-        {files.length === 0 && (
-          <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
-            No files in workspace. Create or upload one above.
+            {filteredFiles.length === 0 && (
+              <div className="px-3 py-4 text-center text-xs text-[var(--text-muted)]">
+                {files.length === 0
+                  ? 'No files in workspace. Create or upload one above.'
+                  : 'No matching workspace files.'}
+              </div>
+            )}
           </div>
+        )}
+
+        {/* Collapsible Documents Section */}
+        {showDocumentsBlock && (
+          <section
+            aria-label="Documents vault"
+            data-testid="file-rail-documents-section"
+            onDragEnter={handleDocDragEnter}
+            onDragOver={handleDocDragOver}
+            onDragLeave={handleDocDragLeave}
+            onDrop={handleDocDrop}
+            className={`mt-2 min-w-0 rounded-md border transition-colors ${
+              docDragActive
+                ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+            }`}
+          >
+            {/* Section Header */}
+            <div className="flex min-h-[40px] items-center justify-between gap-1 border-b border-[var(--border-subtle)] px-2 py-1 md:min-h-[32px]">
+              <button
+                type="button"
+                data-testid="documents-collapse-btn"
+                aria-expanded={!docsCollapsed}
+                onClick={() => setDocsCollapsed((prev) => !prev)}
+                className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 text-left md:min-h-0"
+              >
+                {docsCollapsed ? (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                )}
+                <span className="truncate font-sans text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                  Documents
+                </span>
+                <span className="shrink-0 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] leading-none tabular-nums text-[var(--text-muted)]">
+                  {filteredDocuments.length}
+                </span>
+              </button>
+
+              {onUploadDocument && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="documents-upload-btn"
+                    title="Upload PDF, DOCX, Markdown, or Image"
+                    aria-label="Upload document"
+                    disabled={docUploading}
+                    onClick={() => docUploadInputRef.current?.click()}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50 md:h-6 md:min-h-0 md:w-6 md:min-w-0"
+                  >
+                    {docUploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                  </button>
+                  <input
+                    ref={docUploadInputRef}
+                    type="file"
+                    multiple
+                    accept={DOCUMENT_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (picked.length > 0) {
+                        void handleUploadDocumentsBatch(picked);
+                      }
+                    }}
+                  />
+                </>
+              )}
+            </div>
+
+            {!docsCollapsed && (
+              <div className="space-y-1 p-1.5">
+                {/* Compact Vault Storage Meter */}
+                <div
+                  data-testid="documents-storage-meter"
+                  className="space-y-1 px-1 pb-1"
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                    <span>Vault</span>
+                    <span>
+                      {formatMegabytes(effectiveDocTotalBytes)} /{' '}
+                      {formatMegabytes(effectiveDocMaxBytes)}
+                    </span>
+                  </div>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                    <div
+                      className={`h-full transition-all ${
+                        effectiveDocTotalBytes / effectiveDocMaxBytes > 0.9
+                          ? 'bg-[var(--status-error)]'
+                          : effectiveDocTotalBytes / effectiveDocMaxBytes > 0.75
+                            ? 'bg-[var(--status-warning)]'
+                            : 'bg-[var(--accent)]'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(
+                            effectiveDocTotalBytes > 0 ? 2 : 0,
+                            (effectiveDocTotalBytes / Math.max(1, effectiveDocMaxBytes)) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Dense Single-Line Document Rows */}
+                {filteredDocuments.map((doc) => {
+                  const isActiveDoc = doc.id === activeDocumentId;
+                  const isPinned = pinnedSet.has(doc.id);
+                  const isIndexing = indexingSet.has(doc.id);
+                  const isConfirmingDelete = confirmDeleteDocId === doc.id;
+                  const isImage = isImageExtension(doc.ext);
+
+                  return (
+                    <div
+                      key={doc.id}
+                      data-testid={`doc-row-${doc.id}`}
+                      className={`group relative flex min-h-[44px] min-w-0 items-center justify-between gap-1 rounded-[6px] px-2 py-0.5 transition-colors md:min-h-[30px] ${
+                        isActiveDoc
+                          ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {isActiveDoc && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-1 left-0 w-[2px] rounded-full bg-[var(--accent)]"
+                        />
+                      )}
+
+                      <button
+                        type="button"
+                        title={`${doc.name} (Click or Alt+click to open in Split Reader)`}
+                        onClick={(e) => {
+                          onOpenDocument?.(doc.id, { split: e.altKey ? true : !e.shiftKey });
+                          onCloseMobile?.();
+                        }}
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left md:min-h-0"
+                      >
+                        {isImage ? (
+                          <ImageIcon
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isActiveDoc ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                            }`}
+                            strokeWidth={1.75}
+                          />
+                        ) : (
+                          <FileText
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isActiveDoc ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                            }`}
+                            strokeWidth={1.75}
+                          />
+                        )}
+                        <span
+                          className={`min-w-0 flex-1 truncate font-sans text-[12.5px] leading-snug ${
+                            isActiveDoc ? 'font-medium text-[var(--text-primary)]' : 'font-normal'
+                          }`}
+                        >
+                          {doc.name}
+                        </span>
+                        {isIndexing && (
+                          <Loader2
+                            aria-label="Indexing document"
+                            className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]"
+                          />
+                        )}
+                      </button>
+
+                      {isConfirmingDelete ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            data-testid={`confirm-delete-doc-${doc.id}`}
+                            onClick={async () => {
+                              setConfirmDeleteDocId(null);
+                              await onDeleteDocument?.(doc.id);
+                            }}
+                            className="min-h-[44px] rounded bg-[var(--status-error)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-fg)] md:min-h-0 md:px-1.5"
+                          >
+                            Del
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDocId(null)}
+                            className="min-h-[44px] rounded px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] md:min-h-0 md:px-1"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {onOpenDocument && (
+                            <button
+                              type="button"
+                              aria-label={`Open ${doc.name} in Split Reader`}
+                              title="Open in Split Reader"
+                              onClick={() => {
+                                onOpenDocument(doc.id, { split: true });
+                                onCloseMobile?.();
+                              }}
+                              className="hidden h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] md:group-hover:inline-flex md:group-focus-within:inline-flex"
+                            >
+                              <Columns2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+                            </button>
+                          )}
+
+                          {onTogglePinDocument && (
+                            <button
+                              type="button"
+                              aria-label={
+                                isPinned
+                                  ? `Unpin ${doc.name} from AI`
+                                  : `Pin ${doc.name} to AI`
+                              }
+                              aria-pressed={isPinned}
+                              title={isPinned ? 'Pinned to AI context' : 'Pin to AI context'}
+                              onClick={() => onTogglePinDocument(doc.id)}
+                              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded transition-colors md:h-6 md:min-h-0 md:w-6 md:min-w-0 ${
+                                isPinned
+                                  ? 'text-[var(--accent)] hover:bg-[var(--bg-elevated)]'
+                                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <Pin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          )}
+
+                          {onDeleteDocument && (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${doc.name}`}
+                              title="Delete document"
+                              onClick={() => setConfirmDeleteDocId(doc.id)}
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--status-error)] md:hidden md:h-6 md:min-h-0 md:w-6 md:min-w-0 md:group-hover:inline-flex md:group-focus-within:inline-flex"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {filteredDocuments.length === 0 && (
+                  <div className="rounded border border-dashed border-[var(--border-subtle)] px-2.5 py-3 text-center text-[11.5px] text-[var(--text-muted)]">
+                    {docDragActive
+                      ? 'Drop PDF, DOCX, Markdown, or image here'
+                      : 'Drop PDFs, notes, or slides here to read & ask AI'}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </div>
     </aside>

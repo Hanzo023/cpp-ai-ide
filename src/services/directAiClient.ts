@@ -1,14 +1,14 @@
+import { buildConversationPayload } from '@shared/aiPrompts';
 import {
   DEFAULT_GEMINI_CHAT_MODEL,
   getGeminiFallbackChain,
   isOverloadOrQuotaError,
   supportsMinimalThinking,
 } from '@shared/geminiModels';
-import {
-  extractSearchReplaceBlocks,
-} from '@shared/searchReplace';
+import { extractSearchReplaceBlocks } from '@shared/searchReplace';
 import { SseParser } from '@shared/sseParser';
 import type {
+  AIConversationTurn,
   AIContextEnvelope,
   AIStreamEvent,
   AIStreamRequest,
@@ -16,45 +16,51 @@ import type {
 } from '@shared/types';
 import { ApiHttpError } from './apiClient';
 
-function buildDirectSystemPrompt(context: AIContextEnvelope): string {
-  return [
-    'You are the Principal Systems & Polyglot Code Engineer embedded inside C++ AI Studio.',
-    `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
-    '',
-    'CORE RULES:',
-    '1. Be concise, accurate, and technically rigorous. Cite exact line numbers when explaining bugs.',
-    '2. When proposing edits to the active file, ALWAYS output exact SEARCH/REPLACE blocks in this strict format:',
-    `File: ${context.fileName}`,
-    '<<<<<<< SEARCH',
-    '<exact verbatim lines from the active file>',
-    '=======',
-    '<replacement lines>',
-    '>>>>>>> REPLACE',
-    '3. Every SEARCH block must match a unique contiguous span of lines verbatim.',
-    '4. Never silently fabricate compiler or runtime output.',
-    '5. C++ STYLE REQUIREMENT (STRICT): Whenever writing or editing C++ code, ALWAYS include `using namespace std;` and NEVER prefix standard library names with `std::` (write `cout`, `cin`, `endl`, `string`, `vector`, `sort`, etc. directly).',
-  ].join('\n');
+function toDirectGeminiContents(turns: AIConversationTurn[]): Array<{
+  role: 'user' | 'model';
+  parts: Array<
+    { text: string } | { inlineData: { mimeType: string; data: string } }
+  >;
+}> {
+  return turns.map((turn) => {
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [{ text: turn.content }];
+    if (turn.role === 'user' && turn.attachments) {
+      for (const att of turn.attachments) {
+        if (att.dataBase64 && att.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.dataBase64,
+            },
+          });
+        }
+      }
+    }
+    return {
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts,
+    };
+  });
 }
 
-function buildDirectUserContext(context: AIContextEnvelope): string {
-  const parts = [
-    '[CONTEXT ENVELOPE]',
-    `File: ${context.fileName}`,
-    `Language: ${context.activeLanguage}`,
-    `BaseSHA256: ${context.baseHash}`,
-    `CursorLine: ${context.cursorLine}`,
-  ];
-  if (context.diagnostics.length > 0) {
-    parts.push('', '[DIAGNOSTICS]');
-    for (const d of context.diagnostics.slice(0, 15)) {
-      parts.push(`- ${d.severity.toUpperCase()} L${d.line}:${d.column}: ${d.message}`);
+function toAlternatingAnthropicMessages(
+  turns: AIConversationTurn[]
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const anthropicMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const turn of turns) {
+    const prev = anthropicMessages[anthropicMessages.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.content = `${prev.content}\n\n${turn.content}`;
+    } else if (!prev && turn.role === 'assistant') {
+      anthropicMessages.push({ role: 'user', content: '(Context follows)' });
+      anthropicMessages.push({ role: 'assistant', content: turn.content });
+    } else {
+      anthropicMessages.push({ role: turn.role, content: turn.content });
     }
   }
-  if (context.terminalOutput?.trim()) {
-    parts.push('', '[RECENT TERMINAL OUTPUT]', context.terminalOutput.slice(0, 3000));
-  }
-  parts.push('', '[NUMBERED CODE WINDOW]', '```' + context.activeLanguage, context.numberedCodeWindow, '```');
-  return parts.join('\n');
+  return anthropicMessages;
 }
 
 async function* iterateSseJsonFrames(
@@ -151,13 +157,7 @@ export async function* streamDirectProviderAi(
   apiKey: string,
   signal?: AbortSignal
 ): AsyncGenerator<AIStreamEvent> {
-  const systemPrompt = buildDirectSystemPrompt(request.context);
-  const contextBlob = buildDirectUserContext(request.context);
-  const turns = request.messages.map((m, idx) =>
-    idx === request.messages.length - 1 && m.role === 'user'
-      ? { role: m.role, content: `${contextBlob}\n\n[USER REQUEST]\n${m.content}` }
-      : { role: m.role, content: m.content }
-  );
+  const { taskIntent, systemPrompt, turns } = buildConversationPayload(request);
 
   let fullText = '';
   let modelUsed = request.model;
@@ -200,10 +200,7 @@ export async function* streamDirectProviderAi(
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate)}:streamGenerateContent?alt=sse`;
       const body: Record<string, unknown> = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: turns.map((t) => ({
-          role: t.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: t.content }],
-        })),
+        contents: toDirectGeminiContents(turns),
       };
       if (!/^gemini-2\.5-/i.test(candidate)) {
         const resolvedThinkingLevel =
@@ -288,7 +285,7 @@ export async function* streamDirectProviderAi(
         max_tokens: 4096,
         stream: true,
         system: systemPrompt,
-        messages: turns.map((t) => ({ role: t.role, content: t.content })),
+        messages: toAlternatingAnthropicMessages(turns),
       }),
       signal,
     });
@@ -338,8 +335,10 @@ export async function* streamDirectProviderAi(
     );
   }
 
-  for (const patch of toProposedPatches(fullText, request.context)) {
-    yield { type: 'patch', patch };
+  if (taskIntent !== 'doc_qa') {
+    for (const patch of toProposedPatches(fullText, request.context)) {
+      yield { type: 'patch', patch };
+    }
   }
   yield { type: 'done', model: modelUsed };
 }

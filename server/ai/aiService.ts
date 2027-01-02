@@ -39,11 +39,10 @@ import {
   redactSecrets,
 } from '../config';
 import {
+  buildConversationPayload,
   buildInlinePredictPrompt,
-  buildSocraticSystemPrompt,
-  buildSystemPrompt,
-  buildUserContextMessage,
   buildWatchdogPrompt,
+  resolveAiTaskIntent,
 } from './prompts';
 
 export interface AiRequestAuthHeaders {
@@ -133,7 +132,6 @@ function mapGeminiThinkingLevel(
       return GenAIThinkingLevel.HIGH;
     case 'medium':
       return GenAIThinkingLevel.MEDIUM;
-    case 'low':
     default:
       return supportsMinimalThinking(model)
         ? GenAIThinkingLevel.MINIMAL
@@ -300,28 +298,7 @@ function buildConversationTurns(request: AIStreamRequest): {
   systemPrompt: string;
   turns: AIConversationTurn[];
 } {
-  const systemPrompt =
-    request.agentMode === 'socratic_tutor'
-      ? buildSocraticSystemPrompt(request.context, request.explanationLanguage ?? 'en')
-      : buildSystemPrompt(request.context);
-  const contextText = buildUserContextMessage(request.context);
-  const turns = request.messages.map((m) => ({ ...m }));
-
-  if (turns.length === 0) {
-    turns.push({ role: 'user', content: contextText });
-  } else {
-    const lastUserIdx = [...turns].reverse().findIndex((t) => t.role === 'user');
-    if (lastUserIdx !== -1) {
-      const targetIdx = turns.length - 1 - lastUserIdx;
-      turns[targetIdx] = {
-        ...turns[targetIdx],
-        content: `${contextText}\n\n[USER REQUEST]\n${turns[targetIdx].content}`,
-      };
-    } else {
-      turns.push({ role: 'user', content: contextText });
-    }
-  }
-
+  const { systemPrompt, turns } = buildConversationPayload(request);
   return { systemPrompt, turns };
 }
 
@@ -1050,12 +1027,15 @@ export async function streamAiResponse(
 
     if (signal.aborted) return;
 
-    const blocks = extractSearchReplaceBlocks(result.fullText);
-    for (const block of blocks) {
-      emit({
-        type: 'patch',
-        patch: buildProposedPatch(block, request),
-      });
+    const taskIntent = resolveAiTaskIntent(request);
+    if (taskIntent !== 'doc_qa') {
+      const blocks = extractSearchReplaceBlocks(result.fullText);
+      for (const block of blocks) {
+        emit({
+          type: 'patch',
+          patch: buildProposedPatch(block, request),
+        });
+      }
     }
 
     emit({
@@ -1087,7 +1067,7 @@ function isUnfinishedCursorLine(code: string, cursorLine: number): boolean {
   if (!trimmed) return false;
 
   // Common incomplete typing patterns on the line the developer is actively editing
-  if (/[=+\-*/%&|^!<>?:.,(\[{]$/.test(trimmed)) return true;
+  if (/[=+\-*/%&|^!<>?:.,([{]$/.test(trimmed)) return true;
   if (/^(?:#include|import|from|using|namespace|template|class|struct|if|for|while)\s*$/.test(trimmed)) {
     return true;
   }

@@ -6,15 +6,17 @@ import {
   ChevronRight,
   Clock,
   Copy,
-  ExternalLink,
+  FileText,
   FlaskConical,
   GraduationCap,
   History,
-  KeyRound,
   Loader2,
   Lock,
   MessageSquare,
+  Minus,
   Paperclip,
+  PictureInPicture2,
+  Pin,
   Plus,
   Send,
   SlidersHorizontal,
@@ -23,6 +25,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { parseDocumentCitationToken } from '@shared/aiPrompts';
 import { GEMINI_MODELS } from '@shared/geminiModels';
 import type {
   AIAttachment,
@@ -33,13 +36,16 @@ import type {
   LLMProvider,
   ProposedPatch,
   ThinkingLevel,
+  WorkspaceDocumentMeta,
   WorkspaceFile,
 } from '@shared/types';
 import {
+  MAX_PINNED_DOCS_PER_THREAD,
   isClearSlashCommand,
   matchSlashCommands,
   parseSlashCommand,
   type AiSlashCommand,
+  type UseAiAssistantDocumentControls,
 } from '@/hooks/useAiAssistant';
 import * as cryptoVault from '@/storage/cryptoVault';
 import { parseGeneratedTestCases, type TestCase } from '@/storage/testCasesStore';
@@ -48,8 +54,14 @@ import { AgentTraceTimeline } from './AgentTraceTimeline';
 import { DiffProposalCard } from './DiffProposalCard';
 import { ThreadDrawer } from './ThreadDrawer';
 
-interface AiRailProps {
-  ai: UseAiAssistantResult;
+export interface AiRailActiveDocument {
+  docId: string;
+  title: string;
+  currentPage: number;
+}
+
+export interface AiRailProps {
+  ai: UseAiAssistantResult & Partial<UseAiAssistantDocumentControls>;
   activeFile: WorkspaceFile | null;
   activeFileHash: string | null;
   selection?: EditorSelectionRange;
@@ -64,6 +76,12 @@ interface AiRailProps {
   onPreviewPatch: (messageId: string, patch: ProposedPatch) => void;
   onCollapseRail: () => void;
   isMobile?: boolean;
+  availableDocuments?: WorkspaceDocumentMeta[];
+  activeDocument?: AiRailActiveDocument | null;
+  onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void;
+  panelMode?: 'docked' | 'floating';
+  onFloatPanel?: () => void;
+  onMinimizePanel?: () => void;
 }
 
 export const MAX_AI_ATTACHMENTS = 5;
@@ -97,17 +115,31 @@ const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string 
   ],
 };
 
+const FORMATTED_LINE_TOKEN_REGEX =
+  /(\*\*[^*]+\*\*|`[^`]+`|\[Line\s+\d+\]|\bL\d+\b|\[(?:[^[\]\n]+?[,\s]+)?(?:pp|PP|Pp|p|P)\.\s*\d+(?:\s*[-–]\s*\d+)?\])/g;
+
+function formatCompactTokenCount(tokens: number): string {
+  if (tokens >= 1000) {
+    const k = tokens / 1000;
+    return `${k >= 10 ? k.toFixed(0) : k.toFixed(1)}k`;
+  }
+  return String(Math.max(0, Math.round(tokens)));
+}
+
 function renderFormattedLine(
   text: string,
-  onJumpToLine: (line: number) => void
+  onJumpToLine: (line: number) => void,
+  onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void
 ): React.ReactNode[] {
-  // Highlight inline `code`, **bold**, and clickable [Line X] / L12 anchors
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[Line\s+\d+\]|\bL\d+\b)/g;
-  const parts = text.split(tokenRegex);
-  return parts.map((part, idx) => {
+  // Highlight inline `code`, **bold**, clickable [Line X] / L12 anchors, and [p.12] / [doc.pdf p.12] citations
+  const parts = text.split(FORMATTED_LINE_TOKEN_REGEX);
+  let cursor = 0;
+  return parts.map((part) => {
+    const tokenKey = `${cursor}:${part.slice(0, 16)}`;
+    cursor += part.length;
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
+        <strong key={tokenKey} className="font-semibold text-[var(--text-primary)]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -115,7 +147,7 @@ function renderFormattedLine(
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
         <code
-          key={idx}
+          key={tokenKey}
           className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)]"
         >
           {part.slice(1, -1)}
@@ -127,7 +159,7 @@ function renderFormattedLine(
       const lineNum = Number(lineMatch[1] || lineMatch[2]);
       return (
         <button
-          key={idx}
+          key={tokenKey}
           type="button"
           onClick={() => onJumpToLine(lineNum)}
           className="mx-0.5 inline-flex items-center rounded-[3px] bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[12px] text-[var(--accent)] hover:underline"
@@ -136,15 +168,38 @@ function renderFormattedLine(
         </button>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    if (part.startsWith('[') && part.endsWith(']')) {
+      const docCitation = parseDocumentCitationToken(part);
+      if (docCitation) {
+        return (
+          <button
+            key={tokenKey}
+            type="button"
+            data-testid="ai-doc-citation-chip"
+            onClick={() => onJumpToDocumentPage?.(docCitation.docTitle, docCitation.page)}
+            disabled={!onJumpToDocumentPage}
+            title={
+              docCitation.docTitle
+                ? `Jump to ${docCitation.docTitle} page ${docCitation.page}`
+                : `Jump to document page ${docCitation.page}`
+            }
+            className="mx-0.5 inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11.5px] leading-none text-[var(--accent)] transition-colors hover:underline disabled:cursor-default disabled:no-underline"
+          >
+            {part}
+          </button>
+        );
+      }
+    }
+    return <React.Fragment key={tokenKey}>{part}</React.Fragment>;
   });
 }
 
 const MarkdownMessageBody: React.FC<{
   content: string;
   onJumpToLine: (line: number) => void;
+  onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void;
   onInsertSnippet: (code: string) => void;
-}> = ({ content, onJumpToLine, onInsertSnippet }) => {
+}> = ({ content, onJumpToLine, onJumpToDocumentPage, onInsertSnippet }) => {
   const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
 
@@ -236,7 +291,7 @@ const MarkdownMessageBody: React.FC<{
                     key={lIdx}
                     className="pt-1 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
                   >
-                    {renderFormattedLine(trimmed.slice(4), onJumpToLine)}
+                    {renderFormattedLine(trimmed.slice(4), onJumpToLine, onJumpToDocumentPage)}
                   </h4>
                 );
               }
@@ -247,14 +302,14 @@ const MarkdownMessageBody: React.FC<{
                       •
                     </span>
                     <span className="min-w-0 flex-1 break-words">
-                      {renderFormattedLine(trimmed.slice(2), onJumpToLine)}
+                      {renderFormattedLine(trimmed.slice(2), onJumpToLine, onJumpToDocumentPage)}
                     </span>
                   </div>
                 );
               }
               return (
                 <p key={lIdx} className="break-words">
-                  {renderFormattedLine(line, onJumpToLine)}
+                  {renderFormattedLine(line, onJumpToLine, onJumpToDocumentPage)}
                 </p>
               );
             })}
@@ -281,9 +336,16 @@ export const AiRail: React.FC<AiRailProps> = ({
   onPreviewPatch,
   onCollapseRail,
   isMobile = false,
+  availableDocuments = [],
+  activeDocument = null,
+  onJumpToDocumentPage,
+  panelMode = 'docked',
+  onFloatPanel,
+  onMinimizePanel,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [docPickerOpen, setDocPickerOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [includeFile, setIncludeFile] = useState(true);
   const [includeSelection, setIncludeSelection] = useState(false);
@@ -297,7 +359,6 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [adminLockExpanded, setAdminLockExpanded] = useState(!isMobile);
-  const [keyGuideExpanded, setKeyGuideExpanded] = useState(false);
   const [hasVaultKey, setHasVaultKey] = useState(false);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
   const [agentConfigOpen, setAgentConfigOpen] = useState(false);
@@ -312,7 +373,49 @@ export const AiRail: React.FC<AiRailProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const docPickerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!docPickerOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (docPickerRef.current && !docPickerRef.current.contains(e.target as Node)) {
+        setDocPickerOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDocPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [docPickerOpen]);
+
+  const effectiveIncludeFile = ai.includeActiveCode ?? includeFile;
+  const effectiveIncludeActiveDoc = ai.includeActiveDocument ?? true;
+  const pinnedDocIds = ai.pinnedDocIds ?? [];
+  const docContextTokens = ai.docContextTokens ?? 0;
+  const docContextBudget = ai.docContextBudget ?? 12_000;
+  const docContextPagesLabel = ai.docContextPagesLabel ?? '';
+  const hasDocumentContextActive = Boolean(
+    ai.hasActiveDocuments ||
+      (activeDocument && effectiveIncludeActiveDoc) ||
+      pinnedDocIds.length > 0
+  );
+  const showDocumentGrounding = Boolean(
+    activeDocument || pinnedDocIds.length > 0 || availableDocuments.length > 0
+  );
+
+  const toggleIncludeCode = useCallback(() => {
+    const next = !effectiveIncludeFile;
+    setIncludeFile(next);
+    ai.setIncludeActiveCode?.(next);
+  }, [ai, effectiveIncludeFile]);
 
   useEffect(() => {
     if (!modelMenuOpen) return;
@@ -499,7 +602,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         setPrompt('');
         setSlashDismissedPrompt(null);
         await ai.sendMessage(trimmed, {
-          includeFile,
+          includeFile: effectiveIncludeFile,
           selection: includeSelection ? selection : undefined,
           includeDiagnostics,
           terminalOutput: includeTerminal ? terminalOutput : undefined,
@@ -524,7 +627,7 @@ export const AiRail: React.FC<AiRailProps> = ({
       setAttachments([]);
       setAttachmentError(null);
       await ai.sendMessage(trimmed, {
-        includeFile,
+        includeFile: effectiveIncludeFile,
         selection: includeSelection ? selection : undefined,
         includeDiagnostics,
         attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
@@ -537,9 +640,9 @@ export const AiRail: React.FC<AiRailProps> = ({
       agentStdin,
       ai,
       attachments,
+      effectiveIncludeFile,
       handleClearChat,
       includeDiagnostics,
-      includeFile,
       includeSelection,
       includeTerminal,
       isCppOrCFile,
@@ -608,73 +711,6 @@ export const AiRail: React.FC<AiRailProps> = ({
     ai.updateSettings({ keySource: 'vault' });
     onOpenAiSettings?.();
   };
-
-  const renderApiKeyGuideCard = () => (
-    <div
-      data-testid="api-key-guide-card"
-      className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12.5px] leading-5 text-[var(--text-secondary)]"
-    >
-      <button
-        type="button"
-        data-testid="api-key-guide-toggle"
-        aria-expanded={keyGuideExpanded}
-        onClick={() => setKeyGuideExpanded((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} aria-hidden="true" />
-          <span className="truncate">How to get a free Gemini API key (30s)</span>
-        </span>
-        {keyGuideExpanded ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
-        )}
-      </button>
-      {keyGuideExpanded && (
-        <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
-          <ol className="list-decimal space-y-1.5 pl-4">
-            <li>
-              Open{' '}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-0.5 font-mono font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-90"
-              >
-                <span>aistudio.google.com/apikey</span>
-                <ExternalLink className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              </a>
-              , sign in with Google, and click{' '}
-              <strong className="font-semibold text-[var(--text-primary)]">Create API key</strong>{' '}
-              (free for Flash 3.5 / 3.8 / Helium — no credit card required).
-            </li>
-            <li>
-              Click{' '}
-              <button
-                type="button"
-                data-testid="api-key-guide-open-vault-btn"
-                onClick={openKeyVaultSettings}
-                className="vesper-top-pill vesper-top-pill-btn inline-flex h-7 items-center rounded-[6px] px-2 py-0.5 font-medium text-[var(--text-primary)] md:h-auto"
-              >
-                Open Key Vault
-              </button>{' '}
-              → paste it into{' '}
-              <strong className="font-semibold text-[var(--text-primary)]">Browser Key Vault</strong>{' '}
-              → click <strong className="font-semibold text-[var(--text-primary)]">Encrypt</strong>.
-            </li>
-          </ol>
-          <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] leading-4 text-[var(--text-secondary)]">
-            <strong className="font-semibold text-[var(--text-primary)]">Security note:</strong>{' '}
-            Treat your API key like a password — anyone with it can spend your quota. Your key is
-            encrypted locally on this device with rotating{' '}
-            <strong className="font-semibold text-[var(--text-primary)]">AES-256-GCM</strong> and is
-            never synced to the cloud.
-          </div>
-        </div>
-      )}
-    </div>
-  );
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -802,7 +838,11 @@ export const AiRail: React.FC<AiRailProps> = ({
       aria-label="AI Engineering Assistant"
       data-testid="ai-rail"
       onPointerEnter={refreshVaultKeyStatus}
-      className="v3-glass-chrome v3-panel-enter relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]"
+      className={
+        panelMode === 'floating'
+          ? 'relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-[var(--text-primary)]'
+          : 'v3-glass-chrome v3-panel-enter relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--glass-border)]'
+      }
     >
       {/* Compact Single-Row Mobile Bar / Calm 2-Row Studio Desktop Header */}
       <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -1025,15 +1065,43 @@ export const AiRail: React.FC<AiRailProps> = ({
                 <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               </button>
 
-              <button
-                type="button"
-                title="Collapse AI Rail (Ctrl+Shift+A)"
-                aria-label="Collapse AI Rail"
-                onClick={onCollapseRail}
-                className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              </button>
+              {panelMode !== 'floating' && onFloatPanel && (
+                <button
+                  type="button"
+                  data-testid="ai-float-btn"
+                  title="Pop out as draggable floating panel"
+                  aria-label="Float AI panel"
+                  onClick={onFloatPanel}
+                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+
+              {panelMode !== 'floating' && onMinimizePanel && (
+                <button
+                  type="button"
+                  data-testid="ai-minimize-btn"
+                  title="Minimize to pill (Ctrl+J)"
+                  aria-label="Minimize AI panel"
+                  onClick={onMinimizePanel}
+                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
+                >
+                  <Minus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+
+              {panelMode !== 'floating' && (
+                <button
+                  type="button"
+                  title="Collapse AI Rail (Ctrl+Shift+A)"
+                  aria-label="Collapse AI Rail"
+                  onClick={onCollapseRail}
+                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1072,11 +1140,10 @@ export const AiRail: React.FC<AiRailProps> = ({
           >
             {/* Mode Selector (3-Column Recessed Segmented Bar) */}
             <div className="space-y-1.5">
-              <div
-                role="group"
+              <fieldset
                 aria-label="AI Assistant Mode"
                 data-testid="ai-mode-selector"
-                className="grid w-full grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
+                className="m-0 grid w-full grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
               >
                 {(
                   [
@@ -1105,18 +1172,17 @@ export const AiRail: React.FC<AiRailProps> = ({
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
 
               {agentMode === 'socratic_tutor' && (
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="text-[12px] font-medium text-[var(--text-muted)]">
                     Tutor Language
                   </span>
-                  <div
-                    role="group"
+                  <fieldset
                     aria-label="Tutor Explanation Language"
                     data-testid="socratic-language-toggle"
-                    className="inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
+                    className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
                   >
                     {(
                       [
@@ -1142,7 +1208,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         </button>
                       );
                     })}
-                  </div>
+                  </fieldset>
                 </div>
               )}
             </div>
@@ -1226,10 +1292,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                 )}
               </div>
 
-              <div
-                role="group"
+              <fieldset
                 aria-label="Thinking Level"
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[11.5px]"
+                className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[11.5px]"
               >
                 {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => {
                   const active = ai.settings.thinkingLevel === lvl;
@@ -1250,7 +1315,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
             </div>
           </div>
         )}
@@ -1281,8 +1346,19 @@ export const AiRail: React.FC<AiRailProps> = ({
         className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 md:space-y-3.5 md:px-3.5"
       >
         {isMobile && renderAdminKeyLockBar(true)}
-        {/* Collapsible Gemini API Key Guide lives INSIDE the scroll stream so it never blocks AI replies */}
-        {needsApiKey && renderApiKeyGuideCard()}
+        {needsApiKey && messages.length === 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+            <span className="truncate">No API key configured.</span>
+            <button
+              type="button"
+              data-testid="api-key-guide-open-vault-btn"
+              onClick={openKeyVaultSettings}
+              className="shrink-0 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+            >
+              Configure Key
+            </button>
+          </div>
+        )}
         {messages.length === 0 && (
           <div className="px-1 py-4 text-[var(--text-secondary)] md:py-5">
             <div className="mb-2 flex items-center gap-2.5">
@@ -1432,6 +1508,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               <MarkdownMessageBody
                 content={msg.content}
                 onJumpToLine={onJumpToLine}
+                onJumpToDocumentPage={onJumpToDocumentPage}
                 onInsertSnippet={onInsertSnippet}
               />
 
@@ -1549,16 +1626,181 @@ export const AiRail: React.FC<AiRailProps> = ({
 
       {/* Pinned Tactile Composer Dock */}
       <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 md:px-3 md:py-2.5">
+        {/* Document Grounding Chips Row (shown ONLY when documents exist or are active) */}
+        {showDocumentGrounding && (
+          <div
+            data-testid="ai-doc-grounding-row"
+            className="mb-1.5 flex flex-wrap items-center gap-1.5"
+          >
+            {activeDocument && (
+              <div
+                className={`inline-flex min-h-[44px] max-w-full shrink-0 items-center gap-1 rounded-md border px-2 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 ${
+                  effectiveIncludeActiveDoc
+                    ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <button
+                  type="button"
+                  data-testid="ctx-pill-active-doc"
+                  aria-pressed={effectiveIncludeActiveDoc}
+                  onClick={() => ai.setIncludeActiveDocument?.(!effectiveIncludeActiveDoc)}
+                  title={`Toggle active reader document (${activeDocument.title}, page ${activeDocument.currentPage})`}
+                  className="inline-flex min-w-0 items-center gap-1.5"
+                >
+                  <FileText className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="max-w-[140px] truncate">{activeDocument.title}</span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-85">
+                    · p.{activeDocument.currentPage}
+                  </span>
+                </button>
+                {pinnedDocIds.includes(activeDocument.docId) && ai.unpinDocument && (
+                  <button
+                    type="button"
+                    data-testid={`ctx-unpin-doc-${activeDocument.docId}`}
+                    aria-label={`Unpin ${activeDocument.title}`}
+                    onClick={() => void ai.unpinDocument?.(activeDocument.docId)}
+                    className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                  >
+                    <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {pinnedDocIds
+              .filter((docId) => docId !== activeDocument?.docId)
+              .map((docId) => {
+                const docMeta = availableDocuments.find((d) => d.id === docId);
+                const label = docMeta?.name ?? docId;
+                return (
+                  <span
+                    key={docId}
+                    data-testid={`ctx-pinned-doc-${docId}`}
+                    className="inline-flex min-h-[44px] max-w-[175px] shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] px-2 font-sans text-[12px] font-medium text-[var(--accent)] md:h-[26px] md:min-h-0"
+                  >
+                    <Pin className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="truncate">{label}</span>
+                    {ai.unpinDocument && (
+                      <button
+                        type="button"
+                        data-testid={`ctx-unpin-doc-${docId}`}
+                        aria-label={`Unpin ${label}`}
+                        onClick={() => void ai.unpinDocument?.(docId)}
+                        className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                      >
+                        <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+
+            {availableDocuments.length > 0 && ai.togglePinDocument && (
+              <div ref={docPickerRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  data-testid="ctx-add-doc-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded={docPickerOpen}
+                  onClick={() => setDocPickerOpen((prev) => !prev)}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-[26px] md:min-h-0"
+                >
+                  <Plus className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <span>Doc</span>
+                </button>
+
+                {docPickerOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Pin documents to chat"
+                    data-testid="ctx-doc-picker-popover"
+                    className="absolute bottom-full left-0 z-50 mb-1.5 max-h-64 w-64 overflow-y-auto rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                      <span>Pin workspace documents</span>
+                      <span className="font-mono tabular-nums">
+                        {pinnedDocIds.length}/{MAX_PINNED_DOCS_PER_THREAD}
+                      </span>
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      {availableDocuments.map((doc) => {
+                        const isPinned = pinnedDocIds.includes(doc.id);
+                        const atLimit =
+                          !isPinned && pinnedDocIds.length >= MAX_PINNED_DOCS_PER_THREAD;
+                        return (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isPinned}
+                            disabled={atLimit}
+                            data-testid={`ctx-doc-option-${doc.id}`}
+                            onClick={() => void ai.togglePinDocument?.(doc.id)}
+                            className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[28px] ${
+                              isPinned
+                                ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] font-medium text-[var(--text-primary)]'
+                                : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <FileText
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{doc.name}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {doc.pageCount ? (
+                                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                                  {doc.pageCount}p
+                                </span>
+                              ) : null}
+                              {isPinned && (
+                                <Check
+                                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                                  strokeWidth={2}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasDocumentContextActive && (
+              <span
+                data-testid="ctx-doc-token-meter"
+                title={
+                  docContextPagesLabel
+                    ? `Document grounding coverage: ${docContextPagesLabel}`
+                    : 'Estimated document context tokens'
+                }
+                className="ml-auto inline-flex h-[24px] shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11px] tabular-nums text-[var(--text-muted)]"
+              >
+                ~{formatCompactTokenCount(docContextTokens)} /{' '}
+                {formatCompactTokenCount(docContextBudget)} tok
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Context Chips (44px hit height on mobile, crisp 26px chips on desktop) */}
         <div className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-wrap">
           {activeFile && (
             <button
               type="button"
               data-testid="ctx-pill-file"
-              aria-pressed={includeFile}
-              onClick={() => setIncludeFile((p) => !p)}
+              aria-pressed={effectiveIncludeFile}
+              onClick={toggleIncludeCode}
               className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
-                includeFile
+                effectiveIncludeFile
                   ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}

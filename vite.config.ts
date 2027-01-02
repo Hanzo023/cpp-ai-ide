@@ -117,6 +117,9 @@ export default defineConfig(({ mode }) => ({
           if (normalized.includes('/node_modules/jszip/')) {
             return 'export-zip';
           }
+          if (normalized.includes('/node_modules/pdfjs-dist/')) {
+            return 'pdf-reader';
+          }
           return undefined;
         },
       },

@@ -101,6 +101,10 @@ import {
   startInteractiveScriptExec,
 } from './runners/registry';
 import {
+  createDocumentVaultService,
+  DocumentVaultError,
+} from './workspace/documentVaultService';
+import {
   createWorkspaceService,
   WorkspaceError,
   WorkspacePathError,
@@ -730,6 +734,10 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     workspaceRoot: config.workspaceRoot,
     publicCloudMode: config.publicCloudMode,
   });
+  const documentVaultService = createDocumentVaultService({
+    workspaceRoot: config.workspaceRoot,
+    publicCloudMode: config.publicCloudMode,
+  });
 
   const app = express();
   app.disable('x-powered-by');
@@ -777,6 +785,8 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
           'x-gemini-api-key',
           'x-anthropic-api-key',
           'x-openai-api-key',
+          'x-document-name',
+          'x-document-folder',
         ],
       };
       if (!origin) {
@@ -801,8 +811,21 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   const defaultJsonParser = express.json({ limit: '2mb' });
   const r2BackupJsonParser = express.json({ limit: '21mb' });
+  const documentRawParser = express.raw({
+    type: [
+      'application/pdf',
+      'application/octet-stream',
+      'image/*',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/*',
+    ],
+    limit: '26mb',
+  });
   app.use((req, res, next) => {
-    if (req.method === 'POST' && req.path === '/api/storage/r2/backups') {
+    if (
+      (req.method === 'POST' && req.path === '/api/storage/r2/backups') ||
+      (req.method === 'POST' && req.path === '/api/workspace/documents')
+    ) {
       next();
       return;
     }
@@ -1789,6 +1812,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       const capabilities = await probeCapabilities(forceRefresh);
       res.json({
         ...capabilities,
+        documentVault: documentVaultService.getCapabilities(),
         adminKeyLock: {
           required,
           unlocked,
@@ -1885,6 +1909,170 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
 
   app.delete('/api/workspace/files', handleDelete);
   app.delete('/api/workspace/files/*', handleDelete);
+
+  // ---------------------------------------------------------------------------
+  // Native Workspace Document Vault API (Binary PDFs, Images, DOCX, Notes)
+  // ---------------------------------------------------------------------------
+
+  const decodeHeaderComponent = (raw: string | undefined): string | null => {
+    if (typeof raw !== 'string') return null;
+    try {
+      return decodeURIComponent(raw.trim());
+    } catch {
+      return null;
+    }
+  };
+
+  app.get(
+    '/api/workspace/documents',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const result = await documentVaultService.listDocuments();
+      res.json(result);
+    })
+  );
+
+  app.post(
+    '/api/workspace/documents',
+    documentRawParser,
+    asyncHandler(async (req, res) => {
+      const rawNameHeader = req.header('x-document-name');
+      if (!rawNameHeader) {
+        res.status(400).json({
+          error: 'Missing X-Document-Name header.',
+          code: 'DOCUMENT_INVALID_NAME',
+        });
+        return;
+      }
+      const decodedName = decodeHeaderComponent(rawNameHeader);
+      if (!decodedName) {
+        res.status(400).json({
+          error: 'Malformed X-Document-Name header.',
+          code: 'DOCUMENT_INVALID_NAME',
+        });
+        return;
+      }
+
+      const rawFolderHeader = req.header('x-document-folder');
+      let decodedFolder: string | undefined;
+      if (rawFolderHeader !== undefined) {
+        const parsedFolder = decodeHeaderComponent(rawFolderHeader);
+        if (parsedFolder === null) {
+          res.status(400).json({
+            error: 'Malformed X-Document-Folder header.',
+            code: 'DOCUMENT_INVALID_FOLDER',
+          });
+          return;
+        }
+        decodedFolder = parsedFolder;
+      }
+
+      if (!Buffer.isBuffer(req.body)) {
+        res.status(415).json({
+          error: 'Unsupported Content-Type for binary document upload.',
+          code: 'DOCUMENT_UNSUPPORTED_TYPE',
+        });
+        return;
+      }
+
+      const document = await documentVaultService.saveDocument(req.body, decodedName, {
+        folder: decodedFolder,
+      });
+      res.status(201).json({ document });
+    })
+  );
+
+  app.get(
+    '/api/workspace/documents/:id/raw',
+    asyncHandler(async (req, res) => {
+      const id = typeof req.params.id === 'string' ? req.params.id : '';
+      const result = await documentVaultService.getDocumentStream(id);
+
+      const asciiFallback = result.safeFileName
+        .replace(/[^\x20-\x7e]/g, '_')
+        .replace(/["\\;\r\n]/g, '_') || 'document';
+      const encodedName = encodeURIComponent(result.safeFileName);
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`
+      );
+      res.setHeader('Content-Length', String(result.contentLength));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+
+      const onClose = () => {
+        if (!result.stream.destroyed) {
+          result.stream.destroy();
+        }
+      };
+      res.on('close', onClose);
+      result.stream.on('error', () => {
+        res.off('close', onClose);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Failed to stream document.', code: 'DOCUMENT_STREAM_ERROR' });
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      });
+      result.stream.on('end', () => {
+        res.off('close', onClose);
+      });
+      result.stream.pipe(res);
+    })
+  );
+
+  app.patch(
+    '/api/workspace/documents/:id',
+    asyncHandler(async (req, res) => {
+      const id = typeof req.params.id === 'string' ? req.params.id : '';
+      const body = (req.body ?? {}) as {
+        name?: unknown;
+        folder?: unknown;
+        pageCount?: unknown;
+      };
+      const patch: { name?: string; folder?: string | null; pageCount?: number } = {};
+      if (body.name !== undefined) {
+        if (typeof body.name !== 'string') {
+          res.status(400).json({ error: 'name must be a string.', code: 'DOCUMENT_INVALID_NAME' });
+          return;
+        }
+        patch.name = body.name;
+      }
+      if (body.folder !== undefined) {
+        if (body.folder !== null && typeof body.folder !== 'string') {
+          res.status(400).json({
+            error: 'folder must be a string or null.',
+            code: 'DOCUMENT_INVALID_FOLDER',
+          });
+          return;
+        }
+        patch.folder = body.folder;
+      }
+      if (body.pageCount !== undefined) {
+        if (typeof body.pageCount !== 'number') {
+          res.status(400).json({
+            error: 'pageCount must be a number.',
+            code: 'DOCUMENT_INVALID_META',
+          });
+          return;
+        }
+        patch.pageCount = body.pageCount;
+      }
+      const document = await documentVaultService.updateDocumentMeta(id, patch);
+      res.json({ document });
+    })
+  );
+
+  app.delete(
+    '/api/workspace/documents/:id',
+    asyncHandler(async (req, res) => {
+      const id = typeof req.params.id === 'string' ? req.params.id : '';
+      const result = await documentVaultService.deleteDocument(id);
+      res.json(result);
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Compile, Run & Assembly Endpoints
@@ -2099,15 +2287,21 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
     '/api/ai/stream',
     asyncHandler(async (req, res) => {
       const body = req.body as Partial<AIStreamRequest> | undefined;
+      const hasDocumentSources =
+        Array.isArray(body?.context?.documentSources) && body.context.documentSources.length > 0;
+      const hasValidFileName = typeof body?.context?.fileName === 'string';
       if (
         !body ||
         typeof body.provider !== 'string' ||
         !Array.isArray(body.messages) ||
         !body.context ||
-        typeof body.context.fileName !== 'string'
+        (!hasValidFileName && !hasDocumentSources)
       ) {
         res.status(400).json({ error: 'Invalid AI stream request payload.' });
         return;
+      }
+      if (!hasValidFileName && hasDocumentSources) {
+        body.context.fileName = '';
       }
 
       const authHeaders = authorizeAiRequest(
@@ -2498,8 +2692,26 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       return;
     }
 
+    if (err instanceof DocumentVaultError) {
+      res.status(err.statusCode).json({ error: redactSecrets(err.message), code: err.code });
+      return;
+    }
+
     if (err instanceof WorkspaceError) {
       res.status(err.statusCode).json({ error: redactSecrets(err.message), code: err.code });
+      return;
+    }
+
+    if (
+      err &&
+      typeof err === 'object' &&
+      (('status' in err && (err as { status?: number }).status === 413) ||
+        ('type' in err && (err as { type?: string }).type === 'entity.too.large'))
+    ) {
+      res.status(413).json({
+        error: 'Request payload exceeds maximum allowed size.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
       return;
     }
 

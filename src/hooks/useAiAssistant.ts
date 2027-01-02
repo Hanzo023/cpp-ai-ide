@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sanitizeConversationHistory } from '@shared/aiPrompts';
 import {
   DEFAULT_GEMINI_CHAT_MODEL,
   normalizeGeminiModel,
 } from '@shared/geminiModels';
 import { applySearchReplacePatch, computeSha256 } from '@shared/searchReplace';
 import type {
+  AIAttachment,
   AIContextEnvelope,
+  AIStreamRequest,
   AdminUnlockStatusResponse,
   AgentMode,
   AgentRepairRequest,
   AgentTraceStep,
+  AiTaskIntent,
   CapabilitiesResponse,
   ChatMessage,
   ChatThread,
   CompilerDiagnostic,
+  DocumentCachedSummary,
+  DocumentContextExcerpt,
+  DocumentTextIndex,
   EditorSelectionRange,
   ExplanationLanguage,
   ForeignSyntaxDiagnostic,
@@ -25,6 +32,11 @@ import type {
 import * as apiClient from '@/services/apiClient';
 import { ApiHttpError } from '@/services/apiClient';
 import { streamDirectProviderAi } from '@/services/directAiClient';
+import {
+  DEFAULT_MAX_CONTEXT_TOKENS,
+  formatCoveredPageLabel,
+  selectDocumentContextChunks,
+} from '@/services/documentIndexService';
 import * as cryptoVault from '@/storage/cryptoVault';
 import * as idbStore from '@/storage/idbStore';
 import type {
@@ -36,6 +48,27 @@ import type {
 } from '@/types/workbench';
 
 const AI_SETTINGS_KEY = 'cpp_studio_ai_settings';
+export const MAX_PINNED_DOCS_PER_THREAD = 3;
+const MAX_PERSISTED_ATTACHMENT_BASE64_CHARS = 64_000;
+
+const WATCHDOG_SKIP_LANGUAGES = new Set<SupportedLanguageId>([
+  'markdown',
+  'json',
+  'yaml',
+  'xml',
+  'ini',
+]);
+
+const CODE_IDENTIFIER_STOPWORDS = new Set([
+  'auto', 'bool', 'break', 'case', 'catch', 'char', 'class', 'const', 'continue',
+  'default', 'delete', 'double', 'else', 'enum', 'false', 'float', 'for', 'friend',
+  'goto', 'include', 'inline', 'int', 'long', 'main', 'namespace', 'new', 'nullptr',
+  'private', 'protected', 'public', 'return', 'short', 'signed', 'sizeof', 'static',
+  'std', 'string', 'struct', 'switch', 'template', 'this', 'throw', 'true', 'try',
+  'typedef', 'typename', 'unsigned', 'using', 'vector', 'virtual', 'void', 'while',
+  'cout', 'cin', 'endl', 'printf', 'scanf', 'def', 'import', 'from', 'function',
+  'let', 'var', 'async', 'await', 'export',
+]);
 
 export type AiSlashCommandName =
   | '/clear'
@@ -43,7 +76,10 @@ export type AiSlashCommandName =
   | '/fix'
   | '/tests'
   | '/complexity'
-  | '/convert';
+  | '/convert'
+  | '/summarize'
+  | '/check-spec'
+  | '/implement';
 
 export interface AiSlashCommand {
   command: AiSlashCommandName;
@@ -73,6 +109,20 @@ export const AI_SLASH_COMMANDS: readonly AiSlashCommand[] = [
     description: 'Convert active file to another language (e.g. /convert python)',
     takesArgs: true,
   },
+  {
+    command: '/summarize',
+    description: 'Summarize active or pinned document with page citations',
+  },
+  {
+    command: '/check-spec',
+    description: 'Audit active code against pinned document specification',
+  },
+  {
+    command: '/implement',
+    usage: '/implement <requirement>',
+    description: 'Implement a requirement from attached PDF into active code',
+    takesArgs: true,
+  },
 ] as const;
 
 export interface ParsedSlashCommand {
@@ -87,6 +137,8 @@ export interface SlashCommandExpansionContext {
   diagnosticsCount?: number;
   terminalOutput?: string;
   preferAutoFix?: boolean;
+  activeDocTitle?: string;
+  hasDocuments?: boolean;
 }
 
 export type SlashCommandAction =
@@ -100,6 +152,9 @@ export type SlashCommandAction =
       includeFile: boolean;
       includeDiagnostics: boolean;
       includeTerminal: boolean;
+      includeDocument?: boolean;
+      taskIntent?: AiTaskIntent;
+      cacheSummary?: boolean;
     };
 
 const CONVERT_LANGUAGE_ALIASES: Record<string, string> = {
@@ -272,6 +327,71 @@ export function expandSlashCommand(
         includeTerminal: false,
       };
     }
+
+    case '/summarize': {
+      const docLabel = context.activeDocTitle?.trim()
+        ? `"${context.activeDocTitle.trim()}"`
+        : 'the attached document(s)';
+      return {
+        kind: 'prompt',
+        command: '/summarize',
+        displayPrompt: parsed.args ? `/summarize ${parsed.args}` : '/summarize',
+        expandedPrompt:
+          `Produce a concise, structured technical summary of ${docLabel}. ` +
+          `Highlight the core objectives, key definitions/formulas, constraints, and required deliverables. ` +
+          `Cite exact page anchors using [p.X] (or [docTitle p.X] when multiple documents are attached) for every key point, ` +
+          `and explicitly note which pages were covered if the document is partially retrieved.${extraNote}`,
+        includeFile: false,
+        includeDiagnostics: false,
+        includeTerminal: false,
+        includeDocument: true,
+        taskIntent: 'doc_qa',
+        cacheSummary: true,
+      };
+    }
+
+    case '/check-spec': {
+      const docLabel = context.activeDocTitle?.trim()
+        ? `"${context.activeDocTitle.trim()}"`
+        : 'the attached specification document(s)';
+      return {
+        kind: 'prompt',
+        command: '/check-spec',
+        displayPrompt: parsed.args ? `/check-spec ${parsed.args}` : '/check-spec',
+        expandedPrompt:
+          `Audit ${fileLabel} (${langLabel}) against every requirement, input/output constraint, complexity bound, and edge case in ${docLabel}. ` +
+          `List compliant items and any gaps or discrepancies citing [p.X] from the specification alongside [Line Y] in ${fileLabel}. ` +
+          `If fixes are needed, propose minimal exact SEARCH/REPLACE blocks targeting ${fileLabel}.${extraNote}`,
+        includeFile: true,
+        includeDiagnostics: true,
+        includeTerminal: false,
+        includeDocument: true,
+        taskIntent: 'code_vs_doc',
+      };
+    }
+
+    case '/implement': {
+      const docLabel = context.activeDocTitle?.trim()
+        ? `"${context.activeDocTitle.trim()}"`
+        : 'the attached document(s)';
+      const focus = parsed.args
+        ? `the requirement "${parsed.args}"`
+        : 'the primary algorithm/requirement described in the retrieved sections';
+      return {
+        kind: 'prompt',
+        command: '/implement',
+        displayPrompt: parsed.args ? `/implement ${parsed.args}` : '/implement',
+        expandedPrompt:
+          `Implement ${focus} from ${docLabel} into ${fileLabel} (${langLabel}). ` +
+          `Cite the governing specification details with [p.X] and apply the changes via exact SEARCH/REPLACE blocks targeting ${fileLabel}. ` +
+          `State clearly if any required detail is missing from the retrieved document pages.`,
+        includeFile: true,
+        includeDiagnostics: false,
+        includeTerminal: false,
+        includeDocument: true,
+        taskIntent: 'code_vs_doc',
+      };
+    }
   }
 }
 
@@ -372,6 +492,98 @@ function buildNumberedCodeWindow(code: string, cursorLine: number): {
   };
 }
 
+function extractCodeIdentifiers(code: string): string[] {
+  if (!code) return [];
+  const counts = new Map<string, number>();
+  const regex = /\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g;
+  for (let m = regex.exec(code); m !== null; m = regex.exec(code)) {
+    const ident = m[0];
+    const lowered = ident.toLowerCase();
+    if (CODE_IDENTIFIER_STOPWORDS.has(lowered)) continue;
+    counts.set(ident, (counts.get(ident) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, 40)
+    .map(([ident]) => ident);
+}
+
+function sanitizeAttachmentForPersistence(att: AIAttachment): AIAttachment {
+  const isPdf =
+    att.mimeType.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(att.name);
+  if (isPdf || att.dataBase64.length > MAX_PERSISTED_ATTACHMENT_BASE64_CHARS) {
+    return {
+      name: att.name,
+      mimeType: att.mimeType,
+      dataBase64: '',
+      ...(att.textPreview ? { textPreview: att.textPreview.slice(0, 2000) } : {}),
+    };
+  }
+  return att;
+}
+
+export function sanitizeThreadForPersistence(thread: ChatThread): ChatThread {
+  return {
+    ...thread,
+    messages: thread.messages.map((msg) => {
+      if (!msg.attachments || msg.attachments.length === 0) return msg;
+      return {
+        ...msg,
+        attachments: msg.attachments.map(sanitizeAttachmentForPersistence),
+      };
+    }),
+  };
+}
+
+export interface ActiveDocumentContextInput {
+  docId: string;
+  title: string;
+  currentPage: number;
+  selection?: { page: number; text: string } | null;
+}
+
+export type DocumentSelectionAction = 'explain' | 'check_code' | 'extract_tests';
+
+export interface DocumentSelectionPayload {
+  docId: string;
+  title: string;
+  page: number;
+  text: string;
+}
+
+export interface ExtendedSendMessageOptions extends SendMessageOptions {
+  includeDocument?: boolean;
+  taskIntent?: AiTaskIntent;
+  selectionQuote?: { docId: string; page: number; text: string };
+  extraDocIds?: string[];
+  cacheSummaryForDocId?: string;
+}
+
+export interface UseAiAssistantDocumentControls {
+  pinnedDocIds: string[];
+  pinDocument: (docId: string) => Promise<void>;
+  unpinDocument: (docId: string) => Promise<void>;
+  togglePinDocument: (docId: string) => Promise<void>;
+  includeActiveCode: boolean;
+  setIncludeActiveCode: (include: boolean) => void;
+  includeActiveDocument: boolean;
+  setIncludeActiveDocument: (include: boolean) => void;
+  docContextTokens: number;
+  docContextBudget: number;
+  docContextPagesLabel: string;
+  hasActiveDocuments: boolean;
+  askAboutDocumentSelection: (
+    action: DocumentSelectionAction,
+    payload: DocumentSelectionPayload
+  ) => Promise<void>;
+}
+
+export interface UseAiAssistantExtendedResult
+  extends Omit<UseAiAssistantResult, 'sendMessage'>,
+    UseAiAssistantDocumentControls {
+  sendMessage: (text: string, options?: ExtendedSendMessageOptions) => Promise<void>;
+}
+
 export interface UseAiAssistantOptions {
   activeFile: WorkspaceFile | null;
   files: WorkspaceFile[];
@@ -389,6 +601,12 @@ export interface UseAiAssistantOptions {
     startLine?: number,
     endLine?: number
   ) => boolean;
+  documentIndexes?: DocumentTextIndex[];
+  activeDocument?: ActiveDocumentContextInput | null;
+  onSaveCachedDocumentSummary?: (
+    docId: string,
+    summary: DocumentCachedSummary
+  ) => void;
 }
 
 export function useAiAssistant({
@@ -403,7 +621,10 @@ export function useAiAssistant({
   onAdminKeyLockChange,
   updateFileContent,
   applyEditorPatch,
-}: UseAiAssistantOptions): UseAiAssistantResult {
+  documentIndexes = [],
+  activeDocument = null,
+  onSaveCachedDocumentSummary,
+}: UseAiAssistantOptions): UseAiAssistantExtendedResult {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
@@ -416,6 +637,22 @@ export function useAiAssistant({
     capabilities?.adminKeyLock ?? null
   );
   const [settings, setSettings] = useState<AISettings>(readAiSettings);
+  const [pendingPinnedDocIds, setPendingPinnedDocIds] = useState<string[]>([]);
+  const [includeActiveCode, setIncludeActiveCode] = useState<boolean>(true);
+  const [includeActiveDocument, setIncludeActiveDocument] = useState<boolean>(true);
+
+  const pendingPinnedDocIdsRef = useRef<string[]>(pendingPinnedDocIds);
+  pendingPinnedDocIdsRef.current = pendingPinnedDocIds;
+  const includeActiveCodeRef = useRef<boolean>(includeActiveCode);
+  includeActiveCodeRef.current = includeActiveCode;
+  const includeActiveDocumentRef = useRef<boolean>(includeActiveDocument);
+  includeActiveDocumentRef.current = includeActiveDocument;
+  const documentIndexesRef = useRef<DocumentTextIndex[]>(documentIndexes);
+  documentIndexesRef.current = documentIndexes;
+  const activeDocumentRef = useRef<ActiveDocumentContextInput | null>(activeDocument);
+  activeDocumentRef.current = activeDocument;
+  const onSaveCachedDocumentSummaryRef = useRef(onSaveCachedDocumentSummary);
+  onSaveCachedDocumentSummaryRef.current = onSaveCachedDocumentSummary;
 
   const streamAbortRef = useRef<AbortController | null>(null);
   const streamingThreadIdRef = useRef<string | null>(null);
@@ -467,7 +704,7 @@ export function useAiAssistant({
     } else if (capabilities === null) {
       setAdminKeyLock(null);
     }
-  }, [capabilities?.adminKeyLock?.required, capabilities?.adminKeyLock?.unlocked, capabilities]);
+  }, [capabilities]);
 
   const markAdminKeyLocked = useCallback(() => {
     const nextLock: AdminKeyLockState = { required: true, unlocked: false };
@@ -571,24 +808,34 @@ export function useAiAssistant({
     });
   }, []);
 
+  const persistThread = useCallback(async (thread: ChatThread) => {
+    await idbStore.saveThread(sanitizeThreadForPersistence(thread));
+  }, []);
+
   const createThread = useCallback(async (): Promise<ChatThread> => {
     const now = Date.now();
+    const initialPinned = pendingPinnedDocIdsRef.current.slice(0, MAX_PINNED_DOCS_PER_THREAD);
     const thread: ChatThread = {
       id: createUuid(),
-      title: activeFile ? `${activeFile.name} Session` : 'New Chat',
+      title: activeFile
+        ? `${activeFile.name} Session`
+        : activeDocumentRef.current
+          ? `${activeDocumentRef.current.title} Session`
+          : 'New Chat',
       createdAt: now,
       updatedAt: now,
       activeFileName: activeFile?.name,
+      ...(initialPinned.length > 0 ? { pinnedDocIds: initialPinned } : {}),
       messages: [],
     };
-    await idbStore.saveThread(thread);
+    await persistThread(thread);
     const nextThreads = [thread, ...threadsRef.current];
     threadsRef.current = nextThreads;
     activeThreadIdRef.current = thread.id;
     setThreads(nextThreads);
     setActiveThreadId(thread.id);
     return thread;
-  }, [activeFile]);
+  }, [activeFile, persistThread]);
 
   const selectThread = useCallback((id: string) => {
     activeThreadIdRef.current = id;
@@ -601,11 +848,88 @@ export function useAiAssistant({
     const target = threadsRef.current.find((t) => t.id === id);
     if (!target) return;
     const updated: ChatThread = { ...target, title: trimmed, updatedAt: Date.now() };
-    await idbStore.saveThread(updated);
+    await persistThread(updated);
     const nextThreads = threadsRef.current.map((t) => (t.id === id ? updated : t));
     threadsRef.current = nextThreads;
     setThreads(nextThreads);
-  }, []);
+  }, [persistThread]);
+
+  const updateActiveThreadPinnedDocIds = useCallback(
+    async (updater: (current: string[]) => string[]) => {
+      const targetId = activeThreadIdRef.current;
+      const target = targetId
+        ? threadsRef.current.find((t) => t.id === targetId) ?? null
+        : null;
+
+      if (!target) {
+        const next = Array.from(new Set(updater(pendingPinnedDocIdsRef.current))).slice(
+          0,
+          MAX_PINNED_DOCS_PER_THREAD
+        );
+        pendingPinnedDocIdsRef.current = next;
+        setPendingPinnedDocIds(next);
+        return;
+      }
+
+      const nextPinned = Array.from(new Set(updater(target.pinnedDocIds ?? []))).slice(
+        0,
+        MAX_PINNED_DOCS_PER_THREAD
+      );
+      const updated: ChatThread = {
+        ...target,
+        pinnedDocIds: nextPinned,
+        updatedAt: Date.now(),
+      };
+      const nextThreads = threadsRef.current.map((t) =>
+        t.id === target.id ? updated : t
+      );
+      threadsRef.current = nextThreads;
+      if (mountedRef.current) {
+        setThreads(nextThreads);
+      }
+      await persistThread(updated);
+    },
+    [persistThread]
+  );
+
+  const pinDocument = useCallback(
+    async (docId: string) => {
+      if (!docId) return;
+      await updateActiveThreadPinnedDocIds((current) => {
+        if (current.includes(docId) || current.length >= MAX_PINNED_DOCS_PER_THREAD) {
+          return current;
+        }
+        return [...current, docId];
+      });
+    },
+    [updateActiveThreadPinnedDocIds]
+  );
+
+  const unpinDocument = useCallback(
+    async (docId: string) => {
+      if (!docId) return;
+      await updateActiveThreadPinnedDocIds((current) =>
+        current.filter((id) => id !== docId)
+      );
+    },
+    [updateActiveThreadPinnedDocIds]
+  );
+
+  const togglePinDocument = useCallback(
+    async (docId: string) => {
+      if (!docId) return;
+      await updateActiveThreadPinnedDocIds((current) => {
+        if (current.includes(docId)) {
+          return current.filter((id) => id !== docId);
+        }
+        if (current.length >= MAX_PINNED_DOCS_PER_THREAD) {
+          return current;
+        }
+        return [...current, docId];
+      });
+    },
+    [updateActiveThreadPinnedDocIds]
+  );
 
   const stopStream = useCallback(() => {
     if (streamAbortRef.current) {
@@ -631,8 +955,8 @@ export function useAiAssistant({
     if (mountedRef.current) {
       setThreads(nextThreads);
     }
-    await idbStore.saveThread(cleared);
-  }, [stopStream]);
+    await persistThread(cleared);
+  }, [persistThread, stopStream]);
 
   const deleteThread = useCallback(
     async (id: string) => {
@@ -683,17 +1007,31 @@ export function useAiAssistant({
         setThreads(nextThreads);
       }
       if (persist && !deletedThreadIdsRef.current.has(threadId)) {
-        void idbStore.saveThread(modifiedThread);
+        void persistThread(modifiedThread);
       }
     },
-    []
+    [persistThread]
   );
 
   const sendMessage = useCallback(
-    async (text: string, options: SendMessageOptions = {}) => {
+    async (text: string, options: ExtendedSendMessageOptions = {}) => {
       const trimmed = text.trim();
       const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
       const effectiveSelection = options.selection ?? selection;
+      const currentActiveDoc = activeDocumentRef.current;
+      const currentIndexes = documentIndexesRef.current;
+      const existingThread =
+        threadsRef.current.find((t) => t.id === activeThreadIdRef.current) ?? null;
+      const currentPinnedIds = existingThread
+        ? (existingThread.pinnedDocIds ?? [])
+        : pendingPinnedDocIdsRef.current;
+      const hasAnyGroundedDoc = Boolean(
+        (includeActiveDocumentRef.current && currentActiveDoc) ||
+          currentPinnedIds.length > 0 ||
+          options.selectionQuote ||
+          (options.extraDocIds && options.extraDocIds.length > 0)
+      );
+
       const slashAction = expandSlashCommand(trimmed, {
         fileName: activeFile?.name,
         language: activeFile?.language,
@@ -704,6 +1042,10 @@ export function useAiAssistant({
           backendOnline &&
           activeFile !== null &&
           (activeFile.language === 'cpp' || activeFile.language === 'c'),
+        activeDocTitle:
+          currentActiveDoc?.title ??
+          currentIndexes.find((idx) => currentPinnedIds.includes(idx.docId))?.title,
+        hasDocuments: hasAnyGroundedDoc,
       });
 
       if (slashAction?.kind === 'clear' || isClearSlashCommand(trimmed)) {
@@ -739,25 +1081,104 @@ export function useAiAssistant({
       const threadId = targetThread.id;
       streamingThreadIdRef.current = threadId;
 
-      const includeFile =
-        slashAction?.kind === 'prompt' ? slashAction.includeFile : options.includeFile !== false;
-      const includeDiagnostics =
+      const shouldIncludeDoc =
+        slashAction?.kind === 'prompt' && slashAction.includeDocument !== undefined
+          ? slashAction.includeDocument
+          : options.includeDocument !== false;
+
+      // Resolve active + pinned document indexes for BM25/viewport chunk selection
+      const targetDocIdList: string[] = [];
+      if (shouldIncludeDoc) {
+        if (options.selectionQuote?.docId) {
+          targetDocIdList.push(options.selectionQuote.docId);
+        }
+        if (includeActiveDocumentRef.current && currentActiveDoc?.docId) {
+          targetDocIdList.push(currentActiveDoc.docId);
+        }
+        for (const pid of targetThread.pinnedDocIds ?? []) {
+          targetDocIdList.push(pid);
+        }
+        for (const extraId of options.extraDocIds ?? []) {
+          targetDocIdList.push(extraId);
+        }
+      }
+      const uniqueDocIds = Array.from(new Set(targetDocIdList));
+      const indexById = new Map(currentIndexes.map((idx) => [idx.docId, idx]));
+      const resolvedDocIndexes = uniqueDocIds
+        .map((id) => indexById.get(id))
+        .filter((idx): idx is DocumentTextIndex => Boolean(idx));
+
+      const effectiveIncludeCode =
         slashAction?.kind === 'prompt'
+          ? slashAction.includeFile && Boolean(activeFile)
+          : options.includeFile !== undefined
+            ? options.includeFile && Boolean(activeFile)
+            : includeActiveCodeRef.current && Boolean(activeFile);
+
+      const includeDiagnostics =
+        effectiveIncludeCode &&
+        (slashAction?.kind === 'prompt'
           ? slashAction.includeDiagnostics
-          : options.includeDiagnostics !== false;
+          : options.includeDiagnostics !== false);
       const includeTerminal =
-        slashAction?.kind === 'prompt' ? slashAction.includeTerminal : true;
-      const code = includeFile && activeFile ? activeFile.content : '';
-      const baseHash = activeFile ? await computeSha256(activeFile.content) : '';
+        effectiveIncludeCode &&
+        (slashAction?.kind === 'prompt' ? slashAction.includeTerminal : true);
+
+      const code = effectiveIncludeCode && activeFile ? activeFile.content : '';
+      const baseHash =
+        effectiveIncludeCode && activeFile ? await computeSha256(activeFile.content) : '';
       if (!mountedRef.current || controller.signal.aborted) return;
-      const { totalLines, numberedCodeWindow } = buildNumberedCodeWindow(code, cursorLine);
+      const { totalLines, numberedCodeWindow } = effectiveIncludeCode
+        ? buildNumberedCodeWindow(code, cursorLine)
+        : { totalLines: 0, numberedCodeWindow: '' };
+
+      // Select document chunks right before sending
+      const activeSelectionQuote =
+        options.selectionQuote ??
+        (currentActiveDoc?.selection?.text?.trim()
+          ? {
+              docId: currentActiveDoc.docId,
+              page: currentActiveDoc.selection.page,
+              text: currentActiveDoc.selection.text,
+            }
+          : undefined);
+
+      let selectedDocSources: DocumentContextExcerpt[] = [];
+      if (resolvedDocIndexes.length > 0) {
+        selectedDocSources = selectDocumentContextChunks({
+          indexes: resolvedDocIndexes,
+          query: llmPromptText,
+          activeCodeIdentifiers: effectiveIncludeCode
+            ? extractCodeIdentifiers(code)
+            : undefined,
+          activeDocViewport:
+            currentActiveDoc && resolvedDocIndexes.some((d) => d.docId === currentActiveDoc.docId)
+              ? { docId: currentActiveDoc.docId, page: currentActiveDoc.currentPage }
+              : undefined,
+          selectionQuote: activeSelectionQuote,
+          maxTotalTokens: DEFAULT_MAX_CONTEXT_TOKENS,
+        });
+      }
+
+      const resolvedTaskIntent: AiTaskIntent =
+        options.taskIntent ??
+        (slashAction?.kind === 'prompt' ? slashAction.taskIntent : undefined) ??
+        (selectedDocSources.length > 0
+          ? effectiveIncludeCode
+            ? 'code_vs_doc'
+            : 'doc_qa'
+          : 'code_chat');
 
       const contextLabels: string[] = [];
       if (slashAction?.kind === 'prompt') {
         contextLabels.push(slashAction.command);
       }
-      if (includeFile && activeFile) contextLabels.push(`@${activeFile.name}`);
-      if (effectiveSelection && (options.selection || slashAction?.kind === 'prompt')) {
+      if (effectiveIncludeCode && activeFile) contextLabels.push(`@${activeFile.name}`);
+      if (
+        effectiveIncludeCode &&
+        effectiveSelection &&
+        (options.selection || slashAction?.kind === 'prompt')
+      ) {
         contextLabels.push(
           `L${effectiveSelection.startLine}-${effectiveSelection.endLine}`
         );
@@ -765,20 +1186,27 @@ export function useAiAssistant({
       if (includeDiagnostics && diagnostics.length > 0) {
         contextLabels.push(`${diagnostics.length} diagnostics`);
       }
+      for (const docSrc of selectedDocSources) {
+        const pageSuffix = docSrc.coveredPageLabel ? ` (${docSrc.coveredPageLabel})` : '';
+        contextLabels.push(`${docSrc.title}${pageSuffix}`);
+      }
 
       const context: AIContextEnvelope = {
-        fileName: activeFile?.name ?? 'untitled.cpp',
+        fileName: effectiveIncludeCode ? (activeFile?.name ?? 'untitled.cpp') : '',
         baseHash,
         totalLines,
-        cursorLine,
-        selectionRange:
-          options.selection ?? (slashAction?.kind === 'prompt' ? effectiveSelection : undefined),
+        cursorLine: effectiveIncludeCode ? cursorLine : 1,
+        selectionRange: effectiveIncludeCode
+          ? (options.selection ?? (slashAction?.kind === 'prompt' ? effectiveSelection : undefined))
+          : undefined,
         activeLanguage: activeFile?.language ?? 'cpp',
         diagnostics: includeDiagnostics ? diagnostics : [],
         foreignDiagnostics: includeDiagnostics ? foreignDiagnostics : [],
         numberedCodeWindow,
         attachedFiles: options.extraFiles,
         terminalOutput: includeTerminal ? (options.terminalOutput ?? terminalOutput) : undefined,
+        includeActiveCode: effectiveIncludeCode,
+        ...(selectedDocSources.length > 0 ? { documentSources: selectedDocSources } : {}),
       };
 
       const userMsg: ChatMessage = {
@@ -820,11 +1248,25 @@ export function useAiAssistant({
       );
       threadsRef.current = nextThreads;
       setThreads(nextThreads);
-      await idbStore.saveThread(seededThread);
+      await persistThread(seededThread);
       if (!mountedRef.current || controller.signal.aborted) return;
 
       setIsStreaming(true);
       setRateLimitRetrySeconds(null);
+
+      let accumulatedAssistantText = '';
+      let streamHadError = false;
+      const shouldCacheSummary =
+        Boolean(options.cacheSummaryForDocId) ||
+        (slashAction?.kind === 'prompt' && Boolean(slashAction.cacheSummary));
+      const summaryTargetExcerpt =
+        (options.cacheSummaryForDocId
+          ? selectedDocSources.find((d) => d.docId === options.cacheSummaryForDocId)
+          : undefined) ??
+        (currentActiveDoc
+          ? selectedDocSources.find((d) => d.docId === currentActiveDoc.docId)
+          : undefined) ??
+        selectedDocSources[0];
 
       try {
         const activeSettings = settingsRef.current;
@@ -836,25 +1278,27 @@ export function useAiAssistant({
           ? null
           : await cryptoVault.getActiveApiKey(activeSettings.provider);
         if (!mountedRef.current || controller.signal.aborted) return;
-        const historyTurns = [
+
+        // Strip attachments from all older history turns and bound history length/size
+        const historyTurns = sanitizeConversationHistory([
           ...targetThread.messages.map((m) => ({
             role: m.role,
             content: m.content,
-            attachments: m.attachments,
           })),
           {
             role: userMsg.role,
             content: llmPromptText,
             attachments: userMsg.attachments,
           },
-        ];
+        ]);
 
-        const streamReq = {
+        const streamReq: AIStreamRequest = {
           provider: activeSettings.provider,
           model: activeSettings.model,
           thinkingLevel: activeSettings.thinkingLevel,
           agentMode: activeSettings.agentMode,
           explanationLanguage: activeSettings.explanationLanguage,
+          taskIntent: resolvedTaskIntent,
           messages: historyTurns,
           context,
           customEndpoint: activeSettings.customEndpoint,
@@ -883,12 +1327,16 @@ export function useAiAssistant({
               }));
               break;
             case 'text':
+              accumulatedAssistantText += event.delta;
               mutateThreadMessage(threadId, assistantMsgId, (msg) => ({
                 ...msg,
                 content: msg.content + event.delta,
               }));
               break;
             case 'patch': {
+              if (resolvedTaskIntent === 'doc_qa') {
+                break;
+              }
               const incomingPatch: ProposedPatch = {
                 ...event.patch,
                 baseHash: event.patch.baseHash || baseHash,
@@ -902,6 +1350,7 @@ export function useAiAssistant({
               break;
             }
             case 'error':
+              streamHadError = true;
               if (event.code === 'RATE_LIMIT') {
                 setRateLimitRetrySeconds(event.retryAfterSeconds ?? 15);
               }
@@ -920,6 +1369,25 @@ export function useAiAssistant({
               );
               break;
             case 'done':
+              if (
+                shouldCacheSummary &&
+                !streamHadError &&
+                summaryTargetExcerpt &&
+                accumulatedAssistantText.trim() &&
+                onSaveCachedDocumentSummaryRef.current
+              ) {
+                onSaveCachedDocumentSummaryRef.current(summaryTargetExcerpt.docId, {
+                  text: accumulatedAssistantText.trim(),
+                  coveredPages:
+                    summaryTargetExcerpt.coveredPageLabel ||
+                    formatCoveredPageLabel(
+                      summaryTargetExcerpt.chunks,
+                      summaryTargetExcerpt.totalPages
+                    ),
+                  model: event.model || activeSettings.model,
+                  generatedAt: Date.now(),
+                });
+              }
               mutateThreadMessage(
                 threadId,
                 assistantMsgId,
@@ -980,7 +1448,7 @@ export function useAiAssistant({
                 m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
               ),
             };
-            void idbStore.saveThread(cleaned);
+            void persistThread(cleaned);
           }
         }
       }
@@ -995,6 +1463,7 @@ export function useAiAssistant({
       foreignDiagnostics,
       markAdminKeyLocked,
       mutateThreadMessage,
+      persistThread,
       settings.provider,
       selection,
       stopStream,
@@ -1072,7 +1541,7 @@ export function useAiAssistant({
       );
       threadsRef.current = nextThreads;
       setThreads(nextThreads);
-      await idbStore.saveThread(seededThread);
+      await persistThread(seededThread);
       if (!isCppOrC || !activeFile) {
         streamAbortRef.current = null;
         streamingThreadIdRef.current = null;
@@ -1267,7 +1736,7 @@ export function useAiAssistant({
                 m.id === assistantMsgId && m.isStreaming ? { ...m, isStreaming: false } : m
               ),
             };
-            void idbStore.saveThread(cleaned);
+            void persistThread(cleaned);
           }
         }
       }
@@ -1278,6 +1747,7 @@ export function useAiAssistant({
       createThread,
       markAdminKeyLocked,
       mutateThreadMessage,
+      persistThread,
       settings.customEndpoint,
       settings.keySource,
       settings.model,
@@ -1287,6 +1757,72 @@ export function useAiAssistant({
     ]
   );
   runAgentRepairRef.current = runAgentRepair;
+
+  const askAboutDocumentSelection = useCallback(
+    async (action: DocumentSelectionAction, payload: DocumentSelectionPayload) => {
+      const quoted = payload.text.trim().slice(0, 2000);
+      if (!quoted) return;
+
+      const cite = `[${payload.title} p.${payload.page}]`;
+      const hasCode = Boolean(activeFile);
+
+      if (action === 'explain') {
+        await sendMessage(
+          `Explain this excerpt from ${cite} clearly, breaking down key concepts, formulas, or constraints and referencing surrounding context with page citations:\n\n> ${quoted}`,
+          {
+            includeFile: false,
+            includeDiagnostics: false,
+            includeDocument: true,
+            taskIntent: 'doc_qa',
+            selectionQuote: {
+              docId: payload.docId,
+              page: payload.page,
+              text: quoted,
+            },
+          }
+        );
+        return;
+      }
+
+      if (action === 'check_code') {
+        await sendMessage(
+          `Audit ${activeFile?.name ?? 'the active code'} against this requirement from ${cite}. Cite ${cite} alongside [Line Y] code anchors and propose a minimal SEARCH/REPLACE fix if anything diverges:\n\n> ${quoted}`,
+          {
+            includeFile: hasCode,
+            includeDiagnostics: hasCode,
+            includeDocument: true,
+            taskIntent: hasCode ? 'code_vs_doc' : 'doc_qa',
+            selectionQuote: {
+              docId: payload.docId,
+              page: payload.page,
+              text: quoted,
+            },
+          }
+        );
+        return;
+      }
+
+      // action === 'extract_tests'
+      await sendMessage(
+        `Extract 4 to 6 concrete test cases directly from this specification excerpt in ${cite} (including boundary and edge cases). ` +
+          `Output a single fenced \`\`\`json code block containing ONLY a valid JSON array with exact keys:\n` +
+          `[{"name": "Short case name", "stdin": "exact stdin (empty string if none)", "expectedStdout": "exact expected stdout"}]\n` +
+          `Then briefly map each test case back to ${cite}:\n\n> ${quoted}`,
+        {
+          includeFile: hasCode,
+          includeDiagnostics: false,
+          includeDocument: true,
+          taskIntent: hasCode ? 'code_vs_doc' : 'doc_qa',
+          selectionQuote: {
+            docId: payload.docId,
+            page: payload.page,
+            text: quoted,
+          },
+        }
+      );
+    },
+    [activeFile, sendMessage]
+  );
 
   const triggerConvertWithAi = useCallback(
     async (fromLang: SupportedLanguageId, toLang: SupportedLanguageId) => {
@@ -1448,7 +1984,19 @@ export function useAiAssistant({
   const watchdogFileContent = activeFile?.content ?? '';
   const watchdogFileLanguage = activeFile?.language ?? 'cpp';
 
+  const watchdogFileIsNonCompilable =
+    !watchdogFileId ||
+    WATCHDOG_SKIP_LANGUAGES.has(watchdogFileLanguage) ||
+    /\.(?:md|markdown|txt|pdf|docx|png|jpe?g|webp)$/i.test(watchdogFileName);
+
   useEffect(() => {
+    if (watchdogFileIsNonCompilable) {
+      lastWatchdogKeyRef.current = '';
+      setWatchdogAlert(null);
+      setWatchdogStatus('idle');
+      return;
+    }
+
     if (
       !watchdogBackendOnline ||
       !settings.watchdogEnabled ||
@@ -1559,6 +2107,7 @@ export function useAiAssistant({
     watchdogBackendOnline,
     watchdogFileContent,
     watchdogFileId,
+    watchdogFileIsNonCompilable,
     watchdogFileLanguage,
     watchdogFileName,
   ]);
@@ -1576,6 +2125,80 @@ export function useAiAssistant({
     () => threads.find((t) => t.id === activeThreadId) ?? null,
     [activeThreadId, threads]
   );
+
+  const pinnedDocIds = useMemo(
+    () =>
+      activeThread
+        ? (activeThread.pinnedDocIds ?? []).slice(0, MAX_PINNED_DOCS_PER_THREAD)
+        : pendingPinnedDocIds.slice(0, MAX_PINNED_DOCS_PER_THREAD),
+    [activeThread, pendingPinnedDocIds]
+  );
+
+  const { docContextTokens, docContextPagesLabel, hasActiveDocuments } = useMemo(() => {
+    const idList: string[] = [];
+    if (includeActiveDocument && activeDocument?.docId) {
+      idList.push(activeDocument.docId);
+    }
+    for (const pid of pinnedDocIds) {
+      idList.push(pid);
+    }
+    const uniqueIds = Array.from(new Set(idList));
+    if (uniqueIds.length === 0) {
+      return {
+        docContextTokens: 0,
+        docContextPagesLabel: '',
+        hasActiveDocuments: false,
+      };
+    }
+
+    const indexMap = new Map(documentIndexes.map((idx) => [idx.docId, idx]));
+    const resolved = uniqueIds
+      .map((id) => indexMap.get(id))
+      .filter((idx): idx is DocumentTextIndex => Boolean(idx));
+
+    if (resolved.length === 0) {
+      return {
+        docContextTokens: 0,
+        docContextPagesLabel: '',
+        hasActiveDocuments: true,
+      };
+    }
+
+    const previewExcerpts = selectDocumentContextChunks({
+      indexes: resolved,
+      query: '',
+      activeDocViewport:
+        activeDocument && resolved.some((d) => d.docId === activeDocument.docId)
+          ? { docId: activeDocument.docId, page: activeDocument.currentPage }
+          : undefined,
+      selectionQuote:
+        activeDocument?.selection?.text?.trim()
+          ? {
+              docId: activeDocument.docId,
+              page: activeDocument.selection.page,
+              text: activeDocument.selection.text,
+            }
+          : undefined,
+      maxTotalTokens: DEFAULT_MAX_CONTEXT_TOKENS,
+    });
+
+    const totalTokens = previewExcerpts.reduce(
+      (sum, excerpt) => sum + (excerpt.estTokens ?? 0),
+      0
+    );
+    const pagesLabel =
+      previewExcerpts.length === 1
+        ? (previewExcerpts[0].coveredPageLabel ?? '')
+        : previewExcerpts
+            .map((e) => `${e.title}: ${e.coveredPageLabel ?? `0/${e.totalPages}`}`)
+            .join(' · ');
+
+    return {
+      docContextTokens: totalTokens,
+      docContextPagesLabel: pagesLabel,
+      hasActiveDocuments: true,
+    };
+  }, [activeDocument, documentIndexes, includeActiveDocument, pinnedDocIds]);
 
   return {
     threads,
@@ -1603,5 +2226,18 @@ export function useAiAssistant({
     acceptPatch,
     rejectPatch,
     dismissWatchdog,
+    pinnedDocIds,
+    pinDocument,
+    unpinDocument,
+    togglePinDocument,
+    includeActiveCode,
+    setIncludeActiveCode,
+    includeActiveDocument,
+    setIncludeActiveDocument,
+    docContextTokens,
+    docContextBudget: DEFAULT_MAX_CONTEXT_TOKENS,
+    docContextPagesLabel,
+    hasActiveDocuments,
+    askAboutDocumentSelection,
   };
 }

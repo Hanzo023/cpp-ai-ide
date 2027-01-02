@@ -169,7 +169,7 @@ describe('testCasesStore per-file & per-UID persistence', () => {
 });
 
 describe('Expanded AI slash commands', () => {
-  it('registers all 6 expected slash commands', () => {
+  it('registers all 9 expected slash commands', () => {
     expect(AI_SLASH_COMMANDS.map((c) => c.command)).toEqual([
       '/clear',
       '/explain',
@@ -177,6 +177,9 @@ describe('Expanded AI slash commands', () => {
       '/tests',
       '/complexity',
       '/convert',
+      '/summarize',
+      '/check-spec',
+      '/implement',
     ]);
   });
 
@@ -188,6 +191,9 @@ describe('Expanded AI slash commands', () => {
       '/tests',
       '/complexity',
       '/convert',
+      '/summarize',
+      '/check-spec',
+      '/implement',
     ]);
     expect(matchSlashCommands('/e').map((c) => c.command)).toEqual(['/explain']);
     expect(matchSlashCommands('/f').map((c) => c.command)).toEqual(['/fix']);
@@ -197,6 +203,9 @@ describe('Expanded AI slash commands', () => {
       '/convert',
     ]);
     expect(matchSlashCommands('/CONV').map((c) => c.command)).toEqual(['/convert']);
+    expect(matchSlashCommands('/s').map((c) => c.command)).toEqual(['/summarize']);
+    expect(matchSlashCommands('/ch').map((c) => c.command)).toEqual(['/check-spec']);
+    expect(matchSlashCommands('/i').map((c) => c.command)).toEqual(['/implement']);
     // Typing space closes completion suggestions so user can type args
     expect(matchSlashCommands('/convert python')).toEqual([]);
   });

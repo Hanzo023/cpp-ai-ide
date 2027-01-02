@@ -2,6 +2,8 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
+  Check,
   CheckCircle2,
   ChevronUp,
   FileCode2,
@@ -36,6 +38,49 @@ const CATEGORY_LABEL_MAP: Record<ForumCategory, string> = FORUM_CATEGORIES.reduc
   {} as Record<ForumCategory, string>
 );
 
+export interface ForumSaveToLabNotePayload {
+  title: string;
+  markdown: string;
+  sourceLabel: string;
+}
+
+export function formatForumPostAsLabNote(params: {
+  threadTitle: string;
+  categoryLabel: string;
+  authorName: string;
+  body: string;
+  snippet: ForumSnippet | null;
+  isReply?: boolean;
+  isAccepted?: boolean;
+}): ForumSaveToLabNotePayload {
+  const {
+    threadTitle,
+    categoryLabel,
+    authorName,
+    body,
+    snippet,
+    isReply = false,
+    isAccepted = false,
+  } = params;
+
+  const heading = isReply ? `### Re: ${threadTitle}` : `## ${threadTitle}`;
+  const attribution = isReply
+    ? `*Saved from Community Forum reply by ${authorName}${isAccepted ? ' (Accepted Answer)' : ''}*`
+    : `*Saved from Community Forum (${categoryLabel}) — by ${authorName}*`;
+
+  const parts: string[] = [heading, attribution, body.trim()];
+  if (snippet) {
+    const lang = snippet.language || 'text';
+    parts.push(`**File:** \`${snippet.fileName}\`\n\n\`\`\`${lang}\n${snippet.code}\n\`\`\``);
+  }
+
+  return {
+    title: isReply ? `${threadTitle} — Reply by ${authorName}` : threadTitle,
+    markdown: parts.join('\n\n'),
+    sourceLabel: isReply ? `Forum reply · ${authorName}` : `Forum thread · ${authorName}`,
+  };
+}
+
 export interface ForumThreadDetailProps {
   thread: ForumThreadDetailModel | null;
   loading: boolean;
@@ -45,6 +90,7 @@ export interface ForumThreadDetailProps {
   showBackButton: boolean;
   onBack: () => void;
   onOpenSnippet: (fileName: string, language: string, code: string) => void;
+  onSaveToLabNote?: (payload: ForumSaveToLabNotePayload) => void;
   onUpvoteThread: (threadId: string) => void;
   onUpvoteReply: (threadId: string, replyId: string) => void;
   onToggleAcceptedReply: (threadId: string, replyId: string) => Promise<void>;
@@ -63,6 +109,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   showBackButton,
   onBack,
   onOpenSnippet,
+  onSaveToLabNote,
   onUpvoteThread,
   onUpvoteReply,
   onToggleAcceptedReply,
@@ -77,8 +124,18 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   const [replyError, setReplyError] = useState<string | null>(null);
   const [confirmDeleteThread, setConfirmDeleteThread] = useState(false);
   const [confirmDeleteReplyId, setConfirmDeleteReplyId] = useState<string | null>(null);
+  const [savedNoteKey, setSavedNoteKey] = useState<string | null>(null);
+  const savedNoteTimerRef = useRef<number | null>(null);
 
   const prevThreadIdRef = useRef<string | undefined>(thread?.id);
+
+  useEffect(() => {
+    return () => {
+      if (savedNoteTimerRef.current !== null) {
+        window.clearTimeout(savedNoteTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const nextId = thread?.id;
@@ -90,6 +147,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
     setReplyError(null);
     setConfirmDeleteThread(false);
     setConfirmDeleteReplyId(null);
+    setSavedNoteKey(null);
   }, [thread?.id]);
 
   if (loading && !thread) {
@@ -127,6 +185,19 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
     if (a.isAccepted !== b.isAccepted) return a.isAccepted ? -1 : 1;
     return a.createdAt - b.createdAt;
   });
+
+  const triggerSaveToLabNote = (targetKey: string, payload: ForumSaveToLabNotePayload) => {
+    if (!onSaveToLabNote) return;
+    onSaveToLabNote(payload);
+    setSavedNoteKey(targetKey);
+    if (savedNoteTimerRef.current !== null) {
+      window.clearTimeout(savedNoteTimerRef.current);
+    }
+    savedNoteTimerRef.current = window.setTimeout(() => {
+      setSavedNoteKey((curr) => (curr === targetKey ? null : curr));
+      savedNoteTimerRef.current = null;
+    }, 1600);
+  };
 
   const handleAttachActiveFile = () => {
     if (!activeFile) return;
@@ -236,7 +307,40 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
               </span>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {onSaveToLabNote && (
+                <button
+                  type="button"
+                  data-testid="forum-save-thread-note-btn"
+                  onClick={() =>
+                    triggerSaveToLabNote(
+                      'op',
+                      formatForumPostAsLabNote({
+                        threadTitle: thread.title,
+                        categoryLabel: CATEGORY_LABEL_MAP[thread.category] ?? thread.category,
+                        authorName: thread.authorName,
+                        body: thread.body,
+                        snippet: thread.snippet,
+                        isReply: false,
+                      })
+                    )
+                  }
+                  className="inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  {savedNoteKey === 'op' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <BookmarkPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Save to Note</span>
+                    </>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
                 aria-pressed={thread.viewerHasUpvoted}
@@ -365,7 +469,44 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {onSaveToLabNote && (
+                          <button
+                            type="button"
+                            data-testid={`forum-save-reply-note-${reply.id}`}
+                            onClick={() =>
+                              triggerSaveToLabNote(
+                                reply.id,
+                                formatForumPostAsLabNote({
+                                  threadTitle: thread.title,
+                                  categoryLabel: CATEGORY_LABEL_MAP[thread.category] ?? thread.category,
+                                  authorName: reply.authorName,
+                                  body: reply.body,
+                                  snippet: reply.snippet,
+                                  isReply: true,
+                                  isAccepted: reply.isAccepted,
+                                })
+                              )
+                            }
+                            className="inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                          >
+                            {savedNoteKey === reply.id ? (
+                              <>
+                                <Check
+                                  className="h-3 w-3 text-[var(--status-success)]"
+                                  strokeWidth={2}
+                                />
+                                <span>Saved</span>
+                              </>
+                            ) : (
+                              <>
+                                <BookmarkPlus className="h-3 w-3" strokeWidth={1.75} />
+                                <span>Save to Note</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           aria-pressed={reply.viewerHasUpvoted}

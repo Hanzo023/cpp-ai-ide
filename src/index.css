@@ -91,23 +91,20 @@
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.48);
   --shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.48);
   --focus-ring-offset-bg: #0F1216;
-  /* Mapped Flat Surface Tokens (Zero Blur / Zero Aurora / Zero Neon Glow) */
-  --ambient-base: var(--bg-shell);
-  --ambient-pool-1: transparent;
-  --ambient-pool-2: transparent;
-  --ambient-pool-3: transparent;
-  --glass-blur: 0px;
-  --glass-bg-surface: var(--bg-surface);
-  --glass-bg-chrome: var(--bg-surface);
-  --glass-bg-dock: var(--bg-surface);
-  --glass-border: var(--border-subtle);
-  --glass-border-highlight: var(--border-strong);
-  --glass-specular: none;
-  --glass-shadow: none;
-  --glass-pill-bg: var(--bg-elevated);
-  --glass-pill-border: rgba(230, 235, 242, 0.10);
-  --glass-pill-glow: none;
-  --glass-hover-bg: var(--bg-elevated);
+  /* Single-Layer Studio Glass System (Smoked Glass — Dark, replaces legacy v3.0.0 softglass) */
+  --glass-blur: 8px;
+  --glass-bg-surface: rgba(21, 26, 33, 0.78);
+  --glass-bg-chrome: rgba(18, 22, 28, 0.76);
+  --glass-bg-dock: rgba(18, 22, 28, 0.82);
+  --glass-bg-fallback: rgba(18, 22, 28, 0.96);
+  --glass-border: rgba(230, 235, 242, 0.09);
+  --glass-border-highlight: rgba(230, 235, 242, 0.16);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --glass-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.44);
+  --glass-pill-bg: rgba(29, 36, 46, 0.82);
+  --glass-pill-border: rgba(230, 235, 242, 0.12);
+  --glass-pill-glow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --glass-hover-bg: rgba(36, 45, 57, 0.86);
   /* Flat Modal Surface Tokens (Dark — crisp #0F1216 rail -> #151A21 shell -> #1D242E raised controls) */
   --glass-modal-scrim: rgba(7, 10, 14, 0.72);
   --glass-modal-bg: #151A21;
@@ -204,23 +201,20 @@ html:not(.dark) {
   --shadow-lg: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
   --shadow-overlay: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
   --focus-ring-offset-bg: #FFFFFF;
-  /* Mapped Flat Surface Tokens (Light) */
-  --ambient-base: var(--bg-shell);
-  --ambient-pool-1: transparent;
-  --ambient-pool-2: transparent;
-  --ambient-pool-3: transparent;
-  --glass-blur: 0px;
-  --glass-bg-surface: var(--bg-surface);
-  --glass-bg-chrome: var(--bg-surface);
-  --glass-bg-dock: var(--bg-surface);
-  --glass-border: var(--border-subtle);
-  --glass-border-highlight: var(--border-strong);
-  --glass-specular: none;
-  --glass-shadow: none;
-  --glass-pill-bg: #FFFFFF;
-  --glass-pill-border: #C8D1DC;
-  --glass-pill-glow: 0 1px 2px rgba(20, 24, 31, 0.06);
-  --glass-hover-bg: var(--bg-hover);
+  /* Single-Layer Studio Glass System (Milk Glass — Light, replaces legacy v3.0.0 softglass) */
+  --glass-blur: 8px;
+  --glass-bg-surface: rgba(252, 252, 253, 0.82);
+  --glass-bg-chrome: rgba(252, 252, 253, 0.80);
+  --glass-bg-dock: rgba(250, 251, 253, 0.86);
+  --glass-bg-fallback: rgba(250, 251, 253, 0.97);
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --glass-border-highlight: rgba(15, 23, 42, 0.16);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 6px 20px -4px rgba(15, 23, 42, 0.08);
+  --glass-pill-bg: rgba(255, 255, 255, 0.88);
+  --glass-pill-border: rgba(15, 23, 42, 0.12);
+  --glass-pill-glow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(20, 24, 31, 0.05);
+  --glass-hover-bg: rgba(229, 234, 240, 0.85);
   /* Flat Modal Surface Tokens (Light) */
   --glass-modal-scrim: rgba(20, 24, 31, 0.40);
   --glass-modal-bg: #FFFFFF;
@@ -303,7 +297,7 @@ body,
   overflow: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Geist Sans', 'Noto Sans Khmer', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 14.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -311,14 +305,14 @@ body,
 }
 
 .font-serif {
-  font-family: 'Newsreader', Georgia, serif;
+  font-family: 'Newsreader', 'Noto Serif Khmer', Georgia, serif;
   font-optical-sizing: auto;
 }
 
 code,
 pre,
 .font-mono {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'Geist Mono', 'Noto Sans Khmer', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-feature-settings: 'tnum' 1, 'zero' 1;
 }
 
@@ -487,24 +481,51 @@ pre,
 }
 
 /* =============================================================================
- * V3 Ambient Backdrop, True Soft Glass & GPU Micro-Motion (UI-SPEC.md §6.1)
- * Blur budget: max 4 floating chrome panels (TopBar, FileRail, AiRail, BottomDock)
- * plus frosted AuthModal while mounted. Zero backdrop-filter behind Monaco.
+ * Studio Glass Surface System & GPU Micro-Motion (Replaces legacy v3.0.0 softglass)
+ * Single-layer blur budget (8px saturate 115%) with crisp 1px top specular rim.
+ * Falls back cleanly to opaque surfaces when unsupported or in solid-mode.
  * ============================================================================= */
 
-/* Live ambient ocean/slate aurora mesh behind floating glass panes */
-@keyframes v3-ambient-drift {
-  0% {
-    transform: translate3d(-4%, -3%, 0) scale(1);
-    opacity: 0.92;
+.studio-glass-surface {
+  background-color: var(--glass-bg-chrome);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+}
+
+@supports not (backdrop-filter: blur(8px)) {
+  .studio-glass-surface {
+    background-color: var(--glass-bg-fallback);
   }
-  50% {
-    transform: translate3d(4%, 3%, 0) scale(1.07);
+}
+
+html.solid-mode .studio-glass-surface {
+  background-color: var(--bg-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+}
+
+@keyframes studio-pill-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
-  100% {
-    transform: translate3d(-2%, 5%, 0) scale(1.03);
-    opacity: 0.94;
+}
+
+.studio-pill-enter {
+  animation: studio-pill-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-pill-enter {
+    animation: none;
   }
 }
 
@@ -512,25 +533,44 @@ pre,
   isolation: isolate;
   overflow: hidden;
   overflow: clip;
-  background-color: var(--ambient-base);
-}
-
-.v3-ambient-shell::before {
-  display: none;
+  background-color: var(--bg-shell);
 }
 
 .v3-glass-chrome {
   background-color: var(--glass-bg-chrome);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  box-shadow: var(--glass-specular);
+}
+
+.v3-glass-dock {
+  background-color: var(--glass-bg-dock);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(115%);
+  box-shadow: var(--glass-specular);
+}
+
+@supports not (backdrop-filter: blur(8px)) {
+  .v3-glass-chrome,
+  .v3-glass-dock {
+    background-color: var(--glass-bg-fallback);
+  }
+}
+
+html.solid-mode .v3-glass-chrome,
+html.solid-mode .v3-glass-dock {
+  background-color: var(--bg-surface);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: none;
 }
 
-.v3-glass-dock {
-  background-color: var(--glass-bg-dock);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
+@media (pointer: coarse) {
+  .v3-glass-chrome,
+  .v3-glass-dock {
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
 }
 
 /* Drafting Slate opaque popover surface (10px md radius, two-layer light shadow / raised dark step) */

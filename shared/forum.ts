@@ -7,6 +7,7 @@
 export type ForumCategory =
   | 'cpp-help'
   | 'algorithms'
+  | 'study-notes'
   | 'show-and-tell'
   | 'bug-reports'
   | 'khmer-cs'
@@ -33,6 +34,13 @@ export const FORUM_CATEGORIES: readonly ForumCategoryMeta[] = [
     label: 'Algorithms',
     shortLabel: 'Algorithms',
     description: 'Data structures, Big-O analysis, dynamic programming, and contest problems.',
+  },
+  {
+    id: 'study-notes',
+    label: 'Study Notes',
+    shortLabel: 'Notes',
+    description:
+      'Share Markdown study notes, PDF takeaways, algorithm summaries, and course questions alongside runnable C++.',
   },
   {
     id: 'show-and-tell',
@@ -282,7 +290,9 @@ export function buildForumExcerpt(body: string, maxLength = 180): string {
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^[#>\-*+]\s+/gm, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[>\-*+]\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/^\s*(?:---+|\*\*\*+|___+)\s*$/gm, ' ')
     .replace(/[*_~]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();

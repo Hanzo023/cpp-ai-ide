@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Camera,
   Check,
   CheckCircle2,
@@ -8,6 +10,7 @@ import {
   ChevronRight,
   ClipboardPaste,
   CloudUpload,
+  Code2,
   Copy,
   FilePlus2,
   Link2,
@@ -39,11 +42,19 @@ export interface ImportFileModalProps {
   initialDriveUrl?: string;
   onClose: () => void;
   onInsertFiles: (files: WorkspaceFileInput[]) => Promise<void>;
+  onSaveToDocumentVault?: (file: File) => Promise<void>;
   onCheckSyntax?: (
     code: string,
     language: SupportedLanguageId
   ) => Promise<SyntaxCheckPreviewResult>;
 }
+
+interface PendingVaultDocItem {
+  id: string;
+  file: File;
+}
+
+type DocumentImportChoice = 'vault' | 'extract';
 
 interface ReviewItem extends ImportedCodeItem {
   id: string;
@@ -107,6 +118,14 @@ function isImageFile(file: File | Blob): boolean {
   return false;
 }
 
+function isPdfFile(file: File): boolean {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+}
+
+function isVaultCandidateFile(file: File): boolean {
+  return isPdfFile(file) || /\.docx$/i.test(file.name) || isImageFile(file);
+}
+
 function blobToFile(blob: Blob, fallbackName = 'pasted-screenshot.png'): File {
   const ext = blob.type.includes('jpeg')
     ? 'jpg'
@@ -165,10 +184,15 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
   initialDriveUrl,
   onClose,
   onInsertFiles,
+  onSaveToDocumentVault,
   onCheckSyntax,
 }) => {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [queueRows, setQueueRows] = useState<QueueRow[]>([]);
+  const [pendingVaultDocs, setPendingVaultDocs] = useState<PendingVaultDocItem[]>([]);
+  const [docImportChoice, setDocImportChoice] = useState<DocumentImportChoice>('vault');
+  const [savingVaultDocs, setSavingVaultDocs] = useState(false);
+  const [savedVaultNotice, setSavedVaultNotice] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [driveUrl, setDriveUrl] = useState('');
   const [dragActive, setDragActive] = useState(false);
@@ -220,7 +244,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
     let active = true;
     void getActiveApiKey('gemini')
       .then((key) => {
-        if (active) setVaultKeyAvailable(Boolean(key && key.trim()));
+        if (active) setVaultKeyAvailable(Boolean(key?.trim()));
       })
       .catch(() => {
         if (active) setVaultKeyAvailable(false);
@@ -398,17 +422,82 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
     [appendImportedItems, driveUrl]
   );
 
+  const handleIncomingFiles = useCallback(
+    (incoming: File[]) => {
+      if (incoming.length === 0) return;
+      setSavedVaultNotice(null);
+
+      if (!onSaveToDocumentVault) {
+        void processFiles(incoming);
+        return;
+      }
+
+      const vaultCandidates: File[] = [];
+      const directCodeFiles: File[] = [];
+      for (const file of incoming) {
+        if (isVaultCandidateFile(file)) {
+          vaultCandidates.push(file);
+        } else {
+          directCodeFiles.push(file);
+        }
+      }
+
+      if (vaultCandidates.length > 0) {
+        const hasPdf = vaultCandidates.some((f) => isPdfFile(f));
+        setDocImportChoice((prev) => (hasPdf ? 'vault' : prev));
+        setPendingVaultDocs((prev) => [
+          ...prev,
+          ...vaultCandidates.map((file) => ({ id: makeItemId('vdoc'), file })),
+        ]);
+      }
+
+      if (directCodeFiles.length > 0) {
+        void processFiles(directCodeFiles);
+      }
+    },
+    [onSaveToDocumentVault, processFiles]
+  );
+
+  const handleConfirmPendingDocs = useCallback(async () => {
+    if (pendingVaultDocs.length === 0) return;
+    const filesToHandle = pendingVaultDocs.map((entry) => entry.file);
+
+    if (docImportChoice === 'vault' && onSaveToDocumentVault) {
+      setSavingVaultDocs(true);
+      setErrorMsg(null);
+      setSavedVaultNotice(null);
+      try {
+        for (const file of filesToHandle) {
+          await onSaveToDocumentVault(file);
+        }
+        setPendingVaultDocs([]);
+        setSavedVaultNotice(
+          `Saved ${filesToHandle.length} document${filesToHandle.length > 1 ? 's' : ''} to Documents vault.`
+        );
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to save document to vault.');
+      } finally {
+        setSavingVaultDocs(false);
+      }
+      return;
+    }
+
+    setPendingVaultDocs([]);
+    void processFiles(filesToHandle);
+  }, [docImportChoice, onSaveToDocumentVault, pendingVaultDocs, processFiles]);
+
   // Trigger initial props when modal transitions open
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       setErrorMsg(null);
       setByokError(null);
+      setSavedVaultNotice(null);
       setDriveUrl(initialDriveUrl ?? '');
       if (initialFiles && initialFiles.length > 0) {
-        void processFiles(initialFiles);
+        handleIncomingFiles(initialFiles);
       } else if (initialImageBlob) {
-        void processFiles([blobToFile(initialImageBlob)]);
-      } else if (initialDriveUrl && initialDriveUrl.trim()) {
+        handleIncomingFiles([blobToFile(initialImageBlob)]);
+      } else if (initialDriveUrl?.trim()) {
         void handleFetchDrive(initialDriveUrl.trim());
       }
     }
@@ -419,6 +508,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       setDragActive(false);
       setItems([]);
       setQueueRows([]);
+      setPendingVaultDocs([]);
+      setDocImportChoice('vault');
+      setSavingVaultDocs(false);
+      setSavedVaultNotice(null);
       setExpandedId(null);
       setInlineApiKey('');
       setByokOpen(false);
@@ -426,7 +519,15 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       revokeAllUrls();
     }
     wasOpenRef.current = open;
-  }, [open, initialFiles, initialImageBlob, initialDriveUrl, processFiles, handleFetchDrive, revokeAllUrls]);
+  }, [
+    open,
+    initialFiles,
+    initialImageBlob,
+    initialDriveUrl,
+    handleIncomingFiles,
+    handleFetchDrive,
+    revokeAllUrls,
+  ]);
 
   // Listen for Ctrl+V / Cmd+V screenshot paste & Escape while modal is open
   useEffect(() => {
@@ -445,7 +546,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       }
       if (imageFiles.length > 0) {
         e.preventDefault();
-        void processFiles(imageFiles);
+        handleIncomingFiles(imageFiles);
       }
     };
 
@@ -461,7 +562,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       window.removeEventListener('paste', onPaste);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose, processFiles]);
+  }, [open, onClose, handleIncomingFiles]);
 
   if (!open) return null;
 
@@ -485,7 +586,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         setErrorMsg('No image found in clipboard. Copy a screenshot and try again.');
         return;
       }
-      void processFiles(imageFiles);
+      handleIncomingFiles(imageFiles);
     } catch {
       setErrorMsg('Clipboard access denied. Press Ctrl+V (or Cmd+V) to paste your screenshot.');
     }
@@ -706,7 +807,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         {/* Scrollable Card Body */}
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs">
           {/* 2. Dashed Dropzone Centerpiece */}
-          <div
+          <section
+            aria-label="File upload dropzone"
             onDragOver={(e) => {
               e.preventDefault();
               setDragActive(true);
@@ -717,7 +819,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               setDragActive(false);
               const dropped = Array.from(e.dataTransfer.files ?? []);
               if (dropped.length > 0) {
-                void processFiles(dropped);
+                handleIncomingFiles(dropped);
               }
             }}
             data-testid="import-dropzone"
@@ -782,7 +884,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               onChange={(e) => {
                 const picked = Array.from(e.target.files ?? []);
                 e.target.value = '';
-                if (picked.length > 0) void processFiles(picked);
+                if (picked.length > 0) handleIncomingFiles(picked);
               }}
             />
             <input
@@ -793,10 +895,127 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               onChange={(e) => {
                 const picked = Array.from(e.target.files ?? []);
                 e.target.value = '';
-                if (picked.length > 0) void processFiles(picked);
+                if (picked.length > 0) handleIncomingFiles(picked);
               }}
             />
-          </div>
+          </section>
+
+          {/* 2b. Document Destination Choice (shown when PDF / DOCX / image selected & Vault enabled) */}
+          {onSaveToDocumentVault && pendingVaultDocs.length > 0 && (
+            <div
+              data-testid="import-document-destination-card"
+              className="space-y-3 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3.5"
+            >
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Choose how to import {pendingVaultDocs.length} document
+                    {pendingVaultDocs.length > 1 ? 's' : ''}
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
+                    Save natively to read side-by-side and ask AI, or extract code snippets into the editor.
+                  </p>
+                </div>
+              </div>
+
+              {/* 2-Option Segmented Choice */}
+              <fieldset
+                aria-label="Document import mode"
+                data-testid="import-doc-mode-segmented"
+                className="m-0 grid grid-cols-1 gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 sm:grid-cols-2"
+              >
+                <button
+                  type="button"
+                  aria-pressed={docImportChoice === 'vault'}
+                  data-testid="import-doc-mode-vault"
+                  onClick={() => setDocImportChoice('vault')}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors md:min-h-[34px] ${
+                    docImportChoice === 'vault'
+                      ? 'border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">Save to Documents (Read &amp; Ask AI)</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={docImportChoice === 'extract'}
+                  data-testid="import-doc-mode-extract"
+                  onClick={() => setDocImportChoice('extract')}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors md:min-h-[34px] ${
+                    docImportChoice === 'extract'
+                      ? 'border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Code2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">Extract Code Snippets</span>
+                </button>
+              </fieldset>
+
+              {/* Staged File Chips */}
+              <div className="space-y-1.5">
+                {pendingVaultDocs.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                        {getFileTypeBadge(entry.file.name)}
+                      </span>
+                      <span className="min-w-0 truncate text-[12px] font-medium text-[var(--text-primary)]">
+                        {entry.file.name}
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                        {formatFileSize(entry.file.size)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${entry.file.name}`}
+                      disabled={savingVaultDocs}
+                      onClick={() =>
+                        setPendingVaultDocs((prev) => prev.filter((item) => item.id !== entry.id))
+                      }
+                      className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="import-doc-confirm-btn"
+                  disabled={savingVaultDocs || busy}
+                  onClick={() => void handleConfirmPendingDocs()}
+                  className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
+                >
+                  {savingVaultDocs && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>
+                    {docImportChoice === 'vault'
+                      ? `Save to Documents (${pendingVaultDocs.length})`
+                      : `Extract Code Snippets (${pendingVaultDocs.length})`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {savedVaultNotice && (
+            <div
+              role="status"
+              data-testid="import-vault-success-banner"
+              className="flex items-center gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_10%,var(--bg-canvas))] px-3 py-2 text-[var(--status-success)]"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span>{savedVaultNotice}</span>
+            </div>
+          )}
 
           {/* 3. Compact Google Drive Link Row */}
           <form
@@ -1071,8 +1290,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               {/* Warnings */}
               {expandedItem.warnings.length > 0 && (
                 <div className="space-y-0.5 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,var(--bg-surface))] px-3 py-2 text-[12px] text-[var(--status-warning)]">
-                  {expandedItem.warnings.map((w, idx) => (
-                    <div key={idx} className="flex items-start gap-1.5">
+                  {expandedItem.warnings.map((w) => (
+                    <div key={w} className="flex items-start gap-1.5">
                       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                       <span>{w}</span>
                     </div>
@@ -1142,8 +1361,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                         </div>
                       ) : (
                         <ul className="space-y-0.5 font-mono tabular-nums">
-                          {expandedItem.syntaxResult.diagnostics.slice(0, 6).map((d, i) => (
-                            <li key={i}>
+                          {expandedItem.syntaxResult.diagnostics.slice(0, 6).map((d) => (
+                            <li key={`${d.line}-${d.severity}-${d.message}`}>
                               L{d.line} [{d.severity}]: {d.message}
                             </li>
                           ))}

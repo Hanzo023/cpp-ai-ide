@@ -13,6 +13,7 @@ import * as forumClient from '@/services/forumClient';
 const EMPTY_CATEGORY_COUNTS: Record<ForumCategory, number> = {
   'cpp-help': 0,
   algorithms: 0,
+  'study-notes': 0,
   'show-and-tell': 0,
   'bug-reports': 0,
   'khmer-cs': 0,

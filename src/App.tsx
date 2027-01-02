@@ -1,6 +1,6 @@
 import type React from 'react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScanLine } from 'lucide-react';
+import { BookOpen, Code2, ScanLine } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { LATEST_UPDATE_ID } from '@shared/changelog';
 import { DEFAULT_GEMINI_FAST_MODEL } from '@shared/geminiModels';
@@ -17,6 +17,12 @@ import type {
   WorkspaceFile,
 } from '@shared/types';
 import { AiRail } from '@/components/ai/AiRail';
+import {
+  FloatingAiPanel,
+  clampFloatingGeometry,
+  type AiPanelMode,
+  type FloatingAiPanelGeometry,
+} from '@/components/ai/FloatingAiPanel';
 import { BottomDock } from '@/components/dock/BottomDock';
 import type { FailingTestCasePayload } from '@/components/dock/TestCasesTab';
 import { CodeEditor, type CodeEditorHandle, type DiffPreviewState } from '@/components/editor/CodeEditor';
@@ -34,6 +40,22 @@ import type { SettingsTab } from '@/components/modals/SettingsModal';
 import { SyncMergePromptModal } from '@/components/modals/SyncMergePromptModal';
 import { SyncSidePanel } from '@/components/modals/SyncSidePanel';
 import type { TemplatesShareTab } from '@/components/modals/TemplatesAndShareModal';
+import type {
+  ForumComposerDraft,
+  ForumSaveToLabNotePayload,
+} from '@/components/forum/ForumModal';
+import { ExportToLabModal } from '@/components/lab/ExportToLabModal';
+import {
+  type DiscussLabTarget,
+  ResearchLabHome,
+} from '@/components/lab/ResearchLabHome';
+import {
+  LabNoteToolbar,
+  applyMarkdownFormat,
+  type LabNoteFormatAction,
+} from '@/components/reader/LabNoteToolbar';
+import type { ReaderSelectionPayload } from '@/components/reader/DocumentReaderPane';
+import type { ForumCategory, ForumThreadSummary } from '@shared/forum';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import { isEligibleOwnerCandidate, useAnnouncements, type UseAnnouncementsResult } from '@/hooks/useAnnouncements';
 import { useAuth, type UseAuthResult } from '@/hooks/useAuth';
@@ -41,10 +63,13 @@ import { useCloudSync } from '@/hooks/useCloudSync';
 import { useCompiler } from '@/hooks/useCompiler';
 import { useDebugger } from '@/hooks/useDebugger';
 import { useDeviceSecurity } from '@/hooks/useDeviceSecurity';
+import { useDocumentVault } from '@/hooks/useDocumentVault';
+import { useResearchLab } from '@/hooks/useResearchLab';
 import { useTheme } from '@/hooks/useTheme';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
 import { clearAllDirtyDraftsSync, useWorkspace } from '@/hooks/useWorkspace';
 import { checkSyntax, fetchCapabilities } from '@/services/apiClient';
+import { fetchForumThreads } from '@/services/forumClient';
 import {
   clearLocalSessionId,
   consumeRevokedNotice,
@@ -90,6 +115,10 @@ const TemplatesAndShareModal = lazy(() =>
 const ForumModal = lazy(() =>
   import('@/components/forum/ForumModal').then((m) => ({ default: m.ForumModal }))
 );
+const ForumMarkdown = lazy(() =>
+  import('@/components/forum/ForumMarkdown').then((m) => ({ default: m.ForumMarkdown }))
+);
+const DocumentReaderPane = lazy(() => import('@/components/reader/DocumentReaderPane'));
 const AnnouncementComposerModal =
   typeof __ENABLE_ANNOUNCEMENTS__ !== 'undefined' && __ENABLE_ANNOUNCEMENTS__
     ? lazy(() =>
@@ -177,6 +206,22 @@ function findBestMatchingFile(
   }
 
   return null;
+}
+
+function lineColToCharOffset(content: string, lineNumber: number, column: number): number {
+  const lines = content.split('\n');
+  const clampedLine = Math.max(1, Math.min(lineNumber, lines.length));
+  let offset = 0;
+  for (let i = 0; i < clampedLine - 1; i += 1) {
+    offset += lines[i].length + 1;
+  }
+  const lineText = lines[clampedLine - 1] ?? '';
+  const clampedCol = Math.max(0, Math.min(column - 1, lineText.length));
+  return offset + clampedCol;
+}
+
+function isPdfDropFile(file: File): boolean {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 
 const LAYOUT_KEY = 'cpp_studio_layout';
@@ -290,7 +335,7 @@ export const App: React.FC = () => {
   const themeState = useTheme();
   const uiPrefs = useUiPreferences();
   const auth = useAuth();
-  const isVerifiedSession = Boolean(auth.user && auth.user.emailVerified);
+  const isVerifiedSession = Boolean(auth.user?.emailVerified);
   const authGateActive = auth.configured && !isVerifiedSession;
   const verifiedUid = auth.configured ? (isVerifiedSession ? auth.user?.uid ?? null : null) : null;
 
@@ -471,10 +516,84 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     }
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [appMode, setAppMode] = useState<'lab' | 'code'>('lab');
+  const [aiPanelMode, setAiPanelMode] = useState<AiPanelMode>(() => {
+    try {
+      const raw = localStorage.getItem('cpp_studio_ai_panel_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { mode?: AiPanelMode };
+        if (parsed.mode === 'floating' || parsed.mode === 'minimized' || parsed.mode === 'docked') {
+          return parsed.mode;
+        }
+      }
+    } catch {
+      // Ignore storage read failures
+    }
+    return 'docked';
+  });
+  const [floatingAiGeo, setFloatingAiGeo] = useState<FloatingAiPanelGeometry>(() => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const fallback: FloatingAiPanelGeometry = {
+      width: 396,
+      height: Math.min(600, Math.max(400, h - 120)),
+      x: Math.max(16, w - 416),
+      y: Math.max(64, h - Math.min(600, Math.max(400, h - 120)) - 20),
+    };
+    try {
+      const raw = localStorage.getItem('cpp_studio_ai_panel_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { geo?: Partial<FloatingAiPanelGeometry> };
+        if (
+          parsed.geo &&
+          typeof parsed.geo.x === 'number' &&
+          typeof parsed.geo.y === 'number' &&
+          typeof parsed.geo.width === 'number' &&
+          typeof parsed.geo.height === 'number'
+        ) {
+          return clampFloatingGeometry(parsed.geo as FloatingAiPanelGeometry, w, h);
+        }
+      }
+    } catch {
+      // Ignore storage read failures
+    }
+    return fallback;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'cpp_studio_ai_panel_v2',
+        JSON.stringify({ mode: aiPanelMode, geo: floatingAiGeo })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [aiPanelMode, floatingAiGeo]);
+  const lastUnminimizedAiModeRef = useRef<'docked' | 'floating'>(
+    aiPanelMode === 'floating' ? 'floating' : 'docked'
+  );
+  useEffect(() => {
+    if (aiPanelMode === 'docked' || aiPanelMode === 'floating') {
+      lastUnminimizedAiModeRef.current = aiPanelMode;
+    }
+  }, [aiPanelMode]);
+  const [exportToLabOpen, setExportToLabOpen] = useState(false);
+  const [recentForumThreads, setRecentForumThreads] = useState<ForumThreadSummary[]>([]);
+  const [loadingForumThreads, setLoadingForumThreads] = useState(false);
   const [templatesShareModalTab, setTemplatesShareModalTab] = useState<TemplatesShareTab | null>(
     null
   );
   const [forumOpen, setForumOpen] = useState(false);
+  const [forumComposerDraft, setForumComposerDraft] = useState<ForumComposerDraft | null>(null);
+  const [activeDocPage, setActiveDocPage] = useState(1);
+  const [readerViewMode, setReaderViewMode] = useState<'split' | 'expanded'>('split');
+  const [readerPaneWidth, setReaderPaneWidth] = useState(440);
+  const [jumpToPageTarget, setJumpToPageTarget] = useState<{ page: number; nonce: number } | null>(
+    null
+  );
+  const [narrowCodeView, setNarrowCodeView] = useState<'code' | 'reader'>('code');
+  const [mdPreviewMode, setMdPreviewMode] = useState(false);
+  const [summarizingDocId, setSummarizingDocId] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [loginPreviewOpen, setLoginPreviewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -488,6 +607,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   const centerColumnRef = useRef<HTMLDivElement>(null);
   const diagStepIdxRef = useRef(0);
   const jumpNonceRef = useRef(0);
+  const docJumpNonceRef = useRef(0);
   const dragDepthRef = useRef(0);
   const prevWidthRef = useRef(viewportWidth);
   const lastCapSyncRef = useRef(0);
@@ -608,6 +728,95 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     true
   );
   const authUid = verifiedUid;
+  const docVault = useDocumentVault({
+    diskAvailable: Boolean(
+      capabilities?.documentVault?.available && capabilities.documentVault.mode === 'disk'
+    ),
+    activeUid: authUid,
+  });
+  const researchLab = useResearchLab({
+    activeUid: authUid,
+    documents: docVault.documents,
+    files: workspace.files,
+    onUpdateDocumentFolder: docVault.updateDocumentFolder,
+  });
+  const linkedLabFolder = useMemo(() => {
+    const filePath = workspace.activeFile?.path || workspace.activeFile?.name || '';
+    if (!filePath) return null;
+    const origin = researchLab.getLinkedFolderForFile(filePath);
+    return origin ? { folderId: origin.folderId, folderName: origin.folderName } : null;
+  }, [researchLab, workspace.activeFile?.name, workspace.activeFile?.path]);
+
+  // Lightweight recent discussions feed for Research Lab Home
+  const prevForumOpenRef = useRef(forumOpen);
+  const refreshRecentForumThreads = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoadingForumThreads(true);
+      try {
+        const res = await fetchForumThreads({
+          category: 'all',
+          sort: 'recent',
+          search: '',
+          displayName: auth.user?.displayName ?? null,
+          signal,
+        });
+        if (!signal?.aborted) {
+          setRecentForumThreads(res.threads.slice(0, 6));
+        }
+      } catch {
+        // Non-fatal when offline or forum API unavailable
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingForumThreads(false);
+        }
+      }
+    },
+    [auth.user?.displayName]
+  );
+
+  useEffect(() => {
+    if (appMode !== 'lab') return;
+    const controller = new AbortController();
+    void refreshRecentForumThreads(controller.signal);
+    return () => controller.abort();
+  }, [appMode, refreshRecentForumThreads]);
+
+  useEffect(() => {
+    const wasOpen = prevForumOpenRef.current;
+    prevForumOpenRef.current = forumOpen;
+    if (wasOpen && !forumOpen && appMode === 'lab') {
+      void refreshRecentForumThreads();
+    }
+  }, [appMode, forumOpen, refreshRecentForumThreads]);
+  const activeDoc = useMemo(
+    () => docVault.documents.find((d) => d.id === docVault.activeDocId) ?? null,
+    [docVault.activeDocId, docVault.documents]
+  );
+  const activeDocIndex = activeDoc ? docVault.indexesById[activeDoc.id] ?? null : null;
+  const documentIndexesList = useMemo(
+    () => Object.values(docVault.indexesById),
+    [docVault.indexesById]
+  );
+  const activeDocumentForAi = useMemo(
+    () =>
+      activeDoc
+        ? {
+            docId: activeDoc.id,
+            title: activeDoc.name,
+            currentPage: activeDocPage,
+          }
+        : null,
+    [activeDoc, activeDocPage]
+  );
+
+  // Reset narrow view & pending page jumps when closing reader
+  useEffect(() => {
+    if (!activeDoc) {
+      setNarrowCodeView('code');
+      setJumpToPageTarget(null);
+    }
+  }, [activeDoc]);
+
   const localSessionId = useMemo(
     () => (authUid ? getOrCreateLocalSessionId(authUid) : null),
     [authUid]
@@ -707,6 +916,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         if (parsed.payload.stdin) {
           compiler.setBatchStdin(parsed.payload.stdin);
         }
+        setAppMode('code');
         toast.success(
           parsed.payload.stdin
             ? `Opened shared snippet as ${uniqueName} (with stdin)`
@@ -896,11 +1106,34 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     onAdminKeyLockChange: handleAdminKeyLockChange,
     updateFileContent: workspace.updateFileContent,
     applyEditorPatch,
+    documentIndexes: documentIndexesList,
+    activeDocument: activeDocumentForAi,
+    onSaveCachedDocumentSummary: (docId, summary) => {
+      void docVault.saveCachedSummary(docId, summary);
+    },
   });
 
+  useEffect(() => {
+    if (!ai.isStreaming && summarizingDocId !== null) {
+      setSummarizingDocId(null);
+    }
+  }, [ai.isStreaming, summarizingDocId]);
+
+  const activeFileIdForTests = workspace.activeFile?.id;
+  const activeFilePathForTests = workspace.activeFile?.path;
+  const activeFileNameForTests = workspace.activeFile?.name;
   const activeTestFileKey = useMemo(
-    () => buildTestCaseFileKey(workspace.activeFile),
-    [workspace.activeFile?.id, workspace.activeFile?.path, workspace.activeFile?.name]
+    () =>
+      buildTestCaseFileKey(
+        activeFileIdForTests || activeFilePathForTests || activeFileNameForTests
+          ? {
+              id: activeFileIdForTests,
+              path: activeFilePathForTests,
+              name: activeFileNameForTests,
+            }
+          : null
+      ),
+    [activeFileIdForTests, activeFileNameForTests, activeFilePathForTests]
   );
   const [testCases, setTestCases] = useState<TestCase[]>(() =>
     loadTestCases(buildTestCaseFileKey(workspace.activeFile))
@@ -1123,7 +1356,477 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     [isTablet]
   );
 
+  const handleOpenDocument = useCallback(
+    (docId: string, options?: { split?: boolean }) => {
+      docVault.openDocument(docId);
+      const savedPage = docVault.indexesById[docId]?.lastPage ?? 1;
+      setActiveDocPage(savedPage);
+      if (isMobile || isTablet) {
+        setNarrowCodeView('reader');
+        setLayout((p) => ({
+          ...p,
+          focusMode: false,
+          mobileTab: 'code',
+          leftRailOpen: false,
+        }));
+        return;
+      }
+      setReaderViewMode(options?.split === false ? 'expanded' : 'split');
+      if (viewportWidth < 1440) {
+        setLayout((p) => ({ ...p, focusMode: false, leftRailOpen: false }));
+      }
+    },
+    [docVault, isMobile, isTablet, viewportWidth]
+  );
+
+  const handleUploadDocumentAndOpen = useCallback(
+    async (file: File) => {
+      const saved = await docVault.uploadDocument(file);
+      handleOpenDocument(saved.id, { split: true });
+      toast.success(`Saved ${saved.name} to Documents.`);
+    },
+    [docVault, handleOpenDocument]
+  );
+
+  const handleSaveToDocumentVaultFromImport = useCallback(
+    async (file: File) => {
+      const saved = await docVault.uploadDocument(file);
+      handleOpenDocument(saved.id, { split: true });
+      closeImportModal();
+      toast.success(`Saved ${saved.name} to Documents.`);
+    },
+    [closeImportModal, docVault, handleOpenDocument]
+  );
+
+  const handleJumpToDocumentPage = useCallback(
+    (docIdOrTitle: string | null, page: number) => {
+      const normalized = docIdOrTitle?.trim().toLowerCase() ?? '';
+      const target =
+        (normalized
+          ? docVault.documents.find(
+              (d) =>
+                d.id.toLowerCase() === normalized ||
+                d.name.toLowerCase() === normalized ||
+                d.name.toLowerCase().includes(normalized)
+            )
+          : undefined) ??
+        activeDoc ??
+        (ai.pinnedDocIds[0]
+          ? docVault.documents.find((d) => d.id === ai.pinnedDocIds[0])
+          : undefined) ??
+        docVault.documents[0] ??
+        null;
+
+      if (!target) {
+        toast.info('No matching document is open in Documents vault.');
+        return;
+      }
+      handleOpenDocument(target.id, { split: true });
+      const safePage = Math.max(1, Math.floor(page));
+      setActiveDocPage(safePage);
+      const nextNonce = Math.max(Date.now(), docJumpNonceRef.current + 1);
+      docJumpNonceRef.current = nextNonce;
+      setJumpToPageTarget({ page: safePage, nonce: nextNonce });
+    },
+    [activeDoc, ai.pinnedDocIds, docVault.documents, handleOpenDocument]
+  );
+
+  const handleOpenSnippetInIde = useCallback(
+    (
+      fileName: string,
+      language: string,
+      code: string,
+      folderOrigin?: { folderId: string; folderName: string }
+    ) => {
+      const validLang = SUPPORTED_LANGUAGES.some((l) => l.id === language)
+        ? (language as SupportedLanguageId)
+        : detectLanguageFromFilename(fileName);
+      const targetName = resolveUniqueFileName(fileName, workspace.files, false);
+      void workspace
+        .createFile(targetName, code, validLang)
+        .then((created) => {
+          if (folderOrigin?.folderId) {
+            researchLab.assignCodeToFolder(created.path || created.name, folderOrigin.folderId);
+          }
+          setAppMode('code');
+          if (isMobile || isTablet) {
+            setNarrowCodeView('code');
+            setLayout((p) => ({ ...p, mobileTab: 'code' }));
+          }
+          toast.success(`Opened ${targetName} in Code Studio.`);
+        })
+        .catch((err) => {
+          toast.error(err instanceof Error ? err.message : 'Unable to open snippet in IDE.');
+        });
+    },
+    [isMobile, isTablet, researchLab, workspace]
+  );
+
+  const handleUploadLabDocument = useCallback(
+    async (file: File, folderId?: string) => {
+      const saved = await docVault.uploadDocument(file, folderId);
+      toast.success(`Uploaded ${saved.name} to Research Lab.`);
+      return saved;
+    },
+    [docVault]
+  );
+
+  const handleDeleteLabDocument = useCallback(
+    async (docId: string) => {
+      await docVault.deleteDocument(docId);
+      toast.success('Removed document from Research Lab.');
+    },
+    [docVault]
+  );
+
+  const handleCreateLabNote = useCallback(
+    async (folderId?: string, initialTitle?: string) => {
+      const targetFolderId = folderId ?? researchLab.folders[0]?.id ?? 'lab-general';
+      const baseTitle = initialTitle?.trim() || 'Lab Note';
+      const slug =
+        baseTitle
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'lab-note';
+      const uniqueName = resolveUniqueFileName(`${slug}.md`, workspace.files, false);
+      const heading = uniqueName
+        .replace(/\.md$/i, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      const created = await workspace.createFile(
+        uniqueName,
+        `# ${heading}\n\n`,
+        'markdown'
+      );
+      researchLab.assignNoteToFolder(created.path || created.name, targetFolderId);
+      if (!researchLab.activeFolderId) {
+        researchLab.setActiveFolderId(targetFolderId);
+      }
+      toast.success(`Created ${created.name}.`);
+      return created;
+    },
+    [researchLab, workspace]
+  );
+
+  const handleUpdateLabNoteContent = useCallback(
+    (fileIdOrPath: string, content: string) => {
+      const target =
+        workspace.files.find(
+          (f) =>
+            f.id === fileIdOrPath ||
+            normalizeRelPath(f.path || f.name) === normalizeRelPath(fileIdOrPath)
+        ) ?? null;
+      if (target) {
+        workspace.updateFileContent(target.id, content);
+      }
+    },
+    [workspace]
+  );
+
+  const handleOpenCodeFileInStudio = useCallback(
+    (fileIdOrPath: string, folderOrigin?: { folderId: string; folderName: string }) => {
+      const target =
+        workspace.files.find(
+          (f) =>
+            f.id === fileIdOrPath ||
+            normalizeRelPath(f.path || f.name) === normalizeRelPath(fileIdOrPath)
+        ) ?? null;
+      if (target) {
+        workspace.selectFile(target.id);
+        if (folderOrigin?.folderId && target.language !== 'markdown') {
+          const existingLink = researchLab.getLinkedFolderForFile(target.path || target.name);
+          if (!existingLink) {
+            researchLab.assignCodeToFolder(target.path || target.name, folderOrigin.folderId);
+          }
+        }
+      }
+      setAppMode('code');
+      if (isMobile || isTablet) {
+        setNarrowCodeView('code');
+        setLayout((p) => ({ ...p, mobileTab: 'code' }));
+      }
+    },
+    [isMobile, isTablet, researchLab, workspace]
+  );
+
+  const handleOpenDocInCodeSplit = useCallback(
+    (docId: string) => {
+      setAppMode('code');
+      handleOpenDocument(docId, { split: true });
+    },
+    [handleOpenDocument]
+  );
+
+  const handleDiscussLabTarget = useCallback((target: DiscussLabTarget) => {
+    setForumComposerDraft({
+      category: target.category ?? 'study-notes',
+      title: target.title,
+      body: target.body,
+      tags: target.tags ?? ['study-notes'],
+      snippet: target.snippet ?? null,
+      nonce: Date.now(),
+    });
+    setForumOpen(true);
+  }, []);
+
+  const handleOpenForumFromLab = useCallback(
+    (options?: { threadId?: string; openComposer?: boolean; category?: ForumCategory }) => {
+      if (options?.openComposer) {
+        setForumComposerDraft({
+          category: options.category ?? 'study-notes',
+          title: '',
+          body: '',
+          tags: ['study-notes'],
+          snippet: null,
+          nonce: Date.now(),
+        });
+      } else {
+        setForumComposerDraft(null);
+      }
+      setForumOpen(true);
+    },
+    []
+  );
+
+  const handleConfirmExportToLab = useCallback(
+    async (payload: {
+      folderId: string;
+      exportFileName: string;
+      includeOutputNote: boolean;
+      noteText: string;
+    }) => {
+      const active = workspace.activeFile;
+      const sourceCode = active?.content ?? '';
+      const sourceLang = active?.language ?? detectLanguageFromFilename(payload.exportFileName);
+      const cleanedName = payload.exportFileName.trim() || active?.name || 'solution.cpp';
+
+      let targetPath: string;
+      const matchingExisting = workspace.files.find(
+        (f) =>
+          f.name.toLowerCase() === cleanedName.toLowerCase() ||
+          normalizeRelPath(f.path).toLowerCase() === normalizeRelPath(cleanedName).toLowerCase()
+      );
+
+      if (active && active.name.toLowerCase() === cleanedName.toLowerCase()) {
+        targetPath = active.path || active.name;
+      } else if (matchingExisting) {
+        workspace.updateFileContent(matchingExisting.id, sourceCode);
+        targetPath = matchingExisting.path || matchingExisting.name;
+      } else {
+        const created = await workspace.createFile(cleanedName, sourceCode, sourceLang);
+        targetPath = created.path || created.name;
+      }
+
+      researchLab.assignCodeToFolder(targetPath, payload.folderId);
+
+      if (payload.includeOutputNote) {
+        const stem = cleanedName.replace(/\.[^.]+$/, '') || 'solution';
+        const noteName = `${stem}_notes.md`;
+        const noteSections = [
+          `# ${stem} — Lab Notes`,
+          payload.noteText ? payload.noteText : '',
+          `## Source (\`${cleanedName}\`)\n\`\`\`${sourceLang}\n${sourceCode}\n\`\`\``,
+          terminalOutput.trim()
+            ? `## Compiler & Run Output\n\`\`\`text\n${terminalOutput.trim()}\n\`\`\``
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        const existingNote = workspace.files.find(
+          (f) => f.name.toLowerCase() === noteName.toLowerCase()
+        );
+        let notePath: string;
+        if (existingNote) {
+          workspace.updateFileContent(existingNote.id, `${noteSections}\n`);
+          notePath = existingNote.path || existingNote.name;
+        } else {
+          const createdNote = await workspace.createFile(
+            noteName,
+            `${noteSections}\n`,
+            'markdown'
+          );
+          notePath = createdNote.path || createdNote.name;
+        }
+        researchLab.assignNoteToFolder(notePath, payload.folderId);
+      }
+
+      const folderName =
+        researchLab.folders.find((f) => f.id === payload.folderId)?.name ?? 'Research Lab';
+      toast.success(`Saved ${cleanedName} to ${folderName}`, {
+        action: {
+          label: 'Open in Research Lab',
+          onClick: () => {
+            researchLab.setActiveFolderId(payload.folderId);
+            setAppMode('lab');
+          },
+        },
+      });
+    },
+    [researchLab, terminalOutput, workspace]
+  );
+
+  const appendToLabNote = useCallback(
+    async (markdownBlock: string, successToast: string) => {
+      const trimmed = markdownBlock.trim();
+      if (!trimmed) return;
+      const active = workspace.activeFile;
+      if (active?.language === 'markdown') {
+        const sep = active.content.trim().length > 0 ? '\n\n' : '';
+        workspace.updateFileContent(active.id, `${active.content}${sep}${trimmed}\n`);
+        toast.success(successToast);
+        return;
+      }
+
+      const existingLabNotes = workspace.files.find(
+        (f) => f.name.toLowerCase() === 'lab-notes.md'
+      );
+      if (existingLabNotes) {
+        const sep = existingLabNotes.content.trim().length > 0 ? '\n\n' : '';
+        workspace.updateFileContent(
+          existingLabNotes.id,
+          `${existingLabNotes.content}${sep}${trimmed}\n`
+        );
+        toast.success(successToast);
+        return;
+      }
+
+      try {
+        await workspace.createFile('lab-notes.md', `# Lab Notes\n\n${trimmed}\n`, 'markdown');
+        toast.success(successToast);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to save to lab-notes.md.');
+      }
+    },
+    [workspace]
+  );
+
+  const handleQuoteToNote = useCallback(
+    (payload: ReaderSelectionPayload) => {
+      const quoted = payload.text
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const block = `${quoted}\n> — *${payload.docTitle}, p.${payload.page}*`;
+      void appendToLabNote(
+        block,
+        `Quoted from ${payload.docTitle} (p.${payload.page}) to Lab Notes.`
+      );
+    },
+    [appendToLabNote]
+  );
+
+  const handleDiscussSelection = useCallback(
+    (payload: ReaderSelectionPayload) => {
+      const quoted = payload.text
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const activeCodeFile =
+        workspace.activeFile && workspace.activeFile.language !== 'markdown'
+          ? workspace.activeFile
+          : null;
+      setForumComposerDraft({
+        category: 'study-notes',
+        title: `Question on ${payload.docTitle} (p.${payload.page})`,
+        body: `${quoted}\n> — *${payload.docTitle}, p.${payload.page}*\n\n`,
+        tags: ['study-notes'],
+        snippet: activeCodeFile
+          ? {
+              fileName: activeCodeFile.name,
+              language: activeCodeFile.language,
+              code: activeCodeFile.content.slice(0, 6000),
+            }
+          : null,
+        nonce: Date.now(),
+      });
+      setForumOpen(true);
+    },
+    [workspace.activeFile]
+  );
+
+  const handleSaveForumPostToLabNote = useCallback(
+    (payload: ForumSaveToLabNotePayload) => {
+      void appendToLabNote(payload.markdown, `Saved "${payload.title}" to Lab Notes.`);
+    },
+    [appendToLabNote]
+  );
+
+  const handleLabNoteFormat = useCallback(
+    (action: LabNoteFormatAction) => {
+      const active = workspace.activeFile;
+      if (active?.language !== 'markdown') return;
+      const startOffset = selection
+        ? lineColToCharOffset(active.content, selection.startLine, selection.startColumn)
+        : lineColToCharOffset(active.content, cursorLine, 1);
+      const endOffset = selection
+        ? lineColToCharOffset(active.content, selection.endLine, selection.endColumn)
+        : startOffset;
+      const formatted = applyMarkdownFormat(active.content, startOffset, endOffset, action);
+      workspace.updateFileContent(active.id, formatted.nextContent);
+    },
+    [cursorLine, selection, workspace]
+  );
+
+  const handleDiscussActiveNote = useCallback(() => {
+    const active = workspace.activeFile;
+    if (!active) return;
+    setForumComposerDraft({
+      category: 'study-notes',
+      title: active.name.replace(/\.md$/i, ''),
+      body: active.content.slice(0, 12000),
+      tags: ['study-notes'],
+      snippet: null,
+      nonce: Date.now(),
+    });
+    setForumOpen(true);
+  }, [workspace.activeFile]);
+
+  const handleExportActiveMarkdown = useCallback(() => {
+    const active = workspace.activeFile;
+    if (!active) return;
+    const downloadName = active.name.toLowerCase().endsWith('.md')
+      ? active.name
+      : `${active.name}.md`;
+    const blob = new Blob([active.content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = downloadName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${downloadName}.`);
+  }, [workspace.activeFile]);
+
+  const handleSummarizeDocumentWithAi = useCallback(
+    (docId: string) => {
+      setSummarizingDocId(docId);
+      openAiAction(() =>
+        ai.sendMessage('/summarize', {
+          extraDocIds: [docId],
+          cacheSummaryForDocId: docId,
+        })
+      );
+    },
+    [ai, openAiAction]
+  );
+
+  const handleAskAiAboutSelection = useCallback(
+    (action: 'explain' | 'check_code', payload: ReaderSelectionPayload) => {
+      openAiAction(() =>
+        ai.askAboutDocumentSelection(action, {
+          docId: payload.docId,
+          title: payload.docTitle,
+          page: payload.page,
+          text: payload.text,
+        })
+      );
+    },
+    [ai, openAiAction]
+  );
+
   const handleRun = useCallback(() => {
+    setAppMode('code');
     playUiSound('run', uiPrefs.audioEnabled);
     const lang = workspace.activeFile?.language;
     openDockTab(lang === 'sql' ? 'sql' : lang === 'html' ? 'preview' : 'console');
@@ -1138,6 +1841,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   }, [compiler, openDockTab, uiPrefs.audioEnabled, workspace]);
 
   const handleStepDebug = useCallback(() => {
+    setAppMode('code');
     setDebugEntryFileId(workspace.activeFile?.id ?? null);
     openDockTab('step');
     void dbg.startDebug(compiler.batchStdin || undefined);
@@ -1295,7 +1999,22 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         e.preventDefault();
         e.stopPropagation();
       };
-      if ((mod && key === 'k') || e.key === 'F1') {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '1' || e.code === 'Digit1')) {
+        consume();
+        setAppMode('lab');
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '2' || e.code === 'Digit2')) {
+        consume();
+        setAppMode('code');
+      } else if (mod && !e.shiftKey && key === 'j' && !isMobile && !isTablet) {
+        consume();
+        setAiPanelMode((prev) => {
+          if (prev === 'minimized') {
+            setLayout((lp) => ({ ...lp, focusMode: false, aiRailOpen: true }));
+            return lastUnminimizedAiModeRef.current;
+          }
+          return 'minimized';
+        });
+      } else if ((mod && key === 'k') || e.key === 'F1') {
         consume();
         setPaletteQuery((q) => (q === null ? '' : null));
       } else if (mod && e.shiftKey && key === 'l') {
@@ -1353,6 +2072,8 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         !settingsOpen &&
         !syncPanelOpen &&
         !exportOpen &&
+        !exportToLabOpen &&
+        !forumOpen &&
         templatesShareModalTab === null &&
         !importOpen &&
         !authModalOpen &&
@@ -1373,10 +2094,14 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     compiler.diagnostics,
     compiler.foreignDiagnostics,
     exportOpen,
+    exportToLabOpen,
+    forumOpen,
     handleJumpToLocation,
     handleRun,
     handleStepDebug,
     importOpen,
+    isMobile,
+    isTablet,
     layout.focusMode,
     openSettingsOnTab,
     paletteQuery,
@@ -1394,44 +2119,75 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
 
   const handleShellDragEnter = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (importOpen) return;
+      if (importOpen || appMode === 'lab') return;
       const types = Array.from(e.dataTransfer?.types ?? []);
       if (!types.includes('Files') && !types.includes('text/uri-list')) return;
       e.preventDefault();
       dragDepthRef.current += 1;
       setIsDragOverShell(true);
     },
-    [importOpen]
+    [appMode, importOpen]
   );
 
   const handleShellDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (importOpen) return;
+      if (importOpen || appMode === 'lab') return;
       const types = Array.from(e.dataTransfer?.types ?? []);
       if (!types.includes('Files') && !types.includes('text/uri-list')) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     },
-    [importOpen]
+    [appMode, importOpen]
   );
 
-  const handleShellDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    const types = Array.from(e.dataTransfer?.types ?? []);
-    if (!types.includes('Files') && !types.includes('text/uri-list')) return;
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) setIsDragOverShell(false);
-  }, []);
+  const handleShellDragLeave = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (appMode === 'lab') return;
+      const types = Array.from(e.dataTransfer?.types ?? []);
+      if (!types.includes('Files') && !types.includes('text/uri-list')) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setIsDragOverShell(false);
+    },
+    [appMode]
+  );
 
   const handleShellDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       dragDepthRef.current = 0;
       setIsDragOverShell(false);
-      if (importOpen) return;
+      if (importOpen || appMode === 'lab') return;
 
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (files.length > 0) {
         e.preventDefault();
-        openImportModal({ files });
+        const pdfFiles = files.filter(isPdfDropFile);
+        const nonPdfFiles = files.filter((file) => !isPdfDropFile(file));
+        if (pdfFiles.length > 0) {
+          void (async () => {
+            let firstSavedId: string | null = null;
+            for (const pdf of pdfFiles) {
+              try {
+                const saved = await docVault.uploadDocument(pdf);
+                if (!firstSavedId) firstSavedId = saved.id;
+              } catch (err) {
+                toast.error(
+                  err instanceof Error ? err.message : `Failed to save ${pdf.name} to Documents.`
+                );
+              }
+            }
+            if (firstSavedId) {
+              handleOpenDocument(firstSavedId, { split: true });
+              toast.success(
+                pdfFiles.length === 1
+                  ? `Opened ${pdfFiles[0].name} in Split Reader.`
+                  : `Saved ${pdfFiles.length} PDFs to Documents.`
+              );
+            }
+          })();
+        }
+        if (nonPdfFiles.length > 0) {
+          openImportModal({ files: nonPdfFiles });
+        }
         return;
       }
 
@@ -1443,7 +2199,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         openImportModal({ driveUrl });
       }
     },
-    [importOpen, openImportModal]
+    [appMode, docVault, handleOpenDocument, importOpen, openImportModal]
   );
 
   const isDebugActive =
@@ -1473,9 +2229,11 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   const errorCount = compiler.diagnostics.filter((d) => d.severity === 'error').length;
   const warningCount = compiler.diagnostics.filter((d) => d.severity !== 'error').length;
 
+  const isAiDockedDesktop =
+    !isMobile && !isTablet && !layout.focusMode && layout.aiRailOpen && aiPanelMode === 'docked';
   let effectiveLeftRailWidth = layout.leftRailWidth;
   let effectiveAiRailWidth = layout.aiRailWidth;
-  if (!isMobile && !isTablet && !layout.focusMode && layout.leftRailOpen && layout.aiRailOpen) {
+  if (!isMobile && !isTablet && !layout.focusMode && layout.leftRailOpen && isAiDockedDesktop) {
     const chromeAllowance = 56;
     const maxCombined = Math.max(460, viewportWidth - MIN_DESKTOP_EDITOR_WIDTH - chromeAllowance);
     const combined = effectiveLeftRailWidth + effectiveAiRailWidth;
@@ -1485,6 +2243,17 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       effectiveAiRailWidth = Math.max(280, Math.floor(effectiveAiRailWidth * scale));
     }
   }
+
+  const leftOccupiedDesktop = !isMobile && !isTablet && !layout.focusMode && layout.leftRailOpen
+    ? effectiveLeftRailWidth
+    : 0;
+  const aiOccupiedDesktop = isAiDockedDesktop ? effectiveAiRailWidth : 0;
+  const desktopCenterAvailable = Math.max(
+    MIN_DESKTOP_EDITOR_WIDTH,
+    viewportWidth - leftOccupiedDesktop - aiOccupiedDesktop - 48
+  );
+  const maxReaderSplitWidth = Math.max(240, desktopCenterAvailable - MIN_DESKTOP_EDITOR_WIDTH - 12);
+  const effectiveReaderPaneWidth = Math.min(maxReaderSplitWidth, Math.max(240, readerPaneWidth));
 
   const fileRailNode = (
     <FileRail
@@ -1503,9 +2272,20 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       onOpenExport={() => setExportOpen(true)}
       onSelectFile={(id) => {
         workspace.selectFile(id);
+        if (isMobile || isTablet) setNarrowCodeView('code');
         if (isTablet) setLayout((p) => ({ ...p, leftRailOpen: false }));
       }}
       onCloseMobile={() => setLayout((p) => ({ ...p, mobileTab: 'code' }))}
+      documents={docVault.documents}
+      activeDocumentId={docVault.activeDocId}
+      pinnedDocIds={ai.pinnedDocIds}
+      indexingDocIds={docVault.indexingIds}
+      documentTotalBytes={docVault.totalBytes}
+      documentMaxBytes={docVault.maxBytes}
+      onOpenDocument={handleOpenDocument}
+      onUploadDocument={handleUploadDocumentAndOpen}
+      onDeleteDocument={docVault.deleteDocument}
+      onTogglePinDocument={(docId) => void ai.togglePinDocument(docId)}
     />
   );
   const handleGenerateTestsWithAi = useCallback(() => {
@@ -1573,6 +2353,63 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       }}
       onCollapseRail={() => setLayout((p) => ({ ...p, aiRailOpen: false }))}
       isMobile={isMobile}
+      availableDocuments={docVault.documents}
+      activeDocument={activeDocumentForAi}
+      onJumpToDocumentPage={handleJumpToDocumentPage}
+      panelMode={!isMobile && !isTablet && aiPanelMode === 'floating' ? 'floating' : 'docked'}
+      onFloatPanel={
+        !isMobile && !isTablet
+          ? () => {
+              setFloatingAiGeo((prev) =>
+                clampFloatingGeometry(prev, window.innerWidth, window.innerHeight)
+              );
+              setAiPanelMode('floating');
+            }
+          : undefined
+      }
+      onMinimizePanel={!isMobile && !isTablet ? () => setAiPanelMode('minimized') : undefined}
+    />
+  );
+
+  const researchLabHomeNode = (
+    <ResearchLabHome
+      folders={researchLab.foldersWithStats}
+      activeFolderStats={researchLab.activeFolderStats}
+      documents={docVault.documents}
+      indexesById={docVault.indexesById}
+      loadDocumentBytes={docVault.getDocumentBytes}
+      loadDocumentBlobUrl={docVault.getDocumentBlobUrl}
+      workspaceFiles={workspace.files}
+      recentForumThreads={recentForumThreads}
+      loadingForumThreads={loadingForumThreads}
+      pinnedDocIds={ai.pinnedDocIds}
+      indexingDocIds={docVault.indexingIds}
+      summarizingDocId={ai.isStreaming ? summarizingDocId : null}
+      getLinkedFolderForFile={researchLab.getLinkedFolderForFile}
+      onSelectFolder={researchLab.setActiveFolderId}
+      onCreateFolder={researchLab.createFolder}
+      onRenameFolder={researchLab.renameFolder}
+      onDeleteFolder={researchLab.deleteFolder}
+      onUploadDocument={handleUploadLabDocument}
+      onDeleteDocument={handleDeleteLabDocument}
+      onCreateNote={handleCreateLabNote}
+      onUpdateNoteContent={handleUpdateLabNoteContent}
+      onOpenCodeInStudio={handleOpenCodeFileInStudio}
+      onOpenDocInCodeSplit={handleOpenDocInCodeSplit}
+      onImportSnippetToStudio={handleOpenSnippetInIde}
+      onOpenForum={handleOpenForumFromLab}
+      onDiscussFolderOrNote={handleDiscussLabTarget}
+      onAskAiSelection={handleAskAiAboutSelection}
+      onSummarizeDocument={handleSummarizeDocumentWithAi}
+      onQuoteToNote={handleQuoteToNote}
+      onRunPageOcr={docVault.runPageOcr}
+      onDocumentPageChange={(docId, page) => {
+        setActiveDocPage(page);
+        void docVault.updateLastPage(docId, page);
+      }}
+      onTogglePinDocument={(docId) => void ai.togglePinDocument(docId)}
+      onOpenCommandPalette={() => setPaletteQuery('')}
+      onSwitchToCodeStudio={() => setAppMode('code')}
     />
   );
   const dockNode = (
@@ -1647,47 +2484,137 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   const serverGeminiUnlocked =
     Boolean(capabilities?.aiServerKeysConfigured?.gemini) &&
     !(capabilities?.adminKeyLock?.required && !capabilities?.adminKeyLock?.unlocked);
+  const isActiveMarkdown = workspace.activeFile?.language === 'markdown';
+  const showMdPreview = Boolean(isActiveMarkdown && mdPreviewMode);
+
   const editorNode = (
-    <CodeEditor
-      ref={editorRef}
-      files={workspace.files}
-      openTabIds={workspace.openTabIds}
-      activeFile={workspace.activeFile}
-      monacoTheme={monacoTheme}
-      fontSize={fontSize}
-      diagnostics={compiler.diagnostics}
-      foreignDiagnostics={compiler.foreignDiagnostics}
-      geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? DEFAULT_GEMINI_FAST_MODEL}
-      serverHasGeminiKey={serverGeminiUnlocked}
-      useServerEnvKey={serverGeminiUnlocked && ai.settings.keySource !== 'vault'}
-      onAdminKeyLocked={() => handleAdminKeyLockChange({ required: true, unlocked: false })}
-      activeDebugLine={activeDebugLine}
-      highlightedSourceLine={highlightedSourceLine}
-      breakpoints={dbg.breakpoints}
-      jumpTarget={jumpTarget}
-      diffPreview={diffPreview}
-      onSelectTab={workspace.selectFile}
-      onCloseTab={workspace.closeTab}
-      onCreateNewTab={handleCreateNewTab}
-      onChangeContent={workspace.updateFileContent}
-      onCursorChange={(line, sel) => {
-        setCursorLine(line);
-        setSelection(sel);
-      }}
-      onToggleBreakpoint={dbg.toggleBreakpoint}
-      onSwitchLanguage={switchActiveLanguage}
-      onConvertWithAi={(from, to) => openAiAction(() => ai.triggerConvertWithAi(from, to))}
-      onAcceptDiffPreview={(mId, pId) => {
-        void ai.acceptPatch(mId, pId);
-        setDiffPreview(null);
-      }}
-      onRejectDiffPreview={(mId, pId) => {
-        ai.rejectPatch(mId, pId);
-        setDiffPreview(null);
-      }}
-      onCloseDiffPreview={() => setDiffPreview(null)}
-    />
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+      {isActiveMarkdown && (
+        <LabNoteToolbar
+          previewMode={showMdPreview}
+          onFormatAction={handleLabNoteFormat}
+          onTogglePreview={() => setMdPreviewMode((v) => !v)}
+          onDiscussNote={handleDiscussActiveNote}
+          onExportMarkdown={handleExportActiveMarkdown}
+        />
+      )}
+      <div className={showMdPreview ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col'}>
+        <CodeEditor
+          ref={editorRef}
+          files={workspace.files}
+          openTabIds={workspace.openTabIds}
+          activeFile={workspace.activeFile}
+          monacoTheme={monacoTheme}
+          fontSize={fontSize}
+          diagnostics={compiler.diagnostics}
+          foreignDiagnostics={compiler.foreignDiagnostics}
+          geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? DEFAULT_GEMINI_FAST_MODEL}
+          serverHasGeminiKey={serverGeminiUnlocked}
+          useServerEnvKey={serverGeminiUnlocked && ai.settings.keySource !== 'vault'}
+          onAdminKeyLocked={() => handleAdminKeyLockChange({ required: true, unlocked: false })}
+          activeDebugLine={activeDebugLine}
+          highlightedSourceLine={highlightedSourceLine}
+          breakpoints={dbg.breakpoints}
+          jumpTarget={jumpTarget}
+          diffPreview={diffPreview}
+          onSelectTab={workspace.selectFile}
+          onCloseTab={workspace.closeTab}
+          onCreateNewTab={handleCreateNewTab}
+          onChangeContent={workspace.updateFileContent}
+          onCursorChange={(line, sel) => {
+            setCursorLine(line);
+            setSelection(sel);
+          }}
+          onToggleBreakpoint={dbg.toggleBreakpoint}
+          onSwitchLanguage={switchActiveLanguage}
+          onConvertWithAi={(from, to) => openAiAction(() => ai.triggerConvertWithAi(from, to))}
+          onAcceptDiffPreview={(mId, pId) => {
+            void ai.acceptPatch(mId, pId);
+            setDiffPreview(null);
+          }}
+          onRejectDiffPreview={(mId, pId) => {
+            ai.rejectPatch(mId, pId);
+            setDiffPreview(null);
+          }}
+          onCloseDiffPreview={() => setDiffPreview(null)}
+        />
+      </div>
+      {showMdPreview && workspace.activeFile && (
+        <div
+          data-testid="lab-note-preview"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--bg-editor)] px-4 py-5 sm:px-7"
+        >
+          <div className="mx-auto w-full max-w-[65ch]">
+            <Suspense
+              fallback={
+                <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+                  Loading preview...
+                </div>
+              }
+            >
+              <ForumMarkdown
+                content={workspace.activeFile.content}
+                variant="editorial"
+                onOpenSnippet={handleOpenSnippetInIde}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+    </div>
   );
+
+  const readerPaneNode = activeDoc ? (
+    <Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center bg-[var(--bg-editor)] text-xs text-[var(--text-muted)]">
+          Loading document reader...
+        </div>
+      }
+    >
+      <DocumentReaderPane
+        document={activeDoc}
+        index={activeDocIndex}
+        isIndexing={docVault.indexingIds.includes(activeDoc.id)}
+        loadBytes={docVault.getDocumentBytes}
+        loadBlobUrl={docVault.getDocumentBlobUrl}
+        isPinnedToAi={ai.pinnedDocIds.includes(activeDoc.id)}
+        onTogglePinToAi={(docId) => void ai.togglePinDocument(docId)}
+        viewMode={readerViewMode}
+        onToggleViewMode={
+          !isMobile && !isTablet
+            ? () => setReaderViewMode((m) => (m === 'split' ? 'expanded' : 'split'))
+            : undefined
+        }
+        onClose={docVault.closeDocument}
+        jumpToPage={jumpToPageTarget}
+        onPageChange={(docId, page) => {
+          setActiveDocPage(page);
+          void docVault.updateLastPage(docId, page);
+        }}
+        onRunPageOcr={docVault.runPageOcr}
+        onSummarizeWithAi={handleSummarizeDocumentWithAi}
+        summarizing={summarizingDocId === activeDoc.id && ai.isStreaming}
+        onAskAiSelection={handleAskAiAboutSelection}
+        onQuoteToNote={handleQuoteToNote}
+        onDiscussSelection={handleDiscussSelection}
+        onOpenSnippet={handleOpenSnippetInIde}
+      />
+    </Suspense>
+  ) : null;
+
+  const paletteFiles = useMemo<WorkspaceFile[]>(() => {
+    if (docVault.documents.length === 0) return workspace.files;
+    const docEntries: WorkspaceFile[] = docVault.documents.map((doc) => ({
+      id: `__doc__:${doc.id}`,
+      name: doc.name,
+      path: `docs/${doc.name}`,
+      content: '',
+      language: (doc.ext.replace('.', '').toUpperCase() || 'DOC') as SupportedLanguageId,
+      updatedAt: doc.updatedAt,
+    }));
+    return [...workspace.files, ...docEntries];
+  }, [docVault.documents, workspace.files]);
 
   return (
     <div
@@ -1712,7 +2639,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
               Drop file, screenshot, or Google Drive link
             </div>
             <div className="text-xs text-[var(--text-secondary)]">
-              Extracts C++ code for review before adding to your workspace
+              PDFs open in Split Reader; code files &amp; screenshots open in Import review
             </div>
           </div>
         </div>
@@ -1792,6 +2719,14 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
             (item) => item.status === 'modified' || item.status === 'local-only'
           ).length
         }
+        appMode={appMode}
+        onChangeAppMode={setAppMode}
+        onOpenExportToLab={() => setExportToLabOpen(true)}
+        linkedLabFolder={linkedLabFolder}
+        onOpenLinkedFolder={(folderId) => {
+          researchLab.setActiveFolderId(folderId);
+          setAppMode('lab');
+        }}
       />
       {deviceSecurity.preferences.inAppLoginAlerts && deviceSecurity.pendingAlerts.length > 0 && (
         <SecurityAlertBanner
@@ -1823,73 +2758,263 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         />
       )}
       {isMobile ? (
-        <main className="relative z-10 min-h-0 flex-1 overflow-hidden">
-          {layout.mobileTab === 'code' && editorNode}
-          {layout.mobileTab === 'console' && dockNode}
-          {layout.mobileTab === 'ai' && aiRailNode}
-          {layout.mobileTab === 'files' && fileRailNode}
+        <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            className={
+              appMode === 'lab'
+                ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                : 'hidden'
+            }
+          >
+            {layout.aiRailOpen && layout.mobileTab === 'ai' ? aiRailNode : researchLabHomeNode}
+          </div>
+          <div
+            className={
+              appMode === 'code'
+                ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                : 'hidden'
+            }
+          >
+            <div
+              className={
+                layout.mobileTab === 'code'
+                  ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                  : 'hidden'
+              }
+            >
+              {activeDoc && (
+                <div
+                  data-testid="narrow-code-reader-toggle"
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+                >
+                  <fieldset
+                    aria-label="Switch between Code and Document Reader"
+                    className="m-0 grid w-full grid-cols-2 gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={narrowCodeView === 'code'}
+                      onClick={() => setNarrowCodeView('code')}
+                      className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded font-medium transition-colors ${
+                        narrowCodeView === 'code'
+                          ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Code</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={narrowCodeView === 'reader'}
+                      onClick={() => setNarrowCodeView('reader')}
+                      className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded font-medium transition-colors ${
+                        narrowCodeView === 'reader'
+                          ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span className="truncate">Reader</span>
+                    </button>
+                  </fieldset>
+                </div>
+              )}
+              <div
+                className={
+                  activeDoc && narrowCodeView === 'reader'
+                    ? 'hidden'
+                    : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                }
+              >
+                {editorNode}
+              </div>
+              {activeDoc && narrowCodeView === 'reader' && (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  {readerPaneNode}
+                </div>
+              )}
+            </div>
+            {layout.mobileTab === 'console' && dockNode}
+            {layout.mobileTab === 'ai' && aiRailNode}
+            {layout.mobileTab === 'files' && fileRailNode}
+          </div>
         </main>
       ) : (
         <main className="relative z-10 flex min-h-0 flex-1 overflow-hidden lg:gap-0.5">
-          {!isTablet && layout.leftRailOpen && !layout.focusMode && (
-            <>
-              <div
-                style={{ width: effectiveLeftRailWidth }}
-                className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-[10px]"
-              >
-                {fileRailNode}
-              </div>
-              <ResizableSplitter
-                direction="horizontal"
-                ariaLabel="Resize File Rail"
-                testId="left-rail-splitter"
-                className="lg:bg-transparent"
-                onResizeDelta={(dx) =>
-                  setLayout((p) =>
-                    p.leftRailWidth + dx < 90
-                      ? { ...p, leftRailOpen: false }
-                      : { ...p, leftRailWidth: Math.min(380, Math.max(180, p.leftRailWidth + dx)) }
-                  )
-                }
-                onReset={() => setLayout((p) => ({ ...p, leftRailWidth: 240 }))}
-              />
-            </>
-          )}
-          <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:gap-0.5">
-            <div className="v3-enter-editor min-h-0 flex-1 overflow-hidden bg-[var(--bg-editor)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]">
-              {editorNode}
-            </div>
-            {layout.bottomDockOpen && !layout.focusMode && (
+          {/* Tab 1: Research Lab Home & Expanded Folder Workspace */}
+          <div
+            className={
+              appMode === 'lab'
+                ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]'
+                : 'hidden'
+            }
+          >
+            {researchLabHomeNode}
+          </div>
+
+          {/* Tab 2: Code Studio Workbench (kept mounted via CSS visibility to preserve Monaco & terminal state) */}
+          <div
+            className={
+              appMode === 'code'
+                ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden lg:gap-0.5'
+                : 'hidden'
+            }
+          >
+            {!isTablet && layout.leftRailOpen && !layout.focusMode && (
               <>
-                {!layout.bottomDockMinimized && (
-                  <ResizableSplitter
-                    direction="vertical"
-                    ariaLabel="Resize Inspection Dock"
-                    testId="bottom-dock-splitter"
-                    className="lg:bg-transparent"
-                    onResizeDelta={handleResizeDock}
-                    onResizeEnd={handleResizeDockEnd}
-                    onReset={() =>
-                      setLayout((p) => ({ ...p, bottomDockMinimized: false, bottomDockHeight: 240 }))
-                    }
-                  />
-                )}
                 <div
-                  style={
-                    layout.bottomDockMinimized
-                      ? { height: 40 }
-                      : { height: layout.bottomDockHeight, maxHeight: isTablet ? '55%' : '75%' }
-                  }
-                  className={`v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-[10px] lg:border-t-0 ${
-                    layout.bottomDockMinimized ? 'lg:mt-1' : ''
-                  }`}
+                  style={{ width: effectiveLeftRailWidth }}
+                  className="v3-enter-left h-full shrink-0 overflow-hidden lg:rounded-[10px]"
                 >
-                  {dockNode}
+                  {fileRailNode}
                 </div>
+                <ResizableSplitter
+                  direction="horizontal"
+                  ariaLabel="Resize File Rail"
+                  testId="left-rail-splitter"
+                  className="lg:bg-transparent"
+                  onResizeDelta={(dx) =>
+                    setLayout((p) =>
+                      p.leftRailWidth + dx < 90
+                        ? { ...p, leftRailOpen: false }
+                        : { ...p, leftRailWidth: Math.min(380, Math.max(180, p.leftRailWidth + dx)) }
+                    )
+                  }
+                  onReset={() => setLayout((p) => ({ ...p, leftRailWidth: 240 }))}
+                />
               </>
             )}
+            <div ref={centerColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:gap-0.5">
+              {isTablet && activeDoc ? (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-editor)]">
+                  <div
+                    data-testid="narrow-code-reader-toggle"
+                    className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1"
+                  >
+                    <fieldset
+                      aria-label="Switch between Code and Document Reader"
+                      className="m-0 inline-grid grid-cols-2 gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={narrowCodeView === 'code'}
+                        onClick={() => setNarrowCodeView('code')}
+                        className={`inline-flex h-7 items-center justify-center gap-1.5 rounded px-3 font-medium transition-colors ${
+                          narrowCodeView === 'code'
+                            ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>Code</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={narrowCodeView === 'reader'}
+                        onClick={() => setNarrowCodeView('reader')}
+                        className={`inline-flex h-7 items-center justify-center gap-1.5 rounded px-3 font-medium transition-colors ${
+                          narrowCodeView === 'reader'
+                            ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>Reader</span>
+                      </button>
+                    </fieldset>
+                    <span className="min-w-0 truncate font-mono text-[11.5px] text-[var(--text-muted)]">
+                      {activeDoc.name}
+                    </span>
+                  </div>
+                  <div
+                    className={
+                      narrowCodeView === 'reader'
+                        ? 'hidden'
+                        : 'v3-enter-editor min-h-0 min-w-0 flex-1 overflow-hidden'
+                    }
+                  >
+                    {editorNode}
+                  </div>
+                  {narrowCodeView === 'reader' && (
+                    <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{readerPaneNode}</div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden lg:gap-0.5">
+                  {activeDoc && readerViewMode === 'split' && (
+                    <>
+                      <div
+                        style={{ width: effectiveReaderPaneWidth }}
+                        className="min-h-0 shrink-0 overflow-hidden bg-[var(--bg-editor)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]"
+                      >
+                        {readerPaneNode}
+                      </div>
+                      <ResizableSplitter
+                        direction="horizontal"
+                        ariaLabel="Resize Document Reader"
+                        testId="reader-pane-splitter"
+                        className="lg:bg-transparent"
+                        onResizeDelta={(dx) =>
+                          setReaderPaneWidth((prev) =>
+                            Math.min(maxReaderSplitWidth, Math.max(240, prev + dx))
+                          )
+                        }
+                        onReset={() => setReaderPaneWidth(440)}
+                      />
+                    </>
+                  )}
+                  <div
+                    className={`v3-enter-editor min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--bg-editor)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)] ${
+                      activeDoc && readerViewMode === 'expanded' ? 'hidden' : ''
+                    }`}
+                  >
+                    {editorNode}
+                  </div>
+                  {activeDoc && readerViewMode === 'expanded' && (
+                    <div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--bg-editor)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]">
+                      {readerPaneNode}
+                    </div>
+                  )}
+                </div>
+              )}
+              {layout.bottomDockOpen && !layout.focusMode && (
+                <>
+                  {!layout.bottomDockMinimized && (
+                    <ResizableSplitter
+                      direction="vertical"
+                      ariaLabel="Resize Inspection Dock"
+                      testId="bottom-dock-splitter"
+                      className="lg:bg-transparent"
+                      onResizeDelta={handleResizeDock}
+                      onResizeEnd={handleResizeDockEnd}
+                      onReset={() =>
+                        setLayout((p) => ({ ...p, bottomDockMinimized: false, bottomDockHeight: 240 }))
+                      }
+                    />
+                  )}
+                  <div
+                    style={
+                      layout.bottomDockMinimized
+                        ? { height: 40 }
+                        : { height: layout.bottomDockHeight, maxHeight: isTablet ? '55%' : '75%' }
+                    }
+                    className={`v3-enter-dock shrink-0 overflow-hidden border-t border-[var(--border-subtle)] lg:rounded-[10px] lg:border-t-0 ${
+                      layout.bottomDockMinimized ? 'lg:mt-1' : ''
+                    }`}
+                  >
+                    {dockNode}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-          {!isTablet && layout.aiRailOpen && !layout.focusMode && (
+
+          {/* Right AI Rail (Docked) — accessible in BOTH Research Lab & Code Studio */}
+          {!isTablet &&
+            layout.aiRailOpen &&
+            !layout.focusMode &&
+            aiPanelMode === 'docked' && (
             <>
               <ResizableSplitter
                 direction="horizontal"
@@ -1907,13 +3032,33 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
               />
               <div
                 style={{ width: effectiveAiRailWidth }}
-                className="v3-enter-right h-full shrink-0 overflow-hidden lg:rounded-[10px]"
+                className="v3-enter-right relative z-10 h-full shrink-0 overflow-hidden lg:rounded-[10px]"
               >
                 {aiRailNode}
               </div>
             </>
           )}
-          {isTablet && !layout.focusMode && (layout.leftRailOpen || layout.aiRailOpen) && (
+          {!isMobile &&
+            !isTablet &&
+            layout.aiRailOpen &&
+            !layout.focusMode &&
+            (aiPanelMode === 'floating' || aiPanelMode === 'minimized') && (
+              <FloatingAiPanel
+                mode={aiPanelMode}
+                geometry={floatingAiGeo}
+                onGeometryChange={setFloatingAiGeo}
+                onDockRight={() => setAiPanelMode('docked')}
+                onMinimize={() => setAiPanelMode('minimized')}
+                onRestore={() => setAiPanelMode(lastUnminimizedAiModeRef.current)}
+                isStreaming={ai.isStreaming}
+                hasAlert={ai.watchdogStatus === 'alert'}
+              >
+                {aiRailNode}
+              </FloatingAiPanel>
+            )}
+          {isTablet &&
+            !layout.focusMode &&
+            ((appMode === 'code' && layout.leftRailOpen) || layout.aiRailOpen) && (
             <div className="absolute inset-0 z-40 flex">
               <button
                 type="button"
@@ -1923,7 +3068,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
                 style={{ backgroundColor: 'color-mix(in srgb, var(--bg-shell) 68%, transparent)' }}
                 onClick={() => setLayout((p) => ({ ...p, leftRailOpen: false, aiRailOpen: false }))}
               />
-              {layout.leftRailOpen && (
+              {appMode === 'code' && layout.leftRailOpen && (
                 <div className="relative z-10 h-full w-[280px] max-w-[82vw] border-r border-[var(--border-strong)] shadow-overlay">
                   {fileRailNode}
                 </div>
@@ -1937,30 +3082,32 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           )}
         </main>
       )}
-      <MobileNav
-        activeTab={layout.mobileTab}
-        onSelectTab={(tab: MobileNavTab) =>
-          setLayout((p) =>
-            tab === 'console'
-              ? {
-                  ...p,
-                  mobileTab: tab,
-                  activeDockTab: 'console',
-                  bottomDockOpen: true,
-                  bottomDockMinimized: false,
-                }
-              : { ...p, mobileTab: tab }
-          )
-        }
-        problemCount={errorCount + warningCount}
-        foreignCount={compiler.foreignDiagnostics.length}
-        isRunning={
-          compiler.status === 'compiling' ||
-          compiler.status === 'running' ||
-          compiler.status === 'waiting_stdin'
-        }
-        isAiStreaming={ai.isStreaming}
-      />
+      {appMode === 'code' && (
+        <MobileNav
+          activeTab={layout.mobileTab}
+          onSelectTab={(tab: MobileNavTab) =>
+            setLayout((p) =>
+              tab === 'console'
+                ? {
+                    ...p,
+                    mobileTab: tab,
+                    activeDockTab: 'console',
+                    bottomDockOpen: true,
+                    bottomDockMinimized: false,
+                  }
+                : { ...p, mobileTab: tab }
+            )
+          }
+          problemCount={errorCount + warningCount}
+          foreignCount={compiler.foreignDiagnostics.length}
+          isRunning={
+            compiler.status === 'compiling' ||
+            compiler.status === 'running' ||
+            compiler.status === 'waiting_stdin'
+          }
+          isAiStreaming={ai.isStreaming}
+        />
+      )}
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsModal
@@ -2068,6 +3215,18 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           />
         </Suspense>
       )}
+      <ExportToLabModal
+        open={exportToLabOpen}
+        onClose={() => setExportToLabOpen(false)}
+        fileName={workspace.activeFile?.name ?? 'solution.cpp'}
+        language={workspace.activeFile?.language ?? 'cpp'}
+        code={workspace.activeFile?.content ?? ''}
+        compilerOutput={terminalOutput}
+        folders={researchLab.foldersWithStats}
+        defaultFolderId={linkedLabFolder?.folderId ?? researchLab.activeFolderId}
+        onCreateFolder={researchLab.createFolder}
+        onConfirmExport={handleConfirmExportToLab}
+      />
       {importOpen && (
         <Suspense fallback={null}>
           <ImportFileModal
@@ -2077,6 +3236,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
             initialDriveUrl={importInitialDriveUrl}
             onClose={closeImportModal}
             onInsertFiles={workspace.importFiles}
+            onSaveToDocumentVault={handleSaveToDocumentVaultFromImport}
             onCheckSyntax={handleCheckImportedSyntax}
           />
         </Suspense>
@@ -2219,34 +3379,9 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
             onClose={() => setForumOpen(false)}
             activeFile={workspace.activeFile}
             displayName={auth.user?.displayName ?? null}
-            onOpenSnippet={(fileName, language, code) => {
-              const validLang = SUPPORTED_LANGUAGES.some((l) => l.id === language)
-                ? (language as SupportedLanguageId)
-                : detectLanguageFromFilename(fileName);
-              const existingNames = new Set(workspace.files.map((f) => f.name.toLowerCase()));
-              let targetName = fileName;
-              if (existingNames.has(targetName.toLowerCase())) {
-                const dotIdx = fileName.lastIndexOf('.');
-                const stem = dotIdx > 0 ? fileName.slice(0, dotIdx) : fileName;
-                const ext = dotIdx > 0 ? fileName.slice(dotIdx) : '';
-                let suffix = 2;
-                while (existingNames.has(`${stem}_${suffix}${ext}`.toLowerCase())) {
-                  suffix += 1;
-                }
-                targetName = `${stem}_${suffix}${ext}`;
-              }
-              void workspace
-                .createFile(targetName, code, validLang)
-                .then(() => {
-                  if (isMobile) setLayout((p) => ({ ...p, mobileTab: 'code' }));
-                  toast.success(`Opened ${targetName} in IDE.`);
-                })
-                .catch((err) => {
-                  toast.error(
-                    err instanceof Error ? err.message : 'Unable to open snippet in IDE.'
-                  );
-                });
-            }}
+            composerDraft={forumComposerDraft}
+            onSaveToLabNote={handleSaveForumPostToLabNote}
+            onOpenSnippet={handleOpenSnippetInIde}
             onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
             onToast={(kind, msg) => {
               if (kind === 'success') toast.success(msg);
@@ -2259,8 +3394,17 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         open={paletteQuery !== null}
         initialQuery={paletteQuery ?? ''}
         onClose={() => setPaletteQuery(null)}
-        files={workspace.files}
-        onSelectFile={workspace.selectFile}
+        files={paletteFiles}
+        onSelectFile={(id) => {
+          if (id.startsWith('__doc__:')) {
+            setAppMode('code');
+            handleOpenDocument(id.slice('__doc__:'.length), { split: true });
+            return;
+          }
+          workspace.selectFile(id);
+          setAppMode('code');
+          if (isMobile || isTablet) setNarrowCodeView('code');
+        }}
         onSelectLanguage={switchActiveLanguage}
         onSelectCppStandard={compiler.setCppStandard}
         onSelectDialect={compiler.setPseudocodeDialect}

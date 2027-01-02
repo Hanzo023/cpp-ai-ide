@@ -45,6 +45,7 @@ describe('AI /clear slash command helpers', () => {
       '/clear',
       '/complexity',
       '/convert',
+      '/check-spec',
     ]);
     expect(matchSlashCommands('/CL')).toEqual([clearCmd]);
     expect(matchSlashCommands('  /clear')).toEqual([clearCmd]);

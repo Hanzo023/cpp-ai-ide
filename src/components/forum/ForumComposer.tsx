@@ -16,8 +16,18 @@ import type { WorkspaceFile } from '@shared/types';
 import { SettingsSelect } from '@/components/modals/settings/SettingsPrimitives';
 import { ForumMarkdown, ForumSnippetCard } from './ForumMarkdown';
 
+export interface ForumComposerDraft {
+  title?: string;
+  body?: string;
+  category?: ForumCategory;
+  tags?: string[];
+  snippet?: ForumSnippet | null;
+  nonce?: number;
+}
+
 export interface ForumComposerProps {
   initialCategory?: ForumCategory;
+  composerDraft?: ForumComposerDraft | null;
   activeFile: WorkspaceFile | null;
   viewer: ForumViewerInfo | null;
   submitting: boolean;
@@ -29,6 +39,7 @@ export interface ForumComposerProps {
 
 export const ForumComposer: React.FC<ForumComposerProps> = ({
   initialCategory = 'cpp-help',
+  composerDraft = null,
   activeFile,
   viewer,
   submitting,
@@ -37,18 +48,41 @@ export const ForumComposer: React.FC<ForumComposerProps> = ({
   onSubmit,
   onOpenAuth,
 }) => {
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<ForumCategory>(initialCategory);
-  const [tagsRaw, setTagsRaw] = useState('');
-  const [body, setBody] = useState('');
+  const [title, setTitle] = useState(() => composerDraft?.title ?? '');
+  const [category, setCategory] = useState<ForumCategory>(
+    () => composerDraft?.category ?? initialCategory
+  );
+  const [tagsRaw, setTagsRaw] = useState(() =>
+    composerDraft?.tags ? composerDraft.tags.join(', ') : ''
+  );
+  const [body, setBody] = useState(() => composerDraft?.body ?? '');
   const [preview, setPreview] = useState(false);
-  const [snippet, setSnippet] = useState<ForumSnippet | null>(null);
+  const [snippet, setSnippet] = useState<ForumSnippet | null>(() => composerDraft?.snippet ?? null);
   const [localError, setLocalError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const prevDraftRef = useRef<ForumComposerDraft | null>(composerDraft);
 
   useEffect(() => {
     titleInputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    const prev = prevDraftRef.current;
+    const draftChanged =
+      prev !== composerDraft ||
+      (composerDraft?.nonce !== undefined && prev?.nonce !== composerDraft.nonce);
+    if (!draftChanged) return;
+    prevDraftRef.current = composerDraft;
+
+    setTitle(composerDraft?.title ?? '');
+    setCategory(composerDraft?.category ?? initialCategory);
+    setTagsRaw(composerDraft?.tags ? composerDraft.tags.join(', ') : '');
+    setBody(composerDraft?.body ?? '');
+    setSnippet(composerDraft?.snippet ?? null);
+    setPreview(false);
+    setLocalError(null);
+    titleInputRef.current?.focus();
+  }, [composerDraft, composerDraft?.nonce, initialCategory]);
 
   const handleAttachActiveFile = () => {
     if (!activeFile) return;

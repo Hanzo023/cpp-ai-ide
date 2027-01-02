@@ -42,3 +42,6 @@ playwright-report/
 blob-report/
 playwright/.cache/
 *.pid
+Microsoft/
+.vite/
+desktop.ini

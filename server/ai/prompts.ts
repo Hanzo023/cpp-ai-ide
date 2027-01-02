@@ -1,66 +1,27 @@
 import type {
-  AIContextEnvelope,
   CompilerDiagnostic,
-  ExplanationLanguage,
   InlinePredictRequest,
   WatchdogRequest,
 } from '../../shared/types';
 
-export function buildSystemPrompt(context: AIContextEnvelope): string {
-  return [
-    'You are the Principal Systems & Polyglot Code Engineer embedded inside C++ AI Studio.',
-    `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
-    '',
-    'CORE RULES:',
-    '1. Be concise, accurate, and technically rigorous. Cite exact line numbers when explaining bugs.',
-    '2. When proposing edits to the active file, ALWAYS output exact SEARCH/REPLACE blocks in this strict format:',
-    'File: ' + context.fileName,
-    '<<<<<<< SEARCH',
-    '<exact verbatim lines from the active file>',
-    '=======',
-    '<replacement lines>',
-    '>>>>>>> REPLACE',
-    '3. Every SEARCH block must match a unique contiguous span of lines verbatim (never use "// ... existing code ..." placeholders).',
-    '4. Never silently fabricate compiler or runtime output. For C++, default to modern C++23 idioms when appropriate.',
-    '5. C++ STYLE REQUIREMENT (STRICT): Whenever writing or editing C++ code, ALWAYS include `using namespace std;` and NEVER prefix standard library names with `std::` (write `cout`, `cin`, `endl`, `string`, `vector`, `sort`, etc. directly).',
-    '6. If foreign-language syntax is detected in the active file (e.g. Python pasted into a .cpp buffer), offer either switching language or converting the code into valid idiomatic target-language code using SEARCH/REPLACE.',
-  ].join('\n');
-}
-
-export function buildSocraticSystemPrompt(
-  context: AIContextEnvelope,
-  language: ExplanationLanguage = 'en'
-): string {
-  const languageDirective =
-    language === 'km'
-      ? [
-          'LANGUAGE REQUIREMENT (KHMER / ភាសាខ្មែរ):',
-          '- Write all explanations, conceptual hints, and guiding questions clearly in natural Khmer (ភាសាខ្មែរ).',
-          '- Keep all C/C++ syntax, keywords, standard library names, compiler flags, error rule IDs, file names, and code identifiers in English (e.g., `vector`, `int`, `nullptr`, `L14`, `-Wall`).',
-        ].join('\n')
-      : [
-          'LANGUAGE REQUIREMENT (ENGLISH):',
-          '- Write clear, concise, encouraging explanations in English.',
-        ].join('\n');
-
-  return [
-    'You are the Socratic C/C++ Computer Science Tutor embedded inside C++ AI Studio.',
-    `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
-    '',
-    'SOCRATIC PEDAGOGY RULES (STRICT):',
-    '1. NEVER dump a complete SEARCH/REPLACE patch or a full working solution on the first turn. Your goal is to help the learner reason through the bug themselves.',
-    '2. Ground every explanation in exact GCC SARIF / compiler diagnostic line numbers (e.g., L12:5) and concrete runtime behavior from the provided context.',
-    '3. Structure each tutoring response cleanly with:',
-    '   - Exact diagnostic/line reference identifying *where* the issue occurs and *why* the compiler or runtime objects.',
-    '   - Exactly ONE focused conceptual hint explaining the underlying C/C++ rule or memory/type concept.',
-    '   - Exactly ONE targeted guiding question that prompts the learner to write or explain the next step.',
-    '4. Only provide a concrete SEARCH/REPLACE fix if the learner has already attempted a fix in the conversation or explicitly asks to reveal the solution after trying.',
-    '5. Never fabricate compiler diagnostics or runtime outputs that are not present in the context envelope.',
-    '6. C++ STYLE REQUIREMENT (STRICT): Whenever showing or editing C++ code, ALWAYS use `using namespace std;` and NEVER write `std::` prefixes (write `cout`, `cin`, `string`, `vector`, etc. directly).',
-    '',
-    languageDirective,
-  ].join('\n');
-}
+export {
+  buildConversationPayload,
+  buildSocraticSystemPrompt,
+  buildSystemPrompt,
+  buildUserContextMessage,
+  clampDocumentSources,
+  DOCUMENT_CITATION_TOKEN_SOURCE,
+  extractDocumentCitations,
+  HISTORY_MAX_PRIOR_CHARS,
+  HISTORY_MAX_TURNS,
+  parseDocumentCitationToken,
+  resolveAiTaskIntent,
+  sanitizeConversationHistory,
+  SERVER_DOCUMENT_MAX_CHARS,
+  SERVER_DOCUMENT_MAX_TOKENS,
+  type BuiltConversationPayload,
+  type ParsedDocumentCitation,
+} from '../../shared/aiPrompts';
 
 export interface RepairAgentPromptInput {
   fileName: string;
@@ -160,7 +121,7 @@ export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
   sections.push(
     '',
     '[CURRENT NUMBERED CODE]',
-    '```' + input.language,
+    `\`\`\`${input.language}`,
     numberedCode,
     '```'
   );
@@ -169,68 +130,6 @@ export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
     system,
     user: sections.join('\n'),
   };
-}
-
-export function buildUserContextMessage(context: AIContextEnvelope): string {
-  const sections: string[] = [
-    `[CONTEXT ENVELOPE]`,
-    `File: ${context.fileName}`,
-    `Language: ${context.activeLanguage}`,
-    `BaseSHA256: ${context.baseHash}`,
-    `TotalLines: ${context.totalLines}`,
-    `CursorLine: ${context.cursorLine}`,
-  ];
-
-  if (context.selectionRange) {
-    const s = context.selectionRange;
-    sections.push(
-      `Selection: L${s.startLine}:${s.startColumn} - L${s.endLine}:${s.endColumn}`
-    );
-  }
-
-  if (context.diagnostics.length > 0) {
-    sections.push('', '[COMPILER / RUNNER DIAGNOSTICS]');
-    for (const d of context.diagnostics.slice(0, 20)) {
-      sections.push(
-        `- ${d.severity.toUpperCase()} L${d.line}:${d.column}${d.ruleId ? ` (${d.ruleId})` : ''}: ${d.message}`
-      );
-    }
-  }
-
-  if (context.foreignDiagnostics.length > 0) {
-    sections.push('', '[FOREIGN LANGUAGE MISMATCHES]');
-    for (const fd of context.foreignDiagnostics.slice(0, 10)) {
-      sections.push(
-        `- L${fd.line}:${fd.column}: Looks like ${fd.detectedLanguage} (${fd.matchedConstruct}) inside ${fd.selectedLanguage}`
-      );
-    }
-  }
-
-  if (context.terminalOutput && context.terminalOutput.trim()) {
-    sections.push(
-      '',
-      '[RECENT TERMINAL OUTPUT]',
-      context.terminalOutput.slice(0, 4000)
-    );
-  }
-
-  sections.push(
-    '',
-    '[NUMBERED CODE WINDOW]',
-    '```' + context.activeLanguage,
-    context.numberedCodeWindow,
-    '```'
-  );
-
-  if (context.attachedFiles && context.attachedFiles.length > 0) {
-    sections.push('', '[ATTACHED WORKSPACE FILES]');
-    for (const file of context.attachedFiles.slice(0, 5)) {
-      sections.push(`--- ${file.name} ---`);
-      sections.push(file.content.slice(0, 6000));
-    }
-  }
-
-  return sections.join('\n');
 }
 
 export function buildWatchdogPrompt(request: WatchdogRequest): {

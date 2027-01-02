@@ -36,9 +36,9 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Schibsted Grotesk', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-        serif: ['Newsreader', 'Georgia', 'serif'],
-        mono: ['IBM Plex Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        sans: ['Geist Sans', 'Noto Sans Khmer', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        serif: ['Newsreader', 'Noto Serif Khmer', 'Georgia', 'serif'],
+        mono: ['Geist Mono', 'Noto Sans Khmer', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {
         xs: ['0.8125rem', { lineHeight: '1.45' }],

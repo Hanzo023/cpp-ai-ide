@@ -263,6 +263,9 @@ export class WorkspaceService implements WorkspaceServiceContract {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
+        // Exclude top-level native document vault directory (workspace/docs/)
+        // so binary PDFs and manifest metadata never enter C++ builds or Firestore sync.
+        if (depth === 0 && entry.name.toLowerCase() === 'docs') continue;
         if (entry.isSymbolicLink()) continue;
         const fullPath = path.join(dirPath, entry.name);
         let lstat: fs.Stats;
