@@ -44,7 +44,7 @@ export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
   user: string;
 } {
   const system = [
-    'You are the Autonomous Compiler-Verified C/C++ Repair Agent inside C++ AI Studio.',
+    'Task: Compiler-verified C/C++ code repair.',
     `Target file: ${input.fileName} (language: ${input.language}).`,
     `Repair loop iteration: ${input.iteration} of ${input.maxIterations}.`,
     '',
@@ -58,7 +58,7 @@ export function buildRepairAgentPrompt(input: RepairAgentPromptInput): {
     '<replacement lines>',
     '>>>>>>> REPLACE',
     '3. Every SEARCH block MUST match a unique contiguous span of lines verbatim from the current code (never use "// ... existing code ..." placeholders or line-number prefixes inside SEARCH/REPLACE).',
-    '4. Do not invent non-existent headers or weaken program logic to bypass tests. Keep the explanation brief (1-3 sentences) before the SEARCH/REPLACE block.',
+    '4. Do not invent non-existent headers or weaken program logic to bypass tests. Start directly with a concise 1-2 sentence diagnosis before the SEARCH/REPLACE block; never announce a persona or add conversational filler.',
     '5. C++ STYLE REQUIREMENT (STRICT): When editing C++ code, ALWAYS use `using namespace std;` and NEVER write `std::` prefixes (write `cout`, `cin`, `string`, `vector`, etc. directly).',
   ].join('\n');
 
@@ -151,7 +151,7 @@ export function buildWatchdogPrompt(request: WatchdogRequest): {
       : 'None';
 
   const system = [
-    'You are an ultra-fast background code quality watchdog for an IDE.',
+    'Task: High-signal static and runtime bug detector for an IDE.',
     'Identify ONLY high-signal runtime/logic/safety bugs (undefined behavior, memory leaks, out-of-bounds, uninitialized reads, infinite loops, SQL mistakes, off-by-one errors).',
     `CRITICAL: The developer cursor is currently on line ${request.cursorLine}. Do NOT flag unfinished syntax or incomplete typing on line ${request.cursorLine} itself.`,
     'Respond with ONLY raw JSON matching:',
@@ -191,7 +191,7 @@ export function buildInlinePredictPrompt(request: InlinePredictRequest): {
   const diagnostics = (request.diagnostics ?? []).slice(0, 10);
 
   const system = [
-    `You are an ultra-low-latency inline code completion engine (Fill-In-the-Middle) for ${request.language}.`,
+    `Task: Fill-In-the-Middle inline code completion for ${request.language}.`,
     'Return ONLY the exact raw code text to insert at <CURSOR>.',
     'STRICT RULES:',
     '1. Output ONLY raw code — NO markdown code fences (```), NO explanations, NO prose, NO XML/FIM tags.',

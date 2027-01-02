@@ -343,8 +343,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={onClose}
       />
 
-      {/* L1 Shell: Drafting Slate 2-pane Settings Dialog (14px outer radius) */}
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
+      {/* L1 Shell: Precision Instrument 2-pane Settings Dialog (10px modal radius, transient glass on outer shell) */}
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex h-[min(92dvh,780px)] w-[calc(100vw-16px)] max-w-[1120px] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay md:h-[min(780px,88dvh)] md:min-h-[540px] md:w-[min(1120px,92vw)] md:flex-row">
         {/* Single Close Button (aligned in mobile top bar and sticky desktop header) */}
         <button
           type="button"
@@ -359,9 +359,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Left Navigation Rail (Desktop >=768px: 232px) / Mobile Horizontal Tab Strip */}
         <aside className="v3-glass-modal-rail flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:w-[232px] md:border-b-0 md:border-r">
           <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-[var(--border-subtle)] px-4 pr-14 md:h-14 md:px-4 md:pr-4">
-            <Settings2 className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.85} />
+            <Settings2 className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
             <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                 Settings
               </h2>
             </div>
@@ -373,7 +373,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             {NAV_GROUPS.map((group) => (
               <div key={group.heading} className="contents md:block md:space-y-0.5">
-                <div className="hidden px-2.5 pb-1 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:block">
+                <div className="hidden px-2.5 pb-1 text-[12px] font-medium text-[var(--text-muted)] md:block">
                   {group.heading}
                 </div>
                 {group.items.map((item) => {
@@ -389,7 +389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       data-testid={`settings-tab-${item.id}`}
                       aria-current={active ? 'page' : undefined}
                       onClick={() => setTab(item.id)}
-                      className={`group relative inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-[6px] px-2.5 text-[13.5px] font-medium transition-colors duration-150 md:min-h-[36px] md:w-full ${
+                      className={`group relative inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-[6px] px-2.5 text-[13px] font-medium transition-colors duration-150 md:min-h-[36px] md:w-full ${
                         active
                           ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -442,7 +442,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('account')}
-                className="flex w-full items-center gap-2.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                className="flex w-full items-center gap-2.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
               >
                 {authUser.photoURL ? (
                   <img
@@ -486,18 +486,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </aside>
 
-        {/* Right Pane: Sticky Section Header + Independent Contained Scroller */}
+        {/* Right Pane: Sticky Section Header + Matte Contained Scroller */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-surface)]">
-          <header className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:flex md:min-h-[72px] md:flex-col md:justify-center md:px-7 md:py-3.5 md:pr-16">
-            <h3 className="truncate font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
+          <header className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:flex md:min-h-[68px] md:flex-col md:justify-center md:px-6 md:py-3.5 md:pr-16">
+            <h3 className="truncate font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               {activeNav.title}
             </h3>
-            <p className="mt-0.5 truncate text-[13px] leading-normal text-[var(--text-secondary)]">
+            <p className="mt-0.5 truncate text-[13px] leading-[1.45] text-[var(--text-secondary)]">
               {activeNav.subtitle}
             </p>
           </header>
 
-          <div className="v3-scroll-contain min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 text-[13.5px] md:px-7 md:py-6">
+          <div className="v3-scroll-contain min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-surface)] px-4 py-5 text-[13px] md:px-6 md:py-6">
             <div className="mx-auto w-full max-w-[780px]">
               {tab === 'account' && (
                 <AccountTab

@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Globe, Monitor, Smartphone, Tablet } from 'lucide-react';
 
 // =============================================================================
-// Settings UI Primitives — 21st.dev Layered Concentric Workbench Controls
-// L1 modal shell -> L2 rounded-xl card / inset track -> L3 raised active thumb
+// Settings UI Primitives — Precision Instrument Workbench Controls
+// L1 modal shell (10px) -> L2 matte cards (10px) -> L3 controls (6px/8px)
 // =============================================================================
 
 export interface SettingsSectionProps {
@@ -26,11 +26,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   <section data-testid={testId} className="space-y-2.5">
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div className="min-w-0">
-        <h3 className="font-sans text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--text-primary)]">
+        <h3 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
           {title}
         </h3>
         {description && (
-          <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-0.5 text-[12.5px] leading-[1.45] text-[var(--text-secondary)]">
             {description}
           </p>
         )}
@@ -57,14 +57,14 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   className = '',
 }) => (
   <div
-    className={`flex min-h-[58px] flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
+    className={`flex min-h-[56px] flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${className}`}
   >
     <div className="min-w-0 flex-1">
-      <div className="font-sans text-[14px] font-medium leading-snug text-[var(--text-primary)]">
+      <div className="font-sans text-[13px] font-medium leading-[1.45] text-[var(--text-primary)]">
         {label}
       </div>
       {description && (
-        <div className="mt-0.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+        <div className="mt-0.5 text-[12.5px] leading-[1.45] text-[var(--text-secondary)]">
           {description}
         </div>
       )}
@@ -150,7 +150,7 @@ export function SettingsSegmented<T extends string>({
   return (
     <fieldset
       aria-label={ariaLabel}
-      className="no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[12.5px]"
+      className="no-scrollbar m-0 inline-flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-1 text-[12.5px]"
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -163,9 +163,9 @@ export function SettingsSegmented<T extends string>({
             title={opt.title}
             data-testid={opt.testId}
             onClick={() => onChange(opt.id)}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2.5 py-1 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[28px] ${
               active
-                ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -276,7 +276,7 @@ export function SettingsSelect<T extends string>({
         onClick={() => {
           if (!disabled) setOpen((prev) => !prev);
         }}
-        className={`inline-flex min-h-[44px] items-center justify-between gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-[13.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] ${
+        className={`inline-flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-[13px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] ${
           fullWidth ? 'w-full' : minWidthClass
         } ${tabularNums ? 'tabular-nums' : ''}`}
       >
@@ -307,7 +307,7 @@ export function SettingsSelect<T extends string>({
               transform: menuPos.openUp ? 'translateY(-100%)' : undefined,
               zIndex: 9999,
             }}
-            className="v3-glass-popover v3-panel-enter max-h-64 overflow-y-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl"
+            className="v3-glass-popover v3-panel-enter max-h-64 overflow-y-auto rounded-[10px] border border-[var(--border-strong)] p-1 shadow-xl"
           >
             {options.map((opt) => {
               const selected = opt.value === value;
@@ -321,7 +321,7 @@ export function SettingsSelect<T extends string>({
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1 text-left font-sans text-[13px] transition-colors md:min-h-[30px] ${
+                  className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-1 text-left font-sans text-[13px] transition-colors duration-150 md:min-h-[30px] ${
                     tabularNums ? 'tabular-nums' : ''
                   } ${
                     selected
@@ -333,7 +333,7 @@ export function SettingsSelect<T extends string>({
                   {selected && (
                     <Check
                       className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                      strokeWidth={2}
+                      strokeWidth={1.75}
                       aria-hidden="true"
                     />
                   )}
@@ -377,7 +377,7 @@ export const SettingsCheckbox: React.FC<SettingsCheckboxProps> = ({
           : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-transparent hover:border-[var(--accent)]/60'
       }`}
     >
-      <Check className="h-3 w-3" strokeWidth={2.5} />
+      <Check className="h-3 w-3" strokeWidth={1.75} />
     </span>
   </span>
 );

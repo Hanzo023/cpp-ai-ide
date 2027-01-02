@@ -105,7 +105,7 @@ export const ResizableSplitter: React.FC<ResizableSplitterProps> = ({
       onKeyDown={handleKeyDown}
       style={{ touchAction: 'none' }}
       className={`group relative z-20 shrink-0 select-none outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
-        isHorizontal ? 'w-[1px] lg:w-[2px] cursor-col-resize' : 'h-[1px] lg:h-[2px] cursor-row-resize'
+        isHorizontal ? 'w-[1px] cursor-col-resize' : 'h-[1px] cursor-row-resize'
       } ${dragging ? 'bg-[var(--accent)]' : 'bg-[var(--border-subtle)] hover:bg-[var(--accent)] lg:hover:bg-transparent'} ${className}`}
     >
       {/* Invisible centered hit zone for pointer and touch grabbing */}
@@ -115,19 +115,19 @@ export const ResizableSplitter: React.FC<ResizableSplitterProps> = ({
         }`}
         style={
           dragging
-            ? { backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)' }
+            ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' }
             : undefined
         }
       />
       {/* Tactile centered pill grip (24x2 / 2x24) illuminating cleanly on hover/drag */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 ${
+        className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150 ${
           isHorizontal ? 'h-6 w-[2px]' : 'h-[2px] w-6'
         } ${
           dragging
             ? 'bg-[var(--accent)] opacity-100'
-            : 'bg-[var(--border-strong)] opacity-40 group-hover:bg-[var(--accent)] group-hover:opacity-100 group-focus-visible:bg-[var(--accent)] group-focus-visible:opacity-100'
+            : 'bg-[var(--border-strong)] opacity-35 group-hover:bg-[var(--accent)] group-hover:opacity-100 group-focus-visible:bg-[var(--accent)] group-focus-visible:opacity-100'
         }`}
       />
     </div>

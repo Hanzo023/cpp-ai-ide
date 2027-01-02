@@ -39,7 +39,7 @@ export const AiVaultTab: React.FC<AiVaultTabProps> = ({
             <button
               type="button"
               onClick={onRefreshCapabilities}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[30px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[30px]"
             >
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Refresh status</span>

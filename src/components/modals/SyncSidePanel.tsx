@@ -137,7 +137,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
       data-testid="sync-side-panel"
       className="fixed inset-0 z-50"
     >
-      {/* Subtle Workspace Scrim (zero nested backdrop-filter) */}
+      {/* Subtle Workspace Scrim */}
       <button
         type="button"
         aria-label="Close Cloud Sync panel"
@@ -146,10 +146,10 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
         className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
       />
 
-      {/* Floating Status Pill anchored beside the right side panel on desktop */}
+      {/* Floating Status Badge anchored beside the right side panel on desktop */}
       <div
         data-testid="sync-floating-status-pill"
-        className="v3-sync-status-pill v3-panel-enter pointer-events-none fixed right-[452px] top-6 z-50 hidden items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] shadow-ds-sm lg:inline-flex"
+        className="v3-sync-status-pill v3-panel-enter pointer-events-none fixed right-[452px] top-6 z-50 hidden items-center gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] shadow-ds-sm lg:inline-flex"
       >
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
         <span className="font-medium">{statusPillLabel}</span>
@@ -160,14 +160,14 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
         )}
       </div>
 
-      {/* Floating Inset Right-Side Studio Panel (14px outer radius) */}
-      <aside className="v3-floating-side-panel v3-sync-side-panel fixed bottom-3 right-3 top-3 z-50 flex max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay sm:bottom-4 sm:right-4 sm:top-4 sm:max-h-[calc(100dvh-32px)]">
+      {/* Floating Inset Right-Side Studio Panel (10px outer radius, transient glass shell) */}
+      <aside className="v3-floating-side-panel v3-sync-side-panel fixed bottom-3 right-3 top-3 z-50 flex max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay sm:bottom-4 sm:right-4 sm:top-4 sm:max-h-[calc(100dvh-32px)]">
         {/* Zone 1: Header */}
         <header className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Zap className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-              <h2 className="truncate font-sans text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
+              <h2 className="truncate font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
                 Cloud Sync
               </h2>
             </div>
@@ -232,7 +232,7 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
                     ? 'Auto-Sync is ON — edits save to cloud automatically. Click to switch to manual save.'
                     : 'Auto-Sync is OFF — save files to cloud manually below.'
                 }
-                className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <span
                   aria-hidden="true"
@@ -255,13 +255,13 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
 
         {/* Inline Action Feedback / Sync Error */}
         {(feedback || cloudSync?.syncError) && (
-          <div className="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2 text-xs">
+          <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
             {cloudSync?.syncError ? (
               <div
                 role="alert"
                 className="flex items-start gap-2 text-[var(--status-error)]"
               >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span>{cloudSync.syncError}</span>
               </div>
             ) : feedback ? (
@@ -272,9 +272,9 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
                 }`}
               >
                 {feedback.ok ? (
-                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 ) : (
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 )}
                 <span>{feedback.message}</span>
               </div>

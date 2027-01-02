@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
@@ -12,7 +13,6 @@ import {
   History,
   Loader2,
   MessageSquare,
-  Minus,
   Paperclip,
   PictureInPicture2,
   Pin,
@@ -20,6 +20,7 @@ import {
   Send,
   SlidersHorizontal,
   Square,
+  Terminal,
   Trash2,
   Wrench,
   X,
@@ -58,6 +59,7 @@ export interface AiRailActiveDocument {
 
 export interface AiRailProps {
   ai: UseAiAssistantResult & Partial<UseAiAssistantDocumentControls>;
+  appMode?: 'lab' | 'code';
   activeFile: WorkspaceFile | null;
   activeFileHash: string | null;
   selection?: EditorSelectionRange;
@@ -97,8 +99,13 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
 
 const GEMINI_MODEL_CHOICES = GEMINI_MODELS.map(({ value, label }) => ({ value, label }));
 
-const FORMATTED_LINE_TOKEN_REGEX =
-  /(\*\*[^*]+\*\*|`[^`]+`|\[Line\s+\d+\]|\bL\d+\b|\[(?:[^[\]\n]+?[,\s]+)?(?:pp|PP|Pp|p|P)\.\s*\d+(?:\s*[-–]\s*\d+)?\])/g;
+const LAB_ALLOWED_SLASH_COMMANDS = new Set([
+  '/clear',
+  '/summarize',
+  '/explain',
+  '/check-spec',
+  '/implement',
+]);
 
 function formatCompactTokenCount(tokens: number): string {
   if (tokens >= 1000) {
@@ -108,54 +115,178 @@ function formatCompactTokenCount(tokens: number): string {
   return String(Math.max(0, Math.round(tokens)));
 }
 
-function renderFormattedLine(
+// Single-pass safe inline Markdown matcher returning pure React nodes.
+// Order ensures inline `code` is matched verbatim before emphasis/links/citations.
+const INLINE_MARKDOWN_SOURCE = [
+  '`[^`\\n]+`',
+  '\\*\\*\\*(?!\\s)(?:(?!\\*\\*\\*).)+?(?<!\\s)\\*\\*\\*',
+  '(?<![A-Za-z0-9_])___(?!\\s)(?:(?!___).)+?(?<!\\s)___(?![A-Za-z0-9_])',
+  '\\*\\*(?!\\s)(?:(?!\\*\\*).)+?(?<!\\s)\\*\\*',
+  '(?<![A-Za-z0-9_])__(?!\\s)(?:(?!__).)+?(?<!\\s)__(?![A-Za-z0-9_])',
+  '\\*(?!\\s)[^*\\n]+?(?<!\\s)\\*',
+  '(?<![A-Za-z0-9_])_(?!\\s)[^_\\n]+?(?<!\\s)_(?![A-Za-z0-9_])',
+  '~~(?!\\s)[^~\\n]+?(?<!\\s)~~',
+  '\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^)\\s]+\\)',
+  '\\[Line\\s+\\d+\\]',
+  '\\bL\\d+\\b',
+  '\\[(?:[^\\[\\]\\n]+?[,\\s]+)?(?:pp|PP|Pp|p|P)\\.\\s*\\d+(?:\\s*[-–]\\s*\\d+)?\\]',
+].join('|');
+
+function renderInlineMarkdown(
   text: string,
   onJumpToLine: (line: number) => void,
-  onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void
+  onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void,
+  depth = 0
 ): React.ReactNode[] {
-  // Highlight inline `code`, **bold**, clickable [Line X] / L12 anchors, and [p.12] / [doc.pdf p.12] citations
-  const parts = text.split(FORMATTED_LINE_TOKEN_REGEX);
-  let cursor = 0;
-  return parts.map((part) => {
-    const tokenKey = `${cursor}:${part.slice(0, 16)}`;
-    cursor += part.length;
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={tokenKey} className="font-semibold text-[var(--text-primary)]">
-          {part.slice(2, -2)}
-        </strong>
+  if (!text) return [];
+  if (depth > 4) return [text];
+
+  const regex = new RegExp(INLINE_MARKDOWN_SOURCE, 'g');
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let matchIdx = 0;
+
+  for (let match = regex.exec(text); match !== null; match = regex.exec(text)) {
+    const start = match.index;
+    const token = match[0];
+
+    if (start > lastIndex) {
+      nodes.push(
+        <React.Fragment key={`txt-${depth}-${matchIdx}-${lastIndex}`}>
+          {text.slice(lastIndex, start)}
+        </React.Fragment>
       );
     }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return (
+
+    const key = `tok-${depth}-${matchIdx}-${start}`;
+    matchIdx += 1;
+    lastIndex = start + token.length;
+
+    // 1. Inline code
+    if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
+      nodes.push(
         <code
-          key={tokenKey}
-          className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)]"
+          key={key}
+          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)]"
         >
-          {part.slice(1, -1)}
+          {token.slice(1, -1)}
         </code>
       );
+      continue;
     }
-    const lineMatch = part.match(/^(?:\[Line\s+(\d+)\]|L(\d+))$/);
+
+    // 2. Bold + Italic (***text*** or ___text___)
+    if (
+      (token.startsWith('***') && token.endsWith('***') && token.length > 6) ||
+      (token.startsWith('___') && token.endsWith('___') && token.length > 6)
+    ) {
+      nodes.push(
+        <strong key={key} className="font-semibold italic text-[var(--text-primary)]">
+          <em>
+            {renderInlineMarkdown(
+              token.slice(3, -3),
+              onJumpToLine,
+              onJumpToDocumentPage,
+              depth + 1
+            )}
+          </em>
+        </strong>
+      );
+      continue;
+    }
+
+    // 3. Bold (**text** or __text__)
+    if (
+      (token.startsWith('**') && token.endsWith('**') && token.length > 4) ||
+      (token.startsWith('__') && token.endsWith('__') && token.length > 4)
+    ) {
+      nodes.push(
+        <strong key={key} className="font-semibold text-[var(--text-primary)]">
+          {renderInlineMarkdown(
+            token.slice(2, -2),
+            onJumpToLine,
+            onJumpToDocumentPage,
+            depth + 1
+          )}
+        </strong>
+      );
+      continue;
+    }
+
+    // 4. Italic (*text* or _text_)
+    if (
+      (token.startsWith('*') && token.endsWith('*') && token.length > 2) ||
+      (token.startsWith('_') && token.endsWith('_') && token.length > 2)
+    ) {
+      nodes.push(
+        <em key={key} className="italic text-[var(--text-primary)]">
+          {renderInlineMarkdown(
+            token.slice(1, -1),
+            onJumpToLine,
+            onJumpToDocumentPage,
+            depth + 1
+          )}
+        </em>
+      );
+      continue;
+    }
+
+    // 5. Strikethrough (~~text~~)
+    if (token.startsWith('~~') && token.endsWith('~~') && token.length > 4) {
+      nodes.push(
+        <del key={key} className="line-through text-[var(--text-muted)]">
+          {renderInlineMarkdown(
+            token.slice(2, -2),
+            onJumpToLine,
+            onJumpToDocumentPage,
+            depth + 1
+          )}
+        </del>
+      );
+      continue;
+    }
+
+    // 6. Safe HTTP(S) Markdown link
+    const linkMatch = token.match(/^\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (linkMatch) {
+      nodes.push(
+        <a
+          key={key}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[var(--accent)] underline-offset-2 hover:underline"
+        >
+          {renderInlineMarkdown(linkMatch[1], onJumpToLine, onJumpToDocumentPage, depth + 1)}
+        </a>
+      );
+      continue;
+    }
+
+    // 7. Clickable [Line X] / L12 anchor
+    const lineMatch = token.match(/^(?:\[Line\s+(\d+)\]|L(\d+))$/);
     if (lineMatch) {
       const lineNum = Number(lineMatch[1] || lineMatch[2]);
-      return (
+      nodes.push(
         <button
-          key={tokenKey}
+          key={key}
           type="button"
           onClick={() => onJumpToLine(lineNum)}
-          className="mx-0.5 inline-flex items-center rounded-[3px] bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[12px] text-[var(--accent)] hover:underline"
+          className="mx-0.5 inline-flex items-center rounded-[4px] bg-[var(--bg-active-row)] px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-[var(--accent)] transition-colors duration-150 hover:underline"
         >
-          {part}
+          {token}
         </button>
       );
+      continue;
     }
-    if (part.startsWith('[') && part.endsWith(']')) {
-      const docCitation = parseDocumentCitationToken(part);
+
+    // 8. Clickable [p.X] / [doc.pdf p.X] citation
+    if (token.startsWith('[') && token.endsWith(']')) {
+      const docCitation = parseDocumentCitationToken(token);
       if (docCitation) {
-        return (
+        nodes.push(
           <button
-            key={tokenKey}
+            key={key}
             type="button"
             data-testid="ai-doc-citation-chip"
             onClick={() => onJumpToDocumentPage?.(docCitation.docTitle, docCitation.page)}
@@ -165,22 +296,203 @@ function renderFormattedLine(
                 ? `Jump to ${docCitation.docTitle} page ${docCitation.page}`
                 : `Jump to document page ${docCitation.page}`
             }
-            className="mx-0.5 inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11.5px] leading-none text-[var(--accent)] transition-colors hover:underline disabled:cursor-default disabled:no-underline"
+            className="mx-0.5 inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11.5px] leading-none tabular-nums text-[var(--accent)] transition-colors duration-150 hover:underline disabled:cursor-default disabled:no-underline"
           >
-            {part}
+            {token}
           </button>
         );
+        continue;
       }
     }
-    return <React.Fragment key={tokenKey}>{part}</React.Fragment>;
-  });
+
+    nodes.push(<React.Fragment key={key}>{token}</React.Fragment>);
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(
+      <React.Fragment key={`tail-${depth}-${lastIndex}`}>{text.slice(lastIndex)}</React.Fragment>
+    );
+  }
+
+  return nodes;
+}
+
+type TableAlign = 'left' | 'center' | 'right';
+
+type MarkdownBlock =
+  | { type: 'code'; lang: string; body: string }
+  | { type: 'heading'; level: number; text: string }
+  | { type: 'hr' }
+  | { type: 'blockquote'; lines: string[] }
+  | { type: 'ul'; items: string[] }
+  | { type: 'ol'; start: number; items: string[] }
+  | { type: 'table'; headers: string[]; alignments: TableAlign[]; rows: string[][] }
+  | { type: 'paragraph'; text: string };
+
+const TABLE_SEP_CELL_REGEX = /^:?-{2,}:?$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const stripped = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+  return stripped.split('|').map((cell) => cell.trim());
+}
+
+function parseTableSeparator(line: string): TableAlign[] | null {
+  if (!line.includes('|') && !line.includes('-')) return null;
+  const cells = splitTableRow(line);
+  if (cells.length < 2) return null;
+  const alignments: TableAlign[] = [];
+  for (const cell of cells) {
+    if (!TABLE_SEP_CELL_REGEX.test(cell)) return null;
+    const startsColon = cell.startsWith(':');
+    const endsColon = cell.endsWith(':');
+    if (startsColon && endsColon) alignments.push('center');
+    else if (endsColon) alignments.push('right');
+    else alignments.push('left');
+  }
+  return alignments;
+}
+
+function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: MarkdownBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // 1. Fenced code block (```lang ... ``` or unclosed while streaming)
+    const fenceMatch = trimmed.match(/^```([a-zA-Z0-9_+-]*)\s*$/);
+    if (fenceMatch) {
+      const lang = fenceMatch[1] || 'text';
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && lines[i].trim().startsWith('```')) {
+        i += 1;
+      }
+      blocks.push({ type: 'code', lang, body: codeLines.join('\n') });
+      continue;
+    }
+
+    // 2. Horizontal rule
+    if (/^(?:---+|\*\*\*+|___+)\s*$/.test(trimmed)) {
+      blocks.push({ type: 'hr' });
+      i += 1;
+      continue;
+    }
+
+    // 3. Heading (# through ######)
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
+    if (headingMatch) {
+      blocks.push({
+        type: 'heading',
+        level: headingMatch[1].length,
+        text: headingMatch[2].trim(),
+      });
+      i += 1;
+      continue;
+    }
+
+    // 4. GFM Table (header row + separator row + body rows)
+    if (i + 1 < lines.length && line.includes('|')) {
+      const alignments = parseTableSeparator(lines[i + 1]);
+      if (alignments) {
+        const headers = splitTableRow(line);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length) {
+          const rowLine = lines[i].trim();
+          if (!rowLine || !rowLine.includes('|')) break;
+          rows.push(splitTableRow(rowLine));
+          i += 1;
+        }
+        blocks.push({ type: 'table', headers, alignments, rows });
+        continue;
+      }
+    }
+
+    // 5. Blockquote
+    if (/^>\s?/.test(trimmed)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+        i += 1;
+      }
+      blocks.push({ type: 'blockquote', lines: quoteLines });
+      continue;
+    }
+
+    // 6. Unordered list (- , * , + )
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const curTrim = lines[i].trim();
+        const ulMatch = curTrim.match(/^[-*+]\s+(.+)$/);
+        if (!ulMatch) break;
+        items.push(ulMatch[1]);
+        i += 1;
+      }
+      blocks.push({ type: 'ul', items });
+      continue;
+    }
+
+    // 7. Ordered list (1. , 2. , etc.)
+    const olFirst = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
+    if (olFirst) {
+      const start = Number.parseInt(olFirst[1], 10) || 1;
+      const items: string[] = [olFirst[2]];
+      i += 1;
+      while (i < lines.length) {
+        const olNext = lines[i].trim().match(/^\d+[.)]\s+(.+)$/);
+        if (!olNext) break;
+        items.push(olNext[1]);
+        i += 1;
+      }
+      blocks.push({ type: 'ol', start, items });
+      continue;
+    }
+
+    // 8. Paragraph (gather consecutive plain lines until next block boundary)
+    const paraLines: string[] = [trimmed];
+    i += 1;
+    while (i < lines.length) {
+      const nextTrim = lines[i].trim();
+      if (
+        !nextTrim ||
+        /^```/.test(nextTrim) ||
+        /^(#{1,6})\s+/.test(nextTrim) ||
+        /^(?:---+|\*\*\*+|___+)\s*$/.test(nextTrim) ||
+        /^>\s?/.test(nextTrim) ||
+        /^[-*+]\s+/.test(nextTrim) ||
+        /^\d+[.)]\s+/.test(nextTrim) ||
+        (i + 1 < lines.length && lines[i].includes('|') && parseTableSeparator(lines[i + 1]) !== null)
+      ) {
+        break;
+      }
+      paraLines.push(nextTrim);
+      i += 1;
+    }
+    blocks.push({ type: 'paragraph', text: paraLines.join(' ') });
+  }
+
+  return blocks;
 }
 
 const MarkdownMessageBody: React.FC<{
   content: string;
   onJumpToLine: (line: number) => void;
   onJumpToDocumentPage?: (docIdOrTitle: string | null, page: number) => void;
-  onInsertSnippet: (code: string) => void;
+  onInsertSnippet?: (code: string) => void;
 }> = ({ content, onJumpToLine, onJumpToDocumentPage, onInsertSnippet }) => {
   const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -193,6 +505,7 @@ const MarkdownMessageBody: React.FC<{
       }
     };
   }, []);
+
   // Strip out raw SEARCH/REPLACE marker blocks so DiffProposalCard owns rendering them cleanly
   const cleaned = content
     .replace(/```[\s\S]*?<<<<<<< SEARCH[\s\S]*?>>>>>>> REPLACE[\s\S]*?```/g, '')
@@ -201,102 +514,201 @@ const MarkdownMessageBody: React.FC<{
 
   if (!cleaned) return null;
 
-  const segments = cleaned.split(/(```[a-zA-Z0-9_+-]*\n[\s\S]*?```)/g);
+  const blocks = parseMarkdownBlocks(cleaned);
 
   return (
-    <div className="space-y-2 text-[13.5px] leading-[1.58] text-[var(--text-primary)]">
-      {segments.map((seg, segIdx) => {
-        if (seg.startsWith('```') && seg.endsWith('```')) {
-          const firstNewline = seg.indexOf('\n');
-          const lang = firstNewline > 3 ? seg.slice(3, firstNewline).trim() : 'text';
-          const codeBody =
-            firstNewline > -1 ? seg.slice(firstNewline + 1, -3) : seg.slice(3, -3);
-          return (
-            <div
-              key={segIdx}
-              className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))]"
-            >
-              <div className="flex h-7 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-mono text-[11px] text-[var(--text-muted)]">
-                <span className="truncate">{lang}</span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(codeBody);
-                      setCopiedBlockIdx(segIdx);
-                      if (copiedTimerRef.current !== null) {
-                        window.clearTimeout(copiedTimerRef.current);
-                      }
-                      copiedTimerRef.current = window.setTimeout(() => {
-                        copiedTimerRef.current = null;
-                        setCopiedBlockIdx(null);
-                      }, 1200);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    {copiedBlockIdx === segIdx ? (
-                      <Check
-                        className="h-3 w-3 text-[var(--status-success)]"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Copy className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+    <div className="max-w-[62ch] space-y-2 text-[13.5px] leading-[1.58] text-[var(--text-primary)]">
+      {blocks.map((block, idx) => {
+        switch (block.type) {
+          case 'code':
+            return (
+              <div
+                key={idx}
+                className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+              >
+                <div className="flex h-7 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-mono text-[11.5px] text-[var(--text-muted)]">
+                  <span className="truncate">{block.lang}</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(block.body);
+                        setCopiedBlockIdx(idx);
+                        if (copiedTimerRef.current !== null) {
+                          window.clearTimeout(copiedTimerRef.current);
+                        }
+                        copiedTimerRef.current = window.setTimeout(() => {
+                          copiedTimerRef.current = null;
+                          setCopiedBlockIdx(null);
+                        }, 1200);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      {copiedBlockIdx === idx ? (
+                        <Check
+                          className="h-3 w-3 text-[var(--status-success)]"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      <span>{copiedBlockIdx === idx ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    {onInsertSnippet && (
+                      <button
+                        type="button"
+                        onClick={() => onInsertSnippet(block.body)}
+                        className="inline-flex items-center rounded-[4px] px-1.5 py-0.5 transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+                      >
+                        Insert
+                      </button>
                     )}
-                    <span>{copiedBlockIdx === segIdx ? 'Copied' : 'Copy'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onInsertSnippet(codeBody)}
-                    className="inline-flex items-center rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
-                  >
-                    Insert
-                  </button>
-                </div>
-              </div>
-              <pre className="overflow-x-auto p-2.5 font-mono text-[12px] leading-[1.55] text-[var(--text-primary)]">
-                {codeBody}
-              </pre>
-            </div>
-          );
-        }
-
-        const lines = seg.split('\n');
-        return (
-          <div key={segIdx} className="space-y-1.5">
-            {lines.map((line, lIdx) => {
-              const trimmed = line.trim();
-              if (!trimmed) return null;
-              if (trimmed.startsWith('### ')) {
-                return (
-                  <h4
-                    key={lIdx}
-                    className="pt-1 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
-                  >
-                    {renderFormattedLine(trimmed.slice(4), onJumpToLine, onJumpToDocumentPage)}
-                  </h4>
-                );
-              }
-              if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-                return (
-                  <div key={lIdx} className="flex gap-1.5 pl-1">
-                    <span className="select-none text-[var(--text-muted)]" aria-hidden="true">
-                      •
-                    </span>
-                    <span className="min-w-0 flex-1 break-words">
-                      {renderFormattedLine(trimmed.slice(2), onJumpToLine, onJumpToDocumentPage)}
-                    </span>
                   </div>
-                );
-              }
+                </div>
+                <pre className="overflow-x-auto p-2.5 font-mono text-[12px] leading-[1.5] text-[var(--text-primary)]">
+                  <code>{block.body}</code>
+                </pre>
+              </div>
+            );
+
+          case 'heading': {
+            const headingContent = renderInlineMarkdown(
+              block.text,
+              onJumpToLine,
+              onJumpToDocumentPage
+            );
+            if (block.level === 1) {
               return (
-                <p key={lIdx} className="break-words">
-                  {renderFormattedLine(line, onJumpToLine, onJumpToDocumentPage)}
-                </p>
+                <h2
+                  key={idx}
+                  className="pt-1.5 text-[15px] font-semibold leading-[1.35] tracking-[-0.015em] text-[var(--text-primary)]"
+                >
+                  {headingContent}
+                </h2>
               );
-            })}
-          </div>
-        );
+            }
+            if (block.level === 2) {
+              return (
+                <h3
+                  key={idx}
+                  className="pt-1 text-[14px] font-semibold leading-[1.4] tracking-[-0.01em] text-[var(--text-primary)]"
+                >
+                  {headingContent}
+                </h3>
+              );
+            }
+            return (
+              <h4
+                key={idx}
+                className="pt-0.5 text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]"
+              >
+                {headingContent}
+              </h4>
+            );
+          }
+
+          case 'hr':
+            return <hr key={idx} className="my-2 border-t border-[var(--border-subtle)]" />;
+
+          case 'blockquote':
+            return (
+              <blockquote
+                key={idx}
+                className="space-y-1 border-l-2 border-[var(--border-strong)] pl-3 text-[var(--text-secondary)]"
+              >
+                {block.lines.map((qLine, qIdx) => (
+                  <p key={qIdx} className="break-words">
+                    {renderInlineMarkdown(qLine, onJumpToLine, onJumpToDocumentPage)}
+                  </p>
+                ))}
+              </blockquote>
+            );
+
+          case 'ul':
+            return (
+              <ul
+                key={idx}
+                className="list-disc space-y-1 pl-4 marker:text-[var(--text-muted)]"
+              >
+                {block.items.map((item, iIdx) => (
+                  <li key={iIdx} className="break-words pl-0.5">
+                    {renderInlineMarkdown(item, onJumpToLine, onJumpToDocumentPage)}
+                  </li>
+                ))}
+              </ul>
+            );
+
+          case 'ol':
+            return (
+              <ol
+                key={idx}
+                start={block.start}
+                className="list-decimal space-y-1 pl-5 marker:font-mono marker:text-[12px] marker:tabular-nums marker:text-[var(--text-muted)]"
+              >
+                {block.items.map((item, iIdx) => (
+                  <li key={iIdx} className="break-words pl-0.5">
+                    {renderInlineMarkdown(item, onJumpToLine, onJumpToDocumentPage)}
+                  </li>
+                ))}
+              </ol>
+            );
+
+          case 'table': {
+            const alignClass = (a?: TableAlign) =>
+              a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left';
+            return (
+              <div
+                key={idx}
+                className="table-scroll my-1.5 overflow-x-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+              >
+                <table className="w-full border-collapse text-[12.5px] leading-[1.45]">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+                      {block.headers.map((hdr, hIdx) => (
+                        <th
+                          key={hIdx}
+                          className={`px-2.5 py-1.5 font-semibold text-[var(--text-primary)] ${alignClass(
+                            block.alignments[hIdx]
+                          )}`}
+                        >
+                          {renderInlineMarkdown(hdr, onJumpToLine, onJumpToDocumentPage)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {block.rows.map((row, rIdx) => (
+                      <tr key={rIdx} className="hover:bg-[var(--bg-hover)]">
+                        {block.headers.map((_, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className={`px-2.5 py-1.5 align-top tabular-nums text-[var(--text-secondary)] ${alignClass(
+                              block.alignments[cIdx]
+                            )}`}
+                          >
+                            {renderInlineMarkdown(
+                              row[cIdx] ?? '',
+                              onJumpToLine,
+                              onJumpToDocumentPage
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          }
+
+          case 'paragraph':
+            return (
+              <p key={idx} className="break-words">
+                {renderInlineMarkdown(block.text, onJumpToLine, onJumpToDocumentPage)}
+              </p>
+            );
+        }
       })}
     </div>
   );
@@ -304,6 +716,7 @@ const MarkdownMessageBody: React.FC<{
 
 export const AiRail: React.FC<AiRailProps> = ({
   ai,
+  appMode = 'code',
   activeFile,
   activeFileHash,
   selection,
@@ -323,8 +736,10 @@ export const AiRail: React.FC<AiRailProps> = ({
   onJumpToDocumentPage,
   panelMode = 'docked',
   onFloatPanel,
-  onMinimizePanel,
+  onMinimizePanel: _onMinimizePanel,
 }) => {
+  const isLabMode = appMode === 'lab';
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [docPickerOpen, setDocPickerOpen] = useState(false);
@@ -353,6 +768,25 @@ export const AiRail: React.FC<AiRailProps> = ({
   const docPickerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const rawAgentMode: AgentMode = ai.settings.agentMode ?? 'chat';
+  const agentMode: AgentMode =
+    isLabMode && rawAgentMode === 'agent_repair' ? 'chat' : rawAgentMode;
+  const explanationLanguage: ExplanationLanguage = ai.settings.explanationLanguage ?? 'en';
+
+  // Auto-fallback from C++ Auto-Fix to Chat immediately upon entering Research Lab
+  useEffect(() => {
+    if (isLabMode && rawAgentMode === 'agent_repair') {
+      ai.updateSettings({ agentMode: 'chat' });
+    }
+  }, [ai, isLabMode, rawAgentMode]);
+
+  // Close transient popovers when switching between Research Lab and Code Studio
+  useEffect(() => {
+    setDocPickerOpen(false);
+    setModelMenuOpen(false);
+    setWatchdogExpanded(false);
+  }, [isLabMode]);
+
   useEffect(() => {
     if (!docPickerOpen) return;
     const handleOutside = (e: MouseEvent) => {
@@ -373,7 +807,7 @@ export const AiRail: React.FC<AiRailProps> = ({
     };
   }, [docPickerOpen]);
 
-  const effectiveIncludeFile = ai.includeActiveCode ?? includeFile;
+  const effectiveIncludeFile = isLabMode ? false : (ai.includeActiveCode ?? includeFile);
   const effectiveIncludeActiveDoc = ai.includeActiveDocument ?? true;
   const pinnedDocIds = ai.pinnedDocIds ?? [];
   const docContextTokens = ai.docContextTokens ?? 0;
@@ -384,15 +818,17 @@ export const AiRail: React.FC<AiRailProps> = ({
       (activeDocument && effectiveIncludeActiveDoc) ||
       pinnedDocIds.length > 0
   );
-  const showDocumentGrounding = Boolean(
-    activeDocument || pinnedDocIds.length > 0 || availableDocuments.length > 0
-  );
+  // Strict mode isolation: Research Lab always shows document grounding; Code Studio only shows docs when open/pinned
+  const showDocumentGrounding = isLabMode
+    ? true
+    : Boolean(activeDocument || pinnedDocIds.length > 0);
 
   const toggleIncludeCode = useCallback(() => {
+    if (isLabMode) return;
     const next = !effectiveIncludeFile;
     setIncludeFile(next);
     ai.setIncludeActiveCode?.(next);
-  }, [ai, effectiveIncludeFile]);
+  }, [ai, effectiveIncludeFile, isLabMode]);
 
   useEffect(() => {
     if (!modelMenuOpen) return;
@@ -413,8 +849,6 @@ export const AiRail: React.FC<AiRailProps> = ({
       document.removeEventListener('keydown', handleEscape);
     };
   }, [modelMenuOpen]);
-
-
 
   useEffect(() => {
     mountedRef.current = true;
@@ -442,17 +876,15 @@ export const AiRail: React.FC<AiRailProps> = ({
 
   const messages = ai.activeThread?.messages ?? [];
 
-
-
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length, ai.isStreaming]);
 
   useEffect(() => {
-    if (selection) {
+    if (!isLabMode && selection) {
       setIncludeSelection(true);
     }
-  }, [selection]);
+  }, [isLabMode, selection]);
 
   const handleAttachFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -523,12 +955,14 @@ export const AiRail: React.FC<AiRailProps> = ({
     }
   }, [ai, showClearNotice]);
 
-  const agentMode: AgentMode = ai.settings.agentMode ?? 'chat';
-  const explanationLanguage: ExplanationLanguage = ai.settings.explanationLanguage ?? 'en';
   const isCppOrCFile =
-    activeFile !== null && (activeFile.language === 'cpp' || activeFile.language === 'c');
+    !isLabMode &&
+    activeFile !== null &&
+    (activeFile.language === 'cpp' || activeFile.language === 'c');
 
-  const rawSlashSuggestions = matchSlashCommands(prompt);
+  const rawSlashSuggestions = matchSlashCommands(prompt).filter((cmd) =>
+    isLabMode ? LAB_ALLOWED_SLASH_COMMANDS.has(cmd.command) : true
+  );
   const slashSuggestions =
     slashDismissedPrompt !== null && slashDismissedPrompt === prompt
       ? []
@@ -555,15 +989,15 @@ export const AiRail: React.FC<AiRailProps> = ({
         setPrompt('');
         setSlashDismissedPrompt(null);
         await ai.sendMessage(trimmed, {
-          includeFile: effectiveIncludeFile,
-          selection: includeSelection ? selection : undefined,
-          includeDiagnostics,
-          terminalOutput: includeTerminal ? terminalOutput : undefined,
+          includeFile: isLabMode ? false : effectiveIncludeFile,
+          selection: !isLabMode && includeSelection ? selection : undefined,
+          includeDiagnostics: !isLabMode && diagnosticCount > 0 && includeDiagnostics,
+          terminalOutput: !isLabMode && includeTerminal ? terminalOutput : undefined,
         });
         return;
       }
 
-      if (agentMode === 'agent_repair') {
+      if (!isLabMode && agentMode === 'agent_repair') {
         if (!isCppOrCFile) return;
         setPrompt('');
         await ai.runAgentRepair({
@@ -580,11 +1014,11 @@ export const AiRail: React.FC<AiRailProps> = ({
       setAttachments([]);
       setAttachmentError(null);
       await ai.sendMessage(trimmed, {
-        includeFile: effectiveIncludeFile,
-        selection: includeSelection ? selection : undefined,
-        includeDiagnostics,
+        includeFile: isLabMode ? false : effectiveIncludeFile,
+        selection: !isLabMode && includeSelection ? selection : undefined,
+        includeDiagnostics: !isLabMode && diagnosticCount > 0 && includeDiagnostics,
         attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
-        terminalOutput: includeTerminal ? terminalOutput : undefined,
+        terminalOutput: !isLabMode && includeTerminal ? terminalOutput : undefined,
       });
     },
     [
@@ -593,12 +1027,14 @@ export const AiRail: React.FC<AiRailProps> = ({
       agentStdin,
       ai,
       attachments,
+      diagnosticCount,
       effectiveIncludeFile,
       handleClearChat,
       includeDiagnostics,
       includeSelection,
       includeTerminal,
       isCppOrCFile,
+      isLabMode,
       selection,
       terminalOutput,
     ]
@@ -661,8 +1097,30 @@ export const AiRail: React.FC<AiRailProps> = ({
   const activeModeShortLabel =
     agentMode === 'agent_repair' ? 'Auto-Fix' : agentMode === 'socratic_tutor' ? 'Tutor' : 'Chat';
 
-  const emptyPromptHints =
-    agentMode === 'agent_repair'
+  const modeTabs = isLabMode
+    ? ([
+        { id: 'chat', label: 'Chat', title: 'Document Q&A Chat', Icon: MessageSquare },
+        { id: 'socratic_tutor', label: 'Tutor', title: 'Socratic Study Tutor', Icon: GraduationCap },
+      ] as const)
+    : ([
+        { id: 'chat', label: 'Chat', title: 'Code Chat', Icon: MessageSquare },
+        { id: 'agent_repair', label: 'Auto-Fix', title: 'Auto-Fix Agent', Icon: Wrench },
+        { id: 'socratic_tutor', label: 'Tutor', title: 'Socratic Tutor', Icon: GraduationCap },
+      ] as const);
+
+  const emptyPromptHints = isLabMode
+    ? agentMode === 'socratic_tutor'
+      ? [
+          'Quiz me on the main definitions in this document',
+          'Walk me through the proof on this page step by step',
+          'Ask 3 comprehension questions from my pinned notes',
+        ]
+      : [
+          'Summarize the key findings with page citations',
+          'Extract formulas, definitions, and constraints from this PDF',
+          'Compare the approaches discussed across attached notes',
+        ]
+    : agentMode === 'agent_repair'
       ? [
           'Fix compiler errors and verify execution',
           'Check for out-of-bounds memory access',
@@ -678,17 +1136,21 @@ export const AiRail: React.FC<AiRailProps> = ({
             'Propose a C++23 refactor diff',
           ];
 
+  const showWatchdogAlert =
+    !isLabMode && ai.watchdogStatus === 'alert' && Boolean(ai.watchdogAlert);
+
   return (
     <aside
-      aria-label="AI Engineering Assistant"
+      aria-label={isLabMode ? 'Research Assistant' : 'Code Assistant'}
       data-testid="ai-rail"
+      data-app-mode={appMode}
       className={
         panelMode === 'floating'
           ? 'relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-[var(--text-primary)]'
-          : 'v3-glass-chrome v3-panel-enter relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--glass-border)]'
+          : 'relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]'
       }
     >
-      {/* Compact Single-Row Mobile Bar / Calm 2-Row Studio Desktop Header */}
+      {/* Calm Matte Header + Compact Mode/Model Control Strip */}
       <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {isMobile ? (
           <div className="flex items-center gap-1.5 px-2 py-1.5">
@@ -697,9 +1159,13 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ai-threads-btn"
               onClick={() => setDrawerOpen(true)}
               aria-label={`Threads (${ai.threads.length})`}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium text-[var(--text-primary)]"
+              className="inline-flex h-[44px] min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
             >
-              <History className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} aria-hidden="true" />
+              <History
+                className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span className="tabular-nums">{ai.threads.length}</span>
             </button>
 
@@ -710,7 +1176,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               aria-label="Clear active chat"
               disabled={messages.length === 0 && !ai.isStreaming}
               onClick={() => void handleClearChat()}
-              className="vesper-icon-ghost inline-flex min-h-[44px] h-[44px] w-[44px] shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-[44px] min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -720,18 +1186,22 @@ export const AiRail: React.FC<AiRailProps> = ({
               data-testid="ai-mobile-controls-toggle"
               aria-expanded={mobileControlsOpen}
               onClick={() => setMobileControlsOpen((prev) => !prev)}
-              className={`vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 px-2.5 text-[12.5px] font-medium ${
+              className={`inline-flex h-[44px] min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12.5px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)] ${
                 mobileControlsOpen ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
               }`}
             >
               <span className="flex min-w-0 items-center gap-1.5">
-                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden="true" />
+                <SlidersHorizontal
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span className="truncate">
                   {activeModelShortLabel.replace(/^Gemini\s+/i, '')} · {activeModeShortLabel}
                 </span>
               </span>
               <ChevronDown
-                className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform ${
+                className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 ${
                   mobileControlsOpen ? 'rotate-180' : ''
                 }`}
                 strokeWidth={1.75}
@@ -743,7 +1213,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               data-testid="ai-key-source-pill"
               onClick={() => {
-                if (ai.watchdogStatus === 'alert' && ai.watchdogAlert) {
+                if (showWatchdogAlert && ai.watchdogAlert) {
                   onJumpToLine(ai.watchdogAlert.line);
                   setWatchdogExpanded((prev) => !prev);
                 } else if (onRefreshCapabilities) {
@@ -753,10 +1223,14 @@ export const AiRail: React.FC<AiRailProps> = ({
                 }
               }}
               aria-label="Gemini API status"
-              className="inline-flex min-h-[44px] h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11.5px] font-medium"
+              className="inline-flex h-[44px] min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
             >
-              {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
-                <AlertTriangle className="h-3.5 w-3.5 text-[var(--status-warning)]" strokeWidth={1.8} aria-hidden="true" />
+              {showWatchdogAlert ? (
+                <AlertTriangle
+                  className="h-3.5 w-3.5 text-[var(--status-warning)]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               ) : (
                 <span
                   aria-hidden="true"
@@ -770,28 +1244,36 @@ export const AiRail: React.FC<AiRailProps> = ({
             </button>
           </div>
         ) : (
-          /* Desktop Row 1: Merged Header (Threads + Inline Watchdog Status on left; Key + Clear + Collapse on right) */
+          /* Single Calm Desktop Header Row: Threads (N) on left; quiet Free dot + text, Clear, Float, Collapse on right */
           <div className="flex h-10 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3">
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"
                 data-testid="ai-threads-btn"
                 onClick={() => setDrawerOpen(true)}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
               >
-                <History className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} aria-hidden="true" />
+                <History
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Threads</span>
                 <span className="font-sans text-[12px] tabular-nums text-[var(--text-muted)]">
                   ({ai.threads.length})
                 </span>
               </button>
 
-              {ai.watchdogStatus === 'alert' && ai.watchdogAlert && (
+              {showWatchdogAlert && ai.watchdogAlert && (
                 <div
                   data-testid="watchdog-strip"
-                  className="flex min-w-0 items-center gap-1.5 rounded-[5px] border border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_12%,transparent)] px-2 py-0.5 text-[11.5px] text-[var(--status-warning)]"
+                  className="flex min-w-0 items-center gap-1.5 rounded-[6px] border border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_12%,transparent)] px-2 py-0.5 text-[11.5px] text-[var(--status-warning)]"
                 >
-                  <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <AlertTriangle
+                    className="h-3 w-3 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -799,7 +1281,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       setWatchdogExpanded((prev) => !prev);
                     }}
                     title={`${ai.watchdogAlert.title} (Line ${ai.watchdogAlert.line})`}
-                    className="truncate font-sans text-[12px] font-medium hover:underline"
+                    className="truncate font-mono text-[11.5px] font-medium tabular-nums hover:underline"
                   >
                     L{ai.watchdogAlert.line}
                   </button>
@@ -810,15 +1292,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                       ai.dismissWatchdog();
                     }}
                     aria-label="Dismiss watchdog alert"
-                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                   >
-                    <X className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
+                    <X className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </div>
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 data-testid="ai-key-source-pill"
@@ -831,10 +1313,10 @@ export const AiRail: React.FC<AiRailProps> = ({
                 }}
                 title={
                   serverKeyConfigured
-                    ? 'Free Gemini AI Studio key active (click to refresh)'
-                    : 'Server Gemini API key not configured in .env'
+                    ? 'Free Gemini key active (click to refresh)'
+                    : 'Server Gemini key offline'
                 }
-                className="inline-flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-sans text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] px-2 font-sans text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <span
                   aria-hidden="true"
@@ -844,7 +1326,13 @@ export const AiRail: React.FC<AiRailProps> = ({
                       : 'bg-[var(--text-muted)]'
                   }`}
                 />
-                <span className={serverKeyConfigured ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'}>
+                <span
+                  className={
+                    serverKeyConfigured
+                      ? 'text-[var(--text-secondary)]'
+                      : 'text-[var(--text-muted)]'
+                  }
+                >
                   {serverKeyConfigured ? 'Free' : 'Offline'}
                 </span>
               </button>
@@ -856,7 +1344,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 aria-label="Clear active chat"
                 disabled={messages.length === 0 && !ai.isStreaming}
                 onClick={() => void handleClearChat()}
-                className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -868,22 +1356,13 @@ export const AiRail: React.FC<AiRailProps> = ({
                   title="Pop out as draggable floating panel"
                   aria-label="Float AI panel"
                   onClick={onFloatPanel}
-                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
-                  <PictureInPicture2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              )}
-
-              {panelMode !== 'floating' && onMinimizePanel && (
-                <button
-                  type="button"
-                  data-testid="ai-minimize-btn"
-                  title="Minimize to pill (Ctrl+J)"
-                  aria-label="Minimize AI panel"
-                  onClick={onMinimizePanel}
-                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
-                >
-                  <Minus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <PictureInPicture2
+                    className="h-3.5 w-3.5 shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </button>
               )}
 
@@ -893,7 +1372,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   title="Collapse AI Rail (Ctrl+Shift+A)"
                   aria-label="Collapse AI Rail"
                   onClick={onCollapseRail}
-                  className="vesper-icon-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </button>
@@ -902,14 +1381,14 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-        {/* Watchdog Alert Details Strip (Expanded on demand) */}
-        {watchdogExpanded && ai.watchdogAlert && (
-          <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,var(--bg-surface))] px-3 py-2 text-xs text-[var(--text-secondary)]">
+        {/* Watchdog Alert Details Strip (Actionable Code Studio alerts only) */}
+        {!isLabMode && watchdogExpanded && ai.watchdogAlert && (
+          <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,var(--bg-surface))] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
             <div className="min-w-0 flex-1">
               <div className="mb-0.5 font-medium text-[var(--text-primary)]">
                 {ai.watchdogAlert.title} (Line {ai.watchdogAlert.line})
               </div>
-              <p className="text-[12px] leading-4">{ai.watchdogAlert.explanation}</p>
+              <p className="text-[12px] leading-[1.45]">{ai.watchdogAlert.explanation}</p>
             </div>
             <button
               type="button"
@@ -917,37 +1396,33 @@ export const AiRail: React.FC<AiRailProps> = ({
                 setWatchdogExpanded(false);
                 ai.dismissWatchdog();
               }}
-              className="vesper-icon-ghost inline-flex min-h-[44px] shrink-0 items-center px-2 text-[11.5px] font-medium md:h-6 md:min-h-0"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[6px] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Row 2: Compact Control Strip (Always visible on desktop; toggled on mobile so chat stays wide open) */}
+        {/* Compact Control Strip (Always visible on desktop; toggled on mobile) */}
         {(!isMobile || mobileControlsOpen) && (
           <div
             data-testid="ai-controls-panel"
-            className={`space-y-1.5 bg-[color-mix(in_srgb,var(--bg-shell,var(--bg-canvas))_55%,var(--bg-surface))] px-3 py-2 ${
+            className={`space-y-1.5 bg-[var(--bg-surface)] px-3 py-2 ${
               isMobile
                 ? 'max-h-[45dvh] overflow-y-auto border-t border-[var(--border-subtle)]'
                 : ''
             }`}
           >
-            {/* Mode Selector (3-Column Recessed Segmented Bar) */}
+            {/* Mode Selector (Recessed --bg-shell Segmented Control; Auto-Fix hidden in Research Lab) */}
             <div className="space-y-1.5">
               <fieldset
                 aria-label="AI Assistant Mode"
                 data-testid="ai-mode-selector"
-                className="m-0 grid w-full grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
+                className={`m-0 grid w-full gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[12px] ${
+                  isLabMode ? 'grid-cols-2' : 'grid-cols-3'
+                }`}
               >
-                {(
-                  [
-                    { id: 'chat', label: 'Chat', title: 'Chat', Icon: MessageSquare },
-                    { id: 'agent_repair', label: 'Auto-Fix', title: 'Auto-Fix Agent', Icon: Wrench },
-                    { id: 'socratic_tutor', label: 'Tutor', title: 'Socratic Tutor', Icon: GraduationCap },
-                  ] as const
-                ).map(({ id, label, title, Icon }) => {
+                {modeTabs.map(({ id, label, title, Icon }) => {
                   const active = agentMode === id;
                   return (
                     <button
@@ -957,13 +1432,13 @@ export const AiRail: React.FC<AiRailProps> = ({
                       data-testid={`agent-mode-${id}`}
                       aria-pressed={active}
                       onClick={() => ai.updateSettings({ agentMode: id })}
-                      className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-[5px] border px-1.5 font-medium transition-colors md:h-[26px] md:min-h-0 ${
+                      className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-[6px] border px-2 font-medium transition-colors duration-150 md:h-[26px] md:min-h-0 ${
                         active
-                          ? 'v3-active-pill text-[var(--text-primary)]'
-                          : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--inset-highlight)]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                       <span className="truncate">{label}</span>
                     </button>
                   );
@@ -973,12 +1448,12 @@ export const AiRail: React.FC<AiRailProps> = ({
               {agentMode === 'socratic_tutor' && (
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="text-[12px] font-medium text-[var(--text-muted)]">
-                    Tutor Language
+                    Tutor language
                   </span>
                   <fieldset
                     aria-label="Tutor Explanation Language"
                     data-testid="socratic-language-toggle"
-                    className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]"
+                    className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[12px]"
                   >
                     {(
                       [
@@ -994,10 +1469,10 @@ export const AiRail: React.FC<AiRailProps> = ({
                           data-testid={`socratic-lang-${id}`}
                           aria-pressed={active}
                           onClick={() => ai.updateSettings({ explanationLanguage: id })}
-                          className={`min-h-[44px] rounded-[5px] border px-2.5 font-medium transition-colors md:h-[24px] md:min-h-0 ${
+                          className={`min-h-[44px] rounded-[6px] border px-2.5 font-medium transition-colors duration-150 md:h-6 md:min-h-0 ${
                             active
-                              ? 'v3-active-pill text-[var(--text-primary)]'
-                              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                              ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--inset-highlight)]'
+                              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                           }`}
                         >
                           {label}
@@ -1009,7 +1484,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               )}
             </div>
 
-            {/* Single Compact Row: Model Dropdown (flex-1) + Low|Med|High Thinking Level */}
+            {/* Model Selector Dropdown (Transient Glass Popover) */}
             <div className="flex items-center gap-1.5">
               <div ref={modelMenuRef} className="relative min-w-0 flex-1">
                 <button
@@ -1019,13 +1494,11 @@ export const AiRail: React.FC<AiRailProps> = ({
                   aria-expanded={modelMenuOpen}
                   data-testid="ai-model-trigger"
                   onClick={() => setModelMenuOpen((prev) => !prev)}
-                  className="vesper-top-pill vesper-top-pill-btn inline-flex min-h-[44px] w-full min-w-0 items-center justify-between gap-1.5 px-2.5 md:h-[28px] md:min-h-0"
+                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
                 >
-                  <span className="truncate text-[12px] font-medium leading-none text-[var(--text-primary)]">
-                    {activeModelShortLabel}
-                  </span>
+                  <span className="truncate leading-none">{activeModelShortLabel}</span>
                   <ChevronDown
-                    className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform ${
+                    className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 ${
                       modelMenuOpen ? 'rotate-180' : ''
                     }`}
                     strokeWidth={1.75}
@@ -1052,7 +1525,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     role="listbox"
                     aria-label="AI Model options"
                     data-testid="ai-model-popover"
-                    className="v3-glass-popover v3-panel-enter absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 min-w-[210px] overflow-y-auto rounded-[10px] p-1"
+                    className="studio-glass-surface v3-panel-enter absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 min-w-[210px] overflow-y-auto rounded-[10px] border border-[var(--border-strong)] p-1"
                   >
                     {modelChoices.map((m) => {
                       const selected = m.value === ai.settings.model;
@@ -1067,9 +1540,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                             ai.updateSettings({ model: m.value, modelCustomized: true });
                             setModelMenuOpen(false);
                           }}
-                          className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] transition-colors md:min-h-[30px] ${
+                          className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] transition-colors duration-150 md:min-h-[30px] ${
                             selected
-                              ? 'v3-active-pill font-medium text-[var(--text-primary)]'
+                              ? 'border-[var(--border-subtle)] bg-[var(--bg-active-row)] font-medium text-[var(--text-primary)]'
                               : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                           }`}
                         >
@@ -1077,7 +1550,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                           {selected && (
                             <Check
                               className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                              strokeWidth={2}
+                              strokeWidth={1.75}
                               aria-hidden="true"
                             />
                           )}
@@ -1092,55 +1565,38 @@ export const AiRail: React.FC<AiRailProps> = ({
         )}
       </div>
 
-      {/* Streaming Chat Stream */}
+      {/* Matte Streaming Chat Stream */}
       <div
         data-testid="ai-message-stream"
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 md:space-y-3.5 md:px-3.5"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[var(--bg-surface)] px-3 py-3 md:space-y-3.5 md:px-3.5"
       >
         {messages.length === 0 && (
           <div className="px-1 py-4 text-[var(--text-secondary)] md:py-5">
-            <div className="mb-2 flex items-center gap-2.5">
-              <svg
-                viewBox="0 0 24 24"
-                width="22"
-                height="22"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0 text-[var(--accent)]"
-              >
-                <rect
-                  x="2"
-                  y="3"
-                  width="20"
-                  height="18"
-                  rx="4"
-                  stroke="currentColor"
-                  strokeOpacity="0.45"
-                  strokeWidth="1.4"
+            <div className="mb-1.5 flex items-center gap-2">
+              {isLabMode ? (
+                <BookOpen
+                  className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
                 />
-                <path
-                  d="M6.5 9.5l3 2.5-3 2.5M12 14.5h4.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              ) : (
+                <Terminal
+                  className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
                 />
-                <path
-                  d="M17.5 6.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z"
-                  fill="currentColor"
-                  fillOpacity="0.85"
-                />
-              </svg>
-              <span className="font-sans text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text-primary)]">
-                AI Compiler Copilot
+              )}
+              <span className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                {isLabMode ? 'Research Assistant' : 'Code Assistant'}
               </span>
             </div>
-            <p className="max-w-[38ch] text-[13.5px] leading-[1.6] text-[var(--text-secondary)]">
-              Inspect C++23 semantics, trace diagnostics, or request hash-verified diff edits.
-              Context chips below scope what gets attached.
+            <p className="max-w-[40ch] text-[13px] leading-[1.5] text-[var(--text-secondary)]">
+              {isLabMode
+                ? 'Summarize PDFs, extract formulas, or study with page-cited answers grounded in your documents.'
+                : 'Inspect C++23 semantics, trace compiler diagnostics, or generate hash-verified diff patches.'}
             </p>
 
-            {/* Quiet Prompt-Starter Hints (Direct Engineering Cues) */}
+            {/* Quiet Prompt-Starter Hints */}
             <div className="mt-4 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
               {emptyPromptHints.map((hint) => (
                 <button
@@ -1150,10 +1606,14 @@ export const AiRail: React.FC<AiRailProps> = ({
                     setPrompt(hint);
                     composerInputRef.current?.focus();
                   }}
-                  className="flex w-full items-center justify-between gap-2 py-2 text-left text-[12.5px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                  className="flex w-full items-center justify-between gap-2 py-2 text-left text-[12.5px] text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)]"
                 >
                   <span className="truncate">{hint}</span>
-                  <ChevronRight className="h-3 w-3 shrink-0 opacity-60" strokeWidth={1.75} aria-hidden="true" />
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 opacity-60"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </button>
               ))}
             </div>
@@ -1184,8 +1644,12 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {isUser ? 'You' : 'Assistant'}
                   </span>
                   {!isUser && msg.isStreaming && (
-                    <span className="inline-flex items-center gap-1 font-sans text-[12px] text-[var(--accent)]">
-                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 font-sans text-[11.5px] text-[var(--accent)]">
+                      <Loader2
+                        className="h-3 w-3 animate-spin"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
                       <span>Streaming</span>
                     </span>
                   )}
@@ -1195,7 +1659,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     {msg.contextLabels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-sans text-[11.5px] leading-none text-[var(--text-secondary)]"
+                        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]"
                       >
                         {lbl}
                       </span>
@@ -1217,17 +1681,17 @@ export const AiRail: React.FC<AiRailProps> = ({
                         [msg.id]: !thoughtOpen,
                       }))
                     }
-                    className="flex w-full items-center gap-1.5 py-1 text-left font-sans text-[12px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                    className="flex w-full items-center gap-1.5 py-1 text-left font-sans text-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
                   >
                     {thoughtOpen ? (
                       <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     ) : (
                       <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     )}
-                    <span>{msg.isStreaming ? 'Thinking...' : 'Thought Process'}</span>
+                    <span>{msg.isStreaming ? 'Thinking...' : 'Reasoning'}</span>
                   </button>
                   {thoughtOpen && (
-                    <pre className="mt-1 max-h-40 overflow-y-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-[var(--text-muted)] whitespace-pre-wrap">
+                    <pre className="mt-1 max-h-40 overflow-y-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-[var(--text-muted)] whitespace-pre-wrap">
                       {msg.thought}
                     </pre>
                   )}
@@ -1247,11 +1711,12 @@ export const AiRail: React.FC<AiRailProps> = ({
                 content={msg.content}
                 onJumpToLine={onJumpToLine}
                 onJumpToDocumentPage={onJumpToDocumentPage}
-                onInsertSnippet={onInsertSnippet}
+                onInsertSnippet={isLabMode ? undefined : onInsertSnippet}
               />
 
               {/* 1-Click Import Banner when /tests emits structured JSON test cases */}
-              {!isUser &&
+              {!isLabMode &&
+                !isUser &&
                 !msg.isStreaming &&
                 onImportTestCases &&
                 (() => {
@@ -1286,16 +1751,16 @@ export const AiRail: React.FC<AiRailProps> = ({
                             [msg.id]: detectedCases.length,
                           }));
                         }}
-                        className="v3-run-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-2.5 text-[12px] font-semibold text-[var(--accent-fg)] md:h-7 md:min-h-0"
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-2.5 text-[12px] font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 md:h-7 md:min-h-0"
                       >
                         {importedCount ? (
                           <>
-                            <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                            <Check className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                             <span>Added to Test Cases</span>
                           </>
                         ) : (
                           <>
-                            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                             <span>Add to Test Cases</span>
                           </>
                         )}
@@ -1309,13 +1774,17 @@ export const AiRail: React.FC<AiRailProps> = ({
                 !msg.thought &&
                 !(msg.agentTrace && msg.agentTrace.length > 0) && (
                   <div className="flex items-center gap-1.5 py-1 font-mono text-[12px] text-[var(--text-muted)]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" strokeWidth={2} aria-hidden="true" />
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin text-[var(--accent)]"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <span>Streaming response...</span>
                   </div>
                 )}
 
               {msg.error && (
-                <div className="mt-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1.5 text-xs text-[var(--status-error)]">
+                <div className="mt-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-error)_10%,transparent)] px-2.5 py-1.5 text-[12px] text-[var(--status-error)]">
                   {msg.error}
                 </div>
               )}
@@ -1335,7 +1804,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                       onReject={(patchId) => ai.rejectPatch(msg.id, patchId)}
                       onRegenerate={() =>
                         void ai.sendMessage(
-                          `Please regenerate the edit for ${patch.fileName} against the latest file contents.`,
+                          `Regenerate the edit for ${patch.fileName} against the latest file contents.`,
                           { includeFile: true, includeDiagnostics: true }
                         )
                       }
@@ -1350,7 +1819,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         {ai.rateLimitRetrySeconds !== null && (
           <div
             data-testid="rate-limit-banner"
-            className="flex items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] px-3 py-2 text-xs text-[var(--status-warning)]"
+            className="flex items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] px-3 py-2 text-[12px] text-[var(--status-warning)]"
           >
             <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="tabular-nums">
@@ -1362,17 +1831,17 @@ export const AiRail: React.FC<AiRailProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Pinned Tactile Composer Dock */}
+      {/* Pinned Matte Composer Dock */}
       <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 md:px-3 md:py-2.5">
-        {/* Document Grounding Chips Row (shown ONLY when documents exist or are active) */}
+        {/* Document Grounding Chips Row (Always shown in Research Lab; shown in Code Studio only when doc open/pinned) */}
         {showDocumentGrounding && (
           <div
             data-testid="ai-doc-grounding-row"
-            className="mb-1.5 flex flex-wrap items-center gap-1.5"
+            className="mb-2 flex flex-wrap items-center gap-1.5"
           >
             {activeDocument && (
               <div
-                className={`inline-flex min-h-[44px] max-w-full shrink-0 items-center gap-1 rounded-md border px-2 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 ${
+                className={`inline-flex min-h-[44px] max-w-full shrink-0 items-center gap-1 rounded-[6px] border px-2 font-sans text-[12px] font-medium transition-colors duration-150 md:h-[26px] md:min-h-0 ${
                   effectiveIncludeActiveDoc
                     ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1388,7 +1857,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 >
                   <FileText className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="max-w-[140px] truncate">{activeDocument.title}</span>
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-85">
+                  <span className="shrink-0 font-mono text-[11.5px] tabular-nums opacity-85">
                     · p.{activeDocument.currentPage}
                   </span>
                 </button>
@@ -1398,7 +1867,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     data-testid={`ctx-unpin-doc-${activeDocument.docId}`}
                     aria-label={`Unpin ${activeDocument.title}`}
                     onClick={() => void ai.unpinDocument?.(activeDocument.docId)}
-                    className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                    className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                   >
                     <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -1415,7 +1884,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   <span
                     key={docId}
                     data-testid={`ctx-pinned-doc-${docId}`}
-                    className="inline-flex min-h-[44px] max-w-[175px] shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] px-2 font-sans text-[12px] font-medium text-[var(--accent)] md:h-[26px] md:min-h-0"
+                    className="inline-flex min-h-[44px] max-w-[175px] shrink-0 items-center gap-1 rounded-[6px] border border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] px-2 font-sans text-[12px] font-medium text-[var(--accent)] md:h-[26px] md:min-h-0"
                   >
                     <Pin className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     <span className="truncate">{label}</span>
@@ -1425,7 +1894,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         data-testid={`ctx-unpin-doc-${docId}`}
                         aria-label={`Unpin ${label}`}
                         onClick={() => void ai.unpinDocument?.(docId)}
-                        className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                        className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                       >
                         <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                       </button>
@@ -1434,7 +1903,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 );
               })}
 
-            {availableDocuments.length > 0 && ai.togglePinDocument && (
+            {availableDocuments.length > 0 && ai.togglePinDocument ? (
               <div ref={docPickerRef} className="relative shrink-0">
                 <button
                   type="button"
@@ -1442,9 +1911,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                   aria-haspopup="listbox"
                   aria-expanded={docPickerOpen}
                   onClick={() => setDocPickerOpen((prev) => !prev)}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-[26px] md:min-h-0"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-[26px] md:min-h-0"
                 >
-                  <Plus className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <Plus className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Doc</span>
                 </button>
 
@@ -1453,9 +1922,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                     role="listbox"
                     aria-label="Pin documents to chat"
                     data-testid="ctx-doc-picker-popover"
-                    className="absolute bottom-full left-0 z-50 mb-1.5 max-h-64 w-64 overflow-y-auto rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-sm"
+                    className="studio-glass-surface v3-panel-enter absolute bottom-full left-0 z-50 mb-1.5 max-h-64 w-64 overflow-y-auto rounded-[10px] border border-[var(--border-strong)] p-1"
                   >
-                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1 text-[11.5px] font-medium text-[var(--text-muted)]">
                       <span>Pin workspace documents</span>
                       <span className="font-mono tabular-nums">
                         {pinnedDocIds.length}/{MAX_PINNED_DOCS_PER_THREAD}
@@ -1475,7 +1944,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                             disabled={atLimit}
                             data-testid={`ctx-doc-option-${doc.id}`}
                             onClick={() => void ai.togglePinDocument?.(doc.id)}
-                            className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[28px] ${
+                            className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[6px] border px-2 py-1 text-left text-[12px] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[28px] ${
                               isPinned
                                 ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] font-medium text-[var(--text-primary)]'
                                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -1491,14 +1960,14 @@ export const AiRail: React.FC<AiRailProps> = ({
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5">
                               {doc.pageCount ? (
-                                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                                   {doc.pageCount}p
                                 </span>
                               ) : null}
                               {isPinned && (
                                 <Check
                                   className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                                  strokeWidth={2}
+                                  strokeWidth={1.75}
                                   aria-hidden="true"
                                 />
                               )}
@@ -1510,6 +1979,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                   </div>
                 )}
               </div>
+            ) : (
+              isLabMode &&
+              !activeDocument &&
+              pinnedDocIds.length === 0 && (
+                <span className="inline-flex h-[26px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11.5px] text-[var(--text-muted)]">
+                  <FileText className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Upload a PDF or open a note to ground chats</span>
+                </span>
+              )
             )}
 
             {hasDocumentContextActive && (
@@ -1520,7 +1998,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     ? `Document grounding coverage: ${docContextPagesLabel}`
                     : 'Estimated document context tokens'
                 }
-                className="ml-auto inline-flex h-[24px] shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11px] tabular-nums text-[var(--text-muted)]"
+                className="ml-auto inline-flex h-[24px] shrink-0 items-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]"
               >
                 ~{formatCompactTokenCount(docContextTokens)} /{' '}
                 {formatCompactTokenCount(docContextBudget)} tok
@@ -1529,67 +2007,74 @@ export const AiRail: React.FC<AiRailProps> = ({
           </div>
         )}
 
-        {/* Context Chips (44px hit height on mobile, crisp 26px chips on desktop) */}
-        <div className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-wrap">
-          {activeFile && (
-            <button
-              type="button"
-              data-testid="ctx-pill-file"
-              aria-pressed={effectiveIncludeFile}
-              onClick={toggleIncludeCode}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
-                effectiveIncludeFile
-                  ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              @{activeFile.name}
-            </button>
-          )}
-          {selection && (
-            <button
-              type="button"
-              data-testid="ctx-pill-selection"
-              aria-pressed={includeSelection}
-              onClick={() => setIncludeSelection((p) => !p)}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
-                includeSelection
-                  ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              + Selection (L{selection.startLine}–{selection.endLine})
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="ctx-pill-errors"
-            aria-pressed={includeDiagnostics}
-            onClick={() => setIncludeDiagnostics((p) => !p)}
-            className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
-              includeDiagnostics
-                ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
+        {/* Code Studio Context Chips ONLY (NEVER rendered in Research Lab; + Errors ONLY when diagnosticCount > 0) */}
+        {!isLabMode && (activeFile || selection || diagnosticCount > 0 || terminalOutput.trim().length > 0) && (
+          <div
+            data-testid="ai-code-context-row"
+            className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-wrap"
           >
-            + Errors ({diagnosticCount})
-          </button>
-          {terminalOutput.trim().length > 0 && (
-            <button
-              type="button"
-              data-testid="ctx-pill-terminal"
-              aria-pressed={includeTerminal}
-              onClick={() => setIncludeTerminal((p) => !p)}
-              className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-[26px] md:min-h-0 md:px-2 ${
-                includeTerminal
-                  ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              + Terminal
-            </button>
-          )}
-        </div>
+            {activeFile && (
+              <button
+                type="button"
+                data-testid="ctx-pill-file"
+                aria-pressed={effectiveIncludeFile}
+                onClick={toggleIncludeCode}
+                className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-mono text-[12px] font-medium transition-colors duration-150 md:h-[26px] md:min-h-0 md:px-2 ${
+                  effectiveIncludeFile
+                    ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                @{activeFile.name}
+              </button>
+            )}
+            {selection && (
+              <button
+                type="button"
+                data-testid="ctx-pill-selection"
+                aria-pressed={includeSelection}
+                onClick={() => setIncludeSelection((p) => !p)}
+                className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors duration-150 md:h-[26px] md:min-h-0 md:px-2 ${
+                  includeSelection
+                    ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                + Selection (L{selection.startLine}–{selection.endLine})
+              </button>
+            )}
+            {diagnosticCount > 0 && (
+              <button
+                type="button"
+                data-testid="ctx-pill-errors"
+                aria-pressed={includeDiagnostics}
+                onClick={() => setIncludeDiagnostics((p) => !p)}
+                className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium tabular-nums transition-colors duration-150 md:h-[26px] md:min-h-0 md:px-2 ${
+                  includeDiagnostics
+                    ? 'border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_12%,transparent)] text-[var(--status-error)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                + Errors ({diagnosticCount})
+              </button>
+            )}
+            {terminalOutput.trim().length > 0 && (
+              <button
+                type="button"
+                data-testid="ctx-pill-terminal"
+                aria-pressed={includeTerminal}
+                onClick={() => setIncludeTerminal((p) => !p)}
+                className={`min-h-[44px] shrink-0 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors duration-150 md:h-[26px] md:min-h-0 md:px-2 ${
+                  includeTerminal
+                    ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                + Terminal
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Pending Attachment Chips */}
         {attachments.length > 0 && (
@@ -1603,7 +2088,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 <button
                   type="button"
                   aria-label={`Remove ${att.name}`}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:text-[var(--text-primary)] md:min-h-0 md:min-w-0"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center transition-colors duration-150 hover:text-[var(--text-primary)] md:min-h-0 md:min-w-0"
                   onClick={() => {
                     setAttachments((prev) => prev.filter((_, i) => i !== idx));
                     if (attachmentError) setAttachmentError(null);
@@ -1627,7 +2112,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               type="button"
               aria-label="Dismiss attachment warning"
               onClick={() => setAttachmentError(null)}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center opacity-80 hover:opacity-100 md:h-5 md:w-5 md:min-h-0 md:min-w-0"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center opacity-80 transition-opacity duration-150 hover:opacity-100 md:h-5 md:w-5 md:min-h-0 md:min-w-0"
             >
               <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -1642,13 +2127,17 @@ export const AiRail: React.FC<AiRailProps> = ({
             data-testid="ai-clear-notice"
             className="mb-2 flex items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)]"
           >
-            <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" strokeWidth={2} aria-hidden="true" />
+            <Check
+              className="h-3 w-3 shrink-0 text-[var(--status-success)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>{clearNotice}</span>
           </div>
         )}
 
-        {/* Auto-Fix Agent Optional Test Stdin / Expected Output Row */}
-        {agentMode === 'agent_repair' && (
+        {/* Auto-Fix Agent Optional Test Stdin / Expected Output Row (Code Studio only) */}
+        {!isLabMode && agentMode === 'agent_repair' && (
           <div className="mb-2">
             {isCppOrCFile ? (
               <div className="overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
@@ -1657,15 +2146,19 @@ export const AiRail: React.FC<AiRailProps> = ({
                   data-testid="agent-io-toggle"
                   aria-expanded={agentConfigOpen}
                   onClick={() => setAgentConfigOpen((prev) => !prev)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-0"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] md:min-h-0"
                 >
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                    <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px]">
+                    <SlidersHorizontal
+                      className="h-3 w-3 shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <span>Test Stdin / Expected Output (optional)</span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     {(agentStdin.length > 0 || agentExpectedOutput.length > 0) && (
-                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
+                      <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                         Configured
                       </span>
                     )}
@@ -1679,7 +2172,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                 {agentConfigOpen && (
                   <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 sm:grid-cols-2">
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[11.5px] text-[var(--text-muted)]">
                         Test Stdin
                       </span>
                       <textarea
@@ -1688,11 +2181,11 @@ export const AiRail: React.FC<AiRailProps> = ({
                         value={agentStdin}
                         onChange={(e) => setAgentStdin(e.target.value)}
                         placeholder="Optional stdin..."
-                        className="w-full resize-none rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                        className="w-full resize-none rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[11.5px] text-[var(--text-muted)]">
                         Expected Output
                       </span>
                       <textarea
@@ -1701,7 +2194,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                         value={agentExpectedOutput}
                         onChange={(e) => setAgentExpectedOutput(e.target.value)}
                         placeholder="Optional expected stdout..."
-                        className="w-full resize-none rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                        className="w-full resize-none rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                       />
                     </label>
                   </div>
@@ -1712,15 +2205,15 @@ export const AiRail: React.FC<AiRailProps> = ({
                 data-testid="agent-cpp-only-notice"
                 className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[12px] text-[var(--text-muted)]"
               >
-                Auto-Fix Agent requires an active C or C++ file (.cpp / .c).
+                Auto-Fix requires an active C or C++ file (.cpp / .c).
               </div>
             )}
           </div>
         )}
 
-        {/* Composer Input Box: crisp 1px strong frame, compact single-row on mobile */}
+        {/* Composer Input Box: crisp 1px --border-strong frame, 8px radius, subtle --accent focus ring */}
         <div
-          className={`v3-composer-box relative rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-editor,var(--bg-canvas))] ${
+          className={`relative rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-subtle)] ${
             isMobile ? 'flex flex-col gap-1 p-1.5' : 'flex flex-col gap-1.5 p-2.5'
           }`}
         >
@@ -1729,7 +2222,7 @@ export const AiRail: React.FC<AiRailProps> = ({
               role="listbox"
               aria-label="Slash commands"
               data-testid="ai-slash-menu"
-              className="v3-glass-popover v3-panel-enter mb-1 flex flex-col gap-0.5 rounded-[10px] p-1"
+              className="studio-glass-surface v3-panel-enter mb-1 flex flex-col gap-0.5 rounded-[10px] border border-[var(--border-strong)] p-1"
             >
               {slashSuggestions.map((cmd, idx) => {
                 const selected = idx === slashActiveIndex;
@@ -1742,9 +2235,9 @@ export const AiRail: React.FC<AiRailProps> = ({
                     data-testid={`ai-slash-option-${cmd.command.slice(1)}`}
                     onMouseEnter={() => setSlashActiveIndex(idx)}
                     onClick={() => handleSelectSlashSuggestion(cmd, 'activate')}
-                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] transition-colors md:min-h-0 ${
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-[12px] transition-colors duration-150 md:min-h-0 ${
                       selected
-                        ? 'v3-active-pill'
+                        ? 'border-[var(--border-subtle)] bg-[var(--bg-active-row)]'
                         : 'border-transparent hover:bg-[var(--bg-hover)]'
                     }`}
                   >
@@ -1755,8 +2248,8 @@ export const AiRail: React.FC<AiRailProps> = ({
                   </button>
                 );
               })}
-              <div className="hidden items-center justify-between border-t border-[var(--border-subtle)] px-2 pt-1 font-mono text-[10.5px] text-[var(--text-muted)] md:flex">
-                <span>↑↓ select · Tab complete · Enter run</span>
+              <div className="hidden items-center justify-between border-t border-[var(--border-subtle)] px-2 pt-1 font-mono text-[11px] text-[var(--text-muted)] md:flex">
+                <span>Tab complete · Enter run</span>
                 <span>Esc dismiss</span>
               </div>
             </div>
@@ -1770,7 +2263,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                   title="Attach image, PDF, or source file"
                   aria-label="Attach file"
                   onClick={() => fileInputRef.current?.click()}
-                  className="vesper-icon-ghost inline-flex h-[44px] w-[44px] items-center justify-center"
+                  className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <Paperclip className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
@@ -1824,21 +2317,31 @@ export const AiRail: React.FC<AiRailProps> = ({
                 }
               }}
               placeholder={
-                agentMode === 'agent_repair'
-                  ? isMobile
-                    ? 'Repair goal or /commands...'
-                    : 'Optional repair goal (or type / for commands, Enter to auto-fix)...'
-                  : agentMode === 'socratic_tutor'
+                isLabMode
+                  ? agentMode === 'socratic_tutor'
                     ? explanationLanguage === 'km'
-                      ? 'សួរសំណួរអំពីកូដរបស់អ្នក...'
+                      ? 'សួរសំណួរអំពីឯកសាររបស់អ្នក...'
                       : isMobile
-                        ? 'Ask for a hint or /...'
-                        : 'Ask for a hint or type / for commands (/explain, /tests, /complexity)...'
+                        ? 'Ask for a study hint or /summarize...'
+                        : 'Ask for a study hint or type /summarize...'
                     : isMobile
-                      ? 'Ask AI or /commands...'
-                      : 'Ask AI, describe an edit, or type / for commands (/explain, /fix, /tests)...'
+                      ? 'Ask about documents or /summarize...'
+                      : 'Ask about your PDFs or notes, or type /summarize...'
+                  : agentMode === 'agent_repair'
+                    ? isMobile
+                      ? 'Repair goal or /commands...'
+                      : 'Optional repair goal, or press Enter to run Auto-Fix...'
+                    : agentMode === 'socratic_tutor'
+                      ? explanationLanguage === 'km'
+                        ? 'សួរសំណួរអំពីកូដរបស់អ្នក...'
+                        : isMobile
+                          ? 'Ask for a hint or /...'
+                          : 'Ask for a hint or type / for commands (/explain, /tests, /complexity)...'
+                      : isMobile
+                        ? 'Ask about code or /commands...'
+                        : 'Ask about code, describe an edit, or type / for commands...'
               }
-              className={`w-full resize-none bg-transparent font-sans text-[16px] leading-[1.45] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-[13.5px] md:leading-[1.55] ${
+              className={`w-full resize-none bg-transparent font-sans text-[16px] leading-[1.45] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:text-[13px] md:leading-[1.5] ${
                 isMobile ? 'max-h-28 min-h-[44px] min-w-0 flex-1 py-2.5' : 'max-h-32'
               }`}
             />
@@ -1852,7 +2355,11 @@ export const AiRail: React.FC<AiRailProps> = ({
               onChange={handleAttachFiles}
             />
 
-            <div className={isMobile ? 'flex shrink-0 items-center' : 'flex items-center justify-between pt-0.5'}>
+            <div
+              className={
+                isMobile ? 'flex shrink-0 items-center' : 'flex items-center justify-between pt-0.5'
+              }
+            >
               {!isMobile && (
                 <div className="flex items-center gap-1">
                   <button
@@ -1860,7 +2367,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     title="Attach image, PDF, or source file"
                     aria-label="Attach file"
                     onClick={() => fileInputRef.current?.click()}
-                    className="vesper-icon-ghost inline-flex h-7 w-7 items-center justify-center"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
                     <Paperclip className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -1869,9 +2376,9 @@ export const AiRail: React.FC<AiRailProps> = ({
 
               <div className="flex items-center gap-2">
                 {!isMobile && !ai.isStreaming && (
-                  <span className="hidden select-none font-sans text-[12px] text-[var(--text-muted)] sm:inline">
-                    Enter ↵
-                  </span>
+                  <kbd className="hidden select-none rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)] sm:inline">
+                    Enter
+                  </kbd>
                 )}
 
                 {ai.isStreaming ? (
@@ -1879,7 +2386,7 @@ export const AiRail: React.FC<AiRailProps> = ({
                     type="button"
                     data-testid="ai-stop-btn"
                     onClick={ai.stopStream}
-                    className={`v3-run-btn v3-run-btn-active inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--status-error)] bg-[var(--status-error)] text-[12.5px] font-medium text-[var(--accent-fg)] ${
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--status-error)] bg-[var(--status-error)] text-[12.5px] font-medium text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 ${
                       isMobile ? 'h-[44px] min-w-[44px] px-3' : 'h-7 px-3'
                     }`}
                   >
@@ -1890,20 +2397,26 @@ export const AiRail: React.FC<AiRailProps> = ({
                   <button
                     type="button"
                     data-testid="ai-send-btn"
-                    disabled={agentMode === 'agent_repair' ? !isCppOrCFile : !prompt.trim()}
+                    disabled={
+                      !isLabMode && agentMode === 'agent_repair' ? !isCppOrCFile : !prompt.trim()
+                    }
                     onClick={() => void handleSend()}
-                    aria-label={agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
-                    className={`v3-run-btn inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45 ${
+                    aria-label={!isLabMode && agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                       isMobile ? 'h-[44px] min-w-[44px] px-3' : 'h-7 px-3'
                     }`}
                   >
-                    {agentMode === 'agent_repair' ? (
+                    {!isLabMode && agentMode === 'agent_repair' ? (
                       <Wrench className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     ) : (
                       <Send className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     )}
-                    <span className={isMobile && agentMode !== 'agent_repair' ? 'sr-only' : ''}>
-                      {agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
+                    <span
+                      className={
+                        isMobile && (isLabMode || agentMode !== 'agent_repair') ? 'sr-only' : ''
+                      }
+                    >
+                      {!isLabMode && agentMode === 'agent_repair' ? 'Auto-Fix' : 'Send'}
                     </span>
                   </button>
                 )}
@@ -1913,7 +2426,7 @@ export const AiRail: React.FC<AiRailProps> = ({
         </div>
       </div>
 
-      {/* Thread Drawer Slide-Over */}
+      {/* Thread Drawer Slide-Over (Matte Surface) */}
       {drawerOpen && (
         <ThreadDrawer
           threads={ai.threads}

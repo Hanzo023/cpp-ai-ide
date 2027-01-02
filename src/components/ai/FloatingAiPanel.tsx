@@ -13,6 +13,7 @@ export interface FloatingAiPanelGeometry {
 
 export interface FloatingAiPanelProps {
   mode: 'floating' | 'minimized';
+  appMode?: 'lab' | 'code';
   geometry: FloatingAiPanelGeometry;
   onGeometryChange: (next: FloatingAiPanelGeometry) => void;
   onDockRight: () => void;
@@ -50,10 +51,11 @@ export function clampFloatingGeometry(
 /**
  * Draggable, resizable, dockable & minimizable AI assistant window.
  * Uses GPU translate3d during drag with pointer capture (zero layout thrash),
- * single-layer Studio Glass surface, and a calm bottom-right pill when minimized.
+ * transient glass surface (with Solid Mode fallback), and a calm bottom-right trigger when minimized.
  */
 export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
   mode,
+  appMode = 'code',
   geometry,
   onGeometryChange,
   onDockRight,
@@ -237,6 +239,8 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
     [computeAnchoredResize, onGeometryChange]
   );
 
+  const effectiveAlert = appMode === 'code' && hasAlert;
+
   if (mode === 'minimized') {
     return (
       <button
@@ -244,23 +248,23 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
         data-testid="ai-minimized-pill"
         onClick={onRestore}
         title="Restore AI Assistant (Ctrl+J)"
-        className="studio-glass-surface studio-pill-enter fixed bottom-2.5 right-3 z-[45] inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+        className="studio-glass-surface studio-pill-enter fixed bottom-3 right-3 z-[45] inline-flex h-8 items-center gap-2 rounded-[8px] border border-[var(--border-strong)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-opacity duration-150 hover:opacity-95"
       >
         <span
           aria-hidden="true"
-          className={`h-2 w-2 rounded-full ${
+          className={`h-1.5 w-1.5 rounded-full ${
             isStreaming
-              ? 'bg-[var(--accent)] animate-pulse'
-              : hasAlert
+              ? 'bg-[var(--accent)]'
+              : effectiveAlert
                 ? 'bg-[var(--status-warning)]'
                 : 'bg-[var(--status-success)]'
           }`}
         />
-        <span>Assistant</span>
-        <kbd className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--text-muted)]">
+        <span>{appMode === 'lab' ? 'Research Assistant' : 'Assistant'}</span>
+        <kbd className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-[var(--text-muted)]">
           Ctrl+J
         </kbd>
-        <Maximize2 className="h-3 w-3 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
+        <Maximize2 className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
       </button>
     );
   }
@@ -274,8 +278,8 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
         height: geometry.height,
         transform: `translate3d(${geometry.x}px, ${geometry.y}px, 0)`,
       }}
-      className={`studio-glass-surface fixed left-0 top-0 z-[45] flex flex-col overflow-hidden rounded-[12px] ${
-        isDragging ? 'select-none shadow-overlay' : 'transition-[opacity,box-shadow] duration-150'
+      className={`studio-glass-surface fixed left-0 top-0 z-[45] flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] ${
+        isDragging ? 'select-none shadow-overlay' : 'transition-opacity duration-150'
       }`}
     >
       {/* Top-left corner resize grip */}
@@ -287,9 +291,9 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
         onPointerMove={handleResizePointerMove}
         onPointerUp={handleResizePointerUp}
         onPointerCancel={handleResizePointerUp}
-        className="group absolute left-0 top-0 z-20 flex h-4 w-4 cursor-nwse-resize items-center justify-center rounded-tl-[12px] bg-transparent"
+        className="group absolute left-0 top-0 z-20 flex h-4 w-4 cursor-nwse-resize items-center justify-center rounded-tl-[10px] bg-transparent"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--border-strong)] opacity-45 transition-opacity group-hover:opacity-100" />
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--border-strong)] opacity-50 transition-opacity duration-150 group-hover:opacity-100" />
       </button>
 
       {/* Drag handle bar (double-click to re-dock right) */}
@@ -303,7 +307,7 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
         onPointerCancel={handleDragPointerUp}
         onDoubleClick={onDockRight}
         title="Drag to move · Double-click to dock right"
-        className={`flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--glass-border)] px-3 ${
+        className={`flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
@@ -313,11 +317,11 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
             strokeWidth={1.75}
             aria-hidden="true"
           />
-          <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">
-            AI Assistant
+          <span className="truncate text-[12.5px] font-medium text-[var(--text-primary)]">
+            {appMode === 'lab' ? 'Research Assistant' : 'Code Assistant'}
           </span>
           {isStreaming && (
-            <span className="font-mono text-[10px] text-[var(--accent)]">streaming</span>
+            <span className="font-mono text-[11px] text-[var(--accent)]">streaming</span>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -327,17 +331,17 @@ export const FloatingAiPanel: React.FC<FloatingAiPanelProps> = ({
             title="Dock to right rail"
             aria-label="Dock AI panel to right rail"
             onClick={onDockRight}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-[5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <PanelRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
             data-testid="ai-minimize-floating-btn"
-            title="Minimize to pill (Ctrl+J)"
+            title="Minimize panel (Ctrl+J)"
             aria-label="Minimize AI panel"
             onClick={onMinimize}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-[5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Minus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>

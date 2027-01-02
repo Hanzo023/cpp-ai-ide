@@ -234,9 +234,9 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
               disabled={cloudSync?.syncing}
               data-testid="sync-now-btn"
               onClick={() => void cloudSync?.syncNow({ force: true })}
-              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+              className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${cloudSync?.syncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${cloudSync?.syncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
               <span>{cloudSync?.syncing ? 'Syncing...' : 'Sync Now'}</span>
             </button>
           </div>
@@ -265,14 +265,14 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
               value={deviceLabelInput}
               onChange={(e) => setDeviceLabelInput(e.target.value)}
               placeholder="Device name"
-              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-[8px] px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
             />
             <button
               type="submit"
               data-testid="sync-device-name-save-btn"
-              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium md:min-h-[30px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium md:min-h-[30px]"
             >
-              {deviceSavedFeedback && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
+              {deviceSavedFeedback && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />}
               <span>Save</span>
             </button>
           </form>

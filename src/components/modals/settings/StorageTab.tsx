@@ -204,7 +204,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
             data-testid="storage-refresh-pool-btn"
             className="v3-glass-btn inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${poolLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${poolLoading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
             <span>Refresh</span>
           </button>
         }
@@ -212,11 +212,11 @@ export const StorageTab: React.FC<StorageTabProps> = ({
       >
         <div className="py-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13.5px] font-medium text-[var(--text-primary)]">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
               <Cloud className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
               <span>{providerLabel} Shared Free Pool</span>
               {poolUsage && !poolUsage.configured && (
-                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                <span className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                   Not Configured
                 </span>
               )}
@@ -244,7 +244,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
             className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
           >
             <div
-              className={`h-full rounded-full transition-all duration-300 ${barColorClass(cloudRatio)}`}
+              className={`h-full rounded-full ${barColorClass(cloudRatio)}`}
               style={{ width: `${Math.max(cloudUsed > 0 ? 1.5 : 0, cloudRatio * 100)}%` }}
             />
           </div>
@@ -254,7 +254,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
               {formatBytes(cloudRemaining)} remaining of {formatBytes(cloudTotal)} free tier
             </span>
             {poolUsage?.configured && (
-              <span className="text-[var(--text-muted)]">
+              <span className="tabular-nums text-[var(--text-muted)]">
                 Auto-stops at {formatBytes(poolUsage.freeTierSafeCapBytes)} to stay 100% free
               </span>
             )}
@@ -281,7 +281,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
       >
         <div className="py-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13.5px] font-medium text-[var(--text-primary)]">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
               {documentStorageMode === 'disk' ? (
                 <HardDrive className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
               ) : (
@@ -292,7 +292,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
                   ? 'Local Disk Document Vault'
                   : 'Local IndexedDB Vault'}
               </span>
-              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+              <span className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                 This Device Only
               </span>
             </div>
@@ -313,7 +313,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
             className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
           >
             <div
-              className={`h-full rounded-full transition-all duration-300 ${barColorClass(localRatio)}`}
+              className={`h-full rounded-full ${barColorClass(localRatio)}`}
               style={{ width: `${Math.max(localUsed > 0 ? 1.5 : 0, localRatio * 100)}%` }}
             />
           </div>
@@ -342,13 +342,13 @@ export const StorageTab: React.FC<StorageTabProps> = ({
           control={
             <div className="flex items-center gap-2">
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
+                className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1 text-[11.5px] font-medium ${
                   persisted
                     ? 'border-[var(--status-success)]/35 bg-[var(--status-success)]/12 text-[var(--status-success)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {persisted === true
                   ? 'Protected'
                   : persisted === false
@@ -388,7 +388,7 @@ export const StorageTab: React.FC<StorageTabProps> = ({
                 data-testid="storage-clear-local-btn"
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-[var(--status-error)]/40 bg-[var(--status-error)]/10 px-3 py-1.5 text-[12.5px] font-medium text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--status-error)]/18"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Clear Local Browser Data</span>
               </button>
             ) : (
@@ -406,9 +406,9 @@ export const StorageTab: React.FC<StorageTabProps> = ({
                   disabled={clearingLocal}
                   onClick={() => void handleConfirmClearLocal()}
                   data-testid="storage-confirm-clear-local-btn"
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] bg-[var(--status-error)] px-3 py-1.5 text-[12.5px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] bg-[var(--status-error)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
                 >
-                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>{clearingLocal ? 'Clearing…' : 'Confirm Wipe Local Data'}</span>
                 </button>
               </div>

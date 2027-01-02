@@ -1120,6 +1120,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     selection,
     terminalOutput,
     capabilities,
+    appMode,
     onAdminKeyLockChange: handleAdminKeyLockChange,
     updateFileContent: workspace.updateFileContent,
     applyEditorPatch,
@@ -1342,13 +1343,22 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
   }, [defaultExpandedDockHeight, uiPrefs.audioEnabled]);
   const toggleAiRail = useCallback(() => {
     playUiSound('panel', uiPrefs.audioEnabled);
-    setLayout((p) => ({
-      ...p,
-      focusMode: false,
-      aiRailOpen: !p.aiRailOpen,
-      leftRailOpen: isTablet && !p.aiRailOpen ? false : p.leftRailOpen,
-    }));
-  }, [isTablet, uiPrefs.audioEnabled]);
+    setLayout((p) => {
+      const nextOpen =
+        isMobile && appMode === 'lab'
+          ? !(p.aiRailOpen && p.mobileTab === 'ai')
+          : isMobile
+            ? p.mobileTab !== 'ai'
+            : !p.aiRailOpen;
+      return {
+        ...p,
+        focusMode: false,
+        aiRailOpen: nextOpen,
+        leftRailOpen: isTablet && nextOpen ? false : p.leftRailOpen,
+        mobileTab: isMobile ? (nextOpen ? 'ai' : 'code') : p.mobileTab,
+      };
+    });
+  }, [appMode, isMobile, isTablet, uiPrefs.audioEnabled]);
   const toggleFocusMode = useCallback(() => {
     playUiSound('panel', uiPrefs.audioEnabled);
     setLayout((p) => ({ ...p, focusMode: !p.focusMode }));
@@ -2370,6 +2380,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       }}
       onCollapseRail={() => setLayout((p) => ({ ...p, aiRailOpen: false }))}
       isMobile={isMobile}
+      appMode={appMode}
       availableDocuments={docVault.documents}
       activeDocument={activeDocumentForAi}
       onJumpToDocumentPage={handleJumpToDocumentPage}
@@ -2688,11 +2699,15 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         onToggleFocusMode={toggleFocusMode}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenShare={() => setTemplatesShareModalTab('share')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
         onOpenForum={() => setForumOpen(true)}
-        onOpenSettings={() => openSettingsOnTab()}
+        onOpenWhatsNew={openWhatsNew}
+        hasUnreadUpdates={hasUnreadUpdates}
+        onOpenStorage={() => openSettingsOnTab('storage')}
+        onOpenSettings={(tab) => openSettingsOnTab(tab)}
         onOpenCommandPalette={() => setPaletteQuery('')}
         authUser={auth.user}
         onOpenAuth={auth.configured ? () => setAuthModalOpen(true) : undefined}
@@ -2702,6 +2717,25 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         canAnnounce={announcements.enabled && announcements.canAnnounce}
         hasActiveAnnouncement={announcements.count > 0}
         maintenanceEnabled={announcements.enabled && announcements.maintenance.enabled}
+        maintenanceBusy={announcements.maintenanceBusy}
+        onToggleMaintenance={async (nextEnabled) => {
+          try {
+            const res = await announcements.setMaintenanceMode(nextEnabled);
+            if (nextEnabled) {
+              toast.success(
+                res.persisted?.cloud
+                  ? 'Maintenance mode ON (saved to Backblaze B2).'
+                  : 'Maintenance mode ON.'
+              );
+            } else {
+              toast.success('Maintenance mode OFF — site is open to everyone.');
+            }
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : 'Failed to update maintenance mode.'
+            );
+          }
+        }}
         onOpenAnnounce={() => setAnnounceModalOpen(true)}
         audioEnabled={uiPrefs.audioEnabled}
         onToggleAudio={() => {
@@ -3066,6 +3100,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
                 onRestore={() => setAiPanelMode(lastUnminimizedAiModeRef.current)}
                 isStreaming={ai.isStreaming}
                 hasAlert={ai.watchdogStatus === 'alert'}
+                appMode={appMode}
               >
                 {aiRailNode}
               </FloatingAiPanel>
@@ -3440,10 +3475,17 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
         theme={theme}
         onToggleTheme={toggleTheme}
         onCopyShareLink={() => void handleQuickCopyShareLink()}
+        onOpenTemplates={() => setTemplatesShareModalTab('templates')}
         onOpenImport={() => openImportModal()}
         onOpenExport={() => setExportOpen(true)}
         onOpenForum={() => setForumOpen(true)}
+        onOpenWhatsNew={openWhatsNew}
+        onOpenStorage={() => openSettingsOnTab('storage')}
+        onToggleSyncPanel={() => setSyncPanelOpen((v) => !v)}
+        onOpenExportToLab={() => setExportToLabOpen(true)}
         onOpenSettings={() => openSettingsOnTab()}
+        appMode={appMode}
+        onChangeAppMode={setAppMode}
       />
     </div>
   );

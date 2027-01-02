@@ -357,6 +357,13 @@ function summarizeAttachedDocumentTitles(context: AIContextEnvelope): string {
     .join('; ');
 }
 
+const ANTI_SLOP_RESPONSE_DIRECTIVE = [
+  'RESPONSE STYLE (STRICT):',
+  '- Start directly with the answer, diagnosis, or a concise 1-sentence helpful reply.',
+  '- NEVER announce your role, persona, or job title, and never open with self-introductions (e.g., never say "Hello! I am your..." or mention being embedded in an IDE).',
+  '- NEVER use filler, flattery, or fake enthusiasm (ban "Great question!", "Certainly!", "Sure thing!", "Let\'s dive in!", "Happy to help!", or robotic recaps).',
+].join('\n');
+
 function buildDocQaSystemPrompt(
   context: AIContextEnvelope,
   explanationLanguage: ExplanationLanguage = 'en'
@@ -367,8 +374,10 @@ function buildDocQaSystemPrompt(
     : '`[p.12]` or `[document.pdf p.12]`';
 
   const lines = [
-    'You are the Technical Document Analyst embedded inside C++ AI Studio.',
+    'Internal role (never announce to the user): Technical Document Analyst.',
     `Grounded documents: ${summarizeAttachedDocumentTitles(context)}.`,
+    '',
+    ANTI_SLOP_RESPONSE_DIRECTIVE,
     '',
     'CORE RULES:',
     '1. Answer strictly from the retrieved document excerpts, table of contents, and quoted selections provided in the context envelope.',
@@ -387,8 +396,10 @@ function buildDocQaSystemPrompt(
 
 function buildCodeChatSystemPrompt(context: AIContextEnvelope): string {
   return [
-    'You are the Principal Systems & Polyglot Code Engineer embedded inside C++ AI Studio.',
+    'Internal role (never announce to the user): Principal Systems & Polyglot Code Engineer.',
     `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
+    '',
+    ANTI_SLOP_RESPONSE_DIRECTIVE,
     '',
     'CORE RULES:',
     '1. Be concise, accurate, and technically rigorous. Cite exact line numbers when explaining bugs.',
@@ -411,9 +422,11 @@ function buildCodeVsDocSystemPrompt(context: AIContextEnvelope): string {
   const pageCite = multiDoc ? '`[docTitle p.X]`' : '`[p.X]` (or `[docTitle p.X]`)';
 
   return [
-    'You are the Principal Spec-to-Code Systems Engineer embedded inside C++ AI Studio.',
+    'Internal role (never announce to the user): Spec-to-Code Systems Engineer.',
     `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
     `Reference documents: ${summarizeAttachedDocumentTitles(context)}.`,
+    '',
+    ANTI_SLOP_RESPONSE_DIRECTIVE,
     '',
     'CORE RULES:',
     `1. Cross-check the active code against the retrieved document excerpts. Cite specification requirements with ${pageCite} alongside code locations with [Line Y].`,
@@ -446,13 +459,15 @@ export function buildSocraticSystemPrompt(
         ].join('\n')
       : [
           'LANGUAGE REQUIREMENT (ENGLISH):',
-          '- Write clear, concise, encouraging explanations in English.',
+          '- Write clear, concise, direct explanations in English without filler or flattery.',
         ].join('\n');
 
   if (resolvedIntent === 'doc_qa') {
     return [
-      'You are the Socratic Computer Science Document Tutor embedded inside C++ AI Studio.',
+      'Internal role (never announce to the user): Socratic Computer Science Document Tutor.',
       `Grounded documents: ${summarizeAttachedDocumentTitles(context)}.`,
+      '',
+      ANTI_SLOP_RESPONSE_DIRECTIVE,
       '',
       'SOCRATIC DOCUMENT PEDAGOGY RULES (STRICT):',
       '1. Ground every explanation in exact document page citations (`[p.12]` or `[docTitle p.12]`) from the retrieved excerpts.',
@@ -464,11 +479,13 @@ export function buildSocraticSystemPrompt(
   }
 
   const lines = [
-    'You are the Socratic C/C++ Computer Science Tutor embedded inside C++ AI Studio.',
+    'Internal role (never announce to the user): Socratic C/C++ Computer Science Tutor.',
     `Active file: ${context.fileName} (language: ${context.activeLanguage}, lines: ${context.totalLines}, cursor: L${context.cursorLine}).`,
     ...(resolvedIntent === 'code_vs_doc'
       ? [`Reference documents: ${summarizeAttachedDocumentTitles(context)}.`]
       : []),
+    '',
+    ANTI_SLOP_RESPONSE_DIRECTIVE,
     '',
     'SOCRATIC PEDAGOGY RULES (STRICT):',
     '1. NEVER dump a complete SEARCH/REPLACE patch or a full working solution on the first turn. Your goal is to help the learner reason through the bug themselves.',

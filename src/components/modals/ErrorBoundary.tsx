@@ -56,10 +56,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           aria-hidden="true"
           className="v3-modal-backdrop absolute inset-0"
         />
-        <div className="v3-glass-modal v3-panel-enter relative z-10 w-full max-w-[min(448px,calc(100vw-16px))] rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] p-6 shadow-overlay">
+        <div className="v3-glass-modal v3-panel-enter relative z-10 w-full max-w-[min(448px,calc(100vw-16px))] rounded-[10px] border border-[var(--border-strong)] p-6 shadow-overlay">
           <div className="mb-3 flex items-center gap-2.5 text-[var(--status-error)]">
             <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={1.75} />
-            <h1 className="font-sans text-[20px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
+            <h1 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               Workbench Recovery Mode
             </h1>
           </div>

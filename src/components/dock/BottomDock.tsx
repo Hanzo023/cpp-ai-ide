@@ -216,7 +216,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       id: DockTabId;
       label: string;
       tag?: string;
-      icon: React.ComponentType<{ className?: string }>;
+      icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
       badge?: string | number;
       badgeKind?: 'error' | 'success' | 'foreign' | 'neutral';
     }> = [
@@ -282,7 +282,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     <section
       aria-label="Inspection Dock"
       data-testid="bottom-dock"
-      className="v3-glass-dock v3-panel-enter flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]"
+      className="v3-panel-enter flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none bg-[var(--bg-surface)] text-[var(--text-primary)] lg:rounded-[10px] lg:border lg:border-[var(--border-subtle)]"
     >
       {/* Draggable Dock Header Bar (44px mobile / 36px desktop) */}
       <div
@@ -314,10 +314,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           !isMobile && onHeaderDragDelta ? 'cursor-ns-resize' : ''
         }`}
       >
-        {/* Flush Architectural Tab Strip */}
+        {/* Matte Tab Strip */}
         <div
           ref={tabStripRef}
-          className="no-scrollbar flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
+          className="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
         >
           {tabs.map(({ id, label, tag, icon: Icon, badge, badgeKind }) => {
             const active = activeTab === id && !isMinimized;
@@ -327,32 +327,33 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 type="button"
                 data-testid={`dock-tab-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`relative inline-flex min-h-[44px] md:min-h-0 md:h-full shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12px] md:text-[12.5px] font-medium transition-colors ${
+                className={`relative inline-flex min-h-[44px] md:min-h-0 md:h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] md:text-[12.5px] font-medium transition-colors duration-150 ${
                   active
-                    ? 'bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] text-[var(--text-primary)]'
+                    ? 'bg-[var(--bg-active-row)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="v3-tab-indicator pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent)]"
+                    className="v3-tab-indicator pointer-events-none absolute inset-x-1.5 bottom-0 h-[2px] rounded-[4px] bg-[var(--accent)]"
                   />
                 )}
                 <Icon
                   className={`h-3.5 w-3.5 shrink-0 ${
                     active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
                   }`}
+                  strokeWidth={1.75}
                 />
                 <span>{label}</span>
                 {tag && (
-                  <span className="rounded-[4px] border border-[color-mix(in_srgb,var(--accent)_35%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1 py-0.5 text-[9.5px] font-semibold uppercase leading-none tracking-[0.04em] text-[var(--accent)]">
+                  <span className="rounded-[4px] border border-[color-mix(in_srgb,var(--accent)_35%,var(--border-subtle))] bg-[var(--accent-subtle)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--accent)]">
                     {tag}
                   </span>
                 )}
                 {badge !== undefined && (
                   <span
-                    className={`rounded-[3px] px-1.5 font-mono text-[11px] leading-4 tabular-nums ${
+                    className={`rounded-[4px] px-1.5 font-mono text-[11px] leading-4 tabular-nums ${
                       badgeKind === 'error'
                         ? 'bg-[var(--status-error)] text-[var(--accent-fg)]'
                         : badgeKind === 'success'
@@ -381,7 +382,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           {exitCode !== null && (
             <span
               data-testid="dock-status-badge"
-              className="hidden sm:inline-flex shrink-0 items-center overflow-hidden rounded-[5px] border border-[var(--border-subtle)] font-mono text-[11px] leading-none tabular-nums"
+              className="hidden sm:inline-flex shrink-0 items-center overflow-hidden rounded-[6px] border border-[var(--border-subtle)] font-mono text-[11px] leading-none tabular-nums"
             >
               <span
                 className={`inline-flex items-center gap-1 px-2 py-1 font-medium ${

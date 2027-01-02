@@ -298,7 +298,7 @@ export const CompilerTab: React.FC<CompilerTabProps> = ({
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-0.5 font-mono text-[11.5px] tabular-nums leading-tight ${
+                  className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-mono text-[11.5px] tabular-nums leading-tight ${
                     available
                       ? ''
                       : 'v3-glass-badge text-[var(--text-muted)]'

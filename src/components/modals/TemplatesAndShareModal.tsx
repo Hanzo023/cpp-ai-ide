@@ -160,11 +160,11 @@ export const TemplatesAndShareModal: React.FC<TemplatesAndShareModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex w-full max-w-[468px] flex-col overflow-hidden rounded-[12px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex w-full max-w-[468px] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate font-sans text-[16px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+            <h2 className="truncate font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               {activeFile ? `Share ${activeFile.name}` : 'Share file'}
             </h2>
             {activeLangDef && (
@@ -179,20 +179,20 @@ export const TemplatesAndShareModal: React.FC<TemplatesAndShareModalProps> = ({
             aria-label="Close share dialog"
             data-testid="close-templates-share-btn"
             onClick={onClose}
-            className="vesper-icon-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="vesper-icon-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="space-y-4 px-5 py-4">
-          <p className="text-[13.5px] leading-[1.55] text-[var(--text-secondary)]">
+        <div className="space-y-4 bg-[var(--bg-surface)] px-5 py-4">
+          <p className="text-[13px] leading-[1.45] text-[var(--text-secondary)]">
             Anyone with this link can open a copy of your code without overwriting their own
             workspace.
           </p>
 
-          {/* GitHub / Figma style inline link + copy bar */}
+          {/* Inline link + copy bar */}
           {shareError ? (
             <div className="flex items-start gap-2.5 rounded-[8px] border border-[color-mix(in_srgb,var(--status-error)_40%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_10%,var(--bg-elevated))] px-3.5 py-3 text-[13px] leading-relaxed text-[var(--status-error)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -220,14 +220,14 @@ export const TemplatesAndShareModal: React.FC<TemplatesAndShareModalProps> = ({
                 data-testid="copy-share-url-btn"
                 disabled={!shareResult || encodingShare}
                 onClick={() => void handleCopyShareUrl()}
-                className="v3-glass-primary-btn inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] px-3.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                className="v3-glass-primary-btn inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3.5 text-[13px] font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {encodingShare ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                 ) : copiedLink ? (
-                  <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" strokeWidth={2} />
+                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
                 )}
                 <span>{copiedLink ? 'Copied' : 'Copy link'}</span>
               </button>
@@ -239,7 +239,7 @@ export const TemplatesAndShareModal: React.FC<TemplatesAndShareModalProps> = ({
                   rel="noopener noreferrer"
                   title="Open link in new tab"
                   aria-label="Open link in new tab"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   <ExternalLink className="h-4 w-4" strokeWidth={1.75} />
                 </a>

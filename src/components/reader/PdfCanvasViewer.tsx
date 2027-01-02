@@ -367,8 +367,8 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = ({
             }
           />
           {rendering && (
-            <div className="pointer-events-none absolute right-2 top-2 z-10 rounded bg-[var(--bg-surface)]/85 p-1">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+            <div className="pointer-events-none absolute right-2 top-2 z-10 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
             </div>
           )}
           {renderError && (
@@ -378,7 +378,7 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = ({
           )}
         </>
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[var(--bg-elevated)] font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+        <div className="flex h-full w-full items-center justify-center bg-[var(--bg-elevated)] font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
           Page {pageNumber}
         </div>
       )}
@@ -949,7 +949,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   return (
     <div
       data-testid="pdf-canvas-viewer"
-      className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-editor)] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       <style>{PDF_TEXT_LAYER_CSS}</style>
 
@@ -963,7 +963,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             data-testid="pdf-prev-page-btn"
             disabled={activePage <= 1 || numPages <= 0}
             onClick={() => scrollToPage(activePage - 1)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-7 md:min-h-0 md:w-7 md:min-w-0"
           >
             <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -982,7 +982,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             data-testid="pdf-next-page-btn"
             disabled={activePage >= numPages || numPages <= 0}
             onClick={() => scrollToPage(activePage + 1)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-7 md:min-h-0 md:w-7 md:min-w-0"
           >
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -993,7 +993,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           {/* Pointer (Select/Copy) vs Hand (Pan/Drag) Toggle */}
           <fieldset
             aria-label="PDF interaction tool"
-            className="m-0 flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
+            className="m-0 flex items-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5"
           >
             <button
               type="button"
@@ -1002,9 +1002,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               aria-pressed={toolMode === 'select'}
               title="Select & copy text or right-click image"
               onClick={() => handleSelectTool('select')}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors md:h-6 md:w-6 ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 md:h-6 md:w-6 ${
                 toolMode === 'select'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -1017,9 +1017,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               aria-pressed={toolMode === 'pan'}
               title="Hand tool — hold left click to drag around"
               onClick={() => handleSelectTool('pan')}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors md:h-6 md:w-6 ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 md:h-6 md:w-6 ${
                 toolMode === 'pan'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-[var(--shadow-sm)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -1030,14 +1030,14 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           {/* Zoom Controls (Ctrl + Scroll for free zoom) */}
           <div
             title="Hold Ctrl + Mouse Wheel to zoom freely"
-            className="flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
+            className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
           >
             <button
               type="button"
               aria-label="Zoom out"
               onClick={() => stepZoom(-1)}
               disabled={effectiveScale <= MIN_ZOOM + 0.005}
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:w-6"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:w-6"
             >
               <ZoomOut className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
@@ -1056,7 +1056,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                   }
                 }
               }}
-              className="h-7 cursor-pointer rounded bg-transparent px-1 font-mono text-[11.5px] tabular-nums text-[var(--text-primary)] focus:outline-none md:h-6"
+              className="h-7 cursor-pointer rounded-[6px] bg-transparent px-1 font-mono text-[11.5px] tabular-nums text-[var(--text-primary)] focus:outline-none md:h-6"
             >
               {selectValue === '__custom__' && (
                 <option
@@ -1081,7 +1081,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               aria-label="Zoom in"
               onClick={() => stepZoom(1)}
               disabled={effectiveScale >= MAX_ZOOM - 0.005}
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:w-6"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:w-6"
             >
               <ZoomIn className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
@@ -1089,15 +1089,15 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
           <fieldset
             aria-label="PDF contrast mode"
-            className="m-0 flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]"
+            className="m-0 flex items-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[11.5px]"
           >
             <button
               type="button"
               data-testid="pdf-contrast-paper"
               onClick={() => setContrastMode('paper')}
-              className={`inline-flex h-7 items-center gap-1 rounded px-2 font-medium transition-colors md:h-6 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 font-medium transition-colors duration-150 md:h-6 ${
                 contrastMode === 'paper'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -1108,9 +1108,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               type="button"
               data-testid="pdf-contrast-dimmed"
               onClick={() => setContrastMode('dimmed')}
-              className={`inline-flex h-7 items-center gap-1 rounded px-2 font-medium transition-colors md:h-6 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 font-medium transition-colors duration-150 md:h-6 ${
                 contrastMode === 'dimmed'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -1125,10 +1125,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               data-testid="pdf-ocr-page-btn"
               disabled={ocrRunningPage === activePage}
               onClick={handleOcrActivePage}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 md:h-7 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 md:h-7 md:min-h-0"
             >
               {ocrRunningPage === activePage ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
               ) : (
                 <ScanText className="h-3.5 w-3.5" strokeWidth={1.75} />
               )}
@@ -1138,7 +1138,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Windowed PDF Canvas Surface */}
+      {/* Scrollable Matte Windowed PDF Canvas Surface (Zero backdrop-filter) */}
       <section
         ref={scrollContainerRef}
         aria-label={`PDF viewer for ${docTitle}`}
@@ -1146,7 +1146,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         onPointerMove={handleContainerPointerMove}
         onPointerUp={handleContainerPointerUp}
         onPointerCancel={handleContainerPointerUp}
-        className={`min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--bg-editor)] p-2.5 sm:p-4 ${
+        className={`min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-2.5 sm:p-4 ${
           effectivePanMode
             ? `cpp-pdf-pan-mode select-none ${isPanning ? 'cursor-grabbing' : 'cursor-grab'}`
             : ''
@@ -1154,7 +1154,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       >
         {loadingDoc && (
           <div className="flex h-48 items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
             <span>Loading PDF document...</span>
           </div>
         )}
@@ -1162,7 +1162,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         {!loadingDoc && docError && (
           <div
             role="alert"
-            className="mx-auto my-8 max-w-md rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--status-error)]"
+            className="mx-auto my-8 max-w-md rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--status-error)]"
           >
             {docError}
           </div>

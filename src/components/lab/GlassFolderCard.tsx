@@ -103,7 +103,7 @@ function PreviewKindIcon({ kind }: { kind: FolderPreviewItem['kind'] }) {
     case 'note':
       return (
         <NotebookPen
-          className="h-3 w-3 shrink-0 text-[var(--status-info)]"
+          className="h-3 w-3 shrink-0 text-[var(--status-success)]"
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -287,7 +287,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
 
   return (
     <article
-      className="glass-folder-card select-none"
+      className="glass-folder-card group h-[156px] select-none"
       data-accent={folder.accent}
       data-drag-over={dragOver ? 'true' : 'false'}
       data-testid={`glass-folder-card-${folder.id}`}
@@ -296,18 +296,18 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Layer 1: Stepped SVG Folder Backplate + Top-Left Tab */}
+      {/* Layer 1: Matte Stepped SVG Folder Backplate + Top-Left Tab */}
       <div className="glass-folder-backplate" aria-hidden="true">
         <svg
           className="glass-folder-silhouette"
-          viewBox="0 0 320 214"
+          viewBox="0 0 320 156"
           preserveAspectRatio="none"
           focusable="false"
           aria-hidden="true"
         >
           <path
-            d="M 10 1 L 106 1 C 113 1 117 4 121 10 L 130 22 C 133 26 137 28 143 28 L 310 28 C 315 28 319 32 319 37 L 319 204 C 319 209 315 213 310 213 L 10 213 C 5 213 1 209 1 204 L 1 10 C 1 5 5 1 10 1 Z"
-            fill="var(--lab-folder-back-bg)"
+            d="M 10 1 L 106 1 C 113 1 117 4 121 9 L 129 20 C 132 23 136 25 142 25 L 310 25 C 315 25 319 29 319 34 L 319 146 C 319 151 315 155 310 155 L 10 155 C 5 155 1 151 1 146 L 1 10 C 1 5 5 1 10 1 Z"
+            fill="var(--lab-folder-back-bg, var(--bg-surface))"
             stroke="var(--border-subtle)"
             strokeWidth="1"
             vectorEffect="non-scaling-stroke"
@@ -321,20 +321,20 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
         </div>
       </div>
 
-      {/* Layer 2: 2–3 Opaque Peeking Inner Sheets */}
+      {/* Layer 2: Opaque Peeking Inner Sheets */}
       <div className="glass-folder-sheets" aria-hidden="true">
         {sheets.map((sheet) => (
           <div key={sheet.key} className="glass-folder-sheet" data-slot={sheet.slot}>
             {sheet.item ? (
               <>
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <PreviewKindIcon kind={sheet.item.kind} />
-                    <span className="truncate text-[11px] font-medium text-[var(--text-primary)]">
+                    <span className="truncate text-[11.5px] font-medium text-[var(--text-primary)]">
                       {sheet.item.title}
                     </span>
                   </div>
-                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                  <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[10.5px] leading-none text-[var(--text-muted)]">
                     {getPreviewBadgeLabel(sheet.item.kind)}
                   </span>
                 </div>
@@ -350,20 +350,19 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                 )}
               </>
             ) : (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-1.5 pt-0.5">
                 <div className="glass-folder-sheet-rule w-2/5" />
                 <div className="glass-folder-sheet-rule w-5/6" />
-                <div className="glass-folder-sheet-rule w-3/5" />
               </div>
             )}
           </div>
         ))}
       </div>
 
-      {/* Layer 3: Translucent Glass Front Pocket */}
+      {/* Layer 3: Matte Front Pocket (Zero backdrop-filter) */}
       <div className="glass-folder-pocket" aria-hidden="true">
         {dragOver && (
-          <div className="absolute right-3 top-2.5 inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
+          <div className="absolute right-3 top-2 inline-flex items-center gap-1 rounded-[4px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
             <Upload className="h-3 w-3 shrink-0" strokeWidth={1.75} />
             <span>Drop to add</span>
           </div>
@@ -380,9 +379,9 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
         />
       )}
 
-      {/* Layer 4: Front Pocket Footer (Name + Summary + Quick Actions) */}
+      {/* Layer 4: Front Pocket Footer (Name + Summary + Hover-Revealed Secondary Actions) */}
       <div className="glass-folder-footer">
-        <div className="flex items-end justify-between gap-2 min-w-0">
+        <div className="flex min-w-0 items-end justify-between gap-2">
           <div className="min-w-0 flex-1">
             {isRenaming ? (
               <div className="glass-folder-actions flex items-center gap-1">
@@ -403,14 +402,14 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                     }
                   }}
                   onBlur={commitRename}
-                  className="v3-glass-field h-7 min-w-0 flex-1 rounded-[6px] px-2 text-xs font-medium text-[var(--text-primary)]"
+                  className="h-7 min-w-0 flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <button
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={commitRename}
                   aria-label="Save folder name"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--status-success)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--status-success)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
                 >
                   <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 </button>
@@ -419,26 +418,28 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={cancelRename}
                   aria-label="Cancel rename"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <X className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 </button>
               </div>
             ) : (
               <h3
-                className="truncate font-sans text-sm font-semibold leading-tight text-[var(--text-primary)]"
+                className="truncate font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]"
                 title={folder.name}
               >
                 {folder.name}
               </h3>
             )}
 
-            <p className="mt-1 truncate font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+            <p className="mt-0.5 truncate font-sans text-[11.5px] font-medium tabular-nums text-[var(--text-muted)]">
               {summaryText}
             </p>
           </div>
 
-          <div className="glass-folder-actions flex shrink-0 items-center gap-1">
+          <div
+            className="glass-folder-actions flex shrink-0 items-center gap-1"
+          >
             {onQuickUpload && (
               <>
                 <input
@@ -458,7 +459,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                   }}
                   aria-label={`Upload files to ${folder.name}`}
                   title="Quick upload files"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] sm:h-7 sm:w-7"
                 >
                   <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 </button>
@@ -478,7 +479,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                   aria-controls={menuOpen ? menuId : undefined}
                   aria-label={`Folder options for ${folder.name}`}
                   title="Folder options"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] sm:h-7 sm:w-7"
                 >
                   <MoreVertical
                     className="h-3.5 w-3.5 shrink-0"
@@ -492,7 +493,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                     id={menuId}
                     role="menu"
                     aria-label={`${folder.name} actions`}
-                    className="absolute bottom-9 right-0 z-[var(--z-popover)] w-36 rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-ds-sm"
+                    className="v3-glass-popover absolute bottom-9 right-0 z-[var(--z-popover)] w-36 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-sm)]"
                   >
                     {onRename && (
                       <button
@@ -504,7 +505,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                           setDraftName(folder.name);
                           setIsRenaming(true);
                         }}
-                        className="flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                        className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                       >
                         <Pencil
                           className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]"
@@ -524,7 +525,7 @@ export const GlassFolderCard: React.FC<GlassFolderCardProps> = ({
                           setMenuOpen(false);
                           onDelete(folder.id);
                         }}
-                        className="flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left text-xs text-[var(--status-error)] transition-colors hover:bg-[var(--bg-hover)]"
+                        className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                       >
                         <Trash2
                           className="h-3.5 w-3.5 shrink-0"

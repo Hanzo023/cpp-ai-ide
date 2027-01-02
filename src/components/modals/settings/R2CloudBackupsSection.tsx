@@ -212,24 +212,24 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
           <>
             <div className="v3-glass-subpanel space-y-1.5 rounded-[10px] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                <div className="flex items-center gap-1.5 font-medium tabular-nums text-[var(--text-primary)]">
                   <HardDrive className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                   <span>
                     {formatStorageBytes(status.usedBytes)} / {formatStorageBytes(status.userQuotaBytes)} used
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--status-success)]/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--status-success)]">
+                <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--status-success)]/15 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[var(--status-success)]">
                   <ShieldCheck className="h-3 w-3" strokeWidth={1.75} />
                   Always-Free 10 GB · 9.5 GB Cap
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
                 <div
-                  className="h-full rounded-full bg-[var(--accent)] transition-all"
+                  className="h-full rounded-full bg-[var(--accent)]"
                   style={{ width: `${usedPct}%` }}
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] text-[var(--text-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
                 <span>
                   {status.backupCount} / {status.maxBackupsPerUser} backups saved
                 </span>
@@ -248,18 +248,18 @@ export const R2CloudBackupsSection: React.FC<R2CloudBackupsSectionProps> = ({
                 maxLength={120}
                 placeholder="Optional backup label (e.g., Before Friday refactor)"
                 data-testid="r2-backup-label-input"
-                className="v3-glass-field min-h-[44px] min-w-[200px] flex-1 rounded-[6px] px-3 py-1 text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 md:min-h-[32px] md:text-xs"
+                className="v3-glass-field min-h-[44px] min-w-[200px] flex-1 rounded-[8px] px-3 py-1 text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 md:min-h-[32px] md:text-xs"
               />
               <button
                 type="submit"
                 disabled={localFiles.length === 0 || Boolean(busyAction)}
                 data-testid="r2-create-backup-btn"
-                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors duration-150 disabled:opacity-50 md:min-h-[32px]"
+                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50 md:min-h-[32px]"
               >
                 {busyAction === 'create' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                 ) : (
-                  <CloudUpload className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <CloudUpload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                 )}
                 <span>
                   {busyAction === 'create'

@@ -555,9 +555,9 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
   return (
     <div
       data-testid="test-cases-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
-      {/* Drafting Slate Toolbar */}
+      {/* Matte Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {isRunning ? (
@@ -589,7 +589,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
             type="button"
             data-testid="test-runner-add-case-btn"
             onClick={handleAddCase}
-            className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Add Case</span>
@@ -601,7 +601,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
             disabled={!activeFile}
             onClick={onGenerateWithAi}
             title="Ask AI to generate 4–6 edge-case test cases (/tests)"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45 md:h-7 md:min-h-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45 md:h-7 md:min-h-0"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} aria-hidden="true" />
             <span>Generate with AI</span>
@@ -616,16 +616,16 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
           {summary.ran > 0 && (
             <span
               data-testid="test-runner-summary-badge"
-              className={`inline-flex items-center gap-1 rounded-[5px] border px-2 py-1 font-mono text-[11.5px] font-medium leading-none tabular-nums ${
+              className={`inline-flex items-center gap-1 rounded-[6px] border px-2 py-1 font-mono text-[11.5px] font-medium leading-none tabular-nums ${
                 summary.failures.length === 0
                   ? 'border-[color-mix(in_srgb,var(--status-success)_35%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_12%,transparent)] text-[var(--status-success)]'
                   : 'border-[color-mix(in_srgb,var(--status-error)_35%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_12%,transparent)] text-[var(--status-error)]'
               }`}
             >
               {summary.failures.length === 0 ? (
-                <CheckCircle2 className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                <CheckCircle2 className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               ) : (
-                <XCircle className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                <XCircle className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               )}
               <span>
                 {summary.passed}/{summary.total} Passed
@@ -640,7 +640,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                   type="button"
                   data-testid="test-runner-send-autofix-btn"
                   onClick={() => onSendFailingToAutoFix(summary.failures)}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
                 >
                   <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} aria-hidden="true" />
                   <span>Send Failing Cases to Auto-Fix</span>
@@ -651,7 +651,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                 type="button"
                 data-testid="test-runner-ask-tutor-btn"
                 onClick={() => onAskSocraticTutor(summary.failures)}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
               >
                 <GraduationCap className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} aria-hidden="true" />
                 <span>Ask Socratic Tutor</span>
@@ -674,7 +674,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              <span className="text-[13px] font-medium">
+              <span className="text-[13px] font-semibold">
                 No test cases for {activeFile?.name ?? 'this file'} yet
               </span>
             </div>
@@ -686,7 +686,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
               <button
                 type="button"
                 onClick={handleAddCase}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 <span>Add Case</span>
@@ -695,7 +695,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                 type="button"
                 disabled={!activeFile}
                 onClick={onGenerateWithAi}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 md:h-7 md:min-h-0"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 md:h-7 md:min-h-0"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} aria-hidden="true" />
                 <span>Generate with AI (/tests)</span>
@@ -732,7 +732,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                       onClick={() =>
                         setCollapsedIds((prev) => ({ ...prev, [tc.id]: !isCollapsed }))
                       }
-                      className="vesper-icon-ghost inline-flex h-[44px] w-[36px] shrink-0 items-center justify-center rounded-[5px] md:h-6 md:w-6"
+                      className="vesper-icon-ghost inline-flex h-[44px] w-[36px] shrink-0 items-center justify-center rounded-[6px] md:h-6 md:w-6"
                     >
                       {isCollapsed ? (
                         <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -746,20 +746,20 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                       {isCaseRunning ? (
                         <Loader2
                           className="h-3.5 w-3.5 animate-spin text-[var(--accent)]"
-                          strokeWidth={2}
+                          strokeWidth={1.75}
                           aria-label="Running"
                         />
                       ) : res ? (
                         res.passed ? (
                           <CheckCircle2
                             className="h-3.5 w-3.5 text-[var(--status-success)]"
-                            strokeWidth={1.9}
+                            strokeWidth={1.75}
                             aria-label="Passed"
                           />
                         ) : (
                           <XCircle
                             className="h-3.5 w-3.5 text-[var(--status-error)]"
-                            strokeWidth={1.9}
+                            strokeWidth={1.75}
                             aria-label="Failed"
                           />
                         )
@@ -777,7 +777,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                       data-testid={`test-case-name-${idx}`}
                       value={tc.name}
                       onChange={(e) => handleUpdateCase(tc.id, { name: e.target.value })}
-                      className="min-w-0 flex-1 rounded-[4px] border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:bg-[var(--bg-editor,var(--bg-canvas))] focus:outline-none md:text-[12.5px]"
+                      className="min-w-0 flex-1 rounded-[4px] border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:bg-[var(--bg-canvas)] focus:outline-none md:text-[12.5px]"
                     />
 
                     {/* Timing / Exit Code Badge */}
@@ -790,7 +790,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                               : 'text-[var(--status-error)]'
                           }
                         >
-                          {res.passed ? 'PASS' : 'FAIL'}
+                          {res.passed ? 'Pass' : 'Fail'}
                         </span>
                         <span className="text-[var(--text-muted)]">{res.durationMs}ms</span>
                         {res.exitCode !== null && res.exitCode !== 0 && (
@@ -807,7 +807,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                       data-testid={`test-case-run-${idx}`}
                       disabled={!activeFile || isRunning}
                       onClick={() => void runCasesList([tc])}
-                      className="vesper-icon-ghost inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[5px] text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40 md:h-6 md:w-6"
+                      className="vesper-icon-ghost inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40 md:h-6 md:w-6"
                     >
                       <Play className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
@@ -820,7 +820,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                       data-testid={`test-case-delete-${idx}`}
                       disabled={isRunning}
                       onClick={() => handleDeleteCase(tc.id)}
-                      className="vesper-icon-ghost inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[5px] text-[var(--text-muted)] hover:text-[var(--status-error)] disabled:cursor-not-allowed disabled:opacity-40 md:h-6 md:w-6"
+                      className="vesper-icon-ghost inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--status-error)] disabled:cursor-not-allowed disabled:opacity-40 md:h-6 md:w-6"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
@@ -843,7 +843,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                             autoCorrect="off"
                             spellCheck={false}
                             placeholder="(empty stdin)"
-                            className="w-full resize-y rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2 py-1.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
+                            className="w-full resize-y rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
                           />
                         </label>
 
@@ -862,7 +862,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                             autoCorrect="off"
                             spellCheck={false}
                             placeholder="(expected stdout)"
-                            className="w-full resize-y rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2 py-1.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
+                            className="w-full resize-y rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
                           />
                         </label>
                       </div>
@@ -890,7 +890,7 @@ export const TestCasesTab: React.FC<TestCasesTabProps> = ({
                             onClick={() =>
                               setExpandedDiffIds((prev) => ({ ...prev, [tc.id]: !diffOpen }))
                             }
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
                           >
                             {diffOpen ? (
                               <ChevronDown className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />

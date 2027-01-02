@@ -34,7 +34,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     <nav
       aria-label="Mobile workspace navigation"
       data-testid="mobile-nav"
-      className="v3-glass-chrome md:hidden shrink-0 border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)]"
+      className="md:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
     >
       <div className="grid h-[48px] grid-cols-4 gap-0.5 px-1">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
@@ -50,7 +50,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               data-testid={`mobile-nav-${id}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(id)}
-              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[6px] text-[12px] font-medium transition-colors duration-150 ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[6px] text-[12px] font-medium ${
                 active
                   ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -66,17 +66,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 <Icon className="h-4 w-4" strokeWidth={1.75} />
                 {showProblemBadge && (
                   <span
-                    className={`ml-1 rounded px-1 font-mono text-[11px] leading-3 tabular-nums ${
+                    className={`ml-1 rounded-[4px] px-1 font-mono text-[11px] leading-3 tabular-nums ${
                       problemCount > 0
                         ? 'bg-[var(--status-error)] text-[var(--accent-fg)]'
-                        : 'bg-[var(--diag-foreign)] text-[var(--accent-fg)]'
+                        : 'bg-[var(--status-warning)] text-[var(--accent-fg)]'
                     }`}
                   >
                     {problemCount > 0 ? problemCount : foreignCount}
                   </span>
                 )}
                 {(showRunIndicator || showAiIndicator) && (
-                  <span className="v3-watchdog-dot ml-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                  <span className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                 )}
               </span>
               <span>{label}</span>

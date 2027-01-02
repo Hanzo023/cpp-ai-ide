@@ -41,13 +41,13 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
   return (
     <div
       data-testid="assembly-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
-      {/* Flat 1px Drafting Slate Toolbar */}
+      {/* Flat 1px Matte Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Segmented -O0 | -O2 Toggle */}
-          <div className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[12px]">
+          <div className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[12px]">
             {(['O0', 'O2'] as const).map((opt) => {
               const active = optimization === opt;
               return (
@@ -57,7 +57,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
                   data-testid={`asm-opt-${opt}`}
                   aria-pressed={active}
                   onClick={() => void handleLoad(opt)}
-                  className={`min-h-[44px] rounded-[6px] border px-2.5 font-mono text-[12px] font-medium tabular-nums transition-colors md:h-[22px] md:min-h-0 md:px-2 ${
+                  className={`min-h-[44px] rounded-[6px] border px-2.5 font-mono text-[12px] font-medium tabular-nums transition-colors duration-150 md:h-[22px] md:min-h-0 md:px-2 ${
                     active
                       ? 'v3-active-pill text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -71,7 +71,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
 
           {/* Clean Hide Directives Pill Toggle */}
           <label
-            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-[6px] border px-2.5 text-[12px] font-medium transition-colors md:h-6 md:min-h-0 md:px-2 ${
+            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-[6px] border px-2.5 text-[12px] font-medium transition-colors duration-150 md:h-6 md:min-h-0 md:px-2 ${
               hideDirectives
                 ? 'v3-active-pill text-[var(--text-primary)]'
                 : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -93,7 +93,7 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
           data-testid="asm-refresh-btn"
           disabled={loading}
           onClick={() => void handleLoad(optimization)}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50 md:h-6 md:min-h-0 md:px-2"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] disabled:opacity-50 md:h-6 md:min-h-0 md:px-2"
         >
           <RefreshCw
             className={`h-3 w-3 shrink-0 ${loading ? 'animate-spin text-[var(--accent)]' : ''}`}
@@ -107,44 +107,13 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto font-mono text-xs leading-5">
         {!assembly && !loading && (
           <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2.5 p-4 text-center">
-            <div className="flex items-center gap-2.5">
-              <svg
-                viewBox="0 0 28 28"
-                width="28"
-                height="28"
-                fill="none"
+            <div className="flex items-center gap-2">
+              <Cpu
+                className="vesper-term-emblem h-4 w-4 shrink-0 text-[var(--accent)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
-                className="vesper-term-emblem shrink-0 text-[var(--text-secondary)]"
-              >
-                <rect
-                  x="7"
-                  y="7"
-                  width="14"
-                  height="14"
-                  rx="2.5"
-                  stroke="currentColor"
-                  strokeOpacity="0.45"
-                  strokeWidth="1.25"
-                />
-                <rect
-                  x="11"
-                  y="11"
-                  width="6"
-                  height="6"
-                  rx="1"
-                  stroke="var(--accent)"
-                  strokeOpacity="0.78"
-                  strokeWidth="1.25"
-                />
-                <path
-                  d="M11 3.5v3M14 3.5v3M17 3.5v3M11 21.5v3M14 21.5v3M17 21.5v3M3.5 11h3M3.5 14h3M3.5 17h3M21.5 11h3M21.5 14h3M21.5 17h3"
-                  stroke="currentColor"
-                  strokeOpacity="0.4"
-                  strokeWidth="1.25"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="font-sans text-[13px] font-medium text-[var(--text-primary)]">
+              />
+              <span className="font-sans text-[13px] font-semibold text-[var(--text-primary)]">
                 Intel x86-64 Assembly
               </span>
             </div>
@@ -178,13 +147,13 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
         )}
 
         {assembly?.success && (
-          <div className="min-h-full bg-[var(--bg-editor,var(--bg-canvas))] py-1">
+          <div className="min-h-full bg-[var(--bg-canvas)] py-1">
             {visibleLines.map((line, idx) => {
               const sourceLine = line.sourceLine;
               const isSynced =
                 highlightedSourceLine !== null && sourceLine === highlightedSourceLine;
               const altTint = sourceLine ? sourceLine % 2 === 0 : false;
-              const rowClassName = `flex w-full items-baseline gap-3 px-3 py-0.5 text-left transition-colors ${
+              const rowClassName = `flex w-full items-baseline gap-3 px-3 py-0.5 text-left transition-colors duration-150 ${
                 sourceLine ? 'cursor-pointer' : ''
               } ${
                 isSynced
@@ -199,9 +168,9 @@ export const AssemblyTab: React.FC<AssemblyTabProps> = ({
                   <span className="w-11 shrink-0 select-none text-right">
                     {sourceLine ? (
                       <span
-                        className={`inline-flex items-center justify-center rounded-[3px] border px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
+                        className={`inline-flex items-center justify-center rounded-[4px] border px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                           isSynced
-                            ? 'border-[color-mix(in_srgb,var(--accent)_52%,transparent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--accent)]'
+                            ? 'border-[color-mix(in_srgb,var(--accent)_52%,transparent)] bg-[var(--accent-subtle)] text-[var(--accent)]'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
                         }`}
                       >

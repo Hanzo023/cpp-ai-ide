@@ -99,19 +99,19 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         onClick={onDismiss}
       />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(600px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(600px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
         <div className="v3-glass-modal-header flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center rounded-[5px] border border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 py-0.5 font-mono text-[12px] font-semibold leading-none tabular-nums text-[var(--accent)]">
+              <span className="inline-flex items-center rounded-[6px] border border-[color-mix(in_srgb,var(--accent)_40%,var(--border-subtle))] bg-[var(--accent-subtle)] px-2 py-0.5 font-mono text-[12px] font-semibold leading-none tabular-nums text-[var(--accent)]">
                 v{entry.version}
               </span>
-              <span className="text-[13px] font-medium text-[var(--text-muted)]">
+              <span className="text-[12.5px] font-medium tabular-nums text-[var(--text-muted)]">
                 {formatReleaseDate(entry.date)}
               </span>
             </div>
-            <h2 className="mt-2 font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] sm:text-[22px]">
+            <h2 className="mt-2 font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               {entry.title}
             </h2>
           </div>
@@ -128,16 +128,16 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <p className="text-[14px] leading-[1.6] text-[var(--text-secondary)]">{entry.summary}</p>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[var(--bg-surface)] px-6 py-5">
+          <p className="text-[13px] leading-[1.55] text-[var(--text-secondary)]">{entry.summary}</p>
 
-          {/* Unified Feature List (consistent surface color, crisp typography) */}
+          {/* Unified Feature List */}
           {mainItems.length > 0 && (
             <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
               {mainItems.map((item) => (
                 <li
                   key={`${entry.id}-main-${item.text}`}
-                  className="flex items-start gap-3 px-4 py-3.5"
+                  className="flex items-start gap-3 px-4 py-3"
                 >
                   <span
                     aria-hidden="true"
@@ -145,7 +145,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="font-sans text-[14.5px] font-semibold leading-snug text-[var(--text-primary)]">
+                      <h3 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
                         {item.text}
                       </h3>
                       <span
@@ -155,7 +155,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                       </span>
                     </div>
                     {item.detail && (
-                      <p className="mt-1 text-[13.5px] leading-[1.55] text-[var(--text-secondary)]">
+                      <p className="mt-1 text-[13px] leading-[1.5] text-[var(--text-secondary)]">
                         {item.detail}
                       </p>
                     )}
@@ -172,7 +172,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
                 type="button"
                 aria-expanded={techExpanded}
                 onClick={() => setTechExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-[6px] px-1 py-1 text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1.5 rounded-[6px] px-1 py-1 text-[13px] font-medium tabular-nums text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)]"
               >
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 transition-transform duration-150 ${

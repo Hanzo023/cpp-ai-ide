@@ -228,14 +228,14 @@ export const ForumModal: React.FC<ForumModalProps> = ({
         className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
       />
 
-      <div className="v3-glass-modal v3-panel-enter pt-safe pb-safe relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] md:h-[min(88dvh,820px)] md:w-[min(880px,94vw)] md:rounded-[14px] lg:h-[min(86dvh,820px)] lg:w-[min(1200px,94vw)]">
-        {/* Top Modal Header (52px) */}
-        <header className="v3-glass-modal-header flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2 md:flex-nowrap md:px-4">
+      <div className="v3-glass-modal v3-panel-enter pt-safe pb-safe relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] md:h-[min(88dvh,820px)] md:w-[min(880px,94vw)] md:rounded-[10px] lg:h-[min(86dvh,820px)] lg:w-[min(1200px,94vw)]">
+        {/* Top Modal Header */}
+        <header className="v3-glass-modal-header flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 md:flex-nowrap md:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <h2 className="truncate font-sans text-[19px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+            <h2 className="truncate font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               Community Forum
             </h2>
-            <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+            <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
               {forum.total}
             </span>
           </div>
@@ -256,7 +256,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                 onChange={(e) => forum.setSearch(e.target.value)}
                 placeholder="Search threads... (/)"
                 aria-label="Search forum threads"
-                className="v3-glass-field mobile-input-floor min-h-[44px] md:min-h-[32px] w-full rounded-[6px] pl-8 pr-7 text-[16px] md:text-[13px]"
+                className="mobile-input-floor min-h-[44px] w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] pl-8 pr-7 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus:border-[var(--accent)] focus:outline-none md:min-h-[32px] md:text-[13px]"
               />
               {forum.search && (
                 <button
@@ -265,7 +265,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                   onClick={() => forum.setSearch('')}
                   className="absolute right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
               )}
             </div>
@@ -275,7 +275,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
               aria-label="Refresh discussions"
               title="Refresh discussions"
               onClick={() => void forum.refresh()}
-              className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] shrink-0 items-center justify-center rounded-[6px]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[32px] md:min-w-[32px]"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${forum.loadingList ? 'animate-spin' : ''}`}
@@ -287,9 +287,9 @@ export const ForumModal: React.FC<ForumModalProps> = ({
               type="button"
               data-testid="forum-new-thread-btn"
               onClick={handleOpenNewThread}
-              className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[32px] shrink-0 items-center gap-1.5 rounded-[6px] px-3 text-xs font-semibold"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 md:min-h-[32px]"
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden sm:inline">New thread</span>
               <span className="sm:hidden">New</span>
             </button>
@@ -299,7 +299,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
               aria-label="Close forum"
               data-testid="forum-close-btn"
               onClick={onClose}
-              className="vesper-icon-well inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] shrink-0 items-center justify-center rounded-[6px]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[32px] md:min-w-[32px]"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -309,7 +309,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
         {/* Filter & Sort Strip (Hidden on mobile when reading a thread or composing) */}
         {(isDesktopSplit || singlePaneView === 'list') && (
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 md:flex-row md:items-center md:justify-between md:px-4">
-            {/* Horizontal Category Pills */}
+            {/* Horizontal Category Tabs */}
             <div
               role="tablist"
               aria-label="Forum categories"
@@ -320,7 +320,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                 role="tab"
                 aria-selected={forum.category === 'all'}
                 onClick={() => forum.setCategory('all')}
-                className={`inline-flex min-h-[44px] md:min-h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors ${
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors duration-150 md:min-h-[28px] ${
                   forum.category === 'all'
                     ? 'border-[var(--accent)] bg-[var(--bg-active-row)] font-medium text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -342,7 +342,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => forum.setCategory(cat.id as ForumCategory)}
-                    className={`inline-flex min-h-[44px] md:min-h-[28px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors ${
+                    className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs transition-colors duration-150 md:min-h-[28px] ${
                       active
                         ? 'border-[var(--accent)] bg-[var(--bg-active-row)] font-medium text-[var(--accent)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -360,7 +360,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
             {/* Sort Segmented Bar */}
             <fieldset
               aria-label="Sort discussions"
-              className="m-0 grid shrink-0 grid-cols-4 gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 md:inline-flex"
+              className="m-0 grid shrink-0 grid-cols-4 gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 md:inline-flex"
             >
               {FORUM_SORT_OPTIONS.map((opt) => {
                 const active = forum.sort === opt.id;
@@ -370,9 +370,9 @@ export const ForumModal: React.FC<ForumModalProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => forum.setSort(opt.id)}
-                    className={`min-h-[40px] md:min-h-[28px] whitespace-nowrap rounded-[5px] border px-2.5 text-center font-sans text-[12.5px] font-medium transition-colors ${
+                    className={`min-h-[40px] whitespace-nowrap rounded-[6px] border px-2.5 text-center font-sans text-[12px] font-medium transition-colors duration-150 md:min-h-[26px] ${
                       active
-                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -388,7 +388,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
         {forum.error && (
           <div
             role="alert"
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--status-error)] bg-[var(--diff-del-bg)] px-4 py-2 text-xs text-[var(--status-error)]"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--status-error)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--status-error)]"
           >
             <span className="min-w-0 truncate">{forum.error}</span>
             <button
@@ -488,7 +488,7 @@ export const ForumModal: React.FC<ForumModalProps> = ({
           className="flex min-h-[28px] shrink-0 items-center border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-1 md:px-4"
         >
           <p
-            className="min-w-0 truncate font-mono text-[11.5px] leading-[1.4] text-[var(--text-muted)]"
+            className="min-w-0 truncate font-mono text-[11.5px] leading-[1.4] tabular-nums text-[var(--text-muted)]"
             title="Messages auto-clear weekly (7d) or when Backblaze B2 storage nears capacity."
           >
             <span className="hidden sm:inline">

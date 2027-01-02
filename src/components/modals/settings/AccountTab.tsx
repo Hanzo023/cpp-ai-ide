@@ -264,8 +264,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--status-warning)_50%,var(--border-subtle))]"
           style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 9%, transparent)' }}
         >
-          <div className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[var(--status-warning)]">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+          <div className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold tabular-nums text-[var(--status-warning)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
             <span>
               {pendingAlerts.length} New Device Sign-In {pendingAlerts.length === 1 ? 'Alert' : 'Alerts'}
             </span>
@@ -282,7 +282,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   <div className="truncate font-medium text-[var(--text-primary)]">
                     {alert.deviceLabel} ({alert.platform})
                   </div>
-                  <div className="truncate text-[12px] text-[var(--text-secondary)]">
+                  <div className="truncate text-[12px] tabular-nums text-[var(--text-secondary)]">
                     {alert.userAgentSummary}
                     {alert.ipMasked ? ` · ${alert.ipMasked}` : ''} &middot;{' '}
                     {formatRelativeTime(alert.createdAt)}
@@ -297,9 +297,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   onClick={() =>
                     void handleRevokeOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
                   }
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[var(--status-error)] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 md:min-h-[28px]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)] bg-[var(--status-error)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 md:min-h-[28px]"
                 >
-                  <LogOut className="h-3 w-3" />
+                  <LogOut className="h-3 w-3" strokeWidth={1.75} />
                   <span>Log Device Out</span>
                 </button>
                 <button
@@ -309,9 +309,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   onClick={() =>
                     void handleApproveOne(alert.deviceId, alert.deviceLabel, alert.sessionId, alert.id)
                   }
-                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
+                  className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[28px]"
                 >
-                  <UserCheck className="h-3 w-3 text-[var(--status-success)]" />
+                  <UserCheck className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
                   <span>Keep Signed In</span>
                 </button>
               </div>
@@ -329,7 +329,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 src={authUser.photoURL}
                 alt={authUser.displayName || authUser.email || 'Account avatar'}
                 referrerPolicy="no-referrer"
-                className="h-9 w-9 shrink-0 rounded-full border border-[var(--glass-border-highlight)] object-cover"
+                className="h-9 w-9 shrink-0 rounded-full border border-[var(--border-strong)] object-cover"
               />
             ) : (
               <span className="v3-glass-badge inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold text-[var(--accent)]">
@@ -343,7 +343,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </span>
                 <span
                   data-testid="account-email-verified-badge"
-                  className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
                     authUser.emailVerified
                       ? 'border-[var(--status-success)]/40 text-[var(--status-success)]'
                       : 'border-[var(--status-warning)]/40 text-[var(--status-warning)]'
@@ -355,9 +355,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   }}
                 >
                   {authUser.emailVerified ? (
-                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <CheckCircle2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                   ) : (
-                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                   )}
                   <span>{authUser.emailVerified ? 'Verified Email' : 'Unverified Email'}</span>
                 </span>
@@ -374,9 +374,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               type="button"
               data-testid="account-signout-btn"
               onClick={onSignOut}
-              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:min-h-[30px]"
+              className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-xs font-medium hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:min-h-[30px]"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Sign Out</span>
             </button>
           )}
@@ -395,15 +395,15 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="Your display name"
-                className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-md px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+                className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-[8px] px-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
               />
               <button
                 type="submit"
                 disabled={savingName}
                 data-testid="account-display-name-save-btn"
-                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[30px]"
+                className="v3-glass-btn inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] px-3 py-1 text-xs font-medium disabled:opacity-50 md:min-h-[30px]"
               >
-                {nameSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />}
+                {nameSaved && <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />}
                 <span>{savingName ? 'Saving...' : 'Save'}</span>
               </button>
             </form>
@@ -432,11 +432,11 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           <form
             onSubmit={(e) => void handleConfirmDisableAlert(e)}
             data-testid="account-disable-alert-confirm"
-            className="my-2.5 space-y-2.5 rounded-md border border-[var(--status-warning)]/60 p-3 text-xs"
+            className="my-2.5 space-y-2.5 rounded-[8px] border border-[var(--status-warning)]/60 p-3 text-xs"
             style={{ backgroundColor: 'color-mix(in srgb, var(--status-warning) 9%, transparent)' }}
           >
             <div className="flex items-start gap-2">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
               <div className="min-w-0 space-y-0.5">
                 <div className="font-semibold text-[var(--text-primary)]">
                   Re-authenticate to disable{' '}
@@ -453,7 +453,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
             {hasPasswordProvider && (
               <div className="relative flex items-center">
-                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -466,7 +466,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       ? 'Current password (or leave blank to verify with Google)'
                       : 'Enter your C++ AI Studio password'
                   }
-                  className="v3-glass-field min-h-[40px] w-full rounded-md pl-8 pr-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
+                  className="v3-glass-field min-h-[40px] w-full rounded-[8px] pl-8 pr-2.5 py-1 text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[30px] md:text-xs"
                 />
               </div>
             )}
@@ -498,7 +498,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 type="submit"
                 disabled={reauthBusy}
                 data-testid="account-confirm-disable-alert-btn"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-warning)] bg-[var(--status-warning)]/20 px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--status-warning)]/30 disabled:opacity-50 md:min-h-[28px]"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-warning)] bg-[var(--status-warning)]/20 px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--status-warning)]/30 disabled:opacity-50 md:min-h-[28px]"
               >
                 <span>
                   {reauthBusy
@@ -530,7 +530,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[var(--status-warning)]"
               title="Set SMTP_USER + SMTP_PASS (Google App Password) or RESEND_API_KEY in server .env / Render"
             >
-              <AlertTriangle className="h-3 w-3" />
+              <AlertTriangle className="h-3 w-3" strokeWidth={1.75} />
               <span>In-App only · SMTP_USER/PASS not set</span>
             </span>
           )}
@@ -547,9 +547,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               disabled={deviceSecurity?.busy}
               data-testid="account-revoke-all-btn"
               onClick={() => void handleRevokeAllOthers()}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px]"
             >
-              <LogOut className="h-3 w-3" />
+              <LogOut className="h-3 w-3" strokeWidth={1.75} />
               <span>Sign Out Others</span>
             </button>
           ) : undefined
@@ -560,7 +560,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             No registered device sessions yet.
           </div>
         ) : (
-          <div className="divide-y divide-[var(--glass-modal-divider)]">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {allDevices.map((dev) => {
               const isCurrent = dev.id === localDeviceId;
               const isRevoked = dev.status === 'revoked';
@@ -568,8 +568,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <div
                   key={dev.id}
                   data-testid={`session-device-row-${dev.id}`}
-                  className={`flex flex-wrap items-center justify-between gap-2.5 py-3 transition-colors ${
-                    isCurrent ? 'bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] -mx-2 px-2 rounded-md' : ''
+                  className={`flex flex-wrap items-center justify-between gap-2.5 py-3 transition-colors duration-150 ${
+                    isCurrent ? 'bg-[var(--bg-active-row)] -mx-2 px-2 rounded-[6px]' : ''
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -580,7 +580,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           {dev.label}
                         </span>
                         {isCurrent && (
-                          <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">
+                          <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
                             This device
                           </span>
                         )}
@@ -598,7 +598,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] tabular-nums text-[var(--text-muted)]">
                         <span>{dev.userAgentSummary || dev.platform}</span>
                         <span>&middot;</span>
                         <span className="font-mono tabular-nums">
@@ -629,7 +629,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                         disabled={deviceSecurity?.busy}
                         data-testid={`session-revoke-btn-${dev.id}`}
                         onClick={() => void handleRevokeOne(dev.id, dev.label, dev.sessionId)}
-                        className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 font-mono text-[11.5px] font-semibold uppercase tracking-wide text-[var(--status-error)] hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px] md:px-2"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--status-error)]/50 px-2.5 py-1 text-[12px] font-medium text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--status-error)]/10 disabled:opacity-50 md:min-h-[26px] md:px-2"
                       >
                         <LogOut className="h-3 w-3" strokeWidth={1.75} />
                         <span>Revoke</span>

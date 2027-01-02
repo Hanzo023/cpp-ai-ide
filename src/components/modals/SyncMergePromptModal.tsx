@@ -33,13 +33,13 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
     >
       <div className="v3-modal-backdrop absolute inset-0" />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
         {/* Header */}
         <div className="v3-glass-modal-header shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
-          <h2 className="font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
+          <h2 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
             Other devices found on your account
           </h2>
-          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+          <p className="mt-1 text-xs leading-5 tabular-nums text-[var(--text-secondary)]">
             Choose whether <span className="font-medium text-[var(--text-primary)]">{currentDeviceLabel}</span>{' '}
             ({currentFileCount} {currentFileCount === 1 ? 'file' : 'files'}) should share one
             workspace across devices or stay separate.
@@ -47,7 +47,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto bg-[var(--bg-surface)] px-5 py-4 text-xs">
           {/* Detected Devices */}
           {otherDevices.length > 0 && (
             <div className="space-y-1.5">
@@ -58,7 +58,7 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
                 {otherDevices.map((dev) => (
                   <li
                     key={dev.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors hover:bg-[var(--bg-hover)]"
+                    className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                   >
                     <div className="min-w-0">
                       <div className="truncate font-medium text-[var(--text-primary)]">
@@ -67,10 +67,10 @@ export const SyncMergePromptModal: React.FC<SyncMergePromptModalProps> = ({
                       <div className="text-[12px] text-[var(--text-muted)]">{dev.platform}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                      <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                         {dev.fileCount} {dev.fileCount === 1 ? 'file' : 'files'}
                       </span>
-                      <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                      <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                         {dev.syncMode === 'merged' ? 'Merged' : 'Separate'}
                       </span>
                     </div>

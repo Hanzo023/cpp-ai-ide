@@ -153,8 +153,8 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   if (loading && !thread) {
     return (
       <div className="flex flex-1 flex-col gap-4 p-5" aria-busy="true">
-        <div className="h-6 w-3/4 rounded-[3px] bg-[var(--bg-elevated)]" />
-        <div className="h-4 w-1/2 rounded-[3px] bg-[var(--bg-elevated)] opacity-70" />
+        <div className="h-6 w-3/4 rounded-[4px] bg-[var(--bg-elevated)]" />
+        <div className="h-4 w-1/2 rounded-[4px] bg-[var(--bg-elevated)] opacity-70" />
         <div className="h-32 w-full rounded-[10px] bg-[var(--bg-elevated)] opacity-60" />
       </div>
     );
@@ -163,10 +163,10 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
   if (!thread) {
     return (
       <div className="flex flex-1 flex-col items-start justify-center gap-2 p-8">
-        <h3 className="font-sans text-[19px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+        <h3 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
           Select a discussion
         </h3>
-        <p className="max-w-[46ch] text-[14px] leading-[1.55] text-[var(--text-secondary)]">
+        <p className="max-w-[46ch] text-[13px] leading-[1.5] text-[var(--text-secondary)]">
           Choose a thread from the index to read answers, inspect attached C++ snippets, or open runnable code straight into your workspace.
         </p>
       </div>
@@ -241,7 +241,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             <span>Threads</span>
@@ -257,7 +257,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
         {/* Thread Header */}
         <header className="border-b border-[var(--border-subtle)] pb-4">
           <div className="flex flex-wrap items-center gap-2 pb-2">
-            <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)]">
+            <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)]">
               {CATEGORY_LABEL_MAP[thread.category] ?? thread.category}
             </span>
             {thread.solved && (
@@ -266,23 +266,23 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                   backgroundColor: 'color-mix(in srgb, var(--status-success) 12%, transparent)',
                   borderColor: 'color-mix(in srgb, var(--status-success) 35%, transparent)',
                 }}
-                className="inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--status-success)]"
+                className="inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--status-success)]"
               >
-                <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
+                <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
                 Solved
               </span>
             )}
             {thread.tags.map((tag) => (
               <span
                 key={tag}
-                className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]"
+                className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]"
               >
                 #{tag}
               </span>
             ))}
           </div>
 
-          <h1 className="break-words font-sans text-[20px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)] md:text-[22px]">
+          <h1 className="break-words font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)] md:text-[20px]">
             {thread.title}
           </h1>
 
@@ -298,7 +298,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                 {thread.authorName}
               </span>
               {thread.authorIsOwner && (
-                <span className="rounded-[3px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
+                <span className="rounded-[4px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                   Studio
                 </span>
               )}
@@ -325,11 +325,11 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                       })
                     )
                   }
-                  className="inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[30px]"
                 >
                   {savedNoteKey === 'op' ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
+                      <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />
                       <span>Saved</span>
                     </>
                   ) : (
@@ -346,13 +346,13 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                 aria-pressed={thread.viewerHasUpvoted}
                 data-testid="forum-detail-upvote-btn"
                 onClick={() => onUpvoteThread(thread.id)}
-                className={`inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-[12px] tabular-nums transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-[12px] tabular-nums transition-colors duration-150 md:min-h-[30px] ${
                   thread.viewerHasUpvoted
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] font-semibold text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>{thread.upvoteCount}</span>
               </button>
 
@@ -363,14 +363,14 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                       type="button"
                       disabled={submitting}
                       onClick={() => void onDeleteThread(thread.id)}
-                      className="min-h-[44px] md:min-h-[32px] rounded-[6px] border border-[var(--status-error)] bg-[var(--diff-del-bg)] px-2.5 text-xs font-semibold text-[var(--status-error)]"
+                      className="min-h-[44px] rounded-[6px] border border-[var(--status-error)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:min-h-[30px]"
                     >
                       Confirm delete
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteThread(false)}
-                      className="v3-glass-btn min-h-[44px] md:min-h-[32px] rounded-[6px] px-2 text-xs"
+                      className="min-h-[44px] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:min-h-[30px]"
                     >
                       Cancel
                     </button>
@@ -380,7 +380,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                     type="button"
                     aria-label="Delete thread"
                     onClick={() => setConfirmDeleteThread(true)}
-                    className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--status-error)]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:min-h-[30px] md:min-w-[30px]"
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
@@ -401,14 +401,17 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
 
         {/* Replies Section */}
         <section aria-label="Replies" className="pt-5">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="font-mono text-[12px] font-medium uppercase tracking-[0.04em] tabular-nums text-[var(--text-muted)]">
-              {thread.replies.length} {thread.replies.length === 1 ? 'Reply' : 'Replies'}
+          <div className="mb-2.5 flex items-center gap-2">
+            <h2 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+              {thread.replies.length === 1 ? 'Reply' : 'Replies'}
             </h2>
+            <span className="font-mono text-[11.5px] font-medium tabular-nums text-[var(--text-muted)]">
+              {thread.replies.length}
+            </span>
           </div>
 
           {orderedReplies.length === 0 ? (
-            <p className="border-y border-[var(--border-subtle)] py-6 text-[13.5px] text-[var(--text-secondary)]">
+            <p className="border-y border-[var(--border-subtle)] py-4 text-[13px] text-[var(--text-muted)]">
               No replies yet. Share an explanation or attach a runnable fix below.
             </p>
           ) : (
@@ -423,9 +426,17 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                   <div
                     key={reply.id}
                     data-testid={`forum-reply-${reply.id}`}
+                    style={
+                      reply.isAccepted
+                        ? {
+                            backgroundColor:
+                              'color-mix(in srgb, var(--status-success) 7%, transparent)',
+                          }
+                        : undefined
+                    }
                     className={`py-4 ${
                       reply.isAccepted
-                        ? 'border-l-2 border-l-[var(--status-success)] bg-[var(--diff-add-bg)] pl-3.5 pr-3'
+                        ? 'border-l-2 border-l-[var(--status-success)] pl-3.5 pr-3'
                         : ''
                     }`}
                   >
@@ -441,12 +452,12 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                           {reply.authorName}
                         </span>
                         {isOp && (
-                          <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
+                          <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
                             OP
                           </span>
                         )}
                         {reply.authorIsOwner && (
-                          <span className="rounded-[3px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
+                          <span className="rounded-[4px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                             Studio
                           </span>
                         )}
@@ -458,9 +469,9 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                               borderColor:
                                 'color-mix(in srgb, var(--status-success) 40%, transparent)',
                             }}
-                            className="inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--status-success)]"
+                            className="inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--status-success)]"
                           >
-                            <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
+                            <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
                             Accepted Answer
                           </span>
                         )}
@@ -488,13 +499,13 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                                 })
                               )
                             }
-                            className="inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:min-h-[28px]"
                           >
                             {savedNoteKey === reply.id ? (
                               <>
                                 <Check
                                   className="h-3 w-3 text-[var(--status-success)]"
-                                  strokeWidth={2}
+                                  strokeWidth={1.75}
                                 />
                                 <span>Saved</span>
                               </>
@@ -511,13 +522,13 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                           type="button"
                           aria-pressed={reply.viewerHasUpvoted}
                           onClick={() => onUpvoteReply(thread.id, reply.id)}
-                          className={`inline-flex min-h-[44px] md:min-h-[28px] items-center gap-1 rounded-[6px] border px-2 font-mono text-[11.5px] tabular-nums transition-colors ${
+                          className={`inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border px-2 font-mono text-[11.5px] tabular-nums transition-colors duration-150 md:min-h-[28px] ${
                             reply.viewerHasUpvoted
                               ? 'border-[var(--accent)] bg-[var(--accent-subtle)] font-semibold text-[var(--accent)]'
                               : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                           }`}
                         >
-                          <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                          <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
                           <span>{reply.upvoteCount}</span>
                         </button>
 
@@ -526,7 +537,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                             type="button"
                             disabled={submitting}
                             onClick={() => void onToggleAcceptedReply(thread.id, reply.id)}
-                            className={`inline-flex min-h-[44px] md:min-h-[28px] items-center gap-1 rounded-[6px] border px-2.5 text-[11.5px] font-medium transition-colors ${
+                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border px-2.5 text-[11.5px] font-medium transition-colors duration-150 md:min-h-[28px] ${
                               reply.isAccepted
                                 ? 'border-[var(--status-success)] text-[var(--status-success)] hover:bg-[var(--bg-hover)]'
                                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -547,14 +558,14 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                                   setConfirmDeleteReplyId(null);
                                   void onDeleteReply(thread.id, reply.id);
                                 }}
-                                className="min-h-[44px] md:min-h-[28px] rounded-[6px] border border-[var(--status-error)] bg-[var(--diff-del-bg)] px-2 text-[11.5px] font-semibold text-[var(--status-error)]"
+                                className="min-h-[44px] rounded-[6px] border border-[var(--status-error)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-semibold text-[var(--status-error)] md:min-h-[28px]"
                               >
                                 Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteReplyId(null)}
-                                className="v3-glass-btn min-h-[44px] md:min-h-[28px] rounded-[6px] px-2 text-[11.5px]"
+                                className="min-h-[44px] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] text-[var(--text-primary)] hover:border-[var(--border-strong)] md:min-h-[28px]"
                               >
                                 Cancel
                               </button>
@@ -564,7 +575,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                               type="button"
                               aria-label="Delete reply"
                               onClick={() => setConfirmDeleteReplyId(reply.id)}
-                              className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] md:min-h-[28px] md:min-w-[28px] items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--status-error)]"
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:min-h-[28px] md:min-w-[28px]"
                             >
                               <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                             </button>
@@ -588,15 +599,15 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
         {/* Bottom Reply Composer */}
         <section aria-label="Write a reply" className="mt-6 pb-4">
           {viewer && !viewer.canPost ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3.5">
-              <p className="text-[13.5px] text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3">
+              <p className="text-[13px] text-[var(--text-secondary)]">
                 Sign in with a verified account to post replies or upvote solutions.
               </p>
               {onOpenAuth && (
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] px-3 text-xs font-semibold"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 md:min-h-[30px]"
                 >
                   <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Sign in to reply</span>
@@ -611,17 +622,17 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="forum-reply-body"
-                  className="text-xs font-semibold text-[var(--text-primary)]"
+                  className="text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]"
                 >
                   Add a reply
                 </label>
-                <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+                <div className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5">
                   <button
                     type="button"
                     onClick={() => setReplyPreview(false)}
-                    className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors duration-150 md:min-h-[26px] ${
                       !replyPreview
-                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -630,9 +641,9 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                   <button
                     type="button"
                     onClick={() => setReplyPreview(true)}
-                    className={`min-h-[36px] md:min-h-[26px] rounded-[5px] border px-2.5 font-sans text-[12px] font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors duration-150 md:min-h-[26px] ${
                       replyPreview
-                        ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -642,7 +653,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
               </div>
 
               {replyPreview ? (
-                <div className="min-h-[96px] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="min-h-[96px] rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                   {replyBody.trim() ? (
                     <ForumMarkdown content={replyBody} />
                   ) : (
@@ -664,14 +675,14 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                     }
                   }}
                   placeholder="Write your answer or explanation (supports `inline code`, **bold**, and ```cpp blocks)..."
-                  className="v3-glass-field mobile-input-floor w-full resize-y rounded-[6px] px-3 py-2 text-[16px] leading-[1.5] md:text-[14px]"
+                  className="mobile-input-floor w-full resize-y rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[16px] leading-[1.5] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus:border-[var(--accent)] focus:outline-none md:text-[13px]"
                 />
               )}
 
               {replySnippet && (
                 <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-3 py-1.5">
                   <div className="flex min-w-0 items-center gap-2 font-mono text-[12px] text-[var(--text-primary)]">
-                    <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                     <span className="truncate">{replySnippet.fileName}</span>
                     <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
                       {replySnippet.code.split('\n').length} lines · {replySnippet.language}
@@ -681,9 +692,9 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                     type="button"
                     aria-label="Remove attached snippet"
                     onClick={() => setReplySnippet(null)}
-                    className="inline-flex min-h-[36px] min-w-[36px] md:min-h-[24px] md:min-w-[24px] items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-[24px] md:min-w-[24px]"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               )}
@@ -701,7 +712,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                       type="button"
                       data-testid="forum-reply-attach-btn"
                       onClick={handleAttachActiveFile}
-                      className="v3-glass-btn inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:min-h-[30px]"
                     >
                       <FileCode2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                       <span className="max-w-[180px] truncate">
@@ -710,9 +721,13 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                     </button>
                   )}
                   <span className="hidden items-center gap-1 text-[11.5px] text-[var(--text-muted)] sm:inline-flex">
-                    <kbd className="vesper-kbd text-[10.5px]">Ctrl</kbd>
+                    <kbd className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      Ctrl
+                    </kbd>
                     <span>+</span>
-                    <kbd className="vesper-kbd text-[10.5px]">↵</kbd>
+                    <kbd className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      ↵
+                    </kbd>
                   </span>
                 </div>
 
@@ -720,7 +735,7 @@ export const ForumThreadDetail: React.FC<ForumThreadDetailProps> = ({
                   type="submit"
                   disabled={submitting || replyBody.trim().length < FORUM_REPLY_MIN_LENGTH}
                   data-testid="forum-reply-submit-btn"
-                  className="v3-glass-primary-btn inline-flex min-h-[44px] md:min-h-[32px] items-center gap-1.5 rounded-[6px] px-3.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[30px]"
                 >
                   <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>{submitting ? 'Posting...' : 'Post reply'}</span>

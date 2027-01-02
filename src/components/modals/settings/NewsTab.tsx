@@ -148,12 +148,12 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
   return (
     <div className="space-y-6" data-testid="settings-news-panel">
       {/* Top Controls Bar */}
-      <div className="space-y-3 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
+      <div className="space-y-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div
             role="tablist"
             aria-label="Filter updates by category"
-            className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+            className="inline-flex flex-wrap items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-1"
           >
             {FILTER_OPTIONS.map((opt) => {
               const active = filter === opt.id;
@@ -166,7 +166,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                   onClick={() => setFilter(opt.id)}
                   className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-[6px] px-3 py-1 text-[13px] font-medium transition-colors duration-150 ${
                     active
-                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]/40'
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -184,7 +184,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
               type="button"
               data-testid="settings-show-whats-new-btn"
               onClick={onOpenWhatsNew}
-              className="v3-glass-btn inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-3.5 text-[13px] font-medium transition-colors duration-150"
+              className="v3-glass-btn inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3.5 text-[13px] font-medium transition-colors duration-150"
             >
               <ArrowUpRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>What&apos;s New</span>
@@ -204,14 +204,14 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search updates..."
               aria-label="Search updates"
-              className="h-9 w-full rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-9 pr-8 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className="h-9 w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-9 pr-8 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
@@ -226,7 +226,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                   key={entry.id}
                   type="button"
                   onClick={() => scrollToRelease(entry.version)}
-                  className="rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   v{entry.version}
                 </button>
@@ -238,11 +238,11 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
 
       {/* Empty Search / Filter State */}
       {filteredReleases.length === 0 ? (
-        <div className="rounded-[12px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-10 text-center">
-          <p className="text-[15px] font-semibold text-[var(--text-primary)]">
+        <div className="rounded-[10px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-8 text-center">
+          <p className="text-[13px] font-semibold text-[var(--text-primary)]">
             No updates match your current filter
           </p>
-          <p className="mt-1 text-[13.5px] text-[var(--text-secondary)]">
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
             Try clearing your search or switching back to All updates.
           </p>
           <button
@@ -251,14 +251,14 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
               setFilter('all');
               setSearchQuery('');
             }}
-            className="v3-glass-btn mt-3.5 inline-flex h-9 items-center rounded-[6px] px-3.5 text-[13px] font-medium"
+            className="v3-glass-btn mt-3.5 inline-flex h-8 items-center rounded-[6px] px-3 text-[13px] font-medium"
           >
             Reset filters
           </button>
         </div>
       ) : (
         /* Two-Column Timeline Feed */
-        <div className="space-y-9">
+        <div className="space-y-8">
           {filteredReleases.map(({ entry, originalIndex, parts }, renderIdx) => {
             const isLatest = originalIndex === 0;
             const isLast = renderIdx === filteredReleases.length - 1;
@@ -278,45 +278,45 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                   {!isLast && (
                     <div
                       aria-hidden="true"
-                      className="hidden sm:block absolute left-[12px] top-9 bottom-[-36px] w-px bg-[var(--border-subtle)]"
+                      className="hidden sm:block absolute left-[12px] top-9 bottom-[-32px] w-px bg-[var(--border-subtle)]"
                     />
                   )}
                   <div className="relative z-10 flex items-center gap-2">
                     <span
-                      className={`inline-flex items-center rounded-[5px] border px-2 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
+                      className={`inline-flex items-center rounded-[6px] border px-2 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${
                         isLatest
-                          ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--accent)_14%,var(--bg-surface))] text-[var(--accent)]'
+                          ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--border-subtle))] bg-[var(--accent-subtle)] text-[var(--accent)]'
                           : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                       }`}
                     >
                       v{entry.version}
                     </span>
                     {isLatest && (
-                      <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)] sm:hidden">
+                      <span className="rounded-[4px] bg-[var(--accent-subtle)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] sm:hidden">
                         Latest
                       </span>
                     )}
                   </div>
                   <time
                     dateTime={entry.date}
-                    className="text-[12.5px] font-medium text-[var(--text-muted)]"
+                    className="text-[12px] font-medium tabular-nums text-[var(--text-muted)]"
                   >
                     {formatReleaseDate(entry.date)}
                   </time>
                   {isLatest && (
-                    <span className="hidden sm:inline-flex mt-0.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                    <span className="hidden sm:inline-flex mt-0.5 rounded-[4px] bg-[var(--accent-subtle)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
                       Latest
                     </span>
                   )}
                 </div>
 
                 {/* Right Column: Release Content */}
-                <div className="min-w-0 space-y-3.5">
-                  <header className="space-y-1.5">
-                    <h3 className="font-sans text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] sm:text-[21px]">
+                <div className="min-w-0 space-y-3">
+                  <header className="space-y-1">
+                    <h3 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
                       {entry.title}
                     </h3>
-                    <p className="text-[14px] leading-[1.6] text-[var(--text-secondary)]">
+                    <p className="text-[13px] leading-[1.55] text-[var(--text-secondary)]">
                       {entry.summary}
                     </p>
                   </header>
@@ -327,7 +327,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                       {parts.main.map((item) => (
                         <li
                           key={`${entry.id}-main-${item.text}`}
-                          className="flex items-start gap-3 px-4 py-3.5"
+                          className="flex items-start gap-3 px-4 py-3"
                         >
                           <span
                             aria-hidden="true"
@@ -335,7 +335,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <h4 className="font-sans text-[14.5px] font-semibold leading-snug text-[var(--text-primary)]">
+                              <h4 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
                                 {item.text}
                               </h4>
                               <span
@@ -345,7 +345,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                               </span>
                             </div>
                             {item.detail && (
-                              <p className="mt-1 text-[13.5px] leading-[1.55] text-[var(--text-secondary)]">
+                              <p className="mt-1 text-[13px] leading-[1.5] text-[var(--text-secondary)]">
                                 {item.detail}
                               </p>
                             )}
@@ -362,7 +362,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({ onOpenWhatsNew }) => {
                         type="button"
                         aria-expanded={techOpen}
                         onClick={() => toggleTechnical(entry.id)}
-                        className="inline-flex items-center gap-1.5 rounded-[6px] px-1 py-1 text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                        className="inline-flex items-center gap-1.5 rounded-[6px] px-1 py-1 text-[13px] font-medium tabular-nums text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)]"
                       >
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 transition-transform duration-150 ${

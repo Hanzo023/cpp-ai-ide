@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   Info,
   Layers,
+  ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { getLanguageDefinition } from '@shared/languages';
@@ -59,7 +60,7 @@ function renderSourceBadge(source: DiagnosticSource) {
         borderColor: `color-mix(in srgb, ${color} 42%, var(--border-subtle))`,
         backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`,
       }}
-      className="inline-flex shrink-0 items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tracking-tight"
+      className="inline-flex shrink-0 items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tracking-tight"
     >
       {meta.label}
     </span>
@@ -129,11 +130,11 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
   return (
     <div
       data-testid="problems-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
-      {/* Recessed Drafting Slate Segmented Filter Strip */}
+      {/* Recessed Segmented Filter Strip */}
       <div className="flex shrink-0 flex-wrap items-center border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5">
+        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5">
           {filterItems.map(({ id, label, count, icon: Icon }) => {
             const active = filter === id;
             const isForeignPill = id === 'foreign';
@@ -156,7 +157,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                 data-testid={`problems-filter-${id}`}
                 aria-pressed={active}
                 onClick={() => setFilter(id)}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors md:h-6 md:min-h-0 md:px-2 ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-2.5 font-sans text-[12px] font-medium transition-colors duration-150 md:h-6 md:min-h-0 md:px-2 ${
                   active
                     ? isForeignPill
                       ? 'border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] bg-[var(--diag-foreign-bg)] text-[var(--diag-foreign)]'
@@ -167,7 +168,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                 <Icon className={`h-3 w-3 shrink-0 ${iconTint}`} strokeWidth={1.75} />
                 <span className="whitespace-nowrap">{label}</span>
                 <span
-                  className={`rounded-[3px] px-1 font-mono text-[11px] leading-4 tabular-nums ${
+                  className={`rounded-[4px] px-1 font-mono text-[11px] leading-4 tabular-nums ${
                     active
                       ? isForeignPill
                         ? 'bg-[color-mix(in_srgb,var(--diag-foreign)_18%,transparent)] text-[var(--diag-foreign)]'
@@ -187,34 +188,15 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {totalVisible === 0 ? (
           <div className="flex h-full min-h-[112px] flex-col items-center justify-center gap-2 p-4 text-center">
-            <svg
-              viewBox="0 0 28 28"
-              width="30"
-              height="30"
-              fill="none"
-              aria-hidden="true"
-              className={`vesper-term-emblem shrink-0 ${
+            <ShieldCheck
+              className={`vesper-term-emblem h-5 w-5 shrink-0 ${
                 totalIssues === 0
                   ? 'text-[var(--status-success)]'
                   : 'text-[var(--text-secondary)]'
               }`}
-            >
-              <path
-                d="M14 2.5L4.5 6.3v6.9c0 5.9 4 10.6 9.5 12.3 5.5-1.7 9.5-6.4 9.5-12.3V6.3L14 2.5z"
-                stroke="currentColor"
-                strokeOpacity="0.45"
-                strokeWidth="1.25"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M10.2 14.1l2.6 2.6 5.2-5.4"
-                stroke="currentColor"
-                strokeOpacity={totalIssues === 0 ? '0.82' : '0.45'}
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <div className="space-y-0.5">
               <div className="font-sans text-[13px] font-medium text-[var(--text-primary)]">
                 {totalIssues === 0 ? 'Workspace clean' : 'No matching diagnostics'}
@@ -229,7 +211,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className="mt-1 inline-flex min-h-[44px] items-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
+                className="mt-1 inline-flex min-h-[44px] items-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium tabular-nums text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
               >
                 Show all ({totalIssues})
               </button>
@@ -244,7 +226,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                 <div
                   key={`foreign-${diag.line}-${diag.column}-${idx}`}
                   data-testid="problem-row-foreign"
-                  className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[var(--diag-foreign)] bg-[var(--diag-foreign-bg)] px-3 py-2 text-xs transition-colors hover:bg-[color-mix(in_srgb,var(--diag-foreign)_16%,transparent)]"
+                  className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[var(--diag-foreign)] bg-[var(--diag-foreign-bg)] px-3 py-2 text-xs transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--diag-foreign)_16%,transparent)]"
                 >
                   <button
                     type="button"
@@ -253,14 +235,14 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                   >
                     <span
                       data-testid="problem-source-badge-foreign"
-                      className="mt-0.5 inline-flex shrink-0 items-center rounded-[3px] border border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] bg-[color-mix(in_srgb,var(--diag-foreign)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--diag-foreign)]"
+                      className="mt-0.5 inline-flex shrink-0 items-center rounded-[4px] border border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] bg-[color-mix(in_srgb,var(--diag-foreign)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--diag-foreign)]"
                     >
                       foreign
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-[var(--text-primary)]">{diag.message}</div>
                       <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
-                        <span className="inline-flex items-center rounded-[3px] border border-[color-mix(in_srgb,var(--diag-foreign)_32%,var(--border-subtle))] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-primary)]">
+                        <span className="inline-flex items-center rounded-[4px] border border-[color-mix(in_srgb,var(--diag-foreign)_32%,var(--border-subtle))] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-primary)]">
                           {diag.line}:{diag.column}
                         </span>
                         <span>
@@ -285,7 +267,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                       onClick={() =>
                         onConvertWithAi(diag.detectedLanguage, diag.selectedLanguage)
                       }
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-6 md:min-h-0 md:px-2"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-6 md:min-h-0 md:px-2"
                     >
                       <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                       <span>Convert with AI</span>
@@ -308,7 +290,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                 <div
                   key={`diag-${diag.fileName ?? 'active'}-${diag.line}-${diag.column}-${idx}`}
                   data-testid="problem-row-compiler"
-                  className={`flex flex-wrap items-center justify-between gap-2 border-l-2 ${leftBorderClass} px-3 py-2 text-xs transition-colors hover:bg-[var(--bg-hover)]`}
+                  className={`flex flex-wrap items-center justify-between gap-2 border-l-2 ${leftBorderClass} px-3 py-2 text-xs transition-colors duration-150 hover:bg-[var(--bg-hover)]`}
                 >
                   <button
                     type="button"
@@ -334,12 +316,12 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[var(--text-primary)]">{diag.message}</div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
-                        <span className="inline-flex items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]">
+                        <span className="inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]">
                           {diag.fileName ? `${diag.fileName}:` : ''}
                           {diag.line}:{diag.column}
                         </span>
                         {diag.ruleId && (
-                          <span className="inline-flex items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]">
+                          <span className="inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--text-secondary)]">
                             {diag.ruleId}
                           </span>
                         )}
@@ -353,7 +335,7 @@ export const ProblemsTab: React.FC<ProblemsTabProps> = ({
                       type="button"
                       data-testid="fix-with-ai-btn"
                       onClick={() => onFixWithAi(diag)}
-                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] md:h-6 md:min-h-0 md:px-2"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] md:h-6 md:min-h-0 md:px-2"
                     >
                       <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
                       <span>Fix with AI</span>

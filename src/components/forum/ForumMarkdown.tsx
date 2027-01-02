@@ -79,7 +79,7 @@ export const ForumSnippetCard: React.FC<ForumSnippetCardProps> = ({
   return (
     <div
       data-testid="forum-snippet-card"
-      className="my-3 overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-editor)]"
+      className="my-3 overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
     >
       <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -91,7 +91,7 @@ export const ForumSnippetCard: React.FC<ForumSnippetCardProps> = ({
           <span className="truncate font-mono text-[12px] font-medium text-[var(--text-primary)]">
             {snippet.fileName}
           </span>
-          <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
+          <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
             {snippet.language}
           </span>
           <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)] sm:inline">
@@ -103,11 +103,11 @@ export const ForumSnippetCard: React.FC<ForumSnippetCardProps> = ({
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex min-h-[36px] md:min-h-[26px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:min-h-[26px]"
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={2} />
+                <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
                 <span>Copied</span>
               </>
             ) : (
@@ -123,9 +123,9 @@ export const ForumSnippetCard: React.FC<ForumSnippetCardProps> = ({
               type="button"
               data-testid="forum-open-snippet-btn"
               onClick={() => onOpenSnippet(snippet.fileName, snippet.language, snippet.code)}
-              className="inline-flex min-h-[36px] md:min-h-[26px] items-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-semibold text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] md:min-h-[26px]"
             >
-              <Play className="h-3 w-3" strokeWidth={2} />
+              <Play className="h-3 w-3" strokeWidth={1.75} />
               <span>Open in IDE</span>
             </button>
           )}
@@ -158,6 +158,7 @@ function stripInlineMarkdown(raw: string): string {
     .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1$2')
     .trim();
 }
 
@@ -172,8 +173,9 @@ function slugifyHeading(raw: string): string {
 
 function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  // Matches `code`, **bold**, *italic*, or [label](url)
-  const tokenRe = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(([^)\s]+)\))/g;
+  // Matches `code`, **bold**, *italic*, _italic_ (word-bounded), or [label](url)
+  const tokenRe =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w)|\[[^\]\n]+\]\(([^)\s]+)\))/g;
   let lastIdx = 0;
   let partIdx = 0;
 
@@ -189,7 +191,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
       nodes.push(
         <code
           key={key}
-          className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12.5px] text-[var(--text-primary)]"
+          className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[12.5px] text-[var(--text-primary)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -200,7 +202,10 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
           {token.slice(2, -2)}
         </strong>
       );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
+    } else if (
+      (token.startsWith('*') && token.endsWith('*')) ||
+      (token.startsWith('_') && token.endsWith('_'))
+    ) {
       nodes.push(
         <em key={key} className="italic">
           {token.slice(1, -1)}
@@ -215,7 +220,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
             href={linkMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline decoration-[var(--accent)] underline-offset-2 text-[var(--accent)] hover:opacity-85"
+            className="text-[var(--accent)] underline decoration-[var(--accent)] underline-offset-2 hover:opacity-85"
           >
             {linkMatch[1]}
           </a>

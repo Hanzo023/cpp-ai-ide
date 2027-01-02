@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, CornerDownLeft, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownLeft, Terminal, Wrench } from 'lucide-react';
 import type { CompilerStatus } from '@/types/workbench';
 
 interface ConsoleTabProps {
@@ -63,7 +63,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   return (
     <div
       data-testid="console-tab-panel"
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]"
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       {/* Collapsible Batch stdin Drawer */}
       {showBatchDrawer && (
@@ -75,7 +75,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             <button
               type="button"
               onClick={onToggleBatchDrawer}
-              className="flex min-h-[44px] md:min-h-0 items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              className="flex min-h-[44px] md:min-h-0 items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
             >
               <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>Pre-filled batch stdin (sent on run)</span>
@@ -83,7 +83,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             <button
               type="button"
               onClick={() => onChangeBatchStdin('')}
-              className="min-h-[44px] md:min-h-0 rounded-[6px] px-2 text-[12px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="min-h-[44px] md:min-h-0 rounded-[6px] px-2 text-[12px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               Clear stdin
             </button>
@@ -97,7 +97,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             autoCorrect="off"
             spellCheck={false}
             placeholder="Enter lines fed to stdin when program starts..."
-            className="w-full resize-y rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-editor,var(--bg-canvas))] p-2 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="w-full resize-y rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2 font-mono text-[16px] md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
       )}
@@ -106,7 +106,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         <button
           type="button"
           onClick={onToggleBatchDrawer}
-          className="flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-left text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex min-h-[44px] md:min-h-0 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-left text-[12px] tabular-nums text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={1.75} />
           <span>Batch stdin configured ({batchStdin.split('\n').length} line(s))</span>
@@ -117,41 +117,12 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs leading-5">
         {!hasOutput && status === 'idle' && (
           <div className="flex h-full min-h-[96px] flex-col items-center justify-center gap-2.5 py-2 text-center">
-            <div className="flex items-center gap-2.5 text-[var(--text-secondary)]">
-              <svg
-                viewBox="0 0 28 24"
-                width="28"
-                height="24"
-                fill="none"
+            <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+              <Terminal
+                className="vesper-term-emblem h-4 w-4 shrink-0 text-[var(--accent)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
-                className="vesper-term-emblem shrink-0 text-[var(--text-secondary)]"
-              >
-                <rect
-                  x="1.5"
-                  y="2"
-                  width="25"
-                  height="20"
-                  rx="4"
-                  stroke="currentColor"
-                  strokeOpacity="0.4"
-                  strokeWidth="1.25"
-                />
-                <path
-                  d="M7 9l4 3-4 3"
-                  stroke="var(--accent)"
-                  strokeOpacity="0.85"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M14 15h6"
-                  stroke="currentColor"
-                  strokeOpacity="0.4"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              />
               <div className="flex items-baseline gap-2">
                 <span className="font-sans text-[13px] font-medium text-[var(--text-primary)]">
                   Ready to compile &amp; run

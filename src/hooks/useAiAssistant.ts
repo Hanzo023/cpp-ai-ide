@@ -603,6 +603,7 @@ export interface UseAiAssistantOptions {
   ) => boolean;
   documentIndexes?: DocumentTextIndex[];
   activeDocument?: ActiveDocumentContextInput | null;
+  appMode?: 'lab' | 'code';
   onSaveCachedDocumentSummary?: (
     docId: string,
     summary: DocumentCachedSummary
@@ -623,6 +624,7 @@ export function useAiAssistant({
   applyEditorPatch,
   documentIndexes = [],
   activeDocument = null,
+  appMode = 'code',
   onSaveCachedDocumentSummary,
 }: UseAiAssistantOptions): UseAiAssistantExtendedResult {
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -641,6 +643,8 @@ export function useAiAssistant({
   const [includeActiveCode, setIncludeActiveCode] = useState<boolean>(true);
   const [includeActiveDocument, setIncludeActiveDocument] = useState<boolean>(true);
 
+  const appModeRef = useRef<'lab' | 'code'>(appMode);
+  appModeRef.current = appMode;
   const pendingPinnedDocIdsRef = useRef<string[]>(pendingPinnedDocIds);
   pendingPinnedDocIdsRef.current = pendingPinnedDocIds;
   const includeActiveCodeRef = useRef<boolean>(includeActiveCode);
@@ -799,8 +803,13 @@ export function useAiAssistant({
   }, [rateLimitRetrySeconds]);
 
   const updateSettings = useCallback((partial: Partial<AISettings>) => {
+    const safeAgentMode =
+      appModeRef.current === 'lab' && partial.agentMode === 'agent_repair'
+        ? 'chat'
+        : partial.agentMode;
     const sanitizedPartial: Partial<AISettings> = {
       ...partial,
+      ...(safeAgentMode !== undefined ? { agentMode: safeAgentMode } : {}),
       provider: 'gemini',
       keySource: 'env',
       thinkingLevel: 'auto',
@@ -823,23 +832,35 @@ export function useAiAssistant({
     });
   }, []);
 
+  // Auto-fallback from C++ Auto-Fix to Chat whenever entering Research Lab
+  useEffect(() => {
+    if (appMode === 'lab' && settingsRef.current.agentMode === 'agent_repair') {
+      updateSettings({ agentMode: 'chat' });
+    }
+  }, [appMode, updateSettings]);
+
   const persistThread = useCallback(async (thread: ChatThread) => {
     await idbStore.saveThread(sanitizeThreadForPersistence(thread));
   }, []);
 
   const createThread = useCallback(async (): Promise<ChatThread> => {
     const now = Date.now();
+    const isLabMode = appModeRef.current === 'lab';
     const initialPinned = pendingPinnedDocIdsRef.current.slice(0, MAX_PINNED_DOCS_PER_THREAD);
     const thread: ChatThread = {
       id: createUuid(),
-      title: activeFile
-        ? `${activeFile.name} Session`
-        : activeDocumentRef.current
+      title: isLabMode
+        ? activeDocumentRef.current
           ? `${activeDocumentRef.current.title} Session`
-          : 'New Chat',
+          : 'Research Chat'
+        : activeFile
+          ? `${activeFile.name} Session`
+          : activeDocumentRef.current
+            ? `${activeDocumentRef.current.title} Session`
+            : 'New Chat',
       createdAt: now,
       updatedAt: now,
-      activeFileName: activeFile?.name,
+      activeFileName: isLabMode ? undefined : activeFile?.name,
       ...(initialPinned.length > 0 ? { pinnedDocIds: initialPinned } : {}),
       messages: [],
     };
@@ -1031,8 +1052,9 @@ export function useAiAssistant({
   const sendMessage = useCallback(
     async (text: string, options: ExtendedSendMessageOptions = {}) => {
       const trimmed = text.trim();
+      const isLabMode = appModeRef.current === 'lab';
       const backendOnline = capabilities !== null && capabilities.hostingMode !== 'browser-only';
-      const effectiveSelection = options.selection ?? selection;
+      const effectiveSelection = isLabMode ? undefined : (options.selection ?? selection);
       const currentActiveDoc = activeDocumentRef.current;
       const currentIndexes = documentIndexesRef.current;
       const existingThread =
@@ -1048,12 +1070,13 @@ export function useAiAssistant({
       );
 
       const slashAction = expandSlashCommand(trimmed, {
-        fileName: activeFile?.name,
-        language: activeFile?.language,
+        fileName: isLabMode ? undefined : activeFile?.name,
+        language: isLabMode ? undefined : activeFile?.language,
         selection: effectiveSelection,
-        diagnosticsCount: diagnostics.length,
-        terminalOutput: options.terminalOutput ?? terminalOutput,
+        diagnosticsCount: isLabMode ? 0 : diagnostics.length,
+        terminalOutput: isLabMode ? undefined : (options.terminalOutput ?? terminalOutput),
         preferAutoFix:
+          !isLabMode &&
           backendOnline &&
           activeFile !== null &&
           (activeFile.language === 'cpp' || activeFile.language === 'c'),
@@ -1068,7 +1091,7 @@ export function useAiAssistant({
         return;
       }
 
-      if (slashAction?.kind === 'agent_repair') {
+      if (slashAction?.kind === 'agent_repair' && !isLabMode) {
         if (runAgentRepairRef.current) {
           await runAgentRepairRef.current({ userGoal: slashAction.userGoal });
           return;
@@ -1123,19 +1146,23 @@ export function useAiAssistant({
         .map((id) => indexById.get(id))
         .filter((idx): idx is DocumentTextIndex => Boolean(idx));
 
-      const effectiveIncludeCode =
-        slashAction?.kind === 'prompt'
+      // Strict mode isolation: Research Lab never auto-attaches Code Studio files unless explicitly requested
+      const effectiveIncludeCode = isLabMode
+        ? options.includeFile === true && Boolean(activeFile)
+        : slashAction?.kind === 'prompt'
           ? slashAction.includeFile && Boolean(activeFile)
           : options.includeFile !== undefined
             ? options.includeFile && Boolean(activeFile)
             : includeActiveCodeRef.current && Boolean(activeFile);
 
       const includeDiagnostics =
+        !isLabMode &&
         effectiveIncludeCode &&
         (slashAction?.kind === 'prompt'
           ? slashAction.includeDiagnostics
           : options.includeDiagnostics !== false);
       const includeTerminal =
+        !isLabMode &&
         effectiveIncludeCode &&
         (slashAction?.kind === 'prompt' ? slashAction.includeTerminal : true);
 
@@ -1177,12 +1204,14 @@ export function useAiAssistant({
 
       const resolvedTaskIntent: AiTaskIntent =
         options.taskIntent ??
-        (slashAction?.kind === 'prompt' ? slashAction.taskIntent : undefined) ??
-        (selectedDocSources.length > 0
-          ? effectiveIncludeCode
-            ? 'code_vs_doc'
-            : 'doc_qa'
-          : 'code_chat');
+        (isLabMode && !effectiveIncludeCode
+          ? 'doc_qa'
+          : (slashAction?.kind === 'prompt' ? slashAction.taskIntent : undefined) ??
+            (selectedDocSources.length > 0
+              ? effectiveIncludeCode
+                ? 'code_vs_doc'
+                : 'doc_qa'
+              : 'code_chat'));
 
       const contextLabels: string[] = [];
       if (slashAction?.kind === 'prompt') {
@@ -1214,7 +1243,7 @@ export function useAiAssistant({
         selectionRange: effectiveIncludeCode
           ? (options.selection ?? (slashAction?.kind === 'prompt' ? effectiveSelection : undefined))
           : undefined,
-        activeLanguage: activeFile?.language ?? 'cpp',
+        activeLanguage: effectiveIncludeCode ? (activeFile?.language ?? 'cpp') : 'markdown',
         diagnostics: includeDiagnostics ? diagnostics : [],
         foreignDiagnostics: includeDiagnostics ? foreignDiagnostics : [],
         numberedCodeWindow,
@@ -1254,7 +1283,9 @@ export function useAiAssistant({
         ...targetThread,
         title: updatedTitle,
         updatedAt: Date.now(),
-        activeFileName: activeFile?.name ?? targetThread.activeFileName,
+        activeFileName: isLabMode
+          ? targetThread.activeFileName
+          : (activeFile?.name ?? targetThread.activeFileName),
         messages: nextMessages,
       };
 
@@ -1978,7 +2009,7 @@ export function useAiAssistant({
     /\.(?:md|markdown|txt|pdf|docx|png|jpe?g|webp)$/i.test(watchdogFileName);
 
   useEffect(() => {
-    if (watchdogFileIsNonCompilable) {
+    if (appMode === 'lab' || watchdogFileIsNonCompilable) {
       lastWatchdogKeyRef.current = '';
       setWatchdogAlert(null);
       setWatchdogStatus('idle');
@@ -2079,6 +2110,7 @@ export function useAiAssistant({
       watchdogAbortRef.current?.abort();
     };
   }, [
+    appMode,
     isStreaming,
     markAdminKeyLocked,
     rateLimitRetrySeconds,

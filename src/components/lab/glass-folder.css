@@ -1,53 +1,42 @@
 /* =============================================================================
- * Research Lab — 4-Layer Pure CSS/SVG Glass Folder Card (Drafting Slate)
- * Zero WebGL, zero backdrop-blur on scrolling cards, GPU transform-only fan.
+ * Research Lab — Matte Precision Instrument Folder-Tab Card (DESIGN.md Section 5)
+ * Compact 156px height (148px–164px), 1px --border-subtle, --bg-surface -> --bg-elevated
+ * hover, matte opaque pocket (no blur), no neon/purple glow, GPU opacity/transform only.
  * ============================================================================= */
 
 :root,
 .dark,
 [data-theme='dark'] {
-  --lab-folder-back-bg: #12171e;
-  --lab-folder-tab-bg: #171d26;
-  --lab-folder-sheet-bg: #1c232d;
-  --lab-folder-sheet-border: #2c3746;
-  --lab-folder-sheet-line: rgba(150, 163, 181, 0.22);
-  --lab-folder-pocket-bg: rgba(24, 29, 36, 0.84);
-  --lab-folder-pocket-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --lab-folder-pocket-sheen: linear-gradient(
-    132deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.02) 38%,
-    transparent 62%
-  );
-  --lab-folder-pocket-border: rgba(230, 235, 242, 0.12);
+  --lab-folder-back-bg: var(--bg-shell);
+  --lab-folder-tab-bg: var(--bg-surface);
+  --lab-folder-sheet-bg: var(--bg-elevated);
+  --lab-folder-sheet-border: var(--border-subtle);
+  --lab-folder-sheet-line: rgba(155, 167, 184, 0.22);
+  --lab-folder-pocket-bg: var(--bg-surface);
+  --lab-folder-pocket-hover-bg: var(--bg-elevated);
+  --lab-folder-pocket-border: var(--border-subtle);
 }
 
 .light,
 [data-theme='light'],
 html:not(.dark) {
-  --lab-folder-back-bg: #e7edf3;
-  --lab-folder-tab-bg: #edf2f7;
-  --lab-folder-sheet-bg: #ffffff;
-  --lab-folder-sheet-border: #cfd8e3;
-  --lab-folder-sheet-line: rgba(74, 84, 99, 0.16);
-  --lab-folder-pocket-bg: rgba(250, 251, 253, 0.82);
-  --lab-folder-pocket-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --lab-folder-pocket-sheen: linear-gradient(
-    132deg,
-    rgba(255, 255, 255, 0.56) 0%,
-    rgba(255, 255, 255, 0.16) 40%,
-    transparent 64%
-  );
-  --lab-folder-pocket-border: rgba(20, 24, 31, 0.11);
+  --lab-folder-back-bg: var(--bg-shell);
+  --lab-folder-tab-bg: var(--bg-elevated);
+  --lab-folder-sheet-bg: var(--bg-surface);
+  --lab-folder-sheet-border: var(--border-subtle);
+  --lab-folder-sheet-line: rgba(71, 85, 105, 0.16);
+  --lab-folder-pocket-bg: var(--bg-surface);
+  --lab-folder-pocket-hover-bg: var(--bg-elevated);
+  --lab-folder-pocket-border: var(--border-subtle);
 }
 
-/* Folder accent mapping (Drafting Slate semantic palette) */
+/* Folder accent mapping (Color = Meaning Only — zero purple/neon) */
 .glass-folder-card[data-accent='slate'] {
-  --lab-folder-accent: var(--border-strong);
+  --lab-folder-accent: var(--text-muted);
 }
 
 .glass-folder-card[data-accent='blue'] {
-  --lab-folder-accent: var(--status-info);
+  --lab-folder-accent: var(--accent);
 }
 
 .glass-folder-card[data-accent='emerald'] {
@@ -62,14 +51,13 @@ html:not(.dark) {
   --lab-folder-accent: var(--status-error);
 }
 
-/* Root card frame */
+/* Root compact matte folder frame (156px within 148px–164px budget) */
 .glass-folder-card {
   position: relative;
   min-width: 0;
-  height: 214px;
-  border-radius: var(--radius-md);
+  height: 156px;
+  border-radius: var(--radius-lg);
   isolation: isolate;
-  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Drag-over drop highlight ring */
@@ -85,7 +73,7 @@ html:not(.dark) {
   width: 100%;
   height: 100%;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: transparent;
   cursor: pointer;
 }
@@ -97,7 +85,7 @@ html:not(.dark) {
 }
 
 /* -----------------------------------------------------------------------------
- * Layer 1: Stepped SVG Backplate + Top-Left Folder Tab
+ * Layer 1: Matte Stepped Folder-Tab Backplate
  * -------------------------------------------------------------------------- */
 .glass-folder-backplate {
   position: absolute;
@@ -114,7 +102,7 @@ html:not(.dark) {
 
 .glass-folder-tab-label {
   position: absolute;
-  top: 6px;
+  top: 5px;
   left: 12px;
   z-index: 2;
   display: inline-flex;
@@ -124,21 +112,21 @@ html:not(.dark) {
 }
 
 .glass-folder-accent-bar {
-  width: 18px;
+  width: 16px;
   height: 2px;
   border-radius: 1px;
   background-color: var(--lab-folder-accent, var(--accent));
 }
 
 /* -----------------------------------------------------------------------------
- * Layer 2: 2–3 Opaque Peeking Inner Sheets (pure GPU transform + opacity fan)
+ * Layer 2: Compact Matte Peeking Inner Sheets (GPU transform + opacity only)
  * -------------------------------------------------------------------------- */
 .glass-folder-sheets {
   position: absolute;
-  top: 34px;
-  left: 14px;
-  right: 14px;
-  height: 112px;
+  top: 26px;
+  left: 12px;
+  right: 12px;
+  height: 72px;
   z-index: 5;
   pointer-events: none;
 }
@@ -146,115 +134,111 @@ html:not(.dark) {
 .glass-folder-sheet {
   position: absolute;
   inset: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background-color: var(--lab-folder-sheet-bg);
   border: 1px solid var(--lab-folder-sheet-border);
-  padding: 9px 11px;
+  padding: 7px 10px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   overflow: hidden;
   transform-origin: center bottom;
-  will-change: transform, opacity;
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 150ms var(--ease-standard),
+    opacity 150ms var(--ease-standard);
 }
 
-/* Resting stagger (-2deg, 0deg, +2deg) */
+/* Quiet resting stack */
 .glass-folder-sheet[data-slot='back'] {
   z-index: 1;
-  opacity: 0.86;
-  transform: translate3d(-5px, 4px, 0) rotate(-2deg);
+  opacity: 0.84;
+  transform: translate3d(-4px, 3px, 0) rotate(-1.5deg);
 }
 
 .glass-folder-sheet[data-slot='middle'] {
   z-index: 2;
-  opacity: 0.94;
+  opacity: 0.92;
   transform: translate3d(0, 1px, 0) rotate(0deg);
 }
 
 .glass-folder-sheet[data-slot='front'] {
   z-index: 3;
   opacity: 1;
-  transform: translate3d(5px, 5px, 0) rotate(2deg);
+  transform: translate3d(4px, 4px, 0) rotate(1.5deg);
 }
 
-/* Smooth upward fan on hover, keyboard focus-within, or active file drag-over */
+/* Crisp utilitarian lift on hover, focus-within, or drag-over */
 .glass-folder-card:hover .glass-folder-sheet[data-slot='back'],
 .glass-folder-card:focus-within .glass-folder-sheet[data-slot='back'],
 .glass-folder-card[data-drag-over='true'] .glass-folder-sheet[data-slot='back'] {
-  opacity: 0.96;
-  transform: translate3d(-8px, -11px, 0) rotate(-3.5deg);
+  opacity: 0.94;
+  transform: translate3d(-6px, -5px, 0) rotate(-2.5deg);
 }
 
 .glass-folder-card:hover .glass-folder-sheet[data-slot='middle'],
 .glass-folder-card:focus-within .glass-folder-sheet[data-slot='middle'],
 .glass-folder-card[data-drag-over='true'] .glass-folder-sheet[data-slot='middle'] {
   opacity: 1;
-  transform: translate3d(0, -14px, 0) rotate(0deg);
+  transform: translate3d(0, -7px, 0) rotate(0deg);
 }
 
 .glass-folder-card:hover .glass-folder-sheet[data-slot='front'],
 .glass-folder-card:focus-within .glass-folder-sheet[data-slot='front'],
 .glass-folder-card[data-drag-over='true'] .glass-folder-sheet[data-slot='front'] {
   opacity: 1;
-  transform: translate3d(8px, -10px, 0) rotate(3.5deg);
+  transform: translate3d(6px, -4px, 0) rotate(2.5deg);
 }
 
 .glass-folder-sheet-rule {
-  height: 4px;
+  height: 3px;
   border-radius: 2px;
   background-color: var(--lab-folder-sheet-line);
 }
 
 /* -----------------------------------------------------------------------------
- * Layer 3: Translucent Glass Front Pocket (zero backdrop-blur, zero neon glow)
+ * Layer 3: Matte Front Pocket (opaque surface, zero blur, zero sheen, zero glow)
  * -------------------------------------------------------------------------- */
 .glass-folder-pocket {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 128px;
+  height: 92px;
   z-index: 10;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background-color: var(--lab-folder-pocket-bg);
   border: 1px solid var(--lab-folder-pocket-border);
-  box-shadow: var(--lab-folder-pocket-highlight);
+  box-shadow: var(--inset-highlight);
   overflow: hidden;
   pointer-events: none;
-  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-folder-pocket::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--lab-folder-pocket-sheen);
-  pointer-events: none;
+  display: none;
 }
 
 .glass-folder-card:hover .glass-folder-pocket,
 .glass-folder-card:focus-within .glass-folder-pocket {
+  background-color: var(--lab-folder-pocket-hover-bg);
   border-color: var(--border-strong);
 }
 
 .glass-folder-card[data-drag-over='true'] .glass-folder-pocket {
+  background-color: var(--lab-folder-pocket-hover-bg);
   border-color: var(--accent);
 }
 
 /* -----------------------------------------------------------------------------
- * Layer 4: Front Pocket Footer (Name, Summary, Quick-Upload +, Menu)
+ * Layer 4: Front Pocket Footer (Name, Summary, Hover-Revealed +, Menu)
  * -------------------------------------------------------------------------- */
 .glass-folder-footer {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 128px;
+  height: 92px;
   z-index: 16;
-  padding: 14px 14px 12px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -267,29 +251,50 @@ html:not(.dark) {
   z-index: 20;
 }
 
-/* Solid / Performance mode: crisp matte Drafting Slate surface */
+/* Quiet resting cards on pointer devices: reveal secondary actions on hover/focus */
+@media (hover: hover) and (pointer: fine) {
+  .glass-folder-actions {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0);
+    transition:
+      opacity var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
+  }
+
+  .glass-folder-card:hover .glass-folder-actions,
+  .glass-folder-card:focus-within .glass-folder-actions,
+  .glass-folder-card[data-drag-over='true'] .glass-folder-actions,
+  .glass-folder-actions:has(input),
+  .glass-folder-actions:has([aria-expanded='true']) {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Solid Mode keeps crisp flat matte surface */
 html.solid-mode .glass-folder-pocket {
   background-color: var(--bg-surface) !important;
   box-shadow: none !important;
   border-color: var(--border-subtle) !important;
 }
 
-html.solid-mode .glass-folder-pocket::before {
-  display: none !important;
+html.solid-mode .glass-folder-card:hover .glass-folder-pocket,
+html.solid-mode .glass-folder-card:focus-within .glass-folder-pocket {
+  background-color: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
 }
 
 /* Reduced motion accessibility */
 @media (prefers-reduced-motion: reduce) {
-  .glass-folder-card,
   .glass-folder-sheet,
-  .glass-folder-pocket {
+  .glass-folder-actions {
     transition: none !important;
   }
 
   .glass-folder-card:hover .glass-folder-sheet[data-slot='back'],
   .glass-folder-card:focus-within .glass-folder-sheet[data-slot='back'],
   .glass-folder-card[data-drag-over='true'] .glass-folder-sheet[data-slot='back'] {
-    transform: translate3d(-5px, 4px, 0) rotate(-2deg) !important;
+    transform: translate3d(-4px, 3px, 0) rotate(-1.5deg) !important;
   }
 
   .glass-folder-card:hover .glass-folder-sheet[data-slot='middle'],
@@ -301,12 +306,11 @@ html.solid-mode .glass-folder-pocket::before {
   .glass-folder-card:hover .glass-folder-sheet[data-slot='front'],
   .glass-folder-card:focus-within .glass-folder-sheet[data-slot='front'],
   .glass-folder-card[data-drag-over='true'] .glass-folder-sheet[data-slot='front'] {
-    transform: translate3d(5px, 5px, 0) rotate(2deg) !important;
+    transform: translate3d(4px, 4px, 0) rotate(1.5deg) !important;
   }
 }
 
-html.reduced-motion .glass-folder-card,
 html.reduced-motion .glass-folder-sheet,
-html.reduced-motion .glass-folder-pocket {
+html.reduced-motion .glass-folder-actions {
   transition: none !important;
 }

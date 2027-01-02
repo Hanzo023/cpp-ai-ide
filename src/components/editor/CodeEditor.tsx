@@ -69,40 +69,40 @@ function ensureMonacoThemes(monacoApi: typeof monaco) {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '96A3B5', fontStyle: 'italic' },
-      { token: 'keyword', foreground: '4EB6C2' },
-      { token: 'string', foreground: '5AC47D' },
-      { token: 'number', foreground: 'E8B24B' },
-      { token: 'type', foreground: '76B9E8' },
+      { token: 'comment', foreground: '9BA7B8', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '38BDF8' },
+      { token: 'string', foreground: '34D399' },
+      { token: 'number', foreground: 'F59E0B' },
+      { token: 'type', foreground: '7DD3FC' },
     ],
     colors: {
-      'editor.background': '#0F1216',
-      'editor.foreground': '#E6EBF2',
-      'editor.lineHighlightBackground': '#151A21',
-      'editorLineNumber.foreground': '#627185',
-      'editorLineNumber.activeForeground': '#E6EBF2',
-      'editor.selectionBackground': '#4EB6C233',
-      'editor.inactiveSelectionBackground': '#4EB6C21A',
-      'editorCursor.foreground': '#4EB6C2',
-      'editorGutter.background': '#0F1216',
-      'editorIndentGuide.background1': '#252E3A',
-      'editorIndentGuide.activeBackground1': '#627185',
-      'editorRuler.foreground': '#252E3A',
-      'editorBracketMatch.background': '#4EB6C224',
-      'editorBracketMatch.border': '#4EB6C288',
-      'editorWidget.background': '#1D242E',
-      'editorWidget.border': '#252E3A',
-      'editorSuggestWidget.background': '#1D242E',
-      'editorSuggestWidget.border': '#252E3A',
-      'editorSuggestWidget.selectedBackground': '#242D39',
-      'scrollbarSlider.background': '#62718540',
-      'scrollbarSlider.hoverBackground': '#96A3B566',
-      'diffEditor.insertedTextBackground': '#5AC47D1F',
-      'diffEditor.insertedLineBackground': '#5AC47D1F',
-      'diffEditor.removedTextBackground': '#F280761F',
-      'diffEditor.removedLineBackground': '#F280761F',
-      'diffEditorGutter.insertedLineBackground': '#5AC47D33',
-      'diffEditorGutter.removedLineBackground': '#F2807633',
+      'editor.background': '#0B0E13',
+      'editor.foreground': '#E6EDF5',
+      'editor.lineHighlightBackground': '#10141B',
+      'editorLineNumber.foreground': '#667385',
+      'editorLineNumber.activeForeground': '#E6EDF5',
+      'editor.selectionBackground': '#38BDF833',
+      'editor.inactiveSelectionBackground': '#38BDF81A',
+      'editorCursor.foreground': '#38BDF8',
+      'editorGutter.background': '#0B0E13',
+      'editorIndentGuide.background1': '#FFFFFF13',
+      'editorIndentGuide.activeBackground1': '#FFFFFF24',
+      'editorRuler.foreground': '#FFFFFF13',
+      'editorBracketMatch.background': '#38BDF824',
+      'editorBracketMatch.border': '#38BDF888',
+      'editorWidget.background': '#161B24',
+      'editorWidget.border': '#FFFFFF13',
+      'editorSuggestWidget.background': '#161B24',
+      'editorSuggestWidget.border': '#FFFFFF13',
+      'editorSuggestWidget.selectedBackground': '#1E2532',
+      'scrollbarSlider.background': '#66738540',
+      'scrollbarSlider.hoverBackground': '#9BA7B866',
+      'diffEditor.insertedTextBackground': '#34D3991F',
+      'diffEditor.insertedLineBackground': '#34D3991F',
+      'diffEditor.removedTextBackground': '#F871711F',
+      'diffEditor.removedLineBackground': '#F871711F',
+      'diffEditorGutter.insertedLineBackground': '#34D39933',
+      'diffEditorGutter.removedLineBackground': '#F8717133',
     },
   });
 
@@ -701,7 +701,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           value: `**Error (Line ${lineNum})**\n\n${messages.map((m) => `- ${m}`).join('\n')}`,
         },
         overviewRuler: {
-          color: monacoTheme === 'workbench-dark' ? '#F28076' : '#B42318',
+          color: monacoTheme === 'workbench-dark' ? '#F87171' : '#DC2626',
           position: monacoApi.editor.OverviewRulerLane.Right,
         },
       },
@@ -710,13 +710,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     errorDecoIdsRef.current = editor.deltaDecorations(errorDecoIdsRef.current, errorDecos);
   }, [diagnostics, activeFile?.id, activeFile?.name, activeFile?.path, filePathsKey, monacoTheme]);
 
-  // Sync Ochre Foreign Syntax decorations
+  // Sync Foreign Syntax decorations
   useEffect(() => {
     const editor = editorRef.current;
     const monacoApi = monacoRef.current;
     if (!editor || !monacoApi) return;
 
-    const rulerColor = monacoTheme === 'workbench-dark' ? '#E68A5C' : '#B44318';
+    const rulerColor = monacoTheme === 'workbench-dark' ? '#F59E0B' : '#B45309';
     const nextDecorations: monaco.editor.IModelDeltaDecoration[] = foreignDiagnostics.map(
       (diag) => {
         const targetLang = getLanguageDefinition(diag.detectedLanguage);
@@ -845,12 +845,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   return (
     <div
       data-testid="code-editor-pane"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border-0 bg-[var(--bg-editor,var(--bg-canvas))]"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-none border-0 bg-[var(--bg-canvas)]"
     >
-      {/* Flush Architectural Tab Strip (44px mobile / 36px desktop) */}
+      {/* Matte Tab Strip (44px mobile / 36px desktop) */}
       <div
-        className="flex h-11 md:h-[36px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)]"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-surface) 50%, var(--bg-elevated))' }}
+        className="flex h-11 md:h-[36px] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]"
       >
         <div
           ref={tabBarRef}
@@ -864,9 +863,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 key={tab.id}
                 ref={active ? activeTabRef : undefined}
                 data-testid={`editor-tab-${tab.name}`}
-                className={`group relative flex h-full max-w-[220px] md:max-w-[200px] shrink-0 items-center gap-1 rounded-none border-r border-[var(--border-subtle)] pl-3 pr-1 md:pr-1.5 text-[13px] transition-colors ${
+                className={`group relative flex h-full max-w-[220px] md:max-w-[200px] shrink-0 items-center gap-1 rounded-none border-r border-[var(--border-subtle)] pl-3 pr-1 md:pr-1.5 text-[13px] transition-colors duration-150 ${
                   active
-                    ? 'bg-[var(--bg-editor,var(--bg-canvas))] text-[var(--text-primary)]'
+                    ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                     : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -896,7 +895,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                   aria-label={`Close ${tab.name}`}
                   data-testid={`close-tab-${tab.name}`}
                   onClick={() => onCloseTab(tab.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-5 md:w-5 shrink-0 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition-[opacity,color,background-color] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-5 md:w-5 shrink-0 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition-[opacity,color,background-color] duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
                     active
                       ? 'opacity-100'
                       : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100'
@@ -912,7 +911,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             title="New File"
             aria-label="New tab file"
             onClick={onCreateNewTab}
-            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:my-auto md:ml-1 md:h-7 md:w-7 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:my-auto md:ml-1 md:h-7 md:w-7 shrink-0 items-center justify-center md:rounded-[6px] border border-transparent text-[var(--text-muted)] transition-colors duration-150 hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -923,7 +922,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           title="Toggle Symbol Quick-Keys Bar"
           aria-label="Toggle Symbol Quick-Keys"
           onClick={() => setShowSymbolBar((prev) => !prev)}
-          className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)] md:hidden ${
+          className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-[var(--border-subtle)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:hidden ${
             showSymbolBar ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
           }`}
         >
@@ -938,10 +937,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] border-l-2 border-l-[var(--diag-foreign)] bg-[var(--diag-foreign-bg)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 rounded-[3px] border border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--diag-foreign)]">
+            <span className="shrink-0 rounded-[4px] border border-[color-mix(in_srgb,var(--diag-foreign)_50%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--diag-foreign)]">
               Foreign Syntax
             </span>
-            <span className="truncate text-[var(--text-primary)]">
+            <span className="truncate tabular-nums text-[var(--text-primary)]">
               {primaryForeign.message} (L{primaryForeign.line})
             </span>
           </div>
@@ -950,7 +949,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="banner-switch-language-btn"
               onClick={() => onSwitchLanguage(primaryForeign.detectedLanguage)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--diag-foreign)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--diag-foreign)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity duration-150 hover:opacity-90"
             >
               <ArrowRightLeft className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Switch to {primaryForeignTarget.name}</span>
@@ -961,7 +960,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               onClick={() =>
                 onConvertWithAi(primaryForeign.detectedLanguage, primaryForeign.selectedLanguage)
               }
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
             >
               <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
               <span>Convert with AI</span>
@@ -977,7 +976,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] border-l-2 border-l-[var(--accent)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="rounded-[3px] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--accent)]">
+            <span className="rounded-[4px] bg-[var(--bg-active-row)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--accent)]">
               Diff Preview
             </span>
             <span className="truncate font-mono text-[var(--text-primary)]">
@@ -989,7 +988,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="diff-banner-accept-btn"
               onClick={() => onAcceptDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--status-success)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] bg-[var(--status-success)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--accent-fg)] transition-opacity duration-150 hover:opacity-90"
             >
               <Check className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Accept</span>
@@ -998,7 +997,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
               type="button"
               data-testid="diff-banner-reject-btn"
               onClick={() => onRejectDiffPreview(diffPreview.messageId, diffPreview.patch.id)}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--status-error)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 md:px-2 text-[12px] font-medium text-[var(--status-error)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
             >
               <X className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span>Reject</span>
@@ -1006,7 +1005,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
             <button
               type="button"
               onClick={onCloseDiffPreview}
-              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded-[6px] px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-[44px] md:min-h-0 md:h-6 items-center rounded-[6px] px-2 text-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               Close
             </button>
@@ -1038,7 +1037,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                     readOnly: true,
                     renderSideBySide: !isMobileViewport,
                     fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
-                    fontFamily: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+                    fontFamily: "'Geist Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
                     minimap: { enabled: false },
                     scrollBeyondLastLine: false,
                     automaticLayout: true,
@@ -1067,7 +1066,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
                 options={{
                   fontSize: isMobileViewport ? Math.max(15, fontSize) : fontSize,
                   lineHeight: isMobileViewport ? 24 : Math.round(fontSize * 1.6),
-                  fontFamily: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+                  fontFamily: "'Geist Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
                   fontLigatures: false,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,

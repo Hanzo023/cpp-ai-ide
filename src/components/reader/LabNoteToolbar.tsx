@@ -158,7 +158,7 @@ export const LabNoteToolbar: React.FC<LabNoteToolbarProps> = ({
             title={label}
             disabled={previewMode}
             onClick={() => onFormatAction(action)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded px-1.5 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:min-h-0 md:min-w-[26px]"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] px-1.5 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40 md:h-6 md:min-h-0 md:min-w-[26px]"
           >
             <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -172,10 +172,10 @@ export const LabNoteToolbar: React.FC<LabNoteToolbarProps> = ({
           data-testid="lab-note-preview-toggle"
           aria-pressed={previewMode}
           onClick={onTogglePreview}
-          className={`inline-flex min-h-[36px] items-center gap-1 rounded border px-2 font-sans text-[11.5px] font-medium transition-colors md:h-6 md:min-h-0 ${
+          className={`inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border px-2 font-sans text-[11.5px] font-medium transition-colors duration-150 md:h-6 md:min-h-0 ${
             previewMode
               ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
         >
           {previewMode ? (
@@ -196,7 +196,7 @@ export const LabNoteToolbar: React.FC<LabNoteToolbarProps> = ({
             type="button"
             data-testid="lab-note-discuss-btn"
             onClick={onDiscussNote}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
           >
             <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
             <span>Discuss Note</span>
@@ -208,7 +208,7 @@ export const LabNoteToolbar: React.FC<LabNoteToolbarProps> = ({
             type="button"
             data-testid="lab-note-export-btn"
             onClick={onExportMarkdown}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0"
           >
             <Download className="h-3 w-3" strokeWidth={1.75} />
             <span>Export .md</span>

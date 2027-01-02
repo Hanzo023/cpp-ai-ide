@@ -507,9 +507,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
     <section
       aria-label={`Document reader: ${doc.name}`}
       data-testid="document-reader-pane"
-      className="relative flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-editor)] text-[var(--text-primary)]"
+      className="relative flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
-      {/* Compact Reader Header (Drafting Slate, crisp 1px bottom border) */}
+      {/* Compact Reader Header (Matte Surface, crisp 1px bottom border) */}
       <header className="flex min-h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 md:min-h-[40px]">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {docKind === 'image' ? (
@@ -527,7 +527,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
           )}
           <span
             title={doc.name}
-            className="min-w-0 truncate font-sans text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
+            className="min-w-0 truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
           >
             {doc.name}
           </span>
@@ -541,9 +541,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
           {isIndexing && (
             <span
               data-testid="reader-indexing-badge"
-              className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--accent)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent)]"
             >
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
               <span className="hidden sm:inline">Indexing</span>
             </span>
           )}
@@ -556,10 +556,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             aria-expanded={guideOpen}
             onClick={() => setGuideOpen((prev) => !prev)}
             title="Source Guide & AI Summary"
-            className={`inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors md:h-7 md:min-h-0 ${
+            className={`inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border px-2 text-[11.5px] font-medium transition-colors duration-150 md:h-7 md:min-h-0 ${
               guideOpen
                 ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -573,10 +573,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
               aria-pressed={isPinnedToAi}
               onClick={() => onTogglePinToAi(doc.id)}
               title={isPinnedToAi ? 'Unpin document from AI context' : 'Pin document to AI context'}
-              className={`inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors md:h-7 md:min-h-0 ${
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border px-2 text-[11.5px] font-medium transition-colors duration-150 md:h-7 md:min-h-0 ${
                 isPinnedToAi
                   ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               {isPinnedToAi ? (
@@ -595,7 +595,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
               onClick={onToggleViewMode}
               aria-label={viewMode === 'expanded' ? 'Split reader view' : 'Expand reader view'}
               title={viewMode === 'expanded' ? 'Switch to Split View' : 'Expand Reader'}
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
             >
               {viewMode === 'expanded' ? (
                 <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -611,7 +611,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             onClick={onClose}
             aria-label="Close document reader"
             title="Close Reader"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -626,15 +626,15 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
         >
           <div className="space-y-3">
             {/* Cached AI Summary Section */}
-            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+            <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                  <span className="font-sans text-[12px] font-semibold text-[var(--text-primary)]">
+                  <span className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
                     Source Summary
                   </span>
                   {index?.cachedSummary && (
-                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                       {index.cachedSummary.coveredPages}
                     </span>
                   )}
@@ -646,10 +646,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     data-testid="reader-summarize-ai-btn"
                     disabled={summarizing}
                     onClick={() => onSummarizeWithAi(doc.id)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-2.5 text-[11.5px] font-medium text-[var(--accent-fg)] transition-colors hover:opacity-90 disabled:opacity-50 md:h-7 md:min-h-0"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-2.5 text-[11.5px] font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50 md:h-7 md:min-h-0"
                   >
                     {summarizing ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
                     ) : (
                       <Sparkles className="h-3 w-3" strokeWidth={1.75} />
                     )}
@@ -666,17 +666,17 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
 
               {index?.cachedSummary ? (
                 <div className="mt-2 space-y-1.5">
-                  <p className="whitespace-pre-wrap text-[12.5px] leading-[1.55] text-[var(--text-primary)]">
+                  <p className="whitespace-pre-wrap text-[13px] leading-[1.55] text-[var(--text-primary)]">
                     {index.cachedSummary.text}
                   </p>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                     <span>{index.cachedSummary.model}</span>
-                    <span>•</span>
+                    <span aria-hidden="true">·</span>
                     <span>{formatSummaryTimestamp(index.cachedSummary.generatedAt)}</span>
                   </div>
                 </div>
               ) : (
-                <p className="mt-1.5 text-[12px] text-[var(--text-secondary)]">
+                <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">
                   Summarize key points and page references for this document.
                 </p>
               )}
@@ -684,8 +684,8 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
 
             {/* Table of Contents / Outline Jumps */}
             {hasOutline && (
-              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
-                <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--text-secondary)]">
+              <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
                   <ListTree className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                   <span>Outline</span>
                 </div>
@@ -699,7 +699,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                               jumpToPdfPage(item.page);
                               setGuideOpen(false);
                             }}
-                            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[26px]"
+                            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-left text-[12px] text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:min-h-[26px]"
                           >
                             <span className="min-w-0 truncate">{item.title}</span>
                             <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
@@ -717,7 +717,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                               setGuideOpen(false);
                             }}
                             style={{ paddingLeft: `${Math.max(0, heading.level - 1) * 10 + 8}px` }}
-                            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded pr-2 py-1 text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:min-h-[26px]"
+                            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-[6px] py-1 pr-2 text-left text-[12px] text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:min-h-[26px]"
                           >
                             <span className="min-w-0 truncate">{heading.text}</span>
                           </button>
@@ -730,11 +730,11 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
         </div>
       )}
 
-      {/* Main Document Body */}
+      {/* Main Document Body (Matte --bg-canvas, Zero backdrop-filter) */}
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
         {loadingContent && (
-          <div className="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+          <div className="flex h-full items-center justify-center gap-2 bg-[var(--bg-canvas)] text-xs text-[var(--text-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
             <span>Opening {doc.name}...</span>
           </div>
         )}
@@ -742,7 +742,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
         {!loadingContent && contentError && (
           <div
             role="alert"
-            className="m-4 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--status-error)]"
+            className="m-4 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--status-error)]"
           >
             {contentError}
           </div>
@@ -766,7 +766,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
         {!loadingContent &&
           !contentError &&
           (docKind === 'markdown' || docKind === 'text' || docKind === 'docx') && (
-            <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-editor)]">
+            <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-canvas)]">
               {/* Editorial Sub-toolbar (Sans/Serif + Collapsible Sticky Outline) */}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs">
                 <div className="flex items-center gap-1.5">
@@ -776,32 +776,32 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                       data-testid="reader-outline-toggle"
                       aria-expanded={outlineOpen}
                       onClick={() => setOutlineOpen((prev) => !prev)}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                     >
                       {outlineOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
                       ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                       )}
-                      <span>Outline ({markdownHeadings.length})</span>
+                      <span className="tabular-nums">Outline ({markdownHeadings.length})</span>
                     </button>
                   )}
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                  <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                     {wordCount.toLocaleString()} words
                   </span>
                 </div>
 
                 <fieldset
                   aria-label="Reading typeface"
-                  className="m-0 flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]"
+                  className="m-0 flex items-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[11px]"
                 >
                   <button
                     type="button"
                     data-testid="reader-font-sans"
                     onClick={() => setEditorialFont('sans')}
-                    className={`h-7 rounded px-2 font-sans font-medium transition-colors md:h-6 ${
+                    className={`h-7 rounded-[6px] px-2 font-sans font-medium transition-colors duration-150 md:h-6 ${
                       editorialFont === 'sans'
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -811,9 +811,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     type="button"
                     data-testid="reader-font-serif"
                     onClick={() => setEditorialFont('serif')}
-                    className={`h-7 rounded px-2 font-serif font-medium transition-colors md:h-6 ${
+                    className={`h-7 rounded-[6px] px-2 font-sans font-medium transition-colors duration-150 md:h-6 ${
                       editorialFont === 'serif'
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -829,7 +829,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     aria-label="Document outline"
                     className="w-48 shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-xs sm:w-52"
                   >
-                    <div className="mb-1.5 px-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    <div className="mb-1.5 px-1.5 font-sans text-[12px] font-semibold text-[var(--text-muted)]">
                       Contents
                     </div>
                     <ul className="space-y-0.5">
@@ -839,7 +839,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                             type="button"
                             onClick={() => jumpToHeadingId(heading.id)}
                             style={{ paddingLeft: `${Math.max(0, heading.level - 1) * 10 + 6}px` }}
-                            className="block min-h-[36px] w-full truncate rounded pr-1.5 py-1 text-left text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[26px]"
+                            className="block min-h-[36px] w-full truncate rounded-[6px] py-1 pr-1.5 text-left text-[12px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[26px]"
                           >
                             {heading.text}
                           </button>
@@ -849,10 +849,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                   </nav>
                 )}
 
-                {/* Editorial Reading Canvas */}
+                {/* Matte Editorial Reading Canvas */}
                 <div
                   ref={editorialContainerRef}
-                  className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7"
+                  className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-4 py-5 sm:px-7"
                 >
                   <div className="mx-auto w-full max-w-[65ch]">
                     {textContent.trim() ? (
@@ -863,7 +863,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                         onOpenSnippet={onOpenSnippet}
                       />
                     ) : (
-                      <p className="text-xs text-[var(--text-muted)]">This document is empty.</p>
+                      <p className="text-[13px] text-[var(--text-muted)]">This document is empty.</p>
                     )}
                   </div>
                 </div>
@@ -872,13 +872,13 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
           )}
 
         {!loadingContent && !contentError && docKind === 'image' && (
-          <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-editor)]">
+          <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-canvas)]">
             {/* Image Toolbar */}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <fieldset
                   aria-label="Image interaction tool"
-                  className="m-0 flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
+                  className="m-0 flex items-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5"
                 >
                   <button
                     type="button"
@@ -886,9 +886,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     aria-pressed={imageToolMode === 'select'}
                     title="Pointer mode — copy or right-click image"
                     onClick={() => setImageToolMode('select')}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors md:h-6 md:w-6 ${
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 md:h-6 md:w-6 ${
                       imageToolMode === 'select'
-                        ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--accent)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -900,9 +900,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     aria-pressed={imageToolMode === 'pan'}
                     title="Hand tool — hold left click to drag around"
                     onClick={() => setImageToolMode('pan')}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors md:h-6 md:w-6 ${
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 md:h-6 md:w-6 ${
                       imageToolMode === 'pan'
-                        ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--accent)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -912,7 +912,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
 
                 <div
                   title="Hold Ctrl + Mouse Wheel to zoom freely"
-                  className="flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]"
+                  className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11.5px]"
                 >
                   <button
                     type="button"
@@ -923,14 +923,14 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                         return Math.round(Math.max(0.25, base - 0.25) * 100) / 100;
                       })
                     }
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:h-6 md:w-6"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:w-6"
                   >
-                    <ZoomOut className="h-3.5 w-3.5" />
+                    <ZoomOut className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                   <button
                     type="button"
                     onClick={() => setImageZoom('fit')}
-                    className={`h-7 rounded px-2 font-mono font-medium tabular-nums transition-colors md:h-6 ${
+                    className={`h-7 rounded-[6px] px-2 font-mono font-medium tabular-nums transition-colors duration-150 md:h-6 ${
                       imageZoom === 'fit'
                         ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -947,9 +947,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                         return Math.round(Math.min(4, base + 0.25) * 100) / 100;
                       })
                     }
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:h-6 md:w-6"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:w-6"
                   >
-                    <ZoomIn className="h-3.5 w-3.5" />
+                    <ZoomIn className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               </div>
@@ -958,7 +958,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopyImage()}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                 >
                   <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Copy Image</span>
@@ -970,10 +970,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                     data-testid="reader-ocr-image-btn"
                     disabled={ocrRunningPage === 1}
                     onClick={() => void handleImageOcr()}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 md:h-7 md:min-h-0"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-subtle)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 md:h-7 md:min-h-0"
                   >
                     {ocrRunningPage === 1 ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                     ) : (
                       <ScanText className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
@@ -1027,7 +1027,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                 imagePanRef.current = null;
                 setIsImagePanning(false);
               }}
-              className={`min-h-0 min-w-0 flex-1 overflow-auto p-4 ${
+              className={`min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--bg-canvas)] p-4 ${
                 imageToolMode === 'pan'
                   ? `select-none ${isImagePanning ? 'cursor-grabbing' : 'cursor-grab'}`
                   : ''
@@ -1044,7 +1044,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
                         ? undefined
                         : { width: `${Math.round(imageZoom * 100)}%`, maxWidth: 'none' }
                     }
-                    className={`rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+                    className={`rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
                       imageZoom === 'fit' ? 'max-h-[75vh] max-w-full object-contain' : 'h-auto'
                     }`}
                   />
@@ -1054,10 +1054,10 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
               {imageOcrText && (
                 <div
                   ref={editorialContainerRef}
-                  className="mx-auto mt-4 max-w-[65ch] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+                  className="mx-auto mt-4 max-w-[65ch] rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
                 >
-                  <div className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                    Extracted OCR Text
+                  <div className="mb-1.5 font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                    Extracted OCR text
                   </div>
                   <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.55] text-[var(--text-primary)]">
                     {imageOcrText}
@@ -1069,7 +1069,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
         )}
       </div>
 
-      {/* Viewport-Clamped Floating Selection Pill (Drafting Slate crisp surface) */}
+      {/* Viewport-Clamped Floating Selection Popover */}
       {activeSelection && pillStyle && (
         <div
           ref={pillRef}
@@ -1077,13 +1077,13 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
           aria-label="Selection actions"
           data-testid="reader-selection-pill"
           style={pillStyle}
-          className="flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 text-[11.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+          className="v3-glass-popover flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 text-[11.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
         >
           <button
             type="button"
             data-testid="selection-pill-copy"
             onClick={() => triggerPillAction('copy')}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
             <span>Copy</span>
@@ -1093,7 +1093,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             type="button"
             data-testid="selection-pill-explain"
             onClick={() => triggerPillAction('explain')}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
             <span>Explain</span>
@@ -1103,7 +1103,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             type="button"
             data-testid="selection-pill-check-code"
             onClick={() => triggerPillAction('check_code')}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <Code2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
             <span>Check Code</span>
@@ -1113,7 +1113,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             type="button"
             data-testid="selection-pill-quote"
             onClick={() => triggerPillAction('quote')}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <Quote className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
             <span>Quote to Note</span>
@@ -1123,7 +1123,7 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
             type="button"
             data-testid="selection-pill-discuss"
             onClick={() => triggerPillAction('discuss')}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
           >
             <MessageSquare className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
             <span>Discuss</span>
@@ -1135,9 +1135,9 @@ export const DocumentReaderPane: React.FC<DocumentReaderPaneProps> = ({
       {copiedActionFeedback && (
         <div
           aria-live="polite"
-          className="pointer-events-none absolute right-3 bottom-3 z-20 inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+          className="pointer-events-none absolute bottom-3 right-3 z-20 inline-flex items-center gap-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
         >
-          <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
+          <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />
           <span>{copiedActionFeedback}</span>
         </div>
       )}

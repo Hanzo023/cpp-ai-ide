@@ -97,17 +97,17 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
           style={{
             color: config.tokenVar,
             backgroundColor: `color-mix(in srgb, ${config.tokenVar} 12%, var(--bg-surface))`,
-            borderColor: `color-mix(in srgb, ${config.tokenVar} 45%, var(--border-subtle))`,
+            borderColor: `color-mix(in srgb, ${config.tokenVar} 40%, var(--border-subtle))`,
           }}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider leading-none"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11.5px] font-medium leading-none"
         >
-          <Icon className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+          <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>{config.label}</span>
         </span>
 
         <span
           data-testid="announcement-banner-message"
-          className="min-w-0 flex-1 break-words whitespace-pre-wrap text-xs font-medium leading-4 text-[var(--text-primary)]"
+          className="min-w-0 flex-1 break-words whitespace-pre-wrap text-[13px] font-normal leading-[1.45] text-[var(--text-primary)]"
         >
           {announcement.message}
         </span>
@@ -115,7 +115,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
         {remaining && (
           <span
             data-testid="announcement-banner-countdown"
-            className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[var(--text-secondary)]"
+            className="shrink-0 whitespace-nowrap font-mono text-[11.5px] tabular-nums text-[var(--text-secondary)]"
           >
             {remaining}
           </span>
@@ -128,7 +128,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
           aria-label="Dismiss announcement"
           data-testid="announcement-dismiss-btn"
           onClick={onDismiss}
-          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-transparent text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
         </button>

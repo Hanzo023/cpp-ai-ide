@@ -121,9 +121,9 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
               />
               <span className="vesper-theme-toggle-thumb" aria-hidden="true">
                 {theme === 'dark' ? (
-                  <Moon className="h-2.5 w-2.5" strokeWidth={1.9} />
+                  <Moon className="h-2.5 w-2.5" strokeWidth={1.75} />
                 ) : (
-                  <Sun className="h-2.5 w-2.5" strokeWidth={1.9} />
+                  <Sun className="h-2.5 w-2.5" strokeWidth={1.75} />
                 )}
               </span>
             </button>
@@ -229,7 +229,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
         <div className="space-y-2.5 py-3.5">
           <label
             htmlFor="settings-backend-url-input"
-            className="block text-[13.5px] font-medium text-[var(--text-primary)]"
+            className="block text-[13px] font-medium text-[var(--text-primary)]"
           >
             Backend Server URL Override
           </label>
@@ -243,7 +243,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
                 if (backendError) setBackendError(null);
               }}
               placeholder="https://your-docker-runner.example.com"
-              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-[6px] px-3 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 md:min-h-[34px] md:text-xs"
+              className="v3-glass-field min-h-[44px] min-w-0 flex-1 rounded-[8px] px-3 py-1.5 font-mono text-[16px] placeholder:text-[var(--text-muted)] transition-colors duration-150 md:min-h-[34px] md:text-xs"
             />
             <button
               type="button"

@@ -301,7 +301,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
   const [inlineDocId, setInlineDocId] = useState<string | null>(null);
   const [inlineNoteId, setInlineNoteId] = useState<string | null>(null);
   const [notePreviewMode, setNotePreviewMode] = useState<boolean>(true);
-  const [noteFontFamily, setNoteFontFamily] = useState<'sans' | 'serif'>('sans');
+  const [rightPanelTab, setRightPanelTab] = useState<'discussions' | 'notes'>('discussions');
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetFolderRef = useRef<string | undefined>(undefined);
@@ -310,17 +310,24 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
   const cardFolderInputRef = useRef<HTMLInputElement | null>(null);
   const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const prevFolderIdRef = useRef<string | null>(activeFolderStats?.folder.id ?? null);
+  const pendingNoteIdRef = useRef<string | null>(null);
 
   const defaultFolderId = folders[0]?.folder.id;
 
-  // Reset inline preview state when switching between folders
+  // Reset inline preview state when switching between folders (unless jumping directly to a note)
   const activeFolderId = activeFolderStats?.folder.id ?? null;
   useEffect(() => {
     if (prevFolderIdRef.current === activeFolderId) return;
     prevFolderIdRef.current = activeFolderId;
     setFilterTab('all');
     setInlineDocId(null);
-    setInlineNoteId(null);
+    if (pendingNoteIdRef.current && activeFolderId) {
+      setInlineNoteId(pendingNoteIdRef.current);
+      setNotePreviewMode(true);
+      pendingNoteIdRef.current = null;
+    } else {
+      setInlineNoteId(null);
+    }
     setUploadBannerError(null);
   }, [activeFolderId]);
 
@@ -375,6 +382,14 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
   const recentCodeFiles = useMemo(() => {
     return workspaceFiles
       .filter((f) => !isMarkdownFile(f))
+      .slice()
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .slice(0, 6);
+  }, [workspaceFiles]);
+
+  const recentNotes = useMemo(() => {
+    return workspaceFiles
+      .filter(isMarkdownFile)
       .slice()
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       .slice(0, 6);
@@ -641,7 +656,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
         )}
 
         {/* Slim Breadcrumb & Action Bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 sm:px-5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -651,7 +666,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                 setInlineNoteId(null);
                 onSelectFolder(null);
               }}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>All Folders</span>
@@ -661,11 +676,11 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               /
             </span>
 
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="truncate font-sans text-[14.5px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+            <div className="flex min-w-0 items-baseline gap-2.5">
+              <h1 className="truncate font-sans text-[15px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
                 {folder.name}
               </h1>
-              <span className="hidden shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)] sm:inline">
+              <span className="hidden shrink-0 font-sans text-[12px] font-medium tabular-nums text-[var(--text-muted)] sm:inline">
                 {folderDocs.length} {folderDocs.length === 1 ? 'doc' : 'docs'} · {folderNotes.length}{' '}
                 {folderNotes.length === 1 ? 'note' : 'notes'} · {folderCode.length} code
               </span>
@@ -677,7 +692,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               type="button"
               data-testid="folder-upload-pdf-btn"
               onClick={() => openFilePickerForFolder(folder.id)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
             >
               <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
               <span>Upload PDF</span>
@@ -687,7 +702,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               type="button"
               data-testid="folder-new-note-btn"
               onClick={() => void handleCreateNoteAction(folder.id)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
             >
               <FilePlus2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
               <span>New Note</span>
@@ -697,21 +712,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               type="button"
               data-testid="folder-discuss-btn"
               onClick={() => handleDiscussFolder(activeFolderStats)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
             >
               <MessagesSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden sm:inline">Discuss Folder</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="folder-open-code-studio-btn"
-              onClick={onSwitchToCodeStudio}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] md:h-7 md:min-h-0"
-            >
-              <span className="hidden sm:inline">Open Code Studio</span>
-              <span className="sm:hidden">Code</span>
-              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.9} />
             </button>
           </div>
         </header>
@@ -726,9 +730,9 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               type="button"
               aria-label="Dismiss error"
               onClick={() => setUploadBannerError(null)}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-[var(--bg-hover)]"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           </div>
         )}
@@ -736,12 +740,12 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
         {/* INLINE DOCUMENT READER VIEW */}
         {activeInlineDoc ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 sm:px-5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-1.5 lg:px-6">
               <button
                 type="button"
                 data-testid="folder-reader-back-btn"
                 onClick={() => setInlineDocId(null)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
               >
                 <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Back to {folder.name}</span>
@@ -751,9 +755,9 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                 type="button"
                 data-testid="folder-reader-open-split-btn"
                 onClick={() => onOpenDocInCodeSplit(activeInlineDoc.id)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] md:h-7 md:min-h-0"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
               >
-                <Columns2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <Columns2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                 <span>Open Split in Code Studio</span>
               </button>
             </div>
@@ -761,8 +765,8 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
               <Suspense
                 fallback={
-                  <div className="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  <div className="flex h-full items-center justify-center gap-2 bg-[var(--bg-canvas)] text-xs text-[var(--text-secondary)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
                     <span>Loading document reader...</span>
                   </div>
                 }
@@ -792,19 +796,19 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
             </div>
           </div>
         ) : activeInlineNote ? (
-          /* INLINE NOTE EDITOR / EDITORIAL READER VIEW */
+          /* INLINE NOTE EDITOR / READER VIEW */
           <div
             data-testid="folder-inline-note-pane"
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-editor)]"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
           >
             {/* Note Sub-header */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 sm:px-5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-1.5 lg:px-6">
               <div className="flex min-w-0 items-center gap-2">
                 <button
                   type="button"
                   data-testid="folder-note-back-btn"
                   onClick={() => setInlineNoteId(null)}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Back to {folder.name}</span>
@@ -812,42 +816,12 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                 <span className="truncate font-mono text-xs font-semibold text-[var(--text-primary)]">
                   {activeInlineNote.name}
                 </span>
-                <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)] sm:inline">
+                <span className="hidden shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)] sm:inline">
                   {countWords(activeInlineNote.content).toLocaleString()} words
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {notePreviewMode && (
-                  <fieldset
-                    aria-label="Note reading font"
-                    className="m-0 inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5 text-[11px]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setNoteFontFamily('sans')}
-                      className={`h-6 rounded px-2 font-sans font-medium ${
-                        noteFontFamily === 'sans'
-                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      Sans
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNoteFontFamily('serif')}
-                      className={`h-6 rounded px-2 font-serif font-medium ${
-                        noteFontFamily === 'serif'
-                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      Serif
-                    </button>
-                  </fieldset>
-                )}
-
                 {activeNoteSnippets.length > 0 && (
                   <button
                     type="button"
@@ -861,10 +835,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                         folderOrigin
                       );
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] md:h-7 md:min-h-0"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 md:h-7 md:min-h-0"
                   >
                     <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>Import Code from Note</span>
+                    <span>Import Code</span>
                   </button>
                 )}
 
@@ -872,10 +846,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   type="button"
                   data-testid="note-edit-in-studio-btn"
                   onClick={() => onOpenCodeInStudio(activeInlineNote.id, folderOrigin)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:h-7 md:min-h-0"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
-                  <span>Edit in Code Studio</span>
+                  <span>Edit in Studio</span>
                 </button>
               </div>
             </div>
@@ -900,11 +874,14 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   {activeNoteSnippets.length > 0 && (
                     <div
                       data-testid="note-code-blocks-strip"
-                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+                      className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
                     >
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                          Code Blocks in Note ({activeNoteSnippets.length})
+                        <span className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                          Code blocks in note{' '}
+                          <span className="font-mono text-[11.5px] font-normal tabular-nums text-[var(--text-muted)]">
+                            {activeNoteSnippets.length}
+                          </span>
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -920,13 +897,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                 folderOrigin
                               )
                             }
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
                           >
                             <span className="font-mono">{snip.fileName}</span>
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              Open in Code Studio
-                            </span>
-                            <ArrowRight className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.9} />
+                            <ArrowRight className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
                           </button>
                         ))}
                       </div>
@@ -937,23 +911,23 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                     <ForumMarkdown
                       content={activeInlineNote.content}
                       variant="editorial"
-                      fontFamily={noteFontFamily}
+                      fontFamily="sans"
                       onOpenSnippet={(fileName, language, code) =>
                         onImportSnippetToStudio(fileName, language, code, folderOrigin)
                       }
                     />
                   ) : (
-                    <div className="rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 text-center">
-                      <p className="text-sm text-[var(--text-secondary)]">
-                        This Lab Note is empty.
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+                      <p className="text-[13px] text-[var(--text-muted)]">
+                        This note is empty. Start writing markdown or fenced C++ blocks.
                       </p>
                       <button
                         type="button"
                         onClick={() => setNotePreviewMode(false)}
-                        className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] md:h-8 md:min-h-0"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                       >
                         <FilePenLine className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        <span>Start Writing</span>
+                        <span>Start writing</span>
                       </button>
                     </div>
                   )}
@@ -968,22 +942,22 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   value={activeInlineNote.content}
                   onChange={(e) => onUpdateNoteContent(activeInlineNote.id, e.target.value)}
                   placeholder="# Study Notes\n\nWrite Markdown notes, formulas, or fenced ```cpp blocks..."
-                  className="mx-auto min-h-0 w-full max-w-[74ch] flex-1 resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 font-mono text-[14px] leading-[1.65] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  className="mx-auto min-h-0 w-full max-w-[74ch] flex-1 resize-none rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 font-mono text-[13px] leading-[1.6] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
             )}
           </div>
         ) : (
           /* FOLDER ARTIFACTS BROWSER */
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5">
-            <div className="mx-auto w-full max-w-[1380px] space-y-5">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6 lg:py-5">
+            <div className="mx-auto w-full max-w-[1120px] space-y-5">
               {/* Segmented Filter Control */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div
                   role="tablist"
                   aria-label="Filter folder contents"
                   data-testid="folder-filter-tabs"
-                  className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5"
+                  className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5"
                 >
                   {(
                     [
@@ -1002,9 +976,9 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                         aria-selected={active}
                         data-testid={`folder-filter-${tab.id}`}
                         onClick={() => setFilterTab(tab.id)}
-                        className={`inline-flex min-h-[36px] md:min-h-[28px] shrink-0 items-center gap-1.5 rounded-[4px] border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                        className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-3 text-xs font-medium transition-colors duration-150 md:min-h-[28px] ${
                           active
-                            ? 'border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                            ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                             : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
@@ -1023,19 +997,15 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               </div>
 
               {visibleCount === 0 ? (
-                <div className="rounded-[10px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">
-                    No items in this view yet.
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+                  <p className="text-[13px] text-[var(--text-muted)]">
+                    Drop a PDF or create a note to start this folder.
                   </p>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    Drop a PDF here, upload lecture slides, start a Markdown Lab Note, or save code
-                    from Code Studio.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openFilePickerForFolder(folder.id)}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] md:h-8 md:min-h-0"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     >
                       <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                       <span>Upload PDF</span>
@@ -1043,24 +1013,27 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCreateNoteAction(folder.id)}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] md:h-8 md:min-h-0"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                     >
                       <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      <span>New Lab Note</span>
+                      <span>New note</span>
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   {/* PDFs & Docs Section */}
                   {showDocs && folderDocs.length > 0 && (
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          PDFs &amp; Reference Docs ({folderDocs.length})
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                          PDFs &amp; Reference Docs
                         </h2>
+                        <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                          {folderDocs.length}
+                        </span>
                       </div>
-                      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {folderDocs.map((doc) => {
                           const isPinned = pinnedSet.has(doc.id);
                           const isIndexing = indexingSet.has(doc.id);
@@ -1076,7 +1049,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                             <article
                               key={doc.id}
                               data-testid={`folder-doc-card-${doc.id}`}
-                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
+                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors duration-150 hover:border-[var(--border-strong)]"
                             >
                               <button
                                 type="button"
@@ -1099,21 +1072,21 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                         strokeWidth={1.75}
                                       />
                                     )}
-                                    <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)]">
+                                    <span className="truncate text-[13px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)]">
                                       {doc.name}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
+                                  <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
                                     {doc.ext.replace('.', '')}
                                   </span>
                                 </div>
 
-                                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                                   <span>{formatFileSize(doc.size)}</span>
                                   {pageCount ? <span>· {pageCount} pp.</span> : null}
                                   {isIndexing && (
                                     <span className="inline-flex items-center gap-1 text-[var(--accent)]">
-                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
                                       <span>Indexing</span>
                                     </span>
                                   )}
@@ -1128,10 +1101,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                   type="button"
                                   data-testid={`folder-doc-split-${doc.id}`}
                                   onClick={() => onOpenDocInCodeSplit(doc.id)}
-                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
                                 >
                                   <Columns2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
-                                  <span>Open Split in Code Studio</span>
+                                  <span>Open Split</span>
                                 </button>
 
                                 <div className="flex items-center gap-1">
@@ -1140,7 +1113,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                     aria-pressed={isPinned}
                                     title={isPinned ? 'Unpin from AI context' : 'Pin to AI context'}
                                     onClick={() => onTogglePinDocument(doc.id)}
-                                    className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border px-2 text-[11.5px] font-medium transition-colors md:h-7 md:min-h-0 md:min-w-0 ${
+                                    className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border px-2 text-[11.5px] font-medium transition-colors duration-150 md:h-7 md:min-h-0 md:min-w-0 ${
                                       isPinned
                                         ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
                                         : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -1158,7 +1131,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                     aria-label={`Delete ${doc.name}`}
                                     title={`Delete ${doc.name}`}
                                     onClick={() => void onDeleteDocument(doc.id)}
-                                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
+                                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--status-error)] hover:text-[var(--status-error)] md:h-7 md:min-h-0 md:w-7 md:min-w-0"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                                   </button>
@@ -1174,10 +1147,15 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   {/* Lab Notes (.md) Section */}
                   {showNotes && folderNotes.length > 0 && (
                     <div className="space-y-2.5">
-                      <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Lab Notes ({folderNotes.length})
-                      </h2>
-                      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                          Lab Notes
+                        </h2>
+                        <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                          {folderNotes.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {folderNotes.map((note) => {
                           const snippets = extractNoteCodeSnippets(note.content, note.name);
                           const words = countWords(note.content);
@@ -1185,7 +1163,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                             <article
                               key={note.id}
                               data-testid={`folder-note-card-${note.id}`}
-                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
+                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors duration-150 hover:border-[var(--border-strong)]"
                             >
                               <button
                                 type="button"
@@ -1206,7 +1184,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                       {note.name}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                                  <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                                     {words}w
                                   </span>
                                 </div>
@@ -1234,7 +1212,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                     setInlineNoteId(note.id);
                                     setNotePreviewMode(false);
                                   }}
-                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] md:h-7 md:min-h-0"
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] md:h-7 md:min-h-0"
                                 >
                                   <FilePenLine className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                                   <span>Edit Note</span>
@@ -1244,7 +1222,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onOpenCodeInStudio(note.id, folderOrigin)}
-                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                                   >
                                     <span>Studio</span>
                                     <ArrowUpRight className="h-3 w-3" strokeWidth={1.75} />
@@ -1253,7 +1231,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleDiscussNote(note, folder.name)}
-                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                                   >
                                     <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
                                     <span>Discuss</span>
@@ -1270,17 +1248,22 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   {/* Saved Code (.cpp / code) Section */}
                   {showCode && folderCode.length > 0 && (
                     <div className="space-y-2.5">
-                      <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Saved Code ({folderCode.length})
-                      </h2>
-                      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                          Saved Code
+                        </h2>
+                        <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                          {folderCode.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {folderCode.map((file) => {
                           const lineCount = file.content.split('\n').length;
                           return (
                             <article
                               key={file.id}
                               data-testid={`folder-code-card-${file.id}`}
-                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-strong)]"
+                              className="flex min-w-0 flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors duration-150 hover:border-[var(--border-strong)]"
                             >
                               <div>
                                 <div className="flex items-center justify-between gap-2">
@@ -1294,7 +1277,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                     </span>
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1.5">
-                                    <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
+                                    <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
                                       {file.language}
                                     </span>
                                     <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
@@ -1303,7 +1286,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                   </div>
                                 </div>
 
-                                <pre className="mt-2.5 max-h-[108px] overflow-hidden rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2.5 font-mono text-[11.5px] leading-[1.45] text-[var(--text-secondary)]">
+                                <pre className="mt-2.5 max-h-[108px] overflow-hidden rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11.5px] leading-[1.45] text-[var(--text-secondary)]">
                                   <code>{getCodePreview(file.content, 5)}</code>
                                 </pre>
                               </div>
@@ -1313,16 +1296,16 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                                   type="button"
                                   data-testid={`folder-code-load-${file.id}`}
                                   onClick={() => onOpenCodeInStudio(file.id, folderOrigin)}
-                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 text-[11.5px] font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] md:h-7 md:min-h-0"
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:text-[var(--accent)] md:h-7 md:min-h-0"
                                 >
-                                  <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                                  <span>Load in Code Studio</span>
+                                  <Code2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
+                                  <span>Open file</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => handleDiscussCodeFile(file, folder.name)}
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-7 md:min-h-0"
                                 >
                                   <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
                                   <span>Discuss</span>
@@ -1344,36 +1327,35 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
   }
 
   // ===========================================================================
-  // VIEW A — GLASS FOLDER DESK
+  // VIEW A — RESEARCH LAB OVERVIEW
   // ===========================================================================
   return (
     <section
       aria-label="Research Lab Home"
       data-testid="research-lab-home"
-      className="relative z-10 min-h-0 min-w-0 flex-1 overflow-y-auto bg-transparent text-[var(--text-primary)]"
+      className="relative z-10 min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       {hiddenUploadInput}
 
-      <div className="mx-auto flex w-full max-w-[1380px] flex-col gap-6 px-3 py-4 sm:px-6 sm:py-6">
-        {/* Compact Utility Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-          <div className="min-w-0">
-            <h1 className="font-sans text-[16px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 py-4 lg:px-6 lg:py-5">
+        {/* Single Horizontal Header Row: Title + Inline Stats Left, 3 Quiet Actions Right */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h1 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
               Research Lab
             </h1>
             <p
               data-testid="lab-summary-counts"
-              className="mt-0.5 font-mono text-[12px] tabular-nums text-[var(--text-muted)]"
+              className="font-sans text-[12px] font-medium leading-[1.35] tabular-nums text-[var(--text-muted)]"
             >
               {labTotals.folderCount} {labTotals.folderCount === 1 ? 'folder' : 'folders'} ·{' '}
               {labTotals.pdfCount} {labTotals.pdfCount === 1 ? 'PDF' : 'PDFs'} ·{' '}
-              {labTotals.noteCount} {labTotals.noteCount === 1 ? 'note' : 'notes'} ·{' '}
               {labTotals.codeCount} {labTotals.codeCount === 1 ? 'code file' : 'code files'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* + New Folder Popover Trigger */}
+            {/* Action 1: New Folder Popover Trigger */}
             <div ref={headerPopoverRef} className="relative">
               <button
                 type="button"
@@ -1383,7 +1365,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   setCardCreateOpen(false);
                   setHeaderCreateOpen((prev) => !prev);
                 }}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] md:h-8 md:min-h-0"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] md:h-8 md:min-h-0"
               >
                 <FolderPlus className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
                 <span>New Folder</span>
@@ -1393,13 +1375,13 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                 <form
                   onSubmit={handleSubmitNewFolder}
                   data-testid="lab-new-folder-popover"
-                  className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-40 mt-1.5 w-[264px] max-w-[calc(100vw-24px)] rounded-[10px] p-3 sm:left-auto sm:right-0"
+                  className="v3-glass-popover v3-panel-enter absolute left-0 top-full z-40 mt-1.5 w-[264px] max-w-[calc(100vw-24px)] rounded-[10px] border border-[var(--border-strong)] p-3 sm:left-auto sm:right-0"
                 >
                   <label
                     htmlFor="lab-header-folder-name"
-                    className="block text-[11.5px] font-semibold text-[var(--text-primary)]"
+                    className="block text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]"
                   >
-                    Create Research Folder
+                    Create folder
                   </label>
                   <input
                     ref={headerFolderInputRef}
@@ -1409,10 +1391,10 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                     onChange={(e) => setNewFolderName(e.target.value)}
                     placeholder="e.g. CS201 Graphs, Exam Prep"
                     maxLength={60}
-                    className="mt-1.5 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
+                    className="mt-1.5 w-full rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
                   />
                   <div className="mt-2.5 flex items-center justify-between">
-                    <span className="text-[11px] text-[var(--text-muted)]">Accent</span>
+                    <span className="text-[11.5px] font-medium text-[var(--text-muted)]">Accent</span>
                     <div className="flex items-center gap-1.5">
                       {ACCENT_CHOICES.map((choice) => (
                         <button
@@ -1421,7 +1403,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                           aria-label={`Accent ${choice.label}`}
                           aria-pressed={newFolderAccent === choice.id}
                           onClick={() => setNewFolderAccent(choice.id)}
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors duration-150 ${
                             newFolderAccent === choice.id
                               ? 'border-[var(--text-primary)]'
                               : 'border-transparent hover:border-[var(--border-strong)]'
@@ -1439,14 +1421,14 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                     <button
                       type="button"
                       onClick={() => setHeaderCreateOpen(false)}
-                      className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="h-7 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={!newFolderName.trim()}
-                      className="h-7 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-45"
+                      className="h-7 rounded-[6px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45"
                     >
                       Create
                     </button>
@@ -1455,48 +1437,30 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
               )}
             </div>
 
+            {/* Action 2: Upload PDF */}
             <button
               type="button"
               data-testid="lab-upload-pdf-btn"
               onClick={() => openFilePickerForFolder(defaultFolderId)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] md:h-8 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] md:h-8 md:min-h-0"
             >
               <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
               <span>Upload PDF</span>
             </button>
 
-            <button
-              type="button"
-              data-testid="lab-new-note-btn"
-              onClick={() => void handleCreateNoteAction(defaultFolderId)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] md:h-8 md:min-h-0"
-            >
-              <FilePlus2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
-              <span>New Note</span>
-            </button>
-
+            {/* Action 3: Search Ctrl+K */}
             <button
               type="button"
               data-testid="lab-search-btn"
               onClick={onOpenCommandPalette}
               title="Search folders, documents, and code (Ctrl+K)"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:h-8 md:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] md:h-8 md:min-h-0"
             >
               <Search className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Search</span>
-              <kbd className="hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[11px] text-[var(--text-muted)] sm:inline">
+              <kbd className="hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 font-mono text-[11px] text-[var(--text-muted)] sm:inline">
                 Ctrl+K
               </kbd>
-            </button>
-
-            <button
-              type="button"
-              data-testid="lab-switch-to-code-btn"
-              onClick={onSwitchToCodeStudio}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] md:h-8 md:min-h-0"
-            >
-              <span>Switch to Code Studio</span>
-              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.9} />
             </button>
           </div>
         </header>
@@ -1504,24 +1468,24 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
         {uploadBannerError && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--status-error)]"
+            className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--status-error)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--status-error)]"
           >
             <span className="min-w-0 truncate">{uploadBannerError}</span>
             <button
               type="button"
               aria-label="Dismiss upload error"
               onClick={() => setUploadBannerError(null)}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-[var(--bg-hover)]"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           </div>
         )}
 
-        {/* Glass Folder Grid */}
+        {/* Matte Folder Grid (3-col desktop, fixed compact 156px height) */}
         <div
           data-testid="lab-folder-grid"
-          className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
         >
           {folders.map((stats, index) => (
             <GlassFolderCard
@@ -1535,7 +1499,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
             />
           ))}
 
-          {/* Dashed "+ New Folder / Drop PDF here" Card */}
+          {/* Compact Matching-Height "+ New Folder / Drop PDF" Slot */}
           <section
             aria-label="Create folder or drop PDF"
             data-testid="lab-new-folder-drop-card"
@@ -1558,25 +1522,25 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                 void handleUploadFiles(dropped, defaultFolderId);
               }
             }}
-            className={`flex min-h-[212px] flex-col justify-center rounded-[10px] border border-dashed p-5 transition-colors ${
+            className={`flex h-[156px] flex-col justify-center rounded-[10px] border px-4 py-3 transition-colors duration-150 ${
               deskDropActive
                 ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                : 'border-[var(--border-strong)] bg-[var(--bg-surface)]/80 hover:border-[var(--accent)]'
+                : 'border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
             }`}
           >
             {cardCreateOpen ? (
-              <form onSubmit={handleSubmitNewFolder} className="space-y-2.5">
+              <form onSubmit={handleSubmitNewFolder} className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    New Folder
+                  <span className="text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
+                    New folder
                   </span>
                   <button
                     type="button"
                     aria-label="Cancel folder creation"
                     onClick={() => setCardCreateOpen(false)}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
                 <input
@@ -1589,7 +1553,7 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   }}
                   placeholder="Folder title..."
                   maxLength={60}
-                  className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
+                  className="w-full rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
                 />
                 <div className="flex items-center justify-between pt-0.5">
                   <div className="flex items-center gap-1.5">
@@ -1616,94 +1580,74 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                   <button
                     type="submit"
                     disabled={!newFolderName.trim()}
-                    className="h-7 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-45"
+                    className="h-7 rounded-[6px] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] shadow-[var(--inset-highlight)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45"
                   >
                     Create
                   </button>
                 </div>
               </form>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setHeaderCreateOpen(false);
-                  setCardCreateOpen(true);
-                }}
-                className="flex h-full w-full flex-col items-center justify-center gap-2 text-center"
-              >
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--accent)]">
-                  <Plus className="h-4 w-4" strokeWidth={1.9} />
-                </span>
-                <span className="text-xs font-semibold text-[var(--text-primary)]">
-                  New Folder
-                </span>
-                <span className="text-[11.5px] text-[var(--text-muted)]">
-                  {deskDropActive ? 'Release to upload into default folder' : 'or drop a PDF here'}
-                </span>
-              </button>
+              <div className="flex flex-col items-center justify-center gap-1.5 text-center">
+                <p className="text-[12.5px] text-[var(--text-muted)]">
+                  {deskDropActive
+                    ? 'Release to upload into default folder'
+                    : 'Drop a PDF here or start a new folder'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderCreateOpen(false);
+                    setCardCreateOpen(true);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>New folder</span>
+                </button>
+              </div>
             )}
           </section>
         </div>
 
-        {/* Bottom Asymmetric 2-Column Strip (7 cols / 5 cols, stacked on mobile) */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Balanced 2-Column Lower Section (7 cols Recent Code Files / 5 cols Active Discussions & Quick Notes) */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left 7 Cols: Recent Code Files */}
           <div
             data-testid="lab-recent-code-card"
             className="flex min-w-0 flex-col overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-7"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
               <div className="flex min-w-0 items-center gap-2">
                 <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                <h2 className="truncate font-sans text-[13px] font-semibold text-[var(--text-primary)]">
+                <h2 className="truncate font-sans text-[13px] font-semibold leading-[1.4] text-[var(--text-primary)]">
                   Recent Code Files
                 </h2>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                <span className="font-mono text-[11.5px] font-medium tabular-nums text-[var(--text-muted)]">
                   {recentCodeFiles.length}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onSwitchToCodeStudio}
-                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
-              >
-                <span>Open Code Studio</span>
-                <ArrowRight className="h-3 w-3" strokeWidth={1.75} />
-              </button>
             </div>
 
             {recentCodeFiles.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-[var(--text-secondary)]">
-                No code files yet. Switch to Code Studio to start writing C++, Python, or SQL.
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
+                <p className="text-[13px] text-[var(--text-muted)]">
+                  No code files yet. Create or edit a file in Code Studio.
+                </p>
+                <button
+                  type="button"
+                  onClick={onSwitchToCodeStudio}
+                  className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
+                >
+                  <span>Open Code Studio</span>
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
               </div>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {recentCodeFiles.map((file) => {
                   const linked = resolveLinkedFolder(file.path);
                   return (
-                    <li
-                      key={file.id}
-                      className="flex min-h-[40px] flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 transition-colors hover:bg-[var(--bg-hover)] sm:min-h-[36px] sm:flex-nowrap"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="truncate font-mono text-[12.5px] font-medium text-[var(--text-primary)]">
-                          {file.name}
-                        </span>
-                        <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] uppercase leading-none text-[var(--text-muted)]">
-                          {file.language}
-                        </span>
-                        {linked && (
-                          <button
-                            type="button"
-                            onClick={() => onSelectFolder(linked.folderId)}
-                            className="hidden max-w-[140px] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)] sm:inline-flex"
-                          >
-                            <Folder className="h-3 w-3 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
-                            <span className="truncate">{linked.folderName}</span>
-                          </button>
-                        )}
-                      </div>
-
+                    <li key={file.id}>
                       <button
                         type="button"
                         data-testid={`recent-code-open-${file.id}`}
@@ -1715,10 +1659,35 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
                               : undefined
                           )
                         }
-                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] sm:h-6 sm:min-h-0"
+                        className="group flex min-h-[44px] w-full items-center justify-between gap-3 px-3.5 text-left transition-colors duration-150 hover:bg-[var(--bg-hover)] sm:h-9 sm:min-h-0"
                       >
-                        <span>Open in Code Studio</span>
-                        <ArrowUpRight className="h-3 w-3" strokeWidth={1.75} />
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="truncate font-mono text-[12.5px] font-medium text-[var(--text-primary)]">
+                            {file.name}
+                          </span>
+                          <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                            {file.language}
+                          </span>
+                          {linked && (
+                            <span className="hidden max-w-[140px] shrink-0 items-center gap-1 truncate text-[11.5px] text-[var(--text-muted)] sm:inline-flex">
+                              <Folder className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                              <span className="truncate">{linked.folderName}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          {file.updatedAt ? (
+                            <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                              {formatForumRelativeTime(file.updatedAt)}
+                            </span>
+                          ) : null}
+                          <ArrowRight
+                            className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:text-[var(--accent)] group-hover:opacity-100 group-focus-visible:opacity-100"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </div>
                       </button>
                     </li>
                   );
@@ -1727,102 +1696,212 @@ export const ResearchLabHome: React.FC<ResearchLabHomeProps> = ({
             )}
           </div>
 
-          {/* Right 5 Cols: Active Discussions */}
+          {/* Right 5 Cols: Active Discussions / Quick Notes */}
           <div
             data-testid="lab-active-discussions-card"
             className="flex min-w-0 flex-col overflow-hidden rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:col-span-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <MessagesSquare
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                  strokeWidth={1.75}
-                />
-                <h2 className="truncate font-sans text-[13px] font-semibold text-[var(--text-primary)]">
-                  Active Discussions
-                </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+              <div
+                role="tablist"
+                aria-label="Discussions and quick notes"
+                className="inline-flex items-center gap-0.5 rounded-[6px] bg-[var(--bg-shell)] p-0.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightPanelTab === 'discussions'}
+                  onClick={() => setRightPanelTab('discussions')}
+                  className={`inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 font-sans text-[12px] font-semibold transition-colors duration-150 ${
+                    rightPanelTab === 'discussions'
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <MessagesSquare className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>Active Discussions</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightPanelTab === 'notes'}
+                  onClick={() => setRightPanelTab('notes')}
+                  className={`inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 font-sans text-[12px] font-semibold transition-colors duration-150 ${
+                    rightPanelTab === 'notes'
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <BookOpen className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>Quick Notes</span>
+                  <span className="font-mono text-[11px] font-normal tabular-nums text-[var(--text-muted)]">
+                    {recentNotes.length}
+                  </span>
+                </button>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              {rightPanelTab === 'discussions' ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="lab-new-thread-btn"
+                    onClick={() => onOpenForum({ openComposer: true, category: 'study-notes' })}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <Plus className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
+                    <span>New</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="lab-open-forum-btn"
+                    onClick={() => onOpenForum()}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+                  >
+                    <span>Forum</span>
+                    <ArrowRight className="h-3 w-3" strokeWidth={1.75} />
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  data-testid="lab-new-thread-btn"
-                  onClick={() => onOpenForum({ openComposer: true, category: 'study-notes' })}
-                  className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                  data-testid="lab-new-note-btn"
+                  onClick={() => void handleCreateNoteAction(defaultFolderId)}
+                  className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
-                  <Plus className="h-3 w-3 text-[var(--accent)]" strokeWidth={2} />
-                  <span>New Thread</span>
+                  <Plus className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>New note</span>
                 </button>
-                <button
-                  type="button"
-                  data-testid="lab-open-forum-btn"
-                  onClick={() => onOpenForum()}
-                  className="inline-flex h-6 items-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
-                >
-                  <span>Open Forum</span>
-                  <ArrowRight className="h-3 w-3" strokeWidth={1.75} />
-                </button>
-              </div>
+              )}
             </div>
 
-            {loadingForumThreads ? (
-              <div className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-[var(--text-secondary)]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
-                <span>Loading discussions...</span>
-              </div>
-            ) : recentForumThreads.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-[var(--text-secondary)]">
-                <p>No discussions yet. Share a study note or ask a C++ question.</p>
+            {rightPanelTab === 'discussions' ? (
+              loadingForumThreads ? (
+                <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-[var(--text-muted)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Loading discussions...</span>
+                </div>
+              ) : recentForumThreads.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
+                  <p className="text-[13px] text-[var(--text-muted)]">
+                    No discussions yet. Share a study note or C++ question.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenForum({ openComposer: true, category: 'study-notes' })}
+                    className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Start a thread</span>
+                  </button>
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {recentForumThreads.slice(0, 6).map((thread) => (
+                    <li key={thread.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenForum({ threadId: thread.id })}
+                        className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left transition-colors duration-150 hover:bg-[var(--bg-hover)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            {thread.solved && (
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]"
+                                strokeWidth={1.75}
+                                aria-label="Solved"
+                              />
+                            )}
+                            <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                              {thread.title}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+                            <span className="text-[var(--text-secondary)]">
+                              {getCategoryLabel(thread.category)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{thread.authorName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {formatForumRelativeTime(thread.updatedAt || thread.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="inline-flex items-center gap-1 font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                            <MessageSquare className="h-3 w-3" strokeWidth={1.75} />
+                            <span>{thread.replyCount}</span>
+                          </span>
+                          <ArrowRight
+                            className="h-3.5 w-3.5 text-[var(--text-muted)] opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:text-[var(--accent)] group-hover:opacity-100 group-focus-visible:opacity-100"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : recentNotes.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
+                <p className="text-[13px] text-[var(--text-muted)]">
+                  No study notes yet. Create a Markdown note to annotate PDFs and snippets.
+                </p>
                 <button
                   type="button"
-                  onClick={() => onOpenForum({ openComposer: true, category: 'study-notes' })}
-                  className="mt-2.5 inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  onClick={() => void handleCreateNoteAction(defaultFolderId)}
+                  className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
                 >
-                  <Plus className="h-3 w-3 text-[var(--accent)]" strokeWidth={2} />
-                  <span>Start a Thread</span>
+                  <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>New note</span>
                 </button>
               </div>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
-                {recentForumThreads.slice(0, 5).map((thread) => (
-                  <li key={thread.id}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenForum({ threadId: thread.id })}
-                      className="flex min-h-[44px] w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          {thread.solved && (
-                            <CheckCircle2
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]"
-                              strokeWidth={1.9}
-                              aria-label="Solved"
-                            />
-                          )}
-                          <span className="truncate text-[12.5px] font-medium text-[var(--text-primary)]">
-                            {thread.title}
+                {recentNotes.map((note) => {
+                  const linked = resolveLinkedFolder(note.path);
+                  const targetFolderId = linked?.folderId ?? defaultFolderId;
+                  return (
+                    <li key={note.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (targetFolderId) {
+                            pendingNoteIdRef.current = note.id;
+                            onSelectFolder(targetFolderId);
+                          } else {
+                            onOpenCodeInStudio(note.id);
+                          }
+                        }}
+                        className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 px-3.5 text-left transition-colors duration-150 hover:bg-[var(--bg-hover)] sm:h-9 sm:min-h-0"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="truncate font-mono text-[12.5px] font-medium text-[var(--text-primary)]">
+                            {note.name}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                            {countWords(note.content)}w
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                          <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 leading-none text-[var(--text-secondary)]">
-                            {getCategoryLabel(thread.category)}
-                          </span>
-                          <span className="truncate">{thread.authorName}</span>
-                          <span>·</span>
-                          <span className="tabular-nums">
-                            {formatForumRelativeTime(thread.updatedAt || thread.createdAt)}
-                          </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {note.updatedAt ? (
+                            <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                              {formatForumRelativeTime(note.updatedAt)}
+                            </span>
+                          ) : null}
+                          <ArrowRight
+                            className="h-3.5 w-3.5 text-[var(--text-muted)] opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:text-[var(--accent)] group-hover:opacity-100 group-focus-visible:opacity-100"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                         </div>
-                      </div>
-
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                        <MessageSquare className="h-3 w-3 text-[var(--text-muted)]" strokeWidth={1.75} />
-                        <span>{thread.replyCount}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

@@ -159,7 +159,7 @@ const SyncDeleteConfirmModal: React.FC<SyncDeleteConfirmModalProps> = ({
         className="v3-modal-backdrop absolute inset-0 cursor-default border-0 p-0"
       />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           <div className="flex items-start gap-3">
             <AlertTriangle
@@ -171,7 +171,7 @@ const SyncDeleteConfirmModal: React.FC<SyncDeleteConfirmModalProps> = ({
             <div className="min-w-0 flex-1 space-y-1">
               <h3
                 id="sync-delete-confirm-title"
-                className="font-sans text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)]"
+                className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] tabular-nums text-[var(--text-primary)]"
               >
                 {title} ({count} {count === 1 ? 'file' : 'files'})
               </h3>
@@ -476,11 +476,11 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter files..."
               aria-label="Filter sync files"
-              className="v3-glass-field min-h-[44px] w-full rounded-[6px] pl-8 pr-2.5 font-sans text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[34px] md:text-[13px]"
+              className="v3-glass-field min-h-[44px] w-full rounded-[8px] pl-8 pr-2.5 font-sans text-[16px] placeholder:text-[var(--text-muted)] md:min-h-[34px] md:text-[13px]"
             />
           </div>
 
-          <div className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[12.5px]">
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-1 text-[12.5px]">
             {FILTER_OPTIONS.map((opt) => {
               const active = filter === opt.id;
               const badge =
@@ -497,9 +497,9 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                   type="button"
                   data-testid={`sync-filter-${opt.id}`}
                   onClick={() => setFilter(opt.id)}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[5px] border px-2.5 py-0.5 font-sans font-medium transition-colors md:min-h-[26px] ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-2.5 py-0.5 font-sans font-medium transition-colors duration-150 md:min-h-[26px] ${
                     active
-                      ? 'border-[var(--border-strong)]/40 bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -661,9 +661,9 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                       }`}
                     >
                       {item.localFile && (
-                        <div className="v3-glass-subpanel rounded-md p-2">
-                          <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-                            <span>This Device</span>
+                        <div className="v3-glass-subpanel rounded-[8px] p-2">
+                          <div className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-[var(--text-muted)]">
+                            <span>This device</span>
                             <span className="font-mono tabular-nums">{item.localSize} B</span>
                           </div>
                           <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] leading-4 text-[var(--text-secondary)]">
@@ -672,8 +672,8 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                         </div>
                       )}
                       {item.cloudFile && (
-                        <div className="v3-glass-subpanel rounded-md p-2">
-                          <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                        <div className="v3-glass-subpanel rounded-[8px] p-2">
+                          <div className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-[var(--text-muted)]">
                             <span>
                               Cloud
                               {item.cloudUpdatedBy ? ` · ${item.cloudUpdatedBy}` : ''}
@@ -709,23 +709,23 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
           disabled={!cloudReady || isBusy || defaultSaveCount === 0}
           data-testid="sync-save-to-cloud-btn"
           onClick={() => void handleSaveToCloud()}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px] ${
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-semibold tabular-nums transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px] ${
             compact ? 'w-full' : ''
           } ${savedMorph ? 'v3-glass-success-btn' : 'v3-run-btn v3-glass-primary-btn'}`}
         >
           {busyAction === 'save' ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
               <span>Saving to Cloud...</span>
             </>
           ) : savedMorph ? (
             <>
-              <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+              <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Saved to Cloud</span>
             </>
           ) : (
             <>
-              <CloudUpload className="h-3.5 w-3.5" strokeWidth={1.85} />
+              <CloudUpload className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>
                 Save to Cloud{defaultSaveCount > 0 ? ` (${defaultSaveCount})` : ''}
               </span>
@@ -745,17 +745,17 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 setDeleteMenuOpen(false);
                 setSendMenuOpen((v) => !v);
               }}
-              className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-45 md:min-h-[34px] ${
+              className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-[6px] px-2.5 py-1.5 text-xs font-medium disabled:opacity-45 md:min-h-[34px] ${
                 compact ? 'w-full' : ''
               }`}
             >
               {busyAction === 'send' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
               ) : (
                 <Send className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
               )}
               <span className="truncate">Send</span>
-              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
             </button>
 
             {sendMenuOpen && (
@@ -763,7 +763,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 data-testid="sync-send-device-menu"
                 className="v3-glass-popover v3-panel-enter absolute bottom-full left-0 z-50 mb-1.5 w-60 max-w-[calc(100vw-32px)] rounded-[10px] p-1.5 text-xs"
               >
-                <div className="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                <div className="px-2 py-1 text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                   Send {selectedLocalPaths.length > 0 ? `${selectedLocalPaths.length} selected` : 'workspace'} to
                 </div>
                 <button
@@ -807,12 +807,12 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
             disabled={!cloudReady || isBusy || defaultPullCount === 0}
             data-testid="sync-pull-from-cloud-btn"
             onClick={() => void handlePullFromCloud()}
-            className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-45 md:min-h-[34px] ${
+            className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-[6px] px-2.5 py-1.5 text-xs font-medium tabular-nums disabled:opacity-45 md:min-h-[34px] ${
               compact ? 'w-full' : ''
             }`}
           >
             {busyAction === 'pull' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
             ) : (
               <CloudDownload className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
             )}
@@ -832,13 +832,13 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 setSendMenuOpen(false);
                 setDeleteMenuOpen((v) => !v);
               }}
-              className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--status-error)] hover:border-[var(--status-error)]/50 disabled:opacity-40 md:min-h-[34px] ${
+              className={`v3-glass-btn inline-flex min-h-[44px] items-center justify-center gap-1 rounded-[6px] px-2.5 py-1.5 text-xs font-medium text-[var(--status-error)] hover:border-[var(--status-error)]/50 disabled:opacity-40 md:min-h-[34px] ${
                 compact ? 'w-full' : ''
               }`}
             >
               <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span className="truncate">Delete</span>
-              <ChevronDown className="h-3 w-3 shrink-0" />
+              <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />
             </button>
 
             {deleteMenuOpen && (
@@ -846,7 +846,7 @@ export const SyncFileBrowser: React.FC<SyncFileBrowserProps> = ({
                 data-testid="sync-delete-scope-menu"
                 className="v3-glass-popover v3-panel-enter absolute bottom-full right-0 z-50 mb-1.5 w-56 max-w-[calc(100vw-32px)] rounded-[10px] p-1.5 text-xs"
               >
-                <div className="px-2 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                <div className="px-2 py-1 text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                   Delete {selectedItems.length} selected
                 </div>
                 <button

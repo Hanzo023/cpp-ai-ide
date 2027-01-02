@@ -20,11 +20,13 @@ export default {
         accent: {
           DEFAULT: 'var(--accent)',
           fg: 'var(--accent-fg)',
+          subtle: 'var(--accent-subtle)',
         },
         status: {
           success: 'var(--status-success)',
           warning: 'var(--status-warning)',
           error: 'var(--status-error)',
+          info: 'var(--status-info)',
         },
         diag: {
           foreign: 'var(--diag-foreign)',
@@ -36,19 +38,36 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Geist Sans', 'Noto Sans Khmer', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        sans: ['Geist', 'Geist Sans', 'Inter', 'Noto Sans Khmer', 'system-ui', 'sans-serif'],
         serif: ['Newsreader', 'Noto Serif Khmer', 'Georgia', 'serif'],
-        mono: ['Geist Mono', 'Noto Sans Khmer', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        mono: ['Geist Mono', 'IBM Plex Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {
-        xs: ['0.8125rem', { lineHeight: '1.45' }],
-        sm: ['0.90625rem', { lineHeight: '1.5' }],
-        base: ['1rem', { lineHeight: '1.55' }],
+        micro: ['0.75rem', { lineHeight: '1.35' }],
+        xs: ['0.75rem', { lineHeight: '1.35' }],
+        sm: ['0.8125rem', { lineHeight: '1.45' }],
+        'prose-ai': ['0.84375rem', { lineHeight: '1.58' }],
+        base: ['0.875rem', { lineHeight: '1.5' }],
+        title: ['1.125rem', { lineHeight: '1.3', letterSpacing: '-0.02em' }],
+      },
+      borderRadius: {
+        'ds-xs': 'var(--radius-xs)',
+        'ds-sm': 'var(--radius-sm)',
+        'ds-md': 'var(--radius-md)',
+        'ds-lg': 'var(--radius-lg)',
       },
       boxShadow: {
+        inset: 'var(--inset-highlight)',
         overlay: 'var(--shadow-overlay)',
         'ds-sm': 'var(--shadow-sm)',
         'ds-lg': 'var(--shadow-lg)',
+      },
+      transitionTimingFunction: {
+        instrument: 'var(--ease-standard)',
+      },
+      transitionDuration: {
+        fast: 'var(--motion-fast)',
+        base: 'var(--motion-base)',
       },
     },
   },

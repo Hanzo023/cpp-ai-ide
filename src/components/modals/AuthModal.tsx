@@ -262,7 +262,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const headingText = verificationPending
     ? 'Verify your email'
     : mode === 'signin'
-      ? 'Welcome back'
+      ? 'Sign in to C++ AI Studio'
       : mode === 'signup'
         ? 'Create your account'
         : 'Reset your password';
@@ -283,19 +283,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       data-testid="auth-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
     >
-      {/* Liquid silk/ribbon backdrop (unmounts completely when closed) */}
+      {/* Calm Matte Shell (gate mode) or Scrim Backdrop (dialog mode) */}
       {effectiveGateMode ? (
         <div
           aria-hidden="true"
           data-testid="auth-aurora-bg"
-          className="v3-vesper-bg absolute inset-0"
+          className="absolute inset-0 bg-[var(--bg-shell)]"
         />
       ) : (
         <>
           <div
             aria-hidden="true"
             data-testid="auth-aurora-bg"
-            className="v3-vesper-bg absolute inset-0 opacity-95"
+            className="v3-modal-backdrop absolute inset-0"
           />
           <button
             type="button"
@@ -307,504 +307,496 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </>
       )}
 
-      {/* Drafting Slate Auth Card (14px outer radius, 24px padding -> decoupled 6px inner controls) */}
+      {/* Precision Instrument Auth Dialog (10px radius, --border-strong, transient glass shell) */}
       <div className="relative z-10 flex w-full max-w-[min(424px,calc(100vw-24px))] flex-col gap-3">
         {announcementBanner && <div className="w-full">{announcementBanner}</div>}
-        <div className="v3-panel-enter w-full">
-          <div className="v3-vesper-card">
-            <div className="v3-vesper-card-inner flex max-h-[90dvh] flex-col text-[var(--text-primary)]">
-              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-6 sm:p-7">
-                <div className="space-y-4">
-                  {/* Brand Row + Optional Close (never rendered in gate or verification state) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[12px] font-semibold text-[var(--accent)]">
-                        C++
-                      </span>
-                      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-                        C++ AI Studio
-                      </span>
+        <div className="v3-glass-modal v3-panel-enter w-full overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
+          <div className="flex max-h-[90dvh] flex-col">
+            <div className="relative z-10 min-h-0 flex-1 overflow-y-auto p-6">
+              <div className="space-y-4">
+                {/* Brand Row + Optional Close (never rendered in gate or verification state) */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] font-mono text-[12px] font-semibold text-[var(--accent)]">
+                      C++
+                    </span>
+                    <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                      C++ AI Studio
+                    </span>
+                  </div>
+                  {!effectiveGateMode && onClose && (
+                    <button
+                      type="button"
+                      aria-label="Close sign-in dialog"
+                      data-testid="auth-close-btn"
+                      onClick={onClose}
+                      className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-8 md:w-8 md:min-h-0 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
+                    >
+                      <X className="h-4 w-4" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Dialog Title */}
+                <div className="space-y-1">
+                  <h2 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
+                    {headingText}
+                  </h2>
+                  <p className="text-[13px] leading-[1.45] text-[var(--text-secondary)]">{subtitle}</p>
+                </div>
+
+                {verificationPending ? (
+                  /* Dedicated Non-Bypassable Email Verification Gate */
+                  <div className="space-y-3.5 text-xs" data-testid="auth-verification-gate">
+                    <div className="space-y-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+                      <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                        <MailCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                        <span>Verification Required</span>
+                      </div>
+                      <p className="text-[12.5px] leading-5 text-[var(--text-secondary)]">
+                        We sent a verification link to{' '}
+                        <strong
+                          data-testid="auth-verification-email"
+                          className="font-mono text-[var(--text-primary)]"
+                        >
+                          {user?.email ?? 'your email address'}
+                        </strong>
+                        . Open your inbox (and spam folder) and click the verification link before
+                        using the IDE.
+                      </p>
                     </div>
-                    {!effectiveGateMode && onClose && (
+
+                    {displayedError && (
+                      <div
+                        role="alert"
+                        data-testid="auth-error-banner"
+                        className="flex items-start gap-2 rounded-[8px] border border-[var(--status-error)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[12px] text-[var(--status-error)]"
+                      >
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                        <span>{displayedError}</span>
+                      </div>
+                    )}
+
+                    {verificationStatusMessage && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        data-testid="auth-verification-status"
+                        className="flex items-start gap-2 rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+                      >
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.75} />
+                        <span>{verificationStatusMessage}</span>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
                       <button
                         type="button"
-                        aria-label="Close sign-in dialog"
-                        data-testid="auth-close-btn"
-                        onClick={onClose}
-                        className="vesper-icon-ghost inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-8 md:w-8 md:min-h-0 md:min-w-0 md:border-[var(--border-subtle)] md:bg-[var(--bg-elevated)]"
+                        data-testid="auth-verify-continue-btn"
+                        disabled={busy || !onRefreshVerification}
+                        onClick={() => void handleCheckVerification()}
+                        className="v3-glass-primary-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] px-3.5 py-2 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
                       >
-                        <X className="h-4 w-4" strokeWidth={1.75} />
+                        {busy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        )}
+                        <span>I&apos;ve Verified — Continue</span>
                       </button>
-                    )}
-                  </div>
 
-                  {/* Display Serif heading in Newsreader (Drafting Monograph) */}
-                  <div className="space-y-1.5">
-                    <h2 className="font-sans text-[22px] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[24px]">
-                      {verificationPending
-                        ? 'Verify your email'
-                        : mode === 'signin'
-                          ? 'Sign in to C++ AI Studio'
-                          : mode === 'signup'
-                            ? 'Create your account'
-                            : 'Reset your password'}
-                    </h2>
-                    <p className="text-[14.5px] leading-[1.55] text-[var(--text-secondary)]">{subtitle}</p>
-                  </div>
+                      <button
+                        type="button"
+                        data-testid="auth-resend-verification-btn"
+                        disabled={busy || resendCooldown > 0 || !onResendVerification}
+                        onClick={() => void handleResendVerification()}
+                        className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[36px]"
+                      >
+                        <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>
+                          {resendCooldown > 0
+                            ? `Resend Verification Email (${resendCooldown}s)`
+                            : 'Resend Verification Email'}
+                        </span>
+                      </button>
 
-                  {verificationPending ? (
-                    /* Dedicated Non-Bypassable Email Verification Gate */
-                    <div className="space-y-3.5 text-xs" data-testid="auth-verification-gate">
-                      <div className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)]/80 p-3.5 space-y-2">
-                        <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
-                          <MailCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-                          <span>Verification Required</span>
-                        </div>
-                        <p className="text-[12.5px] leading-5 text-[var(--text-secondary)]">
-                          We sent a verification link to{' '}
-                          <strong
-                            data-testid="auth-verification-email"
-                            className="font-mono text-[var(--text-primary)]"
-                          >
-                            {user?.email ?? 'your email address'}
-                          </strong>
-                          . Open your inbox (and spam folder) and click the verification link before
-                          using the IDE.
-                        </p>
+                      <button
+                        type="button"
+                        data-testid="auth-verify-signout-btn"
+                        disabled={busy || !onSignOut}
+                        onClick={() => void handleVerificationSignOut()}
+                        className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--status-error)] hover:text-[var(--status-error)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[34px]"
+                      >
+                        <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Mode Switcher Tabs (preserves data-testid contract) */}
+                    {mode !== 'forgot' && (
+                      <div className="v3-glass-segmented grid grid-cols-2 gap-0.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-0.5">
+                        {(
+                          [
+                            { id: 'signin', label: 'Sign In' },
+                            { id: 'signup', label: 'Create Account' },
+                          ] as Array<{ id: AuthModalMode; label: string }>
+                        ).map((tab) => {
+                          const active = mode === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              data-testid={`auth-tab-${tab.id}`}
+                              disabled={busy}
+                              onClick={() => switchMode(tab.id)}
+                              className={`min-h-[44px] rounded-[6px] border px-3 text-[12px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
+                                active
+                                  ? 'v3-glass-segmented-active text-[var(--text-primary)]'
+                                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
                       </div>
+                    )}
 
-                      {displayedError && (
+                    {/* Body */}
+                    <div className="space-y-3.5 text-xs">
+                      {!configured && (
                         <div
-                          role="alert"
-                          data-testid="auth-error-banner"
-                          className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-error)]"
+                          data-testid="auth-unconfigured-notice"
+                          className="flex items-start gap-2 rounded-[8px] border border-[var(--status-warning)] bg-[var(--bg-canvas)] p-2.5 text-[var(--text-secondary)]"
                         >
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>{displayedError}</span>
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
+                          <div className="min-w-0">
+                            <div className="font-medium text-[var(--text-primary)]">
+                              Firebase Auth is not configured
+                            </div>
+                            <div className="mt-0.5 text-[12px]">
+                              Add <code className="font-mono">VITE_FIREBASE_API_KEY</code>,{' '}
+                              <code className="font-mono">VITE_FIREBASE_AUTH_DOMAIN</code>, and{' '}
+                              <code className="font-mono">VITE_FIREBASE_PROJECT_ID</code> to
+                              enable sign-in.
+                            </div>
+                          </div>
                         </div>
                       )}
 
-                      {verificationStatusMessage && (
+                      {notice && (
                         <div
                           role="status"
                           aria-live="polite"
-                          data-testid="auth-verification-status"
-                          className="flex items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]/80 px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+                          data-testid="auth-revoked-notice"
+                          style={{
+                            backgroundColor:
+                              'color-mix(in srgb, var(--status-warning) 10%, var(--bg-canvas))',
+                            borderColor:
+                              'color-mix(in srgb, var(--status-warning) 52%, var(--border-subtle))',
+                          }}
+                          className="flex items-start gap-2 rounded-[8px] border p-2.5 text-[var(--text-primary)]"
                         >
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                          <span>{verificationStatusMessage}</span>
-                        </div>
-                      )}
-
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          data-testid="auth-verify-continue-btn"
-                          disabled={busy || !onRefreshVerification}
-                          onClick={() => void handleCheckVerification()}
-                          className="v3-vesper-cta inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
-                        >
-                          {busy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <RefreshCw className="h-3.5 w-3.5" />
-                          )}
-                          <span>I&apos;ve Verified — Continue</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="auth-resend-verification-btn"
-                          disabled={busy || resendCooldown > 0 || !onResendVerification}
-                          onClick={() => void handleResendVerification()}
-                          className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]/80 px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[36px]"
-                        >
-                          <Mail className="h-3.5 w-3.5" />
-                          <span>
-                            {resendCooldown > 0
-                              ? `Resend Verification Email (${resendCooldown}s)`
-                              : 'Resend Verification Email'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="auth-verify-signout-btn"
-                          disabled={busy || !onSignOut}
-                          onClick={() => void handleVerificationSignOut()}
-                          className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--status-error)] hover:text-[var(--status-error)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[34px]"
-                        >
-                          <LogOut className="h-3.5 w-3.5" />
-                          <span>Sign Out</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Understated Mode Switcher Tabs (preserves data-testid contract) */}
-                      {mode !== 'forgot' && (
-                        <div className="v3-glass-segmented grid grid-cols-2 gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5">
-                          {(
-                            [
-                              { id: 'signin', label: 'Sign In' },
-                              { id: 'signup', label: 'Create Account' },
-                            ] as Array<{ id: AuthModalMode; label: string }>
-                          ).map((tab) => {
-                            const active = mode === tab.id;
-                            return (
-                              <button
-                                key={tab.id}
-                                type="button"
-                                data-testid={`auth-tab-${tab.id}`}
-                                disabled={busy}
-                                onClick={() => switchMode(tab.id)}
-                                className={`min-h-[44px] rounded-[4px] border px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px] ${
-                                  active
-                                    ? 'v3-glass-segmented-active text-[var(--text-primary)]'
-                                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                                }`}
-                              >
-                                {tab.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Body */}
-                      <div className="space-y-3.5 text-xs">
-                        {!configured && (
-                          <div
-                            data-testid="auth-unconfigured-notice"
-                            className="flex items-start gap-2 rounded-md border border-[var(--status-warning)] bg-[var(--bg-canvas)]/80 p-2.5 text-[var(--text-secondary)]"
-                          >
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
-                            <div className="min-w-0">
-                              <div className="font-medium text-[var(--text-primary)]">
-                                Firebase Auth is not configured
-                              </div>
-                              <div className="mt-0.5 text-[12px]">
-                                Add <code className="font-mono">VITE_FIREBASE_API_KEY</code>,{' '}
-                                <code className="font-mono">VITE_FIREBASE_AUTH_DOMAIN</code>, and{' '}
-                                <code className="font-mono">VITE_FIREBASE_PROJECT_ID</code> to
-                                enable sign-in.
-                              </div>
+                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-[var(--text-primary)]">
+                              Session ended remotely
+                            </div>
+                            <div className="mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">
+                              {notice}
                             </div>
                           </div>
-                        )}
-
-                        {notice && (
-                          <div
-                            role="status"
-                            aria-live="polite"
-                            data-testid="auth-revoked-notice"
-                            style={{
-                              backgroundColor:
-                                'color-mix(in srgb, var(--status-warning) 10%, var(--bg-canvas))',
-                              borderColor:
-                                'color-mix(in srgb, var(--status-warning) 52%, var(--border-subtle))',
-                            }}
-                            className="flex items-start gap-2 rounded-md border p-2.5 text-[var(--text-primary)]"
-                          >
-                            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
-                            <div className="min-w-0 flex-1">
-                              <div className="font-medium text-[var(--text-primary)]">
-                                Session ended remotely
-                              </div>
-                              <div className="mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">
-                                {notice}
-                              </div>
-                            </div>
-                            {onDismissNotice && (
-                              <button
-                                type="button"
-                                aria-label="Dismiss security notice"
-                                data-testid="auth-revoked-notice-dismiss-btn"
-                                onClick={onDismissNotice}
-                                className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {mode !== 'forgot' && (
-                          <div
-                            data-testid="auth-security-notice"
-                            style={{
-                              backgroundColor:
-                                'color-mix(in srgb, var(--status-warning) 9%, var(--bg-canvas))',
-                              borderColor:
-                                'color-mix(in srgb, var(--status-warning) 48%, var(--border-subtle))',
-                            }}
-                            className="flex items-start gap-2 rounded-md border p-2.5 text-[12px] leading-4 text-[var(--text-secondary)]"
-                          >
-                            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
-                            <div className="min-w-0 space-y-1">
-                              <p className="font-medium text-[var(--text-primary)]">
-                                Never enter your real email or Google account password here — use a
-                                unique password created only for C++ AI Studio, or sign in with
-                                Google.
-                              </p>
-                              <p>
-                                Only verified, real email addresses (no temporary/disposable emails)
-                                can access the workspace.
-                              </p>
-                            </div>
-                          </div>
-                        )}
-
-                        <form
-                          onSubmit={(e) => void handleSubmit(e)}
-                          className="space-y-3"
-                          noValidate
-                        >
-                          <div className="space-y-1.5">
-                            <label
-                              htmlFor="auth-email-input"
-                              className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                            >
-                              Email
-                            </label>
-                            <div className="relative flex items-center">
-                              <Mail className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                              <input
-                                id="auth-email-input"
-                                data-testid="auth-email-input"
-                                type="email"
-                                autoComplete="email"
-                                autoCapitalize="none"
-                                autoCorrect="off"
-                                spellCheck={false}
-                                disabled={!configured || busy}
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                placeholder="you@example.com"
-                                className="v3-vesper-field min-h-[44px] w-full rounded-md border pl-9 pr-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
-                              />
-                            </div>
-                          </div>
-
-                          {mode !== 'forgot' && (
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <label
-                                  htmlFor="auth-password-input"
-                                  className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                                >
-                                  Password
-                                </label>
-                                {mode === 'signin' && (
-                                  <button
-                                    type="button"
-                                    data-testid="auth-forgot-link"
-                                    disabled={busy}
-                                    onClick={() => switchMode('forgot')}
-                                    className="inline-flex min-h-[44px] items-center text-[12px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
-                                  >
-                                    Forgot password?
-                                  </button>
-                                )}
-                              </div>
-                              <div className="relative flex items-center">
-                                <Lock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                <input
-                                  id="auth-password-input"
-                                  data-testid="auth-password-input"
-                                  type={showPassword ? 'text' : 'password'}
-                                  autoComplete={
-                                    mode === 'signin' ? 'current-password' : 'new-password'
-                                  }
-                                  disabled={!configured || busy}
-                                  value={password}
-                                  onChange={(e) => setPassword(e.target.value)}
-                                  placeholder={
-                                    mode === 'signin'
-                                      ? 'Your unique C++ AI Studio password'
-                                      : 'Unique password (8–128 characters)'
-                                  }
-                                  className="v3-vesper-field min-h-[44px] w-full rounded-md border pl-9 pr-11 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                  onClick={() => setShowPassword((prev) => !prev)}
-                                  className="absolute right-0 inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] md:min-h-[38px] md:min-w-[38px]"
-                                >
-                                  {showPassword ? (
-                                    <EyeOff className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Eye className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {mode === 'signup' && (
-                            <div className="space-y-1.5">
-                              <label
-                                htmlFor="auth-confirm-password-input"
-                                className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                              >
-                                Confirm Password
-                              </label>
-                              <div className="relative flex items-center">
-                                <Lock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                <input
-                                  id="auth-confirm-password-input"
-                                  data-testid="auth-confirm-password-input"
-                                  type={showPassword ? 'text' : 'password'}
-                                  autoComplete="new-password"
-                                  disabled={!configured || busy}
-                                  value={confirmPassword}
-                                  onChange={(e) => setConfirmPassword(e.target.value)}
-                                  placeholder="Re-enter password"
-                                  className="v3-vesper-field min-h-[44px] w-full rounded-md border pl-9 pr-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {mode !== 'forgot' && (
-                            <label
-                              htmlFor="auth-remember-me-toggle"
-                              className="flex cursor-pointer items-start gap-2 rounded-md px-0.5 py-0.5 text-[12px] text-[var(--text-secondary)] select-none"
-                            >
-                              <input
-                                id="auth-remember-me-toggle"
-                                data-testid="auth-remember-me-toggle"
-                                type="checkbox"
-                                disabled={!configured || busy}
-                                checked={effectiveRememberMe}
-                                onChange={(e) => handleToggleRememberMe(e.target.checked)}
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border border-[var(--border-strong)] accent-[var(--accent)]"
-                              />
-                              <span className="leading-4">
-                                <span className="font-medium text-[var(--text-primary)]">
-                                  Keep me signed in on this device
-                                </span>{' '}
-                                <span className="text-[var(--text-muted)]">
-                                  (uncheck on shared or lab computers)
-                                </span>
-                              </span>
-                            </label>
-                          )}
-
-                          {displayedError && (
-                            <div
-                              role="alert"
-                              data-testid="auth-error-banner"
-                              className="flex items-start gap-2 rounded-md border border-[var(--status-error)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-error)]"
-                            >
-                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                              <span>{displayedError}</span>
-                            </div>
-                          )}
-
-                          {resetSent && (
-                            <div
-                              data-testid="auth-reset-success"
-                              className="flex items-start gap-2 rounded-md border border-[var(--status-success)] bg-[var(--bg-canvas)]/80 px-2.5 py-2 text-[12px] text-[var(--status-success)]"
-                            >
-                              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                              <span>
-                                Password reset email sent. Check your inbox (and spam folder).
-                              </span>
-                            </div>
-                          )}
-
-                          <button
-                            type="submit"
-                            data-testid="auth-submit-btn"
-                            disabled={!configured || busy}
-                            className="v3-vesper-cta inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
-                          >
-                            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            <span>
-                              {mode === 'signin'
-                                ? 'Sign in'
-                                : mode === 'signup'
-                                  ? 'Create account'
-                                  : 'Send reset link'}
-                            </span>
-                            {!busy && <ArrowRight className="h-3.5 w-3.5" />}
-                          </button>
-
-                          {mode === 'forgot' && (
+                          {onDismissNotice && (
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() => switchMode('signin')}
-                              className="v3-interactive min-h-[44px] w-full rounded-md border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+                              aria-label="Dismiss security notice"
+                              data-testid="auth-revoked-notice-dismiss-btn"
+                              onClick={onDismissNotice}
+                              className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
                             >
-                              Back to Sign In
+                              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                             </button>
                           )}
-                        </form>
+                        </div>
+                      )}
+
+                      {mode !== 'forgot' && (
+                        <div
+                          data-testid="auth-security-notice"
+                          style={{
+                            backgroundColor:
+                              'color-mix(in srgb, var(--status-warning) 9%, var(--bg-canvas))',
+                            borderColor:
+                              'color-mix(in srgb, var(--status-warning) 48%, var(--border-subtle))',
+                          }}
+                          className="flex items-start gap-2 rounded-[8px] border p-2.5 text-[12px] leading-4 text-[var(--text-secondary)]"
+                        >
+                          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} />
+                          <div className="min-w-0 space-y-1">
+                            <p className="font-medium text-[var(--text-primary)]">
+                              Never enter your real email or Google account password here — use a
+                              unique password created only for C++ AI Studio, or sign in with
+                              Google.
+                            </p>
+                            <p>
+                              Only verified, real email addresses (no temporary/disposable emails)
+                              can access the workspace.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => void handleSubmit(e)}
+                        className="space-y-3"
+                        noValidate
+                      >
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="auth-email-input"
+                            className="block text-[12px] font-medium text-[var(--text-secondary)]"
+                          >
+                            Email
+                          </label>
+                          <div className="relative flex items-center">
+                            <Mail className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+                            <input
+                              id="auth-email-input"
+                              data-testid="auth-email-input"
+                              type="email"
+                              autoComplete="email"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              disabled={!configured || busy}
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="you@example.com"
+                              className="v3-glass-field min-h-[44px] w-full rounded-[8px] border pl-9 pr-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
+                            />
+                          </div>
+                        </div>
 
                         {mode !== 'forgot' && (
-                          <>
-                            <div className="flex items-center gap-3 pt-1 text-[12px] font-medium text-[var(--text-muted)]">
-                              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-                              <span>or continue with</span>
-                              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor="auth-password-input"
+                                className="block text-[12px] font-medium text-[var(--text-secondary)]"
+                              >
+                                Password
+                              </label>
+                              {mode === 'signin' && (
+                                <button
+                                  type="button"
+                                  data-testid="auth-forgot-link"
+                                  disabled={busy}
+                                  onClick={() => switchMode('forgot')}
+                                  className="inline-flex min-h-[44px] items-center text-[12px] font-medium text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:min-h-0"
+                                >
+                                  Forgot password?
+                                </button>
+                              )}
                             </div>
-
-                            <div className="space-y-1.5">
+                            <div className="relative flex items-center">
+                              <Lock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+                              <input
+                                id="auth-password-input"
+                                data-testid="auth-password-input"
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete={
+                                  mode === 'signin' ? 'current-password' : 'new-password'
+                                }
+                                disabled={!configured || busy}
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder={
+                                  mode === 'signin'
+                                    ? 'Your unique C++ AI Studio password'
+                                    : 'Unique password (8–128 characters)'
+                                }
+                                className="v3-glass-field min-h-[44px] w-full rounded-[8px] border pl-9 pr-11 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
+                              />
                               <button
                                 type="button"
-                                data-testid="auth-google-btn"
-                                disabled={!configured || busy || isNative}
-                                onClick={() => void handleGoogleClick()}
-                                className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]/80 px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                className="absolute right-0 inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] md:min-h-[38px] md:min-w-[38px]"
                               >
-                                <GoogleGlyph />
-                                <span>Continue with Google</span>
+                                {showPassword ? (
+                                  <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                )}
                               </button>
-                              {isNative && (
-                                <p className="text-[12px] text-[var(--text-muted)]">
-                                  Google popup sign-in is disabled inside the Android APK WebView.
-                                  Use Email &amp; Password above, or open the web app in your mobile
-                                  browser.
-                                </p>
-                              )}
                             </div>
-
-                            <div className="border-t border-[var(--border-subtle)] pt-3 text-center text-[12px] text-[var(--text-secondary)]">
-                              {mode === 'signin' ? (
-                                <>
-                                  New to C++ AI Studio?{' '}
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => switchMode('signup')}
-                                    className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
-                                  >
-                                    Sign up
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  Already have an account?{' '}
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => switchMode('signin')}
-                                    className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
-                                  >
-                                    Sign in
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </>
+                          </div>
                         )}
-                      </div>
-                    </>
-                  )}
-                </div>
+
+                        {mode === 'signup' && (
+                          <div className="space-y-1.5">
+                            <label
+                              htmlFor="auth-confirm-password-input"
+                              className="block text-[12px] font-medium text-[var(--text-secondary)]"
+                            >
+                              Confirm Password
+                            </label>
+                            <div className="relative flex items-center">
+                              <Lock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+                              <input
+                                id="auth-confirm-password-input"
+                                data-testid="auth-confirm-password-input"
+                                type={showPassword ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                disabled={!configured || busy}
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                placeholder="Re-enter password"
+                                className="v3-glass-field min-h-[44px] w-full rounded-[8px] border pl-9 pr-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-55 md:min-h-[38px] md:text-xs"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {mode !== 'forgot' && (
+                          <label
+                            htmlFor="auth-remember-me-toggle"
+                            className="flex cursor-pointer items-start gap-2 rounded-[6px] px-0.5 py-0.5 text-[12px] text-[var(--text-secondary)] select-none"
+                          >
+                            <input
+                              id="auth-remember-me-toggle"
+                              data-testid="auth-remember-me-toggle"
+                              type="checkbox"
+                              disabled={!configured || busy}
+                              checked={effectiveRememberMe}
+                              onChange={(e) => handleToggleRememberMe(e.target.checked)}
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-[4px] border border-[var(--border-strong)] accent-[var(--accent)]"
+                            />
+                            <span className="leading-4">
+                              <span className="font-medium text-[var(--text-primary)]">
+                                Keep me signed in on this device
+                              </span>{' '}
+                              <span className="text-[var(--text-muted)]">
+                                (uncheck on shared or lab computers)
+                              </span>
+                            </span>
+                          </label>
+                        )}
+
+                        {displayedError && (
+                          <div
+                            role="alert"
+                            data-testid="auth-error-banner"
+                            className="flex items-start gap-2 rounded-[8px] border border-[var(--status-error)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[12px] text-[var(--status-error)]"
+                          >
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                            <span>{displayedError}</span>
+                          </div>
+                        )}
+
+                        {resetSent && (
+                          <div
+                            data-testid="auth-reset-success"
+                            className="flex items-start gap-2 rounded-[8px] border border-[var(--status-success)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[12px] text-[var(--status-success)]"
+                          >
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                            <span>
+                              Password reset email sent. Check your inbox (and spam folder).
+                            </span>
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          data-testid="auth-submit-btn"
+                          disabled={!configured || busy}
+                          className="v3-glass-primary-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] px-3.5 py-2 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
+                        >
+                          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />}
+                          <span>
+                            {mode === 'signin'
+                              ? 'Sign in'
+                              : mode === 'signup'
+                                ? 'Create account'
+                                : 'Send reset link'}
+                          </span>
+                          {!busy && <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                        </button>
+
+                        {mode === 'forgot' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => switchMode('signin')}
+                            className="v3-interactive min-h-[44px] w-full rounded-[6px] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+                          >
+                            Back to Sign In
+                          </button>
+                        )}
+                      </form>
+
+                      {mode !== 'forgot' && (
+                        <>
+                          <div className="flex items-center gap-3 pt-1 text-[12px] font-medium text-[var(--text-muted)]">
+                            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                            <span>or continue with</span>
+                            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <button
+                              type="button"
+                              data-testid="auth-google-btn"
+                              disabled={!configured || busy || isNative}
+                              onClick={() => void handleGoogleClick()}
+                              className="v3-interactive inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[38px]"
+                            >
+                              <GoogleGlyph />
+                              <span>Continue with Google</span>
+                            </button>
+                            {isNative && (
+                              <p className="text-[12px] text-[var(--text-muted)]">
+                                Google popup sign-in is disabled inside the Android APK WebView.
+                                Use Email &amp; Password above, or open the web app in your mobile
+                                browser.
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="border-t border-[var(--border-subtle)] pt-3 text-center text-[12px] text-[var(--text-secondary)]">
+                            {mode === 'signin' ? (
+                              <>
+                                New to C++ AI Studio?{' '}
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => switchMode('signup')}
+                                  className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
+                                >
+                                  Sign up
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                Already have an account?{' '}
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => switchMode('signin')}
+                                  className="inline-flex min-h-[44px] items-center font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0"
+                                >
+                                  Sign in
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>

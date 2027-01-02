@@ -687,7 +687,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-overlay">
+      <div className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(640px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay">
         {/* 1. Card Header */}
         <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
@@ -695,7 +695,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               <CloudUpload className="h-4 w-4" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
+              <h2 className="truncate font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
                 Upload files
               </h2>
               <p className="mt-0.5 truncate text-[13px] text-[var(--text-secondary)]">
@@ -715,7 +715,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
         </div>
 
         {/* Scrollable Card Body */}
-        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 text-xs">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto bg-[var(--bg-surface)] px-5 py-4 text-xs">
           {/* 2. Dashed Dropzone Centerpiece */}
           <section
             aria-label="File upload dropzone"
@@ -733,10 +733,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               }
             }}
             data-testid="import-dropzone"
-            className={`rounded-[10px] border border-dashed px-4 py-6 text-center transition-colors ${
+            className={`rounded-[10px] border border-dashed px-4 py-6 text-center transition-colors duration-150 ${
               dragActive
                 ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
-                : 'border-[var(--border-strong)] bg-[var(--bg-shell,var(--bg-canvas))] hover:border-[var(--accent)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-shell)] hover:border-[var(--accent)]'
             }`}
           >
             <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
@@ -766,7 +766,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   data-testid="import-paste-btn"
                   disabled={busy}
                   onClick={() => void handlePasteButtonClick()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50 md:min-h-0"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] disabled:opacity-50 md:min-h-0"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Paste Screenshot</span>
@@ -777,7 +777,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   data-testid="import-camera-btn"
                   disabled={busy}
                   onClick={() => cameraInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center gap-1 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50 md:hidden"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] disabled:opacity-50 md:hidden"
                 >
                   <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Camera / Photo</span>
@@ -818,7 +818,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
             >
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                  <div className="text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
                     Choose how to import {pendingVaultDocs.length} document
                     {pendingVaultDocs.length > 1 ? 's' : ''}
                   </div>
@@ -832,14 +832,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               <fieldset
                 aria-label="Document import mode"
                 data-testid="import-doc-mode-segmented"
-                className="m-0 grid grid-cols-1 gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 sm:grid-cols-2"
+                className="m-0 grid grid-cols-1 gap-1.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-shell)] p-1 sm:grid-cols-2"
               >
                 <button
                   type="button"
                   aria-pressed={docImportChoice === 'vault'}
                   data-testid="import-doc-mode-vault"
                   onClick={() => setDocImportChoice('vault')}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors md:min-h-[34px] ${
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors duration-150 md:min-h-[34px] ${
                     docImportChoice === 'vault'
                       ? 'border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -853,7 +853,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   aria-pressed={docImportChoice === 'extract'}
                   data-testid="import-doc-mode-extract"
                   onClick={() => setDocImportChoice('extract')}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors md:min-h-[34px] ${
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors duration-150 md:min-h-[34px] ${
                     docImportChoice === 'extract'
                       ? 'border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -889,9 +889,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                       onClick={() =>
                         setPendingVaultDocs((prev) => prev.filter((item) => item.id !== entry.id))
                       }
-                      className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
+                      className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-6 md:min-h-0 md:w-6 md:min-w-0"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
                   </div>
                 ))}
@@ -903,9 +903,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   data-testid="import-doc-confirm-btn"
                   disabled={savingVaultDocs || busy}
                   onClick={() => void handleConfirmPendingDocs()}
-                  className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
+                  className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium tabular-nums disabled:opacity-50 md:min-h-[34px]"
                 >
-                  {savingVaultDocs && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {savingVaultDocs && <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />}
                   <span>
                     {docImportChoice === 'vault'
                       ? `Save to Documents (${pendingVaultDocs.length})`
@@ -922,7 +922,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               data-testid="import-vault-success-banner"
               className="flex items-center gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_10%,var(--bg-canvas))] px-3 py-2 text-[var(--status-success)]"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>{savedVaultNotice}</span>
             </div>
           )}
@@ -936,7 +936,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
             className="flex flex-col gap-2 sm:flex-row sm:items-center"
           >
             <div className="relative flex min-w-0 flex-1 items-center">
-              <Link2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <Link2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
               <input
                 type="url"
                 data-testid="import-drive-url-input"
@@ -944,7 +944,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                 onChange={(e) => setDriveUrl(e.target.value)}
                 disabled={busy}
                 placeholder="Paste public Google Drive link…"
-                className="min-h-[44px] w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] pl-8 pr-2.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50 md:min-h-[34px] md:text-xs"
+                className="min-h-[44px] w-full rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] pl-8 pr-2.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50 md:min-h-[34px] md:text-xs"
               />
             </div>
             <button
@@ -964,7 +964,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
               data-testid="import-error-banner"
               className="flex items-start gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-error)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-error)_10%,var(--bg-canvas))] px-3 py-2 text-[var(--status-error)]"
             >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span className="break-words">{errorMsg}</span>
             </div>
           )}
@@ -1016,9 +1016,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {isErr ? (
-                          <AlertTriangle className="h-4 w-4 text-[var(--status-error)]" />
+                          <AlertTriangle className="h-4 w-4 text-[var(--status-error)]" strokeWidth={1.75} />
                         ) : (
-                          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" strokeWidth={1.75} />
                         )}
                         <button
                           type="button"
@@ -1026,14 +1026,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                           onClick={() => handleRemoveQueueRow(row)}
                           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </button>
                       </div>
                     </div>
                     {!isErr && typeof row.percent === 'number' && (
                       <div className="h-1 w-full bg-[var(--bg-elevated)]">
                         <div
-                          className="h-full bg-[var(--accent)] transition-all"
+                          className="h-full bg-[var(--accent)]"
                           style={{ width: `${Math.min(100, Math.max(0, row.percent))}%` }}
                         />
                       </div>
@@ -1050,7 +1050,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   <div
                     key={item.id}
                     data-testid="import-result-row"
-                    className={`flex items-center gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${
+                    className={`flex items-center gap-3 rounded-[10px] border px-3 py-2.5 transition-colors duration-150 ${
                       selected
                         ? 'border-[var(--accent)] bg-[var(--bg-active-row)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
@@ -1089,7 +1089,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      <CheckCircle2 className="h-4 w-4 text-[var(--status-success)]" />
+                      <CheckCircle2 className="h-4 w-4 text-[var(--status-success)]" strokeWidth={1.75} />
                       <button
                         type="button"
                         aria-label={`Remove ${item.filename}`}
@@ -1097,7 +1097,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                         onClick={() => handleRemoveItem(item)}
                         className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-error)] md:h-7 md:w-7 md:min-h-0 md:min-w-0"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
                     </div>
                   </div>
@@ -1129,13 +1129,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                         )
                       );
                     }}
-                    className="min-h-[36px] min-w-0 max-w-[190px] flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 font-mono text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none md:min-h-[28px] md:text-xs"
+                    className="min-h-[36px] min-w-0 max-w-[190px] flex-1 rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 font-mono text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none md:min-h-[28px] md:text-xs"
                   />
-                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                  <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                     {expandedItem.language}
                   </span>
                   <span
-                    className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${CONFIDENCE_META[expandedItem.confidence].className}`}
+                    className={`shrink-0 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${CONFIDENCE_META[expandedItem.confidence].className}`}
                   >
                     {CONFIDENCE_META[expandedItem.confidence].label}
                   </span>
@@ -1150,12 +1150,12 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   >
                     {copiedId === expandedItem.id ? (
                       <>
-                        <Check className="h-3 w-3 text-[var(--status-success)]" />
+                        <Check className="h-3 w-3 text-[var(--status-success)]" strokeWidth={1.75} />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3 w-3" />
+                        <Copy className="h-3 w-3" strokeWidth={1.75} />
                         <span>Copy</span>
                       </>
                     )}
@@ -1170,7 +1170,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                       className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1 rounded-[6px] px-2.5 text-[12px] font-medium text-[var(--text-primary)] disabled:opacity-50 md:min-h-[28px]"
                     >
                       {expandedItem.checkingSyntax && (
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
                       )}
                       <span>Check Syntax</span>
                     </button>
@@ -1184,12 +1184,12 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                   >
                     {expandedItem.added ? (
                       <>
-                        <Check className="h-3 w-3" />
+                        <Check className="h-3 w-3" strokeWidth={1.75} />
                         <span>Added</span>
                       </>
                     ) : (
                       <>
-                        <FilePlus2 className="h-3 w-3" />
+                        <FilePlus2 className="h-3 w-3" strokeWidth={1.75} />
                         <span>Add to Workspace</span>
                       </>
                     )}
@@ -1202,7 +1202,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                 <div className="space-y-0.5 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,var(--bg-surface))] px-3 py-2 text-[12px] text-[var(--status-warning)]">
                   {expandedItem.warnings.map((w) => (
                     <div key={w} className="flex items-start gap-1.5">
-                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" strokeWidth={1.75} />
                       <span>{w}</span>
                     </div>
                   ))}
@@ -1252,7 +1252,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     spellCheck={false}
                     autoCapitalize="none"
                     autoCorrect="off"
-                    className="w-full resize-y rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
+                    className="w-full resize-y rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 font-mono text-[16px] leading-5 text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none md:text-xs"
                   />
 
                   {expandedItem.syntaxResult && (
@@ -1266,7 +1266,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                     >
                       {expandedItem.syntaxResult.ok ? (
                         <div className="flex items-center gap-1.5">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                           <span>Syntax check passed with no errors.</span>
                         </div>
                       ) : (
@@ -1289,7 +1289,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
 
         {/* Footer */}
         <div className="v3-glass-modal-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3">
-          <div className="text-[12px] text-[var(--text-secondary)]">
+          <div className="text-[12px] tabular-nums text-[var(--text-secondary)]">
             {items.length > 0
               ? `${items.length} file${items.length > 1 ? 's' : ''} ready • ${pendingCount} not yet added`
               : busy
@@ -1310,7 +1310,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                 data-testid="import-add-all-btn"
                 disabled={insertingAll}
                 onClick={() => void handleAddAll()}
-                className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
+                className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-3.5 py-1.5 text-xs font-medium tabular-nums disabled:opacity-50 md:min-h-[34px]"
               >
                 <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Add All to Workspace ({pendingCount})</span>

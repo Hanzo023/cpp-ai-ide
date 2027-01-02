@@ -63,7 +63,7 @@ function StatusNode({ status }: { status: AgentTraceStep['status'] }) {
         aria-label="Running"
         className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]"
       >
-        <Loader2 className="h-2.5 w-2.5 animate-spin" strokeWidth={2.25} aria-hidden="true" />
+        <Loader2 className="h-2.5 w-2.5 animate-spin" strokeWidth={1.75} aria-hidden="true" />
       </span>
     );
   }
@@ -74,7 +74,7 @@ function StatusNode({ status }: { status: AgentTraceStep['status'] }) {
         aria-label="Passed"
         className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-success)_45%,transparent)] bg-[var(--diff-add-bg)] text-[var(--status-success)]"
       >
-        <Check className="h-2.5 w-2.5" strokeWidth={2.25} aria-hidden="true" />
+        <Check className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
       </span>
     );
   }
@@ -84,7 +84,7 @@ function StatusNode({ status }: { status: AgentTraceStep['status'] }) {
       aria-label="Failed"
       className="relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--status-error)_45%,transparent)] bg-[var(--diff-del-bg)] text-[var(--status-error)]"
     >
-      <X className="h-2.5 w-2.5" strokeWidth={2.25} aria-hidden="true" />
+      <X className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
     </span>
   );
 }
@@ -127,7 +127,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
         data-testid="agent-trace-toggle"
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((prev) => !prev)}
-        className={`flex w-full items-center justify-between gap-2 bg-[var(--bg-elevated)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)] ${
+        className={`flex w-full items-center justify-between gap-2 bg-[var(--bg-elevated)] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-[var(--bg-hover)] ${
           collapsed ? '' : 'border-b border-[var(--border-subtle)]'
         }`}
       >
@@ -148,14 +148,14 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
           <span className="truncate font-mono text-[12px] font-medium text-[var(--text-primary)]">
             Agent Trace
           </span>
-          <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
+          <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11.5px] leading-none tabular-nums text-[var(--text-muted)]">
             {steps.length} {steps.length === 1 ? 'step' : 'steps'} · {maxIter}{' '}
             {maxIter === 1 ? 'iter' : 'iters'}
           </span>
           {hasRunning && (
             <Loader2
               className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]"
-              strokeWidth={2}
+              strokeWidth={1.75}
               aria-hidden="true"
             />
           )}
@@ -164,9 +164,9 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
         {isVerified && (
           <span
             data-testid="verified-gcc-sandbox-badge"
-            className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[color-mix(in_srgb,var(--status-success)_40%,transparent)] bg-[var(--diff-add-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-[var(--status-success)]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[color-mix(in_srgb,var(--status-success)_40%,transparent)] bg-[var(--diff-add-bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-medium leading-none text-[var(--status-success)]"
           >
-            <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>Verified by GCC + Sandbox</span>
           </span>
         )}
@@ -209,24 +209,24 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                   <div
                     className={`rounded-[6px] px-1.5 py-1 text-[12px] ${
                       hasDetails
-                        ? 'cursor-pointer transition-colors hover:bg-[var(--bg-hover)]'
+                        ? 'cursor-pointer transition-colors duration-150 hover:bg-[var(--bg-hover)]'
                         : ''
                     }`}
                     onClick={hasDetails ? () => toggleStepDetails(step.id) : undefined}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] font-semibold text-[var(--text-primary)]">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px] font-semibold text-[var(--text-primary)]">
                         <StepTypeIcon type={step.type} />
                         <span>{STEP_LABELS[step.type] ?? step.type}</span>
                       </span>
 
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-[var(--text-muted)]">
+                        <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11.5px] leading-none tabular-nums text-[var(--text-muted)]">
                           Iter {step.iteration}
                         </span>
 
                         {durationLabel && (
-                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          <span className="font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                             {durationLabel}
                           </span>
                         )}
@@ -240,7 +240,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                               e.stopPropagation();
                               toggleStepDetails(step.id);
                             }}
-                            className="inline-flex items-center gap-0.5 rounded-[4px] px-1 py-0.5 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                            className="inline-flex items-center gap-0.5 rounded-[4px] px-1 py-0.5 font-mono text-[11.5px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                           >
                             {detailsOpen ? (
                               <ChevronDown className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
@@ -261,7 +261,7 @@ export const AgentTraceTimeline: React.FC<AgentTraceTimelineProps> = ({
                   {hasDetails && detailsOpen && (
                     <pre
                       data-testid={`agent-trace-details-${step.id}`}
-                      className="mt-1.5 max-h-44 overflow-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-editor,var(--bg-canvas))] px-2.5 py-2 font-mono text-[11px] leading-[1.45] text-[var(--text-muted)] whitespace-pre-wrap"
+                      className="mt-1.5 max-h-44 overflow-auto rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-[var(--text-muted)] whitespace-pre-wrap"
                     >
                       {step.details}
                     </pre>

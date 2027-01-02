@@ -503,17 +503,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
       <form
         onSubmit={(e) => void handleExport(e)}
-        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(820px,calc(100vw-16px))] flex-col overflow-hidden rounded-[14px] border border-[var(--border-raised)] text-[var(--text-primary)] shadow-overlay md:flex-row"
+        className="v3-glass-modal v3-panel-enter relative z-10 flex max-h-[90dvh] w-full max-w-[min(820px,calc(100vw-16px))] flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-overlay md:flex-row"
       >
         {/* Left Pane: Format Rail + Live Output Preview */}
         <aside className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:w-[272px] md:border-b-0 md:border-r">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)]">
-                <Download className="h-4 w-4" strokeWidth={1.8} />
+                <Download className="h-4 w-4" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                   Export Studio
                 </h2>
                 <p className="truncate text-[12px] text-[var(--text-secondary)]">
@@ -565,7 +565,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       {item.title}
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+                  <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
                     {item.ext}
                   </span>
                 </button>
@@ -619,7 +619,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             ) : (
               <div
-                className={`overflow-hidden rounded-[8px] border p-2.5 font-mono text-[11.5px] leading-[1.45] transition-colors ${
+                className={`overflow-hidden rounded-[8px] border p-2.5 font-mono text-[11.5px] leading-[1.45] transition-colors duration-150 ${
                   (format === 'pdf' || format === 'docx') && forceLightTheme
                     ? 'border-[#D1D7E0] bg-[#FFFFFF] text-[#14181F]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
@@ -636,7 +636,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     {previewFile ? previewFile.path : 'No file selected'}
                   </span>
                   {selectedFiles.length > 1 && (
-                    <span className="ml-1.5 shrink-0 font-normal opacity-70">
+                    <span className="ml-1.5 shrink-0 font-normal tabular-nums opacity-70">
                       +{selectedFiles.length - 1}
                     </span>
                   )}
@@ -671,7 +671,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    <Terminal className="h-2.5 w-2.5 shrink-0" strokeWidth={1.8} />
+                    <Terminal className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
                     <span className="truncate">
                       {hasCompilerOutput
                         ? (compilerOutput.stdout || compilerOutput.stderr).split('\n')[0]
@@ -697,10 +697,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="v3-glass-modal-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-sans text-[20px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)] md:text-[22px]">
+                <h3 className="font-sans text-[18px] font-semibold leading-[1.3] tracking-[-0.02em] text-[var(--text-primary)]">
                   {activeFormatMeta.title}
                 </h3>
-                <span className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} ·{' '}
                   {format === 'raw' ? '' : '~'}
                   {formatBytes(metrics.estimatedBytes)}
@@ -722,7 +722,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           {/* Scrollable Body */}
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[var(--bg-surface)] px-5 py-4 text-xs">
             {/* Output File Name */}
             <div className="space-y-1.5">
               <label
@@ -732,7 +732,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 Output file name
               </label>
               <div
-                className={`flex items-center overflow-hidden rounded-[6px] border bg-[var(--bg-canvas)] transition-colors focus-within:border-[var(--accent)] ${
+                className={`flex items-center overflow-hidden rounded-[8px] border bg-[var(--bg-canvas)] transition-colors duration-150 focus-within:border-[var(--accent)] ${
                   filenameError
                     ? 'border-[var(--status-error)]'
                     : 'border-[var(--border-strong)]'
@@ -806,7 +806,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     return (
                       <label
                         key={file.path}
-                        className={`flex min-h-[40px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors hover:bg-[var(--bg-hover)] md:min-h-[34px] ${
+                        className={`flex min-h-[40px] cursor-pointer items-center gap-2.5 px-3 py-1.5 transition-colors duration-150 hover:bg-[var(--bg-hover)] md:min-h-[34px] ${
                           isChecked ? 'bg-[var(--bg-active-row)]' : ''
                         }`}
                       >
@@ -823,7 +823,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           {file.path}
                         </span>
                         {isActive && (
-                          <span className="shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
+                          <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
                             active
                           </span>
                         )}
@@ -884,7 +884,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   className="v3-glass-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium disabled:opacity-45 md:min-h-[30px]"
                 >
                   {copiedForDocs ? (
-                    <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={2} />
+                    <Check className="h-3.5 w-3.5 text-[var(--status-success)]" strokeWidth={1.75} />
                   ) : (
                     <ClipboardCopy className="h-3.5 w-3.5" strokeWidth={1.75} />
                   )}
@@ -907,7 +907,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 data-testid="export-status-success"
                 className="flex items-center gap-2 rounded-[6px] border border-[color-mix(in_srgb,var(--status-success)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--status-success)_12%,transparent)] px-3 py-2 text-[12px] text-[var(--status-success)]"
               >
-                <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span>{statusMessage}</span>
               </div>
             )}
@@ -941,7 +941,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 disabled={exporting || selectedFiles.length === 0}
                 className="v3-glass-primary-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] px-4 py-1.5 text-[13px] font-medium disabled:opacity-45 md:min-h-[34px]"
               >
-                <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>
                   {exporting ? 'Generating…' : `Download ${activeFormatMeta.shortTitle}`}
                 </span>
