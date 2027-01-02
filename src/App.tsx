@@ -516,7 +516,24 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
     }
   });
   const [exportOpen, setExportOpen] = useState(false);
-  const [appMode, setAppMode] = useState<'lab' | 'code'>('lab');
+  const [appMode, setAppMode] = useState<'lab' | 'code'>(() => {
+    try {
+      const saved =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem('cpp_studio_last_app_mode_v1')
+          : null;
+      return saved === 'code' ? 'code' : 'lab';
+    } catch {
+      return 'lab';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cpp_studio_last_app_mode_v1', appMode);
+    } catch {
+      // Ignore storage write failures
+    }
+  }, [appMode]);
   const [aiPanelMode, setAiPanelMode] = useState<AiPanelMode>(() => {
     try {
       const raw = localStorage.getItem('cpp_studio_ai_panel_v2');
@@ -2481,9 +2498,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
       isMobile={isMobile}
     />
   );
-  const serverGeminiUnlocked =
-    Boolean(capabilities?.aiServerKeysConfigured?.gemini) &&
-    !(capabilities?.adminKeyLock?.required && !capabilities?.adminKeyLock?.unlocked);
+  const serverGeminiUnlocked = Boolean(capabilities?.aiServerKeysConfigured?.gemini);
   const isActiveMarkdown = workspace.activeFile?.language === 'markdown';
   const showMdPreview = Boolean(isActiveMarkdown && mdPreviewMode);
 
@@ -2510,8 +2525,7 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
           foreignDiagnostics={compiler.foreignDiagnostics}
           geminiModel={capabilities?.aiDefaults?.geminiWatchdogModel ?? DEFAULT_GEMINI_FAST_MODEL}
           serverHasGeminiKey={serverGeminiUnlocked}
-          useServerEnvKey={serverGeminiUnlocked && ai.settings.keySource !== 'vault'}
-          onAdminKeyLocked={() => handleAdminKeyLockChange({ required: true, unlocked: false })}
+          useServerEnvKey={serverGeminiUnlocked}
           activeDebugLine={activeDebugLine}
           highlightedSourceLine={highlightedSourceLine}
           breakpoints={dbg.breakpoints}
@@ -3186,6 +3200,11 @@ const AuthenticatedWorkbench: React.FC<AuthenticatedWorkbenchProps> = ({
               setSettingsOpen(false);
               setSyncPanelOpen(true);
             }}
+            documentTotalBytes={docVault.totalBytes}
+            documentMaxBytes={docVault.maxBytes}
+            documentCount={docVault.documents.length}
+            documentStorageMode={docVault.storageMode}
+            onRefreshDocuments={docVault.refreshDocuments}
           />
         </Suspense>
       )}

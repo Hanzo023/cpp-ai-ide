@@ -284,7 +284,8 @@ describe('POST /api/ai/predict HTTP endpoint', () => {
     });
   });
 
-  it('uses x-gemini-api-key header when provided and returns sanitized Gemini completion', async () => {
+  it('uses server GEMINI_API_KEY when configured and returns sanitized Gemini completion', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaServerTestKey123456789012345';
     mockGenerateContent.mockResolvedValueOnce({
       text: 'std::cout << "hello" << std::endl;\nreturn 0;',
     });
@@ -293,7 +294,6 @@ describe('POST /api/ai/predict HTTP endpoint', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-gemini-api-key': 'AIzaHeaderTestKey123456789012345',
       },
       body: JSON.stringify({
         fileName: 'main.cpp',

@@ -11,7 +11,6 @@ import {
   GraduationCap,
   History,
   Loader2,
-  Lock,
   MessageSquare,
   Minus,
   Paperclip,
@@ -33,9 +32,7 @@ import type {
   CapabilitiesResponse,
   EditorSelectionRange,
   ExplanationLanguage,
-  LLMProvider,
   ProposedPatch,
-  ThinkingLevel,
   WorkspaceDocumentMeta,
   WorkspaceFile,
 } from '@shared/types';
@@ -47,7 +44,6 @@ import {
   type AiSlashCommand,
   type UseAiAssistantDocumentControls,
 } from '@/hooks/useAiAssistant';
-import * as cryptoVault from '@/storage/cryptoVault';
 import { parseGeneratedTestCases, type TestCase } from '@/storage/testCasesStore';
 import type { UseAiAssistantResult } from '@/types/workbench';
 import { AgentTraceTimeline } from './AgentTraceTimeline';
@@ -99,21 +95,7 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
-const PROVIDER_MODELS: Record<LLMProvider, Array<{ value: string; label: string }>> = {
-  gemini: GEMINI_MODELS.map(({ value, label }) => ({ value, label })),
-  anthropic: [
-    { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
-    { value: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
-  ],
-  openai: [
-    { value: 'gpt-4o', label: 'GPT-4o' },
-    { value: 'o3-mini', label: 'o3-mini' },
-  ],
-  ollama: [
-    { value: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder 7B' },
-    { value: 'llama3.2', label: 'Llama 3.2' },
-  ],
-};
+const GEMINI_MODEL_CHOICES = GEMINI_MODELS.map(({ value, label }) => ({ value, label }));
 
 const FORMATTED_LINE_TOKEN_REGEX =
   /(\*\*[^*]+\*\*|`[^`]+`|\[Line\s+\d+\]|\bL\d+\b|\[(?:[^[\]\n]+?[,\s]+)?(?:pp|PP|Pp|p|P)\.\s*\d+(?:\s*[-–]\s*\d+)?\])/g;
@@ -355,11 +337,6 @@ export const AiRail: React.FC<AiRailProps> = ({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [watchdogExpanded, setWatchdogExpanded] = useState(false);
-  const [adminPassword, setAdminPassword] = useState('');
-  const [unlockBusy, setUnlockBusy] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [adminLockExpanded, setAdminLockExpanded] = useState(!isMobile);
-  const [hasVaultKey, setHasVaultKey] = useState(false);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
   const [agentConfigOpen, setAgentConfigOpen] = useState(false);
   const [agentStdin, setAgentStdin] = useState('');
@@ -437,24 +414,7 @@ export const AiRail: React.FC<AiRailProps> = ({
     };
   }, [modelMenuOpen]);
 
-  const refreshVaultKeyStatus = useCallback(() => {
-    if (ai.settings.provider === 'ollama') {
-      setHasVaultKey(false);
-      return;
-    }
-    void cryptoVault
-      .listProviderKeys(ai.settings.provider)
-      .then((entries) => {
-        if (mountedRef.current) {
-          setHasVaultKey(entries.length > 0);
-        }
-      })
-      .catch(() => {
-        if (mountedRef.current) {
-          setHasVaultKey(false);
-        }
-      });
-  }, [ai.settings.provider]);
+
 
   useEffect(() => {
     mountedRef.current = true;
@@ -482,14 +442,7 @@ export const AiRail: React.FC<AiRailProps> = ({
 
   const messages = ai.activeThread?.messages ?? [];
 
-  useEffect(() => {
-    refreshVaultKeyStatus();
-    const onWindowFocus = () => refreshVaultKeyStatus();
-    window.addEventListener('focus', onWindowFocus);
-    return () => {
-      window.removeEventListener('focus', onWindowFocus);
-    };
-  }, [refreshVaultKeyStatus, ai.settings.keySource, messages.length, ai.isStreaming]);
+
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
@@ -688,51 +641,10 @@ export const AiRail: React.FC<AiRailProps> = ({
     [executePromptText, handleClearChat, prompt]
   );
 
-  const baseModelChoices = PROVIDER_MODELS[ai.settings.provider] ?? PROVIDER_MODELS.gemini;
-  const modelChoices = baseModelChoices.some((m) => m.value === ai.settings.model)
-    ? baseModelChoices
-    : [{ value: ai.settings.model, label: ai.settings.model }, ...baseModelChoices];
-  const serverKeyConfigured = Boolean(
-    capabilities?.aiServerKeysConfigured?.[ai.settings.provider]
-  );
-  const usingEnvKey = ai.settings.keySource !== 'vault' && serverKeyConfigured;
-  const adminKeyLocked =
-    Boolean(ai.adminKeyLock?.required && !ai.adminKeyLock.unlocked) &&
-    ai.settings.keySource !== 'vault';
-  const adminKeyUnlocked =
-    Boolean(ai.adminKeyLock?.required && ai.adminKeyLock.unlocked) &&
-    ai.settings.keySource !== 'vault';
-  const hasUnlockedServerKey = usingEnvKey && !adminKeyLocked;
-  const hasUsableVaultKey = !adminKeyLocked && hasVaultKey;
-  const needsApiKey =
-    ai.settings.provider !== 'ollama' && !hasUnlockedServerKey && !hasUsableVaultKey;
-
-  const openKeyVaultSettings = () => {
-    ai.updateSettings({ keySource: 'vault' });
-    onOpenAiSettings?.();
-  };
-
-  const handleUnlockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminPassword || unlockBusy) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    try {
-      await ai.unlockAdminKey(adminPassword);
-      if (mountedRef.current) {
-        setAdminPassword('');
-        setUnlockError(null);
-      }
-    } catch (err) {
-      if (mountedRef.current) {
-        setUnlockError(err instanceof Error ? err.message : 'Unable to unlock admin key.');
-      }
-    } finally {
-      if (mountedRef.current) {
-        setUnlockBusy(false);
-      }
-    }
-  };
+  const modelChoices = GEMINI_MODEL_CHOICES.some((m) => m.value === ai.settings.model)
+    ? GEMINI_MODEL_CHOICES
+    : [{ value: ai.settings.model, label: ai.settings.model }, ...GEMINI_MODEL_CHOICES];
+  const serverKeyConfigured = Boolean(capabilities?.aiServerKeysConfigured?.gemini);
 
   const formatCountdown = (seconds: number): string => {
     if (seconds < 60) return `${seconds}s`;
@@ -748,73 +660,6 @@ export const AiRail: React.FC<AiRailProps> = ({
   const activeModelShortLabel = activeModelFullLabel.replace(/\s*\([^)]*\)\s*$/, '').trim();
   const activeModeShortLabel =
     agentMode === 'agent_repair' ? 'Auto-Fix' : agentMode === 'socratic_tutor' ? 'Tutor' : 'Chat';
-
-  const renderAdminKeyLockBar = (inStream: boolean) =>
-    adminKeyLocked ? (
-      <div
-        data-testid="admin-key-lock-bar"
-        className={inStream ? 'w-full' : 'shrink-0 border-b border-[var(--border-subtle)] px-3 py-2'}
-      >
-        <div className="space-y-2 rounded-[8px] border border-[color-mix(in_srgb,var(--status-warning)_30%,var(--border-subtle))] bg-[var(--bg-elevated)] px-2.5 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              data-testid="admin-lock-expand-btn"
-              aria-expanded={adminLockExpanded}
-              onClick={() => setAdminLockExpanded((prev) => !prev)}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] font-semibold text-[var(--status-warning)]"
-            >
-              <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              <span className="truncate">Admin Key Locked</span>
-              {adminLockExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} aria-hidden="true" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} aria-hidden="true" />
-              )}
-            </button>
-            <button
-              type="button"
-              data-testid="admin-use-own-key-btn"
-              onClick={openKeyVaultSettings}
-              className="vesper-top-pill vesper-top-pill-btn inline-flex h-7 shrink-0 items-center rounded-[6px] px-2 text-[11.5px] font-medium text-[var(--text-primary)]"
-            >
-              Use My Own Key
-            </button>
-          </div>
-          {adminLockExpanded && (
-            <>
-              <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex items-center gap-1.5">
-                <input
-                  type="password"
-                  data-testid="admin-unlock-password-input"
-                  value={adminPassword}
-                  onChange={(e) => {
-                    setAdminPassword(e.target.value);
-                    if (unlockError) setUnlockError(null);
-                  }}
-                  placeholder="Admin unlock password..."
-                  autoComplete="off"
-                  className="v3-vesper-field min-w-0 flex-1 rounded-[6px] border px-2.5 py-1.5 font-sans text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:h-[32px] md:text-[12.5px]"
-                />
-                <button
-                  type="submit"
-                  data-testid="admin-unlock-submit-btn"
-                  disabled={unlockBusy || !adminPassword}
-                  className="v3-run-btn inline-flex min-h-[44px] shrink-0 items-center rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] px-3 text-[12px] font-semibold text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-45 md:h-[32px] md:min-h-0"
-                >
-                  {unlockBusy ? 'Unlocking...' : 'Unlock'}
-                </button>
-              </form>
-              {unlockError && (
-                <div role="alert" className="text-[12px] text-[var(--status-error)]">
-                  {unlockError}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    ) : null;
 
   const emptyPromptHints =
     agentMode === 'agent_repair'
@@ -837,7 +682,6 @@ export const AiRail: React.FC<AiRailProps> = ({
     <aside
       aria-label="AI Engineering Assistant"
       data-testid="ai-rail"
-      onPointerEnter={refreshVaultKeyStatus}
       className={
         panelMode === 'floating'
           ? 'relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-[var(--text-primary)]'
@@ -902,27 +746,22 @@ export const AiRail: React.FC<AiRailProps> = ({
                 if (ai.watchdogStatus === 'alert' && ai.watchdogAlert) {
                   onJumpToLine(ai.watchdogAlert.line);
                   setWatchdogExpanded((prev) => !prev);
-                } else if (adminKeyLocked) {
-                  setAdminLockExpanded(true);
-                  setMobileControlsOpen(false);
-                } else if (usingEnvKey && onRefreshCapabilities) {
+                } else if (onRefreshCapabilities) {
                   onRefreshCapabilities();
                 } else {
                   onOpenAiSettings?.();
                 }
               }}
-              aria-label={adminKeyLocked ? 'Admin key locked' : 'API key status'}
+              aria-label="Gemini API status"
               className="inline-flex min-h-[44px] h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-mono text-[11.5px] font-medium"
             >
               {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
                 <AlertTriangle className="h-3.5 w-3.5 text-[var(--status-warning)]" strokeWidth={1.8} aria-hidden="true" />
-              ) : adminKeyLocked ? (
-                <span className="text-[var(--status-warning)]">Locked</span>
               ) : (
                 <span
                   aria-hidden="true"
                   className={`h-2 w-2 rounded-full ${
-                    usingEnvKey || ai.settings.keySource === 'vault'
+                    serverKeyConfigured
                       ? 'bg-[var(--status-success)]'
                       : 'bg-[var(--text-muted)]'
                   }`}
@@ -947,110 +786,67 @@ export const AiRail: React.FC<AiRailProps> = ({
                 </span>
               </button>
 
-              <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-[var(--border-subtle)]" />
-
-              {/* Compact Inline Watchdog Status Pill */}
-              <div
-                data-testid="watchdog-strip"
-                className={`flex min-w-0 items-center gap-1.5 rounded-[5px] border px-2 py-0.5 text-[11.5px] ${
-                  ai.watchdogStatus === 'alert' && ai.watchdogAlert
-                    ? 'border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_12%,transparent)] text-[var(--status-warning)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] text-[var(--text-secondary)]'
-                }`}
-              >
-                {ai.watchdogStatus === 'alert' && ai.watchdogAlert ? (
-                  <>
-                    <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onJumpToLine(ai.watchdogAlert!.line);
-                        setWatchdogExpanded((prev) => !prev);
-                      }}
-                      title={`${ai.watchdogAlert.title} (Line ${ai.watchdogAlert.line})`}
-                      className="truncate font-sans text-[12px] font-medium hover:underline"
-                    >
-                      L{ai.watchdogAlert.line}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWatchdogExpanded(false);
-                        ai.dismissWatchdog();
-                      }}
-                      aria-label="Dismiss watchdog alert"
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
-                    >
-                      <X className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className={`v3-watchdog-dot inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                        ai.watchdogStatus === 'checking'
-                          ? 'bg-[var(--accent)]'
-                          : 'bg-[var(--status-success)]'
-                      }`}
-                    />
-                    <span
-                      className="truncate font-sans text-[12px] font-medium"
-                      title={ai.watchdogStatus === 'checking' ? 'Watchdog: Checking...' : 'Watchdog: Clean'}
-                    >
-                      {ai.watchdogStatus === 'checking' ? 'Checking' : 'Clean'}
-                    </span>
-                  </>
-                )}
-              </div>
+              {ai.watchdogStatus === 'alert' && ai.watchdogAlert && (
+                <div
+                  data-testid="watchdog-strip"
+                  className="flex min-w-0 items-center gap-1.5 rounded-[5px] border border-[color-mix(in_srgb,var(--status-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_12%,transparent)] px-2 py-0.5 text-[11.5px] text-[var(--status-warning)]"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToLine(ai.watchdogAlert!.line);
+                      setWatchdogExpanded((prev) => !prev);
+                    }}
+                    title={`${ai.watchdogAlert.title} (Line ${ai.watchdogAlert.line})`}
+                    className="truncate font-sans text-[12px] font-medium hover:underline"
+                  >
+                    L{ai.watchdogAlert.line}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWatchdogExpanded(false);
+                      ai.dismissWatchdog();
+                    }}
+                    aria-label="Dismiss watchdog alert"
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] hover:bg-[var(--bg-hover)]"
+                  >
+                    <X className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {adminKeyUnlocked && (
-                <button
-                  type="button"
-                  data-testid="ai-lock-admin-btn"
-                  onClick={() => void ai.lockAdminKey()}
-                  title="Lock server admin API key"
-                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 font-sans text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                >
-                  <Lock className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Lock</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 data-testid="ai-key-source-pill"
                 onClick={() => {
-                  if (adminKeyLocked) {
-                    setAdminLockExpanded((prev) => !prev);
-                  } else if (usingEnvKey && onRefreshCapabilities) {
+                  if (onRefreshCapabilities) {
                     onRefreshCapabilities();
                   } else {
                     onOpenAiSettings?.();
                   }
                 }}
                 title={
-                  adminKeyLocked
-                    ? 'Admin key locked — click to unlock or switch to Browser Vault'
-                    : usingEnvKey
-                      ? 'Synced with server .env key (click to refresh .env)'
-                      : ai.settings.keySource === 'vault'
-                        ? 'Using Browser Vault key (click to configure)'
-                        : 'Configure API key in .env or Settings'
+                  serverKeyConfigured
+                    ? 'Free Gemini AI Studio key active (click to refresh)'
+                    : 'Server Gemini API key not configured in .env'
                 }
-                className="inline-flex h-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-sans text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                className="inline-flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 font-sans text-[12px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
               >
-                {adminKeyLocked ? (
-                  <span className="text-[var(--status-warning)]">Locked</span>
-                ) : usingEnvKey ? (
-                  <span className="text-[var(--status-success)]">.env</span>
-                ) : ai.settings.keySource === 'vault' ? (
-                  <span className="text-[var(--text-secondary)]">Vault</span>
-                ) : (
-                  <span className="text-[var(--text-muted)]">Key</span>
-                )}
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    serverKeyConfigured
+                      ? 'bg-[var(--status-success)]'
+                      : 'bg-[var(--text-muted)]'
+                  }`}
+                />
+                <span className={serverKeyConfigured ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'}>
+                  {serverKeyConfigured ? 'Free' : 'Offline'}
+                </span>
               </button>
 
               <button
@@ -1291,74 +1087,16 @@ export const AiRail: React.FC<AiRailProps> = ({
                   </div>
                 )}
               </div>
-
-              <fieldset
-                aria-label="Thinking Level"
-                className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-shell,var(--bg-canvas))] p-0.5 text-[11.5px]"
-              >
-                {(['low', 'medium', 'high'] as ThinkingLevel[]).map((lvl) => {
-                  const active = ai.settings.thinkingLevel === lvl;
-                  return (
-                    <button
-                      key={lvl}
-                      type="button"
-                      data-testid={`thinking-level-${lvl}`}
-                      aria-pressed={active}
-                      onClick={() => ai.updateSettings({ thinkingLevel: lvl })}
-                      className={`min-h-[44px] rounded-[5px] border px-2 font-medium capitalize transition-colors md:h-[22px] md:min-h-0 md:px-1.5 ${
-                        active
-                          ? 'v3-active-pill text-[var(--text-primary)]'
-                          : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {lvl === 'medium' ? 'Med' : lvl}
-                    </button>
-                  );
-                })}
-              </fieldset>
             </div>
           </div>
         )}
       </div>
-
-      {/* Paid-tier billing notice for Gemini 4 Carbon / Neon */}
-      {ai.settings.provider === 'gemini' &&
-        (ai.settings.model === 'gemini-4-carbon' || ai.settings.model === 'gemini-4-neon') && (
-          <div
-            role="note"
-            data-testid="gemini-paid-tier-warning"
-            className="flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--status-warning)_10%,transparent)] px-3 py-2 text-[12px] leading-snug text-[var(--status-warning)]"
-          >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" strokeWidth={1.75} aria-hidden="true" />
-            <span>
-              <strong>Pay-as-you-go API billing required:</strong> Gemini 4 Carbon and Neon are not
-              included in Google AI Pro or Ultra subscriptions.
-            </span>
-          </div>
-        )}
-
-      {/* Admin Key Locked Bar: pinned on desktop, inside scroll stream on mobile so chat stays readable */}
-      {!isMobile && renderAdminKeyLockBar(false)}
 
       {/* Streaming Chat Stream */}
       <div
         data-testid="ai-message-stream"
         className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 md:space-y-3.5 md:px-3.5"
       >
-        {isMobile && renderAdminKeyLockBar(true)}
-        {needsApiKey && messages.length === 0 && (
-          <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
-            <span className="truncate">No API key configured.</span>
-            <button
-              type="button"
-              data-testid="api-key-guide-open-vault-btn"
-              onClick={openKeyVaultSettings}
-              className="shrink-0 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
-            >
-              Configure Key
-            </button>
-          </div>
-        )}
         {messages.length === 0 && (
           <div className="px-1 py-4 text-[var(--text-secondary)] md:py-5">
             <div className="mb-2 flex items-center gap-2.5">

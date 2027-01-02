@@ -492,3 +492,48 @@ export async function deleteDocumentArtifacts(docId: string): Promise<void> {
     tx.done,
   ]);
 }
+
+/**
+ * Clears all local document vault records (metadata, binary blobs, and text indexes)
+ * for the active user scope without affecting cloud backups or code files.
+ */
+export async function clearAllDocumentArtifacts(): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    const fallback = getMemoryFallback();
+    fallback.documentMetas.clear();
+    fallback.documentBlobs.clear();
+    fallback.documentIndexes.clear();
+    return;
+  }
+  const tx = db.transaction(['documentMetas', 'documentBlobs', 'documentIndexes'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('documentMetas').clear(),
+    tx.objectStore('documentBlobs').clear(),
+    tx.objectStore('documentIndexes').clear(),
+    tx.done,
+  ]);
+}
+
+/**
+ * Clears all local IndexedDB stores (documents, indexes, sandbox files, chat threads,
+ * and cached local records) for the active user scope.
+ */
+export async function clearAllLocalBrowserData(): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    const fallback = getMemoryFallback();
+    fallback.threads.clear();
+    fallback.sandboxFiles.clear();
+    fallback.vaultKeys.clear();
+    fallback.documentMetas.clear();
+    fallback.documentBlobs.clear();
+    fallback.documentIndexes.clear();
+    return;
+  }
+  const storeNames: Array<
+    'threads' | 'sandboxFiles' | 'vaultKeys' | 'documentMetas' | 'documentBlobs' | 'documentIndexes'
+  > = ['threads', 'sandboxFiles', 'vaultKeys', 'documentMetas', 'documentBlobs', 'documentIndexes'];
+  const tx = db.transaction(storeNames, 'readwrite');
+  await Promise.all([...storeNames.map((name) => tx.objectStore(name).clear()), tx.done]);
+}

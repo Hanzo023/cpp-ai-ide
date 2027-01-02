@@ -10,8 +10,8 @@ import type {
 
 export const DOCUMENT_VAULT_DIRNAME = 'docs';
 export const DOCUMENT_MANIFEST_FILENAME = 'manifest.json';
-export const MAX_DOCUMENT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB per file
-export const MAX_DOCUMENT_VAULT_BYTES = 250 * 1024 * 1024; // 250 MB cumulative cap
+export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file
+export const MAX_DOCUMENT_VAULT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB local disk cap
 export const DOCUMENT_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = [

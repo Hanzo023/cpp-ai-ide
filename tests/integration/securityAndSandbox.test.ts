@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -360,11 +359,10 @@ describe('Security, OS Sandbox Hardening, Workspace Containment & SSRF Integrati
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-provider-api-key': 'sk-proj-fakekey1234567890abcdef',
       },
       body: JSON.stringify({
-        provider: 'openai',
-        model: 'gpt-4o-mini',
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
         customEndpoint: 'http://169.254.169.254/latest/meta-data/',
         messages: [{ role: 'user', content: 'hi' }],
         context: {
@@ -400,111 +398,50 @@ describe('Security, OS Sandbox Hardening, Workspace Containment & SSRF Integrati
     expect(redacted).not.toContain('sk-proj-openai1234567890abcdef');
     expect(redacted).not.toContain('AIzaSyHeaderSecret123456789012345');
 
-    // Mock local OpenAI-compatible server to test BOTH secret redaction in upstream HTTP error AND client abort propagation
-    let upstreamAborted = false;
-    let mode: 'error_secret' | 'hang_stream' = 'error_secret';
-    const mockUpstream = http.createServer((req, res) => {
-      if (mode === 'error_secret') {
-        res.statusCode = 401;
-        res.end('Unauthorized for key sk-proj-leaktest1234567890abcdef and Bearer leaked-bearer-token-abc');
-        return;
-      }
-      res.statusCode = 200;
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.write('data: {"choices":[{"delta":{"content":"hel"}}]}\n\n');
-      req.on('close', () => {
-        upstreamAborted = true;
-      });
-    });
-
-    await new Promise<void>((resolve) => mockUpstream.listen(0, '127.0.0.1', () => resolve()));
-    const mockAddr = mockUpstream.address();
-    if (!mockAddr || typeof mockAddr === 'string') throw new Error('Mock bind failed');
-    const mockEndpoint = `http://127.0.0.1:${mockAddr.port}/v1/chat/completions`;
-
-    try {
-      // 1. Secret redaction in SSE error event
-      const errRes = await fetch(`${localBaseUrl}/api/ai/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: 'ollama',
-          model: 'llama3.2',
-          customEndpoint: mockEndpoint,
-          messages: [{ role: 'user', content: 'test' }],
-          context: {
-            fileName: 'main.cpp',
-            baseHash: '0'.repeat(64),
-            totalLines: 1,
-            cursorLine: 1,
-            activeLanguage: 'cpp',
-            diagnostics: [],
-            foreignDiagnostics: [],
-            numberedCodeWindow: '1 | int main() {}',
-          },
-        }),
-      });
-      const errEvents: AIStreamEvent[] = [];
-      for await (const ev of parseSseResponse(errRes)) errEvents.push(ev);
-      const errMsg = errEvents.find((e) => e.type === 'error');
-      expect(errMsg?.type).toBe('error');
-      if (errMsg?.type === 'error') {
-        expect(errMsg.message).not.toContain('sk-proj-leaktest1234567890abcdef');
-        expect(errMsg.message).not.toContain('leaked-bearer-token-abc');
-      }
-
-      // 2. Client abort propagates to upstream AbortController
-      mode = 'hang_stream';
-      const ac = new AbortController();
-      const streamRes = await fetch(`${localBaseUrl}/api/ai/stream`, {
-        method: 'POST',
-        signal: ac.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: 'ollama',
-          model: 'llama3.2',
-          customEndpoint: mockEndpoint,
-          messages: [{ role: 'user', content: 'stream' }],
-          context: {
-            fileName: 'main.cpp',
-            baseHash: '0'.repeat(64),
-            totalLines: 1,
-            cursorLine: 1,
-            activeLanguage: 'cpp',
-            diagnostics: [],
-            foreignDiagnostics: [],
-            numberedCodeWindow: '1 | int main() {}',
-          },
-        }),
-      });
-
-      const reader = streamRes.body!.getReader();
-      await reader.read();
-      ac.abort();
-      await reader.cancel().catch(() => {});
-
-      await new Promise((r) => setTimeout(r, 250));
-      expect(upstreamAborted).toBe(true);
-
-      // 3. Watchdog skips unfinished cursor line
-      const wdRes = await fetch(`${localBaseUrl}/api/ai/watchdog`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    // 1. Non-Gemini providers are rejected cleanly in SSE stream
+    const unsupportedRes = await fetch(`${localBaseUrl}/api/ai/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'ollama',
+        model: 'llama3.2',
+        messages: [{ role: 'user', content: 'test' }],
+        context: {
           fileName: 'main.cpp',
-          code: 'int main() {\n    int x =\n}',
-          language: 'cpp',
-          cursorLine: 2,
+          baseHash: '0'.repeat(64),
+          totalLines: 1,
+          cursorLine: 1,
+          activeLanguage: 'cpp',
           diagnostics: [],
-          provider: 'ollama',
-        }),
-      });
-      expect(wdRes.status).toBe(200);
-      const wdData = (await wdRes.json()) as WatchdogResponse;
-      expect(wdData.status).toBe('skipped');
-    } finally {
-      await new Promise<void>((resolve) => mockUpstream.close(() => resolve()));
+          foreignDiagnostics: [],
+          numberedCodeWindow: '1 | int main() {}',
+        },
+      }),
+    });
+    const errEvents: AIStreamEvent[] = [];
+    for await (const ev of parseSseResponse(unsupportedRes)) errEvents.push(ev);
+    const errMsg = errEvents.find((e) => e.type === 'error');
+    expect(errMsg?.type).toBe('error');
+    if (errMsg?.type === 'error') {
+      expect(errMsg.code).toBe('UNSUPPORTED_PROVIDER');
     }
+
+    // 2. Watchdog skips unfinished cursor line
+    const wdRes = await fetch(`${localBaseUrl}/api/ai/watchdog`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'main.cpp',
+        code: 'int main() {\n    int x =\n}',
+        language: 'cpp',
+        cursorLine: 2,
+        diagnostics: [],
+        provider: 'gemini',
+      }),
+    });
+    expect(wdRes.status).toBe(200);
+    const wdData = (await wdRes.json()) as WatchdogResponse;
+    expect(wdData.status).toBe('skipped');
   });
 
   it('keeps Dockerfile app tree root-owned read-only and excludes secrets/DBs in .dockerignore', async () => {

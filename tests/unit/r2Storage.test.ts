@@ -326,6 +326,33 @@ describe('Cloudflare R2 Always-Free 10 GB Storage Service', () => {
     expect(hydrated?.[0].id).toBe('ann_active');
   });
 
+  it('returns privacy-safe aggregate shared pool usage without exposing user keys or UIDs', async () => {
+    const config = makeTestConfig();
+    const mock = createMockR2Fetch(config.bucketName);
+    mock.store.set('users/user_secret_uid_1/backups/bk_11111111.json.gz', {
+      body: Buffer.alloc(4096, 0x61),
+      contentType: 'application/gzip',
+      lastModified: new Date().toISOString(),
+    });
+    mock.store.set('users/user_secret_uid_2/backups/bk_22222222.json.gz', {
+      body: Buffer.alloc(2048, 0x62),
+      contentType: 'application/gzip',
+      lastModified: new Date().toISOString(),
+    });
+
+    const service = createR2StorageService(config, { fetchImpl: mock.fetchImpl });
+    const pool = await service.getSharedPoolUsage(true);
+
+    expect(pool.configured).toBe(true);
+    expect(pool.usedBytes).toBe(6144);
+    expect(pool.totalCapacityBytes).toBe(10 * 1024 * 1024 * 1024);
+    expect(pool.remainingBytes).toBe(pool.totalCapacityBytes - 6144);
+    const serialized = JSON.stringify(pool);
+    expect(serialized).not.toContain('user_secret_uid_1');
+    expect(serialized).not.toContain('user_secret_uid_2');
+    expect(serialized).not.toContain('bk_11111111');
+  });
+
   it('parses S3 ListObjectsV2 XML and redacts R2 credentials in redactSecrets', () => {
     const parsed = parseListObjectsV2Xml(
       `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>users/u1/backups/bk_12345678.json.gz</Key><Size>1234</Size><LastModified>2026-12-31T00:00:00Z</LastModified></Contents></ListBucketResult>`

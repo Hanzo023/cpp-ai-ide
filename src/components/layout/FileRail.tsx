@@ -45,7 +45,7 @@ export function readNewFileBoilerplateEnabled(): boolean {
 export type FileRailFilter = 'all' | 'code' | 'pdfs' | 'notes';
 
 const DOCUMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.md,.txt';
-const DEFAULT_VAULT_MAX_BYTES = 250 * 1024 * 1024;
+const DEFAULT_VAULT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 
 export interface FileRailProps {
   files: WorkspaceFile[];
@@ -78,6 +78,10 @@ export interface FileRailProps {
 function formatMegabytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) {
+    const gb = mb / 1024;
+    return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB`;
+  }
   if (mb < 0.1) return '<0.1 MB';
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }

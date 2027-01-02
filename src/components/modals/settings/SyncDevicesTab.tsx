@@ -299,6 +299,14 @@ export const SyncDevicesTab: React.FC<SyncDevicesTabProps> = ({
         />
 
         <SettingsSwitchRow
+          label="Auto-Sync to Cloud"
+          description="Automatically save workspace edits to Cloud. Turn off to open Cloud Sync and save manually."
+          checked={cloudSync?.autoSync ?? true}
+          testId="sync-auto-save-checkbox"
+          onToggle={() => cloudSync?.setAutoSync(!(cloudSync?.autoSync ?? true))}
+        />
+
+        <SettingsSwitchRow
           label="Sync AI Chat Threads"
           description="Mirror non-sensitive AI conversations across signed-in devices"
           checked={Boolean(cloudSync?.syncThreads)}

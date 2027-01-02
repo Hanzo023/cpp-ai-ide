@@ -34,6 +34,7 @@ export interface ServerConfig {
   watchdogGeminiModel: string;
   adminUnlockPassword?: string;
   adminSessionSecret?: string;
+  publicFreeGeminiKey?: boolean;
 }
 
 export interface CompileOptions {

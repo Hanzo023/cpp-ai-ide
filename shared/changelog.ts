@@ -37,6 +37,43 @@ declare const __GIT_CHANGELOG_UPDATES__: ChangelogEntry[] | undefined;
  */
 export const CURATED_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2027-01-02-v3-4-1-free-gemini-session-storage',
+    version: '3.4.1',
+    date: '2027-01-02',
+    title: 'Free Gemini 3.5–4 Models, Full Session Restore & Storage Tab',
+    summary:
+      'Simplified AI to free Gemini models with adaptive thinking, added full session persistence across reloads, an Auto-Sync toggle, and a new Settings → Storage dashboard.',
+    items: [
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Free Gemini 3.5, 3.8 & Gemini 4 (Helium & Hydrogen) with Auto Thinking',
+        detail:
+          'Removed bring-your-own-key setup and admin locks so everyone can use Gemini immediately with thinking depth that adapts automatically to each prompt.',
+      },
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Full session persistence & Auto-Sync toggle',
+        detail:
+          'Reloading returns you right to your active Studio code file, Research Lab folder, or open document, and you can toggle Auto-Sync on or off anytime.',
+      },
+      {
+        kind: 'new',
+        highlight: true,
+        text: 'Settings → Storage tab & 5 GB Local Document Vault',
+        detail:
+          'View privacy-safe live usage of the shared 10 GB cloud workspace alongside your separate 5 GB local browser vault, Persistent Storage protection, and manual local wipe.',
+      },
+      {
+        kind: 'fix',
+        text: 'AI rail header overlap & Studio Glass cleanup',
+        detail:
+          'Removed the idle watchdog status pill that overlapped the AI panel header and replaced remaining legacy Soft Glass labels.',
+      },
+    ],
+  },
+  {
     id: '2027-01-01-v3-4-0-forum-tests-updates-board',
     version: '3.4.0',
     date: '2027-01-01',

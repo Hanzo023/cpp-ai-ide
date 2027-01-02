@@ -24,8 +24,23 @@ import {
   saveDocumentMeta,
 } from '@/storage/idbStore';
 
-export const MAX_DOCUMENT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
-export const DEFAULT_MAX_VAULT_BYTES = 250 * 1024 * 1024; // 250 MB
+export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file
+export const DEFAULT_MAX_VAULT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB private per-browser/device cap
+const LAST_ACTIVE_DOC_PREFIX = 'cpp_studio_last_active_doc_v1:';
+
+function getLastActiveDocKey(activeUid?: string | null): string {
+  return `${LAST_ACTIVE_DOC_PREFIX}${activeUid?.trim() || 'guest'}`;
+}
+
+function readSavedActiveDocId(activeUid?: string | null): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(getLastActiveDocKey(activeUid));
+    return raw?.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 export const ALLOWED_VAULT_EXTENSIONS = [
   '.pdf',
@@ -199,7 +214,11 @@ export function useDocumentVault({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [indexingIds, setIndexingIds] = useState<string[]>([]);
-  const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [activeDocId, setActiveDocId] = useState<string | null>(() =>
+    readSavedActiveDocId(activeUid)
+  );
+  const prevScopeUidRef = useRef<string | null | undefined>(activeUid);
+  const hasLoadedDocsRef = useRef<boolean>(false);
 
   const documentsRef = useRef<WorkspaceDocumentMeta[]>(documents);
   documentsRef.current = documents;
@@ -214,6 +233,7 @@ export function useDocumentVault({
   const blobUrlCacheRef = useRef<Map<string, { key: string; url: string }>>(new Map());
   const rawBytesCacheRef = useRef<Map<string, { sha256: string; bytes: Uint8Array }>>(new Map());
   const mountedRef = useRef<boolean>(true);
+  const persistRequestedRef = useRef<boolean>(false);
 
   const cacheRawBytes = useCallback((docId: string, sha256: string, bytes: Uint8Array) => {
     if (bytes.byteLength === 0) return;
@@ -320,22 +340,44 @@ export function useDocumentVault({
       }
 
       if (resolvedMode === 'indexeddb') {
+        if (!persistRequestedRef.current) {
+          persistRequestedRef.current = true;
+          try {
+            const alreadyPersisted = await navigator.storage?.persisted?.();
+            if (!alreadyPersisted) {
+              void navigator.storage?.persist?.();
+            }
+          } catch {
+            // Persistent storage API unsupported in this browser
+          }
+        }
         nextDocs = await listDocumentMetas();
         nextTotal = nextDocs.reduce((sum, d) => sum + (d.size || 0), 0);
         nextMax = DEFAULT_MAX_VAULT_BYTES;
+        try {
+          const estimate = await navigator.storage?.estimate?.();
+          if (typeof estimate?.quota === 'number' && estimate.quota > 0) {
+            const safeBrowserCap = Math.floor(estimate.quota * 0.5);
+            nextMax = Math.min(DEFAULT_MAX_VAULT_BYTES, Math.max(250 * 1024 * 1024, safeBrowserCap));
+          }
+        } catch {
+          // Keep 5 GB default cap when storage estimate is unavailable
+        }
       }
 
       const idxMap = await loadIndexesFromIdb();
 
       if (!mountedRef.current) return;
+      hasLoadedDocsRef.current = true;
       setStorageMode(resolvedMode);
       setDocuments(nextDocs);
       setTotalBytes(nextTotal);
       setMaxBytes(nextMax);
       setIndexesById(idxMap);
-      setActiveDocId((curr) =>
-        curr && nextDocs.some((doc) => doc.id === curr) ? curr : null
-      );
+      setActiveDocId((curr) => {
+        const candidate = curr ?? readSavedActiveDocId(activeUid);
+        return candidate && nextDocs.some((doc) => doc.id === candidate) ? candidate : null;
+      });
     } catch (err) {
       if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load documents.');
@@ -344,16 +386,35 @@ export function useDocumentVault({
         setLoading(false);
       }
     }
-  }, [diskAvailable, loadIndexesFromIdb]);
+  }, [activeUid, diskAvailable, loadIndexesFromIdb]);
+
+  // Persist active open document per user across reloads (only after initial doc list loads)
+  useEffect(() => {
+    if (!hasLoadedDocsRef.current) return;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const key = getLastActiveDocKey(activeUid);
+      if (activeDocId) {
+        localStorage.setItem(key, activeDocId);
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [activeDocId, activeUid]);
 
   // Reload whenever storage availability or authenticated UID scope changes
   useEffect(() => {
-    const scopeKey = `${diskAvailable ? 'disk' : 'idb'}:${activeUid ?? ''}`;
-    if (scopeKey.length === 0) return;
+    const uidChanged = prevScopeUidRef.current !== activeUid;
+    prevScopeUidRef.current = activeUid;
     revokeAllCachedUrls();
-    setActiveDocId(null);
+    if (uidChanged) {
+      hasLoadedDocsRef.current = false;
+      setActiveDocId(readSavedActiveDocId(activeUid));
+    }
     void refreshDocuments();
-  }, [activeUid, diskAvailable, refreshDocuments, revokeAllCachedUrls]);
+  }, [activeUid, refreshDocuments, revokeAllCachedUrls]);
 
   const getDocumentBytes = useCallback(async (id: string): Promise<Uint8Array> => {
     const doc = documentsRef.current.find((d) => d.id === id);

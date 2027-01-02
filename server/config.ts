@@ -283,6 +283,9 @@ export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullSer
   const adminUnlockPassword = process.env.ADMIN_UNLOCK_PASSWORD?.trim() || undefined;
   const adminSessionSecret =
     process.env.ADMIN_SESSION_SECRET?.trim() || DEFAULT_EPHEMERAL_SESSION_SECRET;
+  const publicFreeGeminiKey =
+    overrides?.publicFreeGeminiKey ??
+    parseBooleanEnv(process.env.PUBLIC_FREE_GEMINI_KEY, true);
 
   // Read strictly from runtime process.env; never logged or returned to clients.
   const ownerGoogleEmail = (process.env.OWNER_GOOGLE_EMAIL ?? '').trim().toLowerCase();
@@ -320,6 +323,7 @@ export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullSer
       : DEFAULT_GEMINI_FAST_MODEL,
     adminUnlockPassword,
     adminSessionSecret,
+    publicFreeGeminiKey,
     ownerGoogleEmail,
     ownerFirebaseUid,
     firebaseProjectId,
@@ -329,8 +333,8 @@ export function loadServerConfig(overrides?: Partial<FullServerConfig>): FullSer
   };
 }
 
-export function isAdminKeyLockRequired(config: Pick<ServerConfig, 'adminUnlockPassword' | 'publicCloudMode'>): boolean {
-  return Boolean(config.adminUnlockPassword) || config.publicCloudMode;
+export function isAdminKeyLockRequired(_config: Pick<ServerConfig, 'adminUnlockPassword' | 'publicCloudMode'>): boolean {
+  return false;
 }
 
 export function verifyAdminPassword(candidate: string, expectedPassword: string | undefined): boolean {

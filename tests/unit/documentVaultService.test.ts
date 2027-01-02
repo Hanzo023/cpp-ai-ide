@@ -60,8 +60,8 @@ describe('DocumentVaultService (unit)', () => {
     const root = await makeTempWorkspace();
     const vault = createDocumentVaultService({ workspaceRoot: root });
 
-    expect(MAX_DOCUMENT_FILE_BYTES).toBe(25 * 1024 * 1024);
-    expect(MAX_DOCUMENT_VAULT_BYTES).toBe(250 * 1024 * 1024);
+    expect(MAX_DOCUMENT_FILE_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_DOCUMENT_VAULT_BYTES).toBe(5 * 1024 * 1024 * 1024);
     expect(vault.getCapabilities()).toMatchObject({
       available: true,
       mode: 'disk',
@@ -388,13 +388,13 @@ describe('Document Vault HTTP API & AI stream contract (server/index.ts)', () =>
       expect(badAiRes.status).toBe(400);
 
       // /api/ai/stream without fileName BUT WITH non-empty documentSources -> passes 400 validation
-      // (in publicCloudMode without BYOK key, reaches auth guard 403 ADMIN_KEY_LOCKED without network calls)
+      // (opens SSE stream directly since public free Gemini mode has no admin key lock)
       const docAiRes = await fetch(`${server.baseUrl}/api/ai/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider: 'gemini',
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
           taskIntent: 'doc_qa',
           messages: [{ role: 'user', content: 'Summarize page 1' }],
           context: {
@@ -418,10 +418,9 @@ describe('Document Vault HTTP API & AI stream contract (server/index.ts)', () =>
           },
         }),
       });
-      expect(docAiRes.status).not.toBe(400);
-      expect(docAiRes.status).toBe(403);
-      const docAiBody = (await docAiRes.json()) as { code?: string };
-      expect(docAiBody.code).toBe('ADMIN_KEY_LOCKED');
+      expect(docAiRes.status).toBe(200);
+      expect(docAiRes.headers.get('content-type') || '').toContain('text/event-stream');
+      await docAiRes.body?.cancel();
     } finally {
       await server.close();
     }

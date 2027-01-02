@@ -220,6 +220,30 @@ export const SyncSidePanel: React.FC<SyncSidePanelProps> = ({
               </span>
             </div>
 
+            {isSignedIn && cloudSync && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={cloudSync.autoSync}
+                data-testid="sync-panel-auto-sync-toggle"
+                onClick={() => cloudSync.setAutoSync(!cloudSync.autoSync)}
+                title={
+                  cloudSync.autoSync
+                    ? 'Auto-Sync is ON — edits save to cloud automatically. Click to switch to manual save.'
+                    : 'Auto-Sync is OFF — save files to cloud manually below.'
+                }
+                className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    cloudSync.autoSync ? 'bg-[var(--status-success)]' : 'bg-[var(--text-muted)]'
+                  }`}
+                />
+                <span>{cloudSync.autoSync ? 'Auto-Sync: On' : 'Manual Save'}</span>
+              </button>
+            )}
+
             <div className="inline-flex items-center gap-1.5 lg:hidden">
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
               <span className="truncate text-[12px] text-[var(--text-secondary)]">

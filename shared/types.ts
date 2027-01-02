@@ -514,6 +514,7 @@ export interface CapabilitiesResponse {
   adminKeyLock?: {
     required: boolean;
     unlocked: boolean;
+    publicFreeGemini?: boolean;
   };
   documentVault?: DocumentVaultCapabilities;
 }
@@ -530,7 +531,7 @@ export interface AdminUnlockStatusResponse {
 // AI Assistant, SSE Streaming & Hash-Verified SEARCH/REPLACE Diffs
 // -----------------------------------------------------------------------------
 
-export type ThinkingLevel = 'low' | 'medium' | 'high';
+export type ThinkingLevel = 'auto' | 'low' | 'medium' | 'high';
 
 export type AgentMode = 'chat' | 'agent_repair' | 'socratic_tutor';
 export type ExplanationLanguage = 'en' | 'km';

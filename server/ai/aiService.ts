@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import Anthropic from '@anthropic-ai/sdk';
 import {
   GoogleGenAI,
   ThinkingLevel as GenAIThinkingLevel,
@@ -13,10 +12,10 @@ import {
   isFirstTokenTimeoutError,
   isOverloadOrQuotaError,
   normalizeGeminiModel,
+  resolveAutoThinkingTier,
   supportsMinimalThinking,
 } from '../../shared/geminiModels';
 import { computeSha256, extractSearchReplaceBlocks } from '../../shared/searchReplace';
-import { SseParser } from '../../shared/sseParser';
 import type {
   AIConversationTurn,
   AIStreamEvent,
@@ -34,6 +33,7 @@ import {
   advanceGeminiKeyPool,
   assertSafeEndpoint,
   getGeminiKeyPool,
+  isSafeEndpoint,
   getServerApiKeys,
   loadServerConfig,
   redactSecrets,
@@ -87,18 +87,11 @@ function resolveProviderApiKey(
   }
 }
 
-function resolveGeminiKeyCandidates(headers?: AiRequestAuthHeaders): {
+function resolveGeminiKeyCandidates(_headers?: AiRequestAuthHeaders): {
   keys: string[];
   usingServerPool: boolean;
 } {
-  const headerKey = headers?.providerApiKey?.trim() || headers?.geminiApiKey?.trim();
-  if (headerKey) {
-    return { keys: [headerKey], usingServerPool: false };
-  }
-  if (headers?.allowServerKeys !== false) {
-    return { keys: getGeminiKeyPool(), usingServerPool: true };
-  }
-  return { keys: [], usingServerPool: false };
+  return { keys: getGeminiKeyPool(), usingServerPool: true };
 }
 
 function isQuotaExhaustedError(err: unknown): boolean {
@@ -125,8 +118,37 @@ export function hasByokKeyForProvider(
 
 function mapGeminiThinkingLevel(
   level: ThinkingLevel | undefined,
-  model: string
+  model: string,
+  request?: AIStreamRequest
 ): GenAIThinkingLevel {
+  if (!level || level === 'auto') {
+    const lastUserMessage = request?.messages
+      ?.slice()
+      .reverse()
+      .find((m) => m.role === 'user');
+    const tier = resolveAutoThinkingTier(model, {
+      prompt: lastUserMessage?.content,
+      agentMode: request?.agentMode,
+      taskIntent: request?.taskIntent,
+      hasDiagnostics: Boolean(request?.context?.diagnostics?.length),
+      hasDocuments: Boolean(request?.context?.documentSources?.length),
+      hasImages: Boolean(lastUserMessage?.attachments?.length),
+      codeLength: request?.context?.numberedCodeWindow?.length,
+      turnCount: request?.messages?.length,
+    });
+    switch (tier) {
+      case 'high':
+        return GenAIThinkingLevel.HIGH;
+      case 'medium':
+        return GenAIThinkingLevel.MEDIUM;
+      case 'low':
+        return GenAIThinkingLevel.LOW;
+      default:
+        return supportsMinimalThinking(model)
+          ? GenAIThinkingLevel.MINIMAL
+          : GenAIThinkingLevel.LOW;
+    }
+  }
   switch (level) {
     case 'high':
       return GenAIThinkingLevel.HIGH;
@@ -598,7 +620,8 @@ async function streamGemini(
                     includeThoughts: true,
                     thinkingLevel: mapGeminiThinkingLevel(
                       request.thinkingLevel,
-                      candidateModel
+                      candidateModel,
+                      request
                     ),
                   },
                 }),
@@ -690,221 +713,6 @@ async function streamGemini(
   throw lastError ?? new Error('No Gemini model candidate succeeded.');
 }
 
-async function streamAnthropic(
-  request: AIStreamRequest,
-  apiKey: string,
-  signal: AbortSignal,
-  emit: (event: AIStreamEvent) => void
-): Promise<{
-  fullText: string;
-  usage?: { inputTokens?: number; outputTokens?: number };
-}> {
-  const config = loadServerConfig();
-  let baseURL: string | undefined;
-  if (request.customEndpoint?.trim()) {
-    const trimmed = request.customEndpoint.trim();
-    if (config.publicCloudMode && !/^https:\/\//i.test(trimmed)) {
-      throw new Error('Blocked unsafe custom endpoint: HTTPS is required in public cloud mode');
-    }
-    await assertSafeEndpoint(trimmed, { allowLoopback: false });
-    baseURL = trimmed.replace(/\/+$/, '');
-  }
-
-  const safeFetch = createSafeEndpointFetch({
-    allowLoopback: false,
-    requireHttps: config.publicCloudMode || !baseURL,
-  });
-
-  const client = new Anthropic({
-    apiKey,
-    ...(baseURL ? { baseURL } : {}),
-    fetch: safeFetch,
-  });
-  const model = request.model?.trim() || 'claude-3-7-sonnet-latest';
-  const { systemPrompt, turns } = buildConversationTurns(request);
-
-  const supportsThinking = /claude-(?:3-7|sonnet-4|opus-4|haiku-4|4)/i.test(model);
-  const thinkingBudget =
-    request.thinkingLevel === 'high' ? 4096 : request.thinkingLevel === 'medium' ? 2048 : 0;
-
-  // Anthropic requires alternating user/assistant turns starting with 'user'
-  const anthropicMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-  for (const turn of turns) {
-    const prev = anthropicMessages[anthropicMessages.length - 1];
-    if (prev && prev.role === turn.role) {
-      prev.content = `${prev.content}\n\n${turn.content}`;
-    } else if (!prev && turn.role === 'assistant') {
-      anthropicMessages.push({ role: 'user', content: '(Context follows)' });
-      anthropicMessages.push({ role: 'assistant', content: turn.content });
-    } else {
-      anthropicMessages.push({ role: turn.role, content: turn.content });
-    }
-  }
-
-  const stream = await client.messages.create(
-    {
-      model,
-      max_tokens: supportsThinking && thinkingBudget > 0 ? 8192 : 4096,
-      system: systemPrompt,
-      messages: anthropicMessages,
-      stream: true,
-      ...(supportsThinking && thinkingBudget > 0
-        ? { thinking: { type: 'enabled' as const, budget_tokens: thinkingBudget } }
-        : {}),
-    },
-    { signal }
-  );
-
-  let fullText = '';
-  let inputTokens: number | undefined;
-  let outputTokens: number | undefined;
-
-  for await (const event of stream) {
-    if (signal.aborted) break;
-
-    if (event.type === 'message_start') {
-      inputTokens = event.message.usage?.input_tokens ?? inputTokens;
-    } else if (event.type === 'message_delta') {
-      outputTokens = event.usage?.output_tokens ?? outputTokens;
-    } else if (event.type === 'content_block_delta') {
-      if (event.delta.type === 'thinking_delta') {
-        emit({ type: 'thought', delta: event.delta.thinking });
-      } else if (event.delta.type === 'text_delta') {
-        fullText += event.delta.text;
-        emit({ type: 'text', delta: event.delta.text });
-      }
-    }
-  }
-
-  return {
-    fullText,
-    usage:
-      inputTokens !== undefined || outputTokens !== undefined
-        ? { inputTokens, outputTokens }
-        : undefined,
-  };
-}
-
-async function streamOpenAiCompatible(
-  request: AIStreamRequest,
-  endpointUrl: string,
-  apiKey: string | undefined,
-  signal: AbortSignal,
-  emit: (event: AIStreamEvent) => void,
-  options?: { allowLoopback?: boolean; requireHttps?: boolean }
-): Promise<{
-  fullText: string;
-  usage?: { inputTokens?: number; outputTokens?: number };
-}> {
-  const { systemPrompt, turns } = buildConversationTurns(request);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
-
-  const safeFetch = createSafeEndpointFetch({
-    allowLoopback: Boolean(options?.allowLoopback),
-    requireHttps: Boolean(options?.requireHttps),
-  });
-
-  const response = await safeFetch(endpointUrl, {
-    method: 'POST',
-    headers,
-    signal,
-    redirect: 'error',
-    body: JSON.stringify({
-      model: request.model,
-      stream: true,
-      ...(request.provider === 'openai' ? { stream_options: { include_usage: true } } : {}),
-      messages: [
-        { role: 'system', content: systemPrompt },
-        ...turns.map((t) => ({ role: t.role, content: t.content })),
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const errBody = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status}: ${redactSecrets(errBody, [apiKey]) || response.statusText}`);
-  }
-
-  if (!response.body) {
-    throw new Error('Upstream AI provider returned an empty response body');
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const sseParser = new SseParser();
-
-  let fullText = '';
-  let inputTokens: number | undefined;
-  let outputTokens: number | undefined;
-
-  const processFrameData = (rawData: string) => {
-    if (!rawData || rawData === '[DONE]') return;
-    try {
-      const parsed = JSON.parse(rawData) as {
-        choices?: Array<{
-          delta?: {
-            content?: string | null;
-            reasoning_content?: string | null;
-            reasoning?: string | null;
-          };
-        }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-
-      const delta = parsed.choices?.[0]?.delta;
-      const thoughtDelta = delta?.reasoning_content ?? delta?.reasoning;
-      if (thoughtDelta) {
-        emit({ type: 'thought', delta: thoughtDelta });
-      }
-      if (delta?.content) {
-        fullText += delta.content;
-        emit({ type: 'text', delta: delta.content });
-      }
-      if (parsed.usage) {
-        inputTokens = parsed.usage.prompt_tokens ?? inputTokens;
-        outputTokens = parsed.usage.completion_tokens ?? outputTokens;
-      }
-    } catch {
-      // Ignore malformed keepalive fragments
-    }
-  };
-
-  try {
-    while (!signal.aborted) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const textChunk = decoder.decode(value, { stream: true });
-      for (const frame of sseParser.feed(textChunk)) {
-        processFrameData(frame.data);
-      }
-    }
-
-    for (const frame of sseParser.flush()) {
-      processFrameData(frame.data);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    try {
-      reader.releaseLock();
-    } catch {
-      // Ignore already released lock
-    }
-  }
-
-  return {
-    fullText,
-    usage:
-      inputTokens !== undefined || outputTokens !== undefined
-        ? { inputTokens, outputTokens }
-        : undefined,
-  };
-}
-
 export async function streamAiResponse(
   request: AIStreamRequest,
   authHeaders: AiRequestAuthHeaders,
@@ -912,118 +720,57 @@ export async function streamAiResponse(
   emit: (event: AIStreamEvent) => void
 ): Promise<void> {
   const config = loadServerConfig();
-  const envKeys = getServerApiKeys();
-  const model = request.model?.trim() || config.defaultGeminiModel;
-  const customEndpoint = request.customEndpoint?.trim() || undefined;
+  const model = normalizeGeminiModel(request.model?.trim() || config.defaultGeminiModel);
 
   try {
-    // NEVER send server API keys to a client-supplied customEndpoint, and require HTTPS in publicCloudMode.
-    if (
-      customEndpoint &&
-      (request.provider === 'gemini' ||
-        request.provider === 'anthropic' ||
-        request.provider === 'openai')
-    ) {
-      if (config.publicCloudMode && !/^https:\/\//i.test(customEndpoint)) {
-        emit({
-          type: 'error',
-          code: 'UNSAFE_ENDPOINT',
-          message: 'Blocked unsafe custom endpoint: HTTPS is required in public cloud mode.',
-        });
-        return;
-      }
-      if (!hasByokKeyForProvider(request.provider, authHeaders)) {
-        emit({
-          type: 'error',
-          code: 'BYOK_REQUIRED_FOR_CUSTOM_ENDPOINT',
-          message:
-            'A client-supplied API key (BYOK) is required when using a custom endpoint. Server API keys are never sent to custom endpoints.',
-        });
-        return;
-      }
-    }
-
-    const effectiveAuthHeaders: AiRequestAuthHeaders =
-      customEndpoint && request.provider !== 'ollama'
-        ? { ...authHeaders, allowServerKeys: false }
-        : authHeaders;
-
-    let result: {
-      fullText: string;
-      usage?: { inputTokens?: number; outputTokens?: number };
-      modelUsed?: string;
-    };
-
-    if (request.provider === 'gemini') {
-      const { keys, usingServerPool } = resolveGeminiKeyCandidates(effectiveAuthHeaders);
-      if (keys.length === 0) {
-        emit({
-          type: 'error',
-          code: 'MISSING_API_KEY',
-          message: 'Gemini API key is missing. Add one in Settings > AI & Vault or .env.',
-        });
-        return;
-      }
-      result = await streamGemini(request, keys, signal, emit, { usingServerPool });
-    } else if (request.provider === 'anthropic') {
-      const apiKey = resolveProviderApiKey('anthropic', effectiveAuthHeaders);
-      if (!apiKey) {
-        emit({
-          type: 'error',
-          code: 'MISSING_API_KEY',
-          message: 'Anthropic API key is missing. Add one in Settings > AI & Vault or .env.',
-        });
-        return;
-      }
-      result = await streamAnthropic(request, apiKey, signal, emit);
-    } else if (request.provider === 'openai') {
-      const apiKey = resolveProviderApiKey('openai', effectiveAuthHeaders);
-      if (!apiKey) {
-        emit({
-          type: 'error',
-          code: 'MISSING_API_KEY',
-          message: 'OpenAI API key is missing. Add one in Settings > AI & Vault or .env.',
-        });
-        return;
-      }
-      const rawEndpoint =
-        customEndpoint || 'https://api.openai.com/v1/chat/completions';
-      const normalizedEndpoint = rawEndpoint.endsWith('/chat/completions')
-        ? rawEndpoint
-        : `${rawEndpoint.replace(/\/+$/, '')}/chat/completions`;
-      await assertSafeEndpoint(normalizedEndpoint, { allowLoopback: false });
-      result = await streamOpenAiCompatible(request, normalizedEndpoint, apiKey, signal, emit, {
-        allowLoopback: false,
-        requireHttps: config.publicCloudMode || !customEndpoint,
-      });
-    } else if (request.provider === 'ollama') {
-      if (config.publicCloudMode || !config.allowLocalEndpoints) {
-        emit({
-          type: 'error',
-          code: 'OLLAMA_DISABLED',
-          message:
-            'Local Ollama endpoints are disabled when PUBLIC_CLOUD_MODE=true or ALLOW_LOCAL_ENDPOINTS=false.',
-        });
-        return;
-      }
-      const base = customEndpoint || envKeys.ollamaBaseUrl;
-      const endpoint = base.endsWith('/chat/completions')
-        ? base
-        : `${base.replace(/\/+$/, '')}/chat/completions`;
-      await assertSafeEndpoint(endpoint, { allowLoopback: true });
-      const apiKey = resolveProviderApiKey('ollama', authHeaders);
-      result = await streamOpenAiCompatible(request, endpoint, apiKey, signal, emit, {
-        allowLoopback: true,
-        requireHttps: false,
-      });
-    } else {
+    if (request.provider !== 'gemini') {
       emit({
         type: 'error',
         code: 'UNSUPPORTED_PROVIDER',
-        message: `Unsupported LLM provider: ${String(request.provider)}`,
+        message: 'Only Google Gemini models are supported.',
       });
       return;
     }
+
+    if (request.customEndpoint?.trim()) {
+      const trimmed = request.customEndpoint.trim();
+      if (
+        !isSafeEndpoint(trimmed, { allowLoopback: false }) ||
+        (config.publicCloudMode && !/^https:\/\//i.test(trimmed))
+      ) {
+        emit({
+          type: 'error',
+          code: 'UNSAFE_ENDPOINT',
+          message: 'Blocked unsafe custom endpoint URL.',
+        });
+        return;
+      }
+      emit({
+        type: 'error',
+        code: 'BYOK_REQUIRED_FOR_CUSTOM_ENDPOINT',
+        message: 'Custom AI endpoints are disabled when using the free server Gemini key.',
+      });
+      return;
+    }
+
+    const { keys, usingServerPool } = resolveGeminiKeyCandidates(authHeaders);
+    if (keys.length === 0) {
+      emit({
+        type: 'error',
+        code: 'MISSING_API_KEY',
+        message: 'Server Gemini API key is not configured in .env.',
+      });
+      return;
+    }
+
+    const normalizedRequest: AIStreamRequest = {
+      ...request,
+      provider: 'gemini',
+      model,
+      customEndpoint: undefined,
+    };
+
+    const result = await streamGemini(normalizedRequest, keys, signal, emit, { usingServerPool });
 
     if (signal.aborted) return;
 
@@ -1247,54 +994,8 @@ export async function checkWatchdog(
         }
       }
       rawJson = response.text ?? '{"status":"clean"}';
-    } else if (provider === 'anthropic') {
-      const safeFetch = createSafeEndpointFetch({ allowLoopback: false, requireHttps: true });
-      const client = new Anthropic({ apiKey: apiKey!, fetch: safeFetch });
-      const msg = await client.messages.create(
-        {
-          model: request.model?.trim() || 'claude-3-5-haiku-latest',
-          max_tokens: 512,
-          system,
-          messages: [{ role: 'user', content: user }],
-        },
-        { signal: controller.signal }
-      );
-      const textBlock = msg.content.find((b) => b.type === 'text');
-      rawJson = textBlock && textBlock.type === 'text' ? textBlock.text : '{"status":"clean"}';
     } else {
-      const envKeys = getServerApiKeys();
-      const isOllama = provider === 'ollama';
-      const endpoint = isOllama
-        ? `${envKeys.ollamaBaseUrl}/chat/completions`
-        : 'https://api.openai.com/v1/chat/completions';
-      const safeFetch = createSafeEndpointFetch({
-        allowLoopback: isOllama,
-        requireHttps: !isOllama,
-      });
-
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-
-      const res = await safeFetch(endpoint, {
-        method: 'POST',
-        headers,
-        signal: controller.signal,
-        redirect: 'error',
-        body: JSON.stringify({
-          model: request.model?.trim() || (isOllama ? 'llama3.2' : 'gpt-4o-mini'),
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-        }),
-      });
-      if (!res.ok) {
-        return { status: 'skipped' };
-      }
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      rawJson = data.choices?.[0]?.message?.content ?? '{"status":"clean"}';
+      return { status: 'skipped' };
     }
 
     const result = parseWatchdogJson(rawJson, request.fileName, fileHash);

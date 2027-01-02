@@ -197,6 +197,7 @@ export interface SendMessageOptions {
 export interface AdminKeyLockState {
   required: boolean;
   unlocked: boolean;
+  publicFreeGemini?: boolean;
 }
 
 export interface UseAiAssistantResult {

@@ -557,9 +557,9 @@ describe('5. File import limits, CSV formula escaping, path sanitization & input
     );
     expect(aiRailSrc).not.toContain('autoComplete="current-password"');
     expect(aiVaultSrc).not.toContain('autoComplete="current-password"');
-    expect(aiRailSrc).toMatch(/data-testid="admin-unlock-password-input"[\s\S]*?autoComplete="off"/);
-    expect(aiVaultSrc).toMatch(/data-testid="settings-admin-unlock-input"[\s\S]*?autoComplete="off"/);
-    expect(aiVaultSrc).toMatch(/data-testid="vault-key-input"[\s\S]*?autoComplete="off"/);
+    expect(aiRailSrc).not.toContain('data-testid="admin-unlock-password-input"');
+    expect(aiVaultSrc).not.toContain('data-testid="settings-admin-unlock-input"');
+    expect(aiVaultSrc).not.toContain('data-testid="vault-key-input"');
   });
 
   it('never registers window.onmessage or wipes window.fetch when js.worker is imported on main thread', async () => {

@@ -7,7 +7,6 @@ import type {
 } from '../../shared/types';
 import { parseSseResponse } from '../../shared/sseParser';
 import {
-  ADMIN_UNLOCK_COOKIE_NAME,
   ROTATION_EPOCH_MS,
   advanceGeminiKeyPool,
   createAdminUnlockToken,
@@ -89,9 +88,10 @@ describe('Admin Key Lock & Unlock Unit + Endpoint Tests', () => {
   });
 
   it('verifies timing-safe password comparison and v2 epoch-rotating HKDF/HMAC-SHA256 unlock tokens', () => {
+    // Admin key lock is disabled in free public Gemini key mode
     expect(isAdminKeyLockRequired({ publicCloudMode: false, adminUnlockPassword: undefined })).toBe(false);
-    expect(isAdminKeyLockRequired({ publicCloudMode: true, adminUnlockPassword: undefined })).toBe(true);
-    expect(isAdminKeyLockRequired({ publicCloudMode: false, adminUnlockPassword: TEST_PASS })).toBe(true);
+    expect(isAdminKeyLockRequired({ publicCloudMode: true, adminUnlockPassword: undefined })).toBe(false);
+    expect(isAdminKeyLockRequired({ publicCloudMode: false, adminUnlockPassword: TEST_PASS })).toBe(false);
 
     expect(verifyAdminPassword(TEST_PASS, TEST_PASS)).toBe(true);
     expect(verifyAdminPassword('wrong-password', TEST_PASS)).toBe(false);
@@ -192,238 +192,60 @@ describe('Admin Key Lock & Unlock Unit + Endpoint Tests', () => {
     }
   });
 
-  it('gates server AI routes with 403 ADMIN_KEY_LOCKED, allows BYOK bypass, and supports cookie unlock/lock', async () => {
-    const capLocked = await fetch(`${lockedUrl}/api/capabilities`);
-    expect(capLocked.status).toBe(200);
-    const capData = (await capLocked.json()) as CapabilitiesResponse;
-    expect(capData.adminKeyLock).toEqual({ required: true, unlocked: false });
+  it('keeps AI routes unlocked in public free Gemini mode and rejects non-Gemini providers', async () => {
+    const capRes = await fetch(`${lockedUrl}/api/capabilities`);
+    expect(capRes.status).toBe(200);
+    const capData = (await capRes.json()) as CapabilitiesResponse;
+    expect(capData.adminKeyLock).toEqual({ required: false, unlocked: true });
 
-    const streamBody = {
-      provider: 'gemini',
-      model: 'gemini-4-hydrogen',
-      messages: [{ role: 'user', content: 'hi' }],
-      context: {
-        fileName: 'main.cpp',
-        baseHash: '0'.repeat(64),
-        totalLines: 1,
-        cursorLine: 1,
-        activeLanguage: 'cpp',
-        diagnostics: [],
-        foreignDiagnostics: [],
-        numberedCodeWindow: '1 | int main() {}',
-      },
-    };
-
-    const lockedStream = await fetch(`${lockedUrl}/api/ai/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(streamBody),
-    });
-    expect(lockedStream.status).toBe(403);
-    expect(await lockedStream.json()).toMatchObject({ code: 'ADMIN_KEY_LOCKED' });
-
-    const lockedWatchdog = await fetch(`${lockedUrl}/api/ai/watchdog`, {
+    // Watchdog is open without requiring an admin unlock cookie
+    const watchdogRes = await fetch(`${lockedUrl}/api/ai/watchdog`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         fileName: 'main.cpp',
-        code: 'int main() { return 0; }',
+        code: 'int main() {\n  int x =\n}',
         language: 'cpp',
-        cursorLine: 1,
+        cursorLine: 2,
         diagnostics: [],
       }),
     });
-    expect(lockedWatchdog.status).toBe(403);
-    expect(await lockedWatchdog.json()).toMatchObject({ code: 'ADMIN_KEY_LOCKED' });
+    expect(watchdogRes.status).toBe(200);
 
-    const lockedPredict = await fetch(`${lockedUrl}/api/ai/predict`, {
+    // Non-Gemini providers are rejected cleanly
+    const nonGeminiStream = await fetch(`${lockedUrl}/api/ai/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        fileName: 'main.cpp',
-        language: 'cpp',
-        prefix: 'int main() {',
-        suffix: '}',
-      }),
-    });
-    expect(lockedPredict.status).toBe(403);
-    expect(await lockedPredict.json()).toMatchObject({ code: 'ADMIN_KEY_LOCKED' });
-
-    // BYOK header bypasses lock using user-supplied key only
-    const byokPredict = await fetch(`${lockedUrl}/api/ai/predict`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-gemini-api-key': '',
-      },
-      body: JSON.stringify({
-        fileName: 'main.cpp',
-        language: 'cpp',
-        prefix: 'int main() {',
-        suffix: '}',
-      }),
-    });
-    // Empty BYOK header must NOT bypass lock
-    expect(byokPredict.status).toBe(403);
-
-    // Ollama-compatible local mock with explicit endpoint is not allowed with openai without valid public URL,
-    // so test BYOK header presence check on /api/ai/stream (passes lock gate and hits AI service)
-    const byokStream = await fetch(`${lockedUrl}/api/ai/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-openai-api-key': 'sk-proj-user-byok-test-1234567890',
-      },
-      body: JSON.stringify({
-        ...streamBody,
         provider: 'openai',
         model: 'gpt-4o-mini',
         customEndpoint: mockOpenAiUrl,
+        messages: [{ role: 'user', content: 'hi' }],
+        context: {
+          fileName: 'main.cpp',
+          baseHash: '0'.repeat(64),
+          totalLines: 1,
+          cursorLine: 1,
+          activeLanguage: 'cpp',
+          diagnostics: [],
+          foreignDiagnostics: [],
+          numberedCodeWindow: '1 | int main() {}',
+        },
       }),
     });
-    // Passes lock gate (200 SSE stream), then SSRF guard blocks 127.0.0.1 for openai as expected
-    expect(byokStream.status).toBe(200);
-    const byokEvents: AIStreamEvent[] = [];
-    for await (const ev of parseSseResponse(byokStream)) byokEvents.push(ev);
-    expect(byokEvents.some((e) => e.type === 'error' && /blocked|unsafe|private/i.test(e.message))).toBe(true);
+    expect(nonGeminiStream.status).toBe(200);
+    const events: AIStreamEvent[] = [];
+    for await (const ev of parseSseResponse(nonGeminiStream)) events.push(ev);
+    expect(events.some((e) => e.type === 'error' && e.code === 'UNSUPPORTED_PROVIDER')).toBe(true);
 
-    // Wrong password returns 401
-    const wrongUnlock = await fetch(`${lockedUrl}/api/ai/unlock`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: 'wrong-password' }),
-    });
-    expect(wrongUnlock.status).toBe(401);
-    const wrongData = (await wrongUnlock.json()) as AdminUnlockStatusResponse;
-    expect(wrongData.ok).toBe(false);
-    expect(wrongData.unlocked).toBe(false);
-
-    // Correct password sets HttpOnly SameSite=Lax cookie and unlocks capabilities & AI routes
-    const goodUnlock = await fetch(`${lockedUrl}/api/ai/unlock`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: TEST_PASS }),
-    });
-    expect(goodUnlock.status).toBe(200);
-    const goodData = (await goodUnlock.json()) as AdminUnlockStatusResponse;
-    expect(goodData.ok).toBe(true);
-    expect(goodData.unlocked).toBe(true);
-    expect(goodData.required).toBe(true);
-
-    const setCookie = goodUnlock.headers.get('set-cookie') || '';
-    expect(setCookie).toContain(`${ADMIN_UNLOCK_COOKIE_NAME}=`);
-    expect(setCookie).toContain('HttpOnly');
-    expect(setCookie).toContain('SameSite=Lax');
-    const cookiePair = setCookie.split(';')[0];
-
-    const capUnlocked = await fetch(`${lockedUrl}/api/capabilities`, {
-      headers: { Cookie: cookiePair },
-    });
-    const capUnlockedData = (await capUnlocked.json()) as CapabilitiesResponse;
-    expect(capUnlockedData.adminKeyLock).toEqual({ required: true, unlocked: true });
-
-    // Unlocked cookie lets watchdog pass gate (returns 200 skipped/clean instead of 403)
-    const unlockedWatchdog = await fetch(`${lockedUrl}/api/ai/watchdog`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookiePair },
-      body: JSON.stringify({
-        fileName: 'main.cpp',
-        code: 'int main() {\n  int x =\n}',
-        language: 'cpp',
-        cursorLine: 2,
-        diagnostics: [],
-      }),
-    });
-    expect(unlockedWatchdog.status).toBe(200);
-
-    // rotate-session without valid cookie must fail with 403
-    const unauthRotate = await fetch(`${lockedUrl}/api/ai/rotate-session`, {
-      method: 'POST',
-    });
-    expect(unauthRotate.status).toBe(403);
-
-    // rotate-session with valid cookie issues fresh cookie and kills old (stolen) cookie
-    const rotateRes = await fetch(`${lockedUrl}/api/ai/rotate-session`, {
-      method: 'POST',
-      headers: { Cookie: cookiePair },
-    });
-    expect(rotateRes.status).toBe(200);
-    const rotateData = (await rotateRes.json()) as AdminUnlockStatusResponse;
-    expect(rotateData).toMatchObject({ ok: true, unlocked: true, required: true });
-    expect(typeof rotateData.expiresAt).toBe('number');
-    const rotatedCookiePair = (rotateRes.headers.get('set-cookie') || '').split(';')[0];
-    expect(rotatedCookiePair).toContain(`${ADMIN_UNLOCK_COOKIE_NAME}=`);
-    expect(rotatedCookiePair).not.toBe(cookiePair);
-
-    const staleCapAfterRotate = await fetch(`${lockedUrl}/api/capabilities`, {
-      headers: { Cookie: cookiePair },
-    });
-    expect(((await staleCapAfterRotate.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
-      required: true,
-      unlocked: false,
-    });
-
-    const freshCapAfterRotate = await fetch(`${lockedUrl}/api/capabilities`, {
-      headers: { Cookie: rotatedCookiePair },
-    });
-    expect(((await freshCapAfterRotate.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
-      required: true,
-      unlocked: true,
-    });
-
-    // Lock clears cookie AND bumps generation so even a stolen copy of the cookie is immediately dead
-    const stolenCookieCopy = rotatedCookiePair;
-    const lockRes = await fetch(`${lockedUrl}/api/ai/lock`, {
-      method: 'POST',
-      headers: { Cookie: rotatedCookiePair },
-    });
-    expect(lockRes.status).toBe(200);
-    expect(await lockRes.json()).toMatchObject({ ok: true, unlocked: false, required: true });
-    expect(lockRes.headers.get('set-cookie') || '').toContain('Max-Age=0');
-
-    const stolenCapAfterLock = await fetch(`${lockedUrl}/api/capabilities`, {
-      headers: { Cookie: stolenCookieCopy },
-    });
-    expect(((await stolenCapAfterLock.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
-      required: true,
-      unlocked: false,
-    });
-    const stolenWatchdogAfterLock = await fetch(`${lockedUrl}/api/ai/watchdog`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: stolenCookieCopy },
-      body: JSON.stringify({
-        fileName: 'main.cpp',
-        code: 'int main() {\n  int x =\n}',
-        language: 'cpp',
-        cursorLine: 2,
-        diagnostics: [],
-      }),
-    });
-    expect(stolenWatchdogAfterLock.status).toBe(403);
-    expect(await stolenWatchdogAfterLock.json()).toMatchObject({ code: 'ADMIN_KEY_LOCKED' });
-  });
-
-  it('fails closed in publicCloudMode when ADMIN_UNLOCK_PASSWORD is unset and rate-limits brute force on /api/ai/unlock', async () => {
-    const capRes = await fetch(`${failClosedUrl}/api/capabilities`);
-    expect(capRes.status).toBe(200);
-    const caps = (await capRes.json()) as CapabilitiesResponse;
-    expect(caps.adminKeyLock).toEqual({ required: true, unlocked: false });
-
-    for (let i = 0; i < 10; i++) {
-      const attempt = await fetch(`${failClosedUrl}/api/ai/unlock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'attempt' }),
-      });
-      expect(attempt.status).toBe(403);
-    }
-
-    const rateLimited = await fetch(`${failClosedUrl}/api/ai/unlock`, {
+    // Unlock/lock endpoints report open unlocked state
+    const unlockRes = await fetch(`${failClosedUrl}/api/ai/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: 'attempt' }),
     });
-    expect(rateLimited.status).toBe(429);
-    expect(rateLimited.headers.get('retry-after')).toBeTruthy();
+    expect(unlockRes.status).toBe(200);
+    const unlockData = (await unlockRes.json()) as AdminUnlockStatusResponse;
+    expect(unlockData).toMatchObject({ ok: true, required: false, unlocked: true });
   });
 });

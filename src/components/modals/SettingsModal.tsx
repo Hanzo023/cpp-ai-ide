@@ -2,11 +2,12 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Cloud,
-  KeyRound,
+  HardDrive,
   LogIn,
   Newspaper,
   Settings2,
   SlidersHorizontal,
+  Sparkles,
   Terminal,
   User,
   X,
@@ -31,9 +32,10 @@ import { AiVaultTab } from './settings/AiVaultTab';
 import { CompilerTab } from './settings/CompilerTab';
 import { GeneralTab } from './settings/GeneralTab';
 import { NewsTab } from './settings/NewsTab';
+import { StorageTab } from './settings/StorageTab';
 import { SyncDevicesTab } from './settings/SyncDevicesTab';
 
-export type SettingsTab = 'account' | 'general' | 'compiler' | 'ai' | 'sync' | 'news';
+export type SettingsTab = 'account' | 'general' | 'compiler' | 'ai' | 'sync' | 'storage' | 'news';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -91,6 +93,12 @@ export interface SettingsModalProps {
   onResetPassword?: (email: string) => Promise<boolean>;
   deviceSecurity?: UseDeviceSecurityResult;
   onOpenSyncPanel?: () => void;
+  documentTotalBytes?: number;
+  documentMaxBytes?: number;
+  documentCount?: number;
+  documentStorageMode?: StorageMode;
+  onRefreshDocuments?: () => Promise<void>;
+  onClearLocalBrowserData?: () => Promise<void>;
 }
 
 interface NavItemConfig {
@@ -124,6 +132,13 @@ const NAV_GROUPS: NavGroupConfig[] = [
         subtitle: 'Workspace sync, file transfer, and snapshots',
         icon: Cloud,
       },
+      {
+        id: 'storage',
+        label: 'Storage',
+        title: 'Storage',
+        subtitle: 'Shared 10 GB cloud workspace and local 5 GB browser vault',
+        icon: HardDrive,
+      },
     ],
   },
   {
@@ -138,10 +153,10 @@ const NAV_GROUPS: NavGroupConfig[] = [
       },
       {
         id: 'ai',
-        label: 'AI & Vault',
-        title: 'AI & Vault',
-        subtitle: 'Provider defaults and local AES-256-GCM key vault',
-        icon: KeyRound,
+        label: 'AI Models',
+        title: 'AI Models',
+        subtitle: 'Gemini model defaults and adaptive thinking',
+        icon: Sparkles,
       },
       {
         id: 'compiler',
@@ -242,6 +257,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetPassword,
   deviceSecurity,
   onOpenSyncPanel,
+  documentTotalBytes = 0,
+  documentMaxBytes = 5 * 1024 * 1024 * 1024,
+  documentCount = 0,
+  documentStorageMode = 'indexeddb',
+  onRefreshDocuments,
+  onClearLocalBrowserData,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(() => initialTab ?? readSavedSettingsTab());
   const onMarkUpdatesSeenRef = useRef(onMarkUpdatesSeen);
@@ -556,6 +577,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   localFiles={localFiles}
                   onRestoreWorkspaceFiles={onRestoreWorkspaceFiles}
                   onOpenSyncPanel={onOpenSyncPanel}
+                />
+              )}
+
+              {tab === 'storage' && (
+                <StorageTab
+                  documentTotalBytes={documentTotalBytes}
+                  documentMaxBytes={documentMaxBytes}
+                  documentCount={documentCount}
+                  documentStorageMode={documentStorageMode}
+                  onRefreshDocuments={onRefreshDocuments}
+                  onClearLocalBrowserData={onClearLocalBrowserData}
                 />
               )}
 

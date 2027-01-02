@@ -108,6 +108,8 @@ export interface UseCloudSyncResult {
   lastRemoteSyncNotice: RemoteSyncNotice | null;
   syncError: string | null;
   snapshots: MergeSnapshot[];
+  autoSync: boolean;
+  setAutoSync: (enabled: boolean) => void;
   syncThreads: boolean;
   setSyncThreads: (enabled: boolean) => void;
   answerMergePrompt: (choice: 'merge' | 'separate') => Promise<void>;
@@ -137,6 +139,27 @@ export interface UseCloudSyncResult {
 
 const PUSH_DEBOUNCE_MS = 1500;
 const REFRESH_MIN_INTERVAL_MS = 3000;
+const AUTO_SYNC_STORAGE_PREFIX = 'cpp_studio_auto_sync_v1:';
+
+function getLocalAutoSyncEnabled(uid: string | null): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(`${AUTO_SYNC_STORAGE_PREFIX}${uid?.trim() || 'guest'}`);
+    if (raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function setLocalAutoSyncEnabled(uid: string | null, enabled: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(`${AUTO_SYNC_STORAGE_PREFIX}${uid?.trim() || 'guest'}`, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage write errors
+  }
+}
 export const SYNC_LOOP_WINDOW_MS = 10_000;
 export const SYNC_LOOP_MAX_CALLS = 6;
 export const SYNC_CIRCUIT_COOLDOWN_MS = 30_000;
@@ -1028,6 +1051,7 @@ export function useCloudSync({
   const [lastRemoteSyncNotice, setLastRemoteSyncNotice] = useState<RemoteSyncNotice | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<MergeSnapshot[]>([]);
+  const [autoSync, setAutoSyncState] = useState<boolean>(() => getLocalAutoSyncEnabled(uid));
   const [syncThreads, setSyncThreadsState] = useState<boolean>(() =>
     uid ? getLocalSyncThreadsEnabled(uid) : false
   );
@@ -1167,6 +1191,14 @@ export function useCloudSync({
     [files, cloudFiles]
   );
 
+  const setAutoSync = useCallback(
+    (next: boolean) => {
+      setAutoSyncState(next);
+      setLocalAutoSyncEnabled(uid, next);
+    },
+    [uid]
+  );
+
   const setSyncThreads = useCallback(
     (next: boolean) => {
       setSyncThreadsState(next);
@@ -1216,8 +1248,9 @@ export function useCloudSync({
     [isContextStale]
   );
 
-  // Load thread sync preference when account changes
+  // Load auto-sync and thread sync preferences when account changes
   useEffect(() => {
+    setAutoSyncState(getLocalAutoSyncEnabled(uid));
     setSyncThreadsState(uid ? getLocalSyncThreadsEnabled(uid) : false);
   }, [uid]);
 
@@ -1531,9 +1564,9 @@ export function useCloudSync({
   const deviceIdForPush = device?.id ?? null;
   const deviceSyncModeForPush = device?.syncMode ?? null;
 
-  // Debounced local workspace push (1.5s) with echo-loop, circuit-breaker, and mode-switch guards
+  // Debounced local workspace push (1.5s) with auto-sync toggle, echo-loop, circuit-breaker, and mode-switch guards
   useEffect(() => {
-    if (!uid || !enabled || !configured || !deviceIdForPush || shouldPromptMerge) return;
+    if (!uid || !enabled || !configured || !autoSync || !deviceIdForPush || shouldPromptMerge) return;
     if (applyingRemoteRef.current) return;
     if (loopGuardRef.current.trippedUntil > Date.now()) return;
     if (awaitingModeSwitchFilesRef.current) {
@@ -1564,6 +1597,7 @@ export function useCloudSync({
     uid,
     enabled,
     configured,
+    autoSync,
     deviceIdForPush,
     deviceSyncModeForPush,
     shouldPromptMerge,
@@ -2305,6 +2339,8 @@ export function useCloudSync({
       lastRemoteSyncNotice,
       syncError,
       snapshots,
+      autoSync,
+      setAutoSync,
       syncThreads,
       setSyncThreads,
       answerMergePrompt,
@@ -2336,6 +2372,8 @@ export function useCloudSync({
       lastRemoteSyncNotice,
       syncError,
       snapshots,
+      autoSync,
+      setAutoSync,
       syncThreads,
       setSyncThreads,
       answerMergePrompt,

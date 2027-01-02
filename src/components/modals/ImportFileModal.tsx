@@ -6,8 +6,6 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   ClipboardPaste,
   CloudUpload,
   Code2,
@@ -15,20 +13,17 @@ import {
   FilePlus2,
   Link2,
   Loader2,
-  ScanText,
   Trash2,
   X,
 } from 'lucide-react';
 import type { SupportedLanguageId, WorkspaceFileInput } from '@shared/types';
 import {
-  extractCppWithUserByok,
   importFromDriveUrl,
   importLocalFile,
   type ImportConfidence,
   type ImportedCodeItem,
   type ImportProgress,
 } from '@/services/fileImportService';
-import { getActiveApiKey } from '@/storage/cryptoVault';
 
 export interface SyntaxCheckPreviewResult {
   ok: boolean;
@@ -201,12 +196,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [insertingAll, setInsertingAll] = useState(false);
 
-  // Optional user-BYOK Gemini vision re-scan
-  const [byokOpen, setByokOpen] = useState(false);
-  const [vaultKeyAvailable, setVaultKeyAvailable] = useState(false);
-  const [inlineApiKey, setInlineApiKey] = useState('');
-  const [byokBusy, setByokBusy] = useState(false);
-  const [byokError, setByokError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -238,21 +227,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
     };
   }, [revokeAllUrls]);
 
-  // Check if user has saved their own Gemini key in IndexedDB Vault
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void getActiveApiKey('gemini')
-      .then((key) => {
-        if (active) setVaultKeyAvailable(Boolean(key?.trim()));
-      })
-      .catch(() => {
-        if (active) setVaultKeyAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open]);
 
   const appendImportedItems = useCallback(
     (
@@ -292,7 +266,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
 
       setBusy(true);
       setErrorMsg(null);
-      setByokError(null);
 
       try {
         for (const file of fileList) {
@@ -370,7 +343,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       const rowId = makeItemId('drv');
       setBusy(true);
       setErrorMsg(null);
-      setByokError(null);
       setQueueRows((prev) => [
         ...prev,
         {
@@ -490,7 +462,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       setErrorMsg(null);
-      setByokError(null);
       setSavedVaultNotice(null);
       setDriveUrl(initialDriveUrl ?? '');
       if (initialFiles && initialFiles.length > 0) {
@@ -513,9 +484,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
       setSavingVaultDocs(false);
       setSavedVaultNotice(null);
       setExpandedId(null);
-      setInlineApiKey('');
-      setByokOpen(false);
-      setByokError(null);
       revokeAllUrls();
     }
     wasOpenRef.current = open;
@@ -699,64 +667,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
     }
   };
 
-  const handleByokScan = async (targetItem: ReviewItem) => {
-    setByokError(null);
-    if (!targetItem.sourceBlob) {
-      setByokError('Upload or paste a screenshot first to run a Gemini Vision scan.');
-      return;
-    }
-
-    let apiKey = inlineApiKey.trim();
-    if (!apiKey && vaultKeyAvailable) {
-      apiKey = (await getActiveApiKey('gemini'))?.trim() ?? '';
-    }
-    if (!apiKey) {
-      setByokError('Enter your own Gemini API key (or save one in Settings → AI & Vault).');
-      return;
-    }
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setByokBusy(true);
-    try {
-      const code = await extractCppWithUserByok(targetItem.sourceBlob, {
-        mimeType: targetItem.sourceMimeType || targetItem.sourceBlob.type || 'image/png',
-        apiKey,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setItems((prev) =>
-        prev.map((it) =>
-          it.id === targetItem.id
-            ? {
-                ...it,
-                content: code,
-                confidence: 'ai_byok',
-                warnings: [
-                  'Extracted via your personal Gemini API key (direct browser request). Verify logic before running.',
-                ],
-                syntaxResult: undefined,
-                added: false,
-              }
-            : it
-        )
-      );
-      setExpandedId(targetItem.id);
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        setByokError(
-          err instanceof Error ? err.message : 'Gemini Vision extraction failed.'
-        );
-      }
-    } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
-      setByokBusy(false);
-    }
-  };
 
   const pendingCount = items.filter((it) => !it.added).length;
   const expandedItem = items.find((it) => it.id === expandedId) ?? null;
@@ -1373,65 +1283,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({
                 </div>
               </div>
 
-              {/* Optional BYOK Gemini Vision Scan (only for screenshot/image items) */}
-              {expandedItem.sourceBlob && (
-                <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                  <button
-                    type="button"
-                    data-testid="import-byok-toggle"
-                    onClick={() => setByokOpen((prev) => !prev)}
-                    className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-[34px]"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <ScanText className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      <span>Tough photo? Use your own free Gemini key</span>
-                    </span>
-                    {byokOpen ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    )}
-                  </button>
-                  {byokOpen && (
-                    <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
-                      <p className="text-[12px] text-[var(--text-secondary)]">
-                        Direct browser request to Gemini using <strong>your own key</strong> (never uses any server key).
-                        {vaultKeyAvailable && ' Leave blank to use your saved Vault key.'}
-                      </p>
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <input
-                          type="password"
-                          data-testid="import-byok-key-input"
-                          value={inlineApiKey}
-                          onChange={(e) => setInlineApiKey(e.target.value)}
-                          autoComplete="off"
-                          placeholder={
-                            vaultKeyAvailable
-                              ? 'Using saved Vault key (or paste another key)'
-                              : 'Paste your Gemini API key (AIza...)'
-                          }
-                          className="min-h-[44px] min-w-0 flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none md:min-h-[34px] md:text-xs"
-                        />
-                        <button
-                          type="button"
-                          data-testid="import-byok-scan-btn"
-                          disabled={byokBusy}
-                          onClick={() => void handleByokScan(expandedItem)}
-                          className="v3-glass-primary-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3 text-xs font-medium disabled:opacity-50 md:min-h-[34px]"
-                        >
-                          {byokBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          <span>Rescan</span>
-                        </button>
-                      </div>
-                      {byokError && (
-                        <div role="alert" className="text-[12px] text-[var(--status-error)]">
-                          {byokError}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           )}
         </div>

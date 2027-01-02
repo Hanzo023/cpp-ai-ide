@@ -7,7 +7,6 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import {
-  ADMIN_UNLOCK_COOKIE_NAME,
   getTrustProxyHops,
   isIpBlocked,
   isRequestOriginAllowed,
@@ -313,8 +312,8 @@ describe('2. SSRF-Safe AI Fetch, Custom Endpoint BYOK Enforcement & Repair Agent
     const events2: AIStreamEvent[] = [];
     await streamAiResponse(
       {
-        provider: 'openai',
-        model: 'gpt-4o-mini',
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
         customEndpoint: 'http://example.com/v1',
         messages: [{ role: 'user', content: 'hi' }],
         context: {
@@ -328,7 +327,7 @@ describe('2. SSRF-Safe AI Fetch, Custom Endpoint BYOK Enforcement & Repair Agent
           numberedCodeWindow: '1 | int main(){}',
         },
       },
-      { openaiApiKey: 'sk-proj-user-key-123456789012345', allowServerKeys: false },
+      { allowServerKeys: true },
       new AbortController().signal,
       (ev) => events2.push(ev)
     );
@@ -829,41 +828,22 @@ describe('6. HTTP & WebSocket Integration Hardening', () => {
     );
   });
 
-  it('prevents unauthenticated POST /api/ai/lock from kicking out an active unlocked admin session', async () => {
+  it('keeps /api/ai/unlock, /api/ai/lock, and /api/capabilities in open unlocked state in public free Gemini mode', async () => {
     const unlockRes = await fetch(`${cloudUrl}/api/ai/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: TEST_PASS }),
     });
     expect(unlockRes.status).toBe(200);
-    const adminCookie = (unlockRes.headers.get('set-cookie') ?? '').split(';')[0];
-    expect(adminCookie).toContain(`${ADMIN_UNLOCK_COOKIE_NAME}=`);
+    expect(await unlockRes.json()).toMatchObject({ ok: true, required: false, unlocked: true });
 
-    // Unauthenticated attacker calls POST /api/ai/lock without admin cookie
-    const attackerLock = await fetch(`${cloudUrl}/api/ai/lock`, { method: 'POST' });
-    expect(attackerLock.status).toBe(200);
+    const lockRes = await fetch(`${cloudUrl}/api/ai/lock`, { method: 'POST' });
+    expect(lockRes.status).toBe(200);
+    expect(await lockRes.json()).toMatchObject({ ok: true, required: false, unlocked: true });
 
-    // Legitimate admin MUST remain unlocked!
-    const capRes = await fetch(`${cloudUrl}/api/capabilities`, {
-      headers: { Cookie: adminCookie },
-    });
+    const capRes = await fetch(`${cloudUrl}/api/capabilities`);
     const cap = (await capRes.json()) as CapabilitiesResponse;
-    expect(cap.adminKeyLock).toEqual({ required: true, unlocked: true });
-
-    // Authenticated admin locking DOES revoke the session
-    const realLock = await fetch(`${cloudUrl}/api/ai/lock`, {
-      method: 'POST',
-      headers: { Cookie: adminCookie },
-    });
-    expect(realLock.status).toBe(200);
-
-    const capAfterRealLock = await fetch(`${cloudUrl}/api/capabilities`, {
-      headers: { Cookie: adminCookie },
-    });
-    expect(((await capAfterRealLock.json()) as CapabilitiesResponse).adminKeyLock).toEqual({
-      required: true,
-      unlocked: false,
-    });
+    expect(cap.adminKeyLock).toEqual({ required: false, unlocked: true });
   });
 
   it('caps files.length <= 64 on compile/run/assembly and redacts DriveLinkError secrets', async () => {

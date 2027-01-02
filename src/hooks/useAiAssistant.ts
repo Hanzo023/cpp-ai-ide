@@ -31,13 +31,11 @@ import type {
 } from '@shared/types';
 import * as apiClient from '@/services/apiClient';
 import { ApiHttpError } from '@/services/apiClient';
-import { streamDirectProviderAi } from '@/services/directAiClient';
 import {
   DEFAULT_MAX_CONTEXT_TOKENS,
   formatCoveredPageLabel,
   selectDocumentContextChunks,
 } from '@/services/documentIndexService';
-import * as cryptoVault from '@/storage/cryptoVault';
 import * as idbStore from '@/storage/idbStore';
 import type {
   AISettings,
@@ -406,7 +404,7 @@ export function clearThreadMessages(thread: ChatThread, now = Date.now()): ChatT
 const DEFAULT_AI_SETTINGS: AISettings = {
   provider: 'gemini',
   model: DEFAULT_GEMINI_CHAT_MODEL,
-  thinkingLevel: 'low',
+  thinkingLevel: 'auto',
   agentMode: 'chat',
   explanationLanguage: 'en',
   keySource: 'env',
@@ -430,6 +428,11 @@ function readAiSettings(): AISettings {
     const merged: AISettings = {
       ...DEFAULT_AI_SETTINGS,
       ...parsed,
+      provider: 'gemini',
+      keySource: 'env',
+      thinkingLevel: 'auto',
+      customEndpoint: undefined,
+      model: normalizeGeminiModel(parsed.model),
       agentMode: isValidAgentMode(parsed.agentMode)
         ? parsed.agentMode
         : DEFAULT_AI_SETTINGS.agentMode,
@@ -437,9 +440,6 @@ function readAiSettings(): AISettings {
         ? parsed.explanationLanguage
         : DEFAULT_AI_SETTINGS.explanationLanguage,
     };
-    if (merged.provider === 'gemini') {
-      merged.model = normalizeGeminiModel(merged.model);
-    }
     return merged;
   } catch {
     return DEFAULT_AI_SETTINGS;
@@ -707,9 +707,15 @@ export function useAiAssistant({
   }, [capabilities]);
 
   const markAdminKeyLocked = useCallback(() => {
-    const nextLock: AdminKeyLockState = { required: true, unlocked: false };
-    setAdminKeyLock(nextLock);
-    onAdminKeyLockChange?.(nextLock);
+    setAdminKeyLock((prev) => {
+      const nextLock: AdminKeyLockState = {
+        required: true,
+        unlocked: false,
+        ...(prev?.publicFreeGemini ? { publicFreeGemini: true } : {}),
+      };
+      onAdminKeyLockChange?.(nextLock);
+      return nextLock;
+    });
   }, [onAdminKeyLockChange]);
 
   const unlockAdminKey = useCallback(
@@ -718,6 +724,7 @@ export function useAiAssistant({
       const nextLock: AdminKeyLockState = {
         required: res.required,
         unlocked: res.unlocked,
+        ...(adminKeyLock?.publicFreeGemini ? { publicFreeGemini: true } : {}),
       };
       if (mountedRef.current) {
         setAdminKeyLock(nextLock);
@@ -725,7 +732,7 @@ export function useAiAssistant({
       onAdminKeyLockChange?.(nextLock);
       return res;
     },
-    [onAdminKeyLockChange]
+    [adminKeyLock?.publicFreeGemini, onAdminKeyLockChange]
   );
 
   const lockAdminKey = useCallback(async (): Promise<AdminUnlockStatusResponse> => {
@@ -733,13 +740,14 @@ export function useAiAssistant({
     const nextLock: AdminKeyLockState = {
       required: res.required,
       unlocked: res.unlocked,
+      ...(adminKeyLock?.publicFreeGemini ? { publicFreeGemini: true } : {}),
     };
     if (mountedRef.current) {
       setAdminKeyLock(nextLock);
     }
     onAdminKeyLockChange?.(nextLock);
     return res;
-  }, [onAdminKeyLockChange]);
+  }, [adminKeyLock?.publicFreeGemini, onAdminKeyLockChange]);
 
   // Sync backend URL override if set in settings
   useEffect(() => {
@@ -791,10 +799,17 @@ export function useAiAssistant({
   }, [rateLimitRetrySeconds]);
 
   const updateSettings = useCallback((partial: Partial<AISettings>) => {
-    const optimisticNext = { ...settingsRef.current, ...partial };
+    const sanitizedPartial: Partial<AISettings> = {
+      ...partial,
+      provider: 'gemini',
+      keySource: 'env',
+      thinkingLevel: 'auto',
+      ...(partial.model !== undefined ? { model: normalizeGeminiModel(partial.model) } : {}),
+    };
+    const optimisticNext = { ...settingsRef.current, ...sanitizedPartial };
     settingsRef.current = optimisticNext;
     setSettings((prev) => {
-      const next = { ...prev, ...partial };
+      const next = { ...prev, ...sanitizedPartial };
       settingsRef.current = next;
       try {
         localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(next));
@@ -1270,13 +1285,6 @@ export function useAiAssistant({
 
       try {
         const activeSettings = settingsRef.current;
-        const serverHasEnvKey = Boolean(
-          capabilities?.aiServerKeysConfigured?.[activeSettings.provider]
-        );
-        const useServerEnvKey = activeSettings.keySource !== 'vault' && serverHasEnvKey;
-        const apiKey = useServerEnvKey
-          ? null
-          : await cryptoVault.getActiveApiKey(activeSettings.provider);
         if (!mountedRef.current || controller.signal.aborted) return;
 
         // Strip attachments from all older history turns and bound history length/size
@@ -1293,28 +1301,22 @@ export function useAiAssistant({
         ]);
 
         const streamReq: AIStreamRequest = {
-          provider: activeSettings.provider,
-          model: activeSettings.model,
-          thinkingLevel: activeSettings.thinkingLevel,
+          provider: 'gemini',
+          model: normalizeGeminiModel(activeSettings.model),
+          thinkingLevel: 'auto',
           agentMode: activeSettings.agentMode,
           explanationLanguage: activeSettings.explanationLanguage,
           taskIntent: resolvedTaskIntent,
           messages: historyTurns,
           context,
-          customEndpoint: activeSettings.customEndpoint,
         };
 
-        let streamSource: AsyncGenerator<import('@shared/types').AIStreamEvent>;
-        if (backendOnline) {
-          streamSource = apiClient.streamAiResponse(streamReq, apiKey, controller.signal);
-        } else {
-          if (!apiKey?.trim()) {
-            throw new Error(
-              `Offline / Standalone mode: Add a ${settings.provider} API key in Settings → AI & Connection (Encrypted Browser Vault), or configure a Backend Server URL.`
-            );
-          }
-          streamSource = streamDirectProviderAi(streamReq, apiKey, controller.signal);
+        if (!backendOnline) {
+          throw new Error(
+            'Backend AI server is offline. Start the local server or configure a Backend Server URL in Settings → General.'
+          );
         }
+        const streamSource = apiClient.streamAiResponse(streamReq, null, controller.signal);
 
         for await (const event of streamSource) {
           if (controller.signal.aborted) break;
@@ -1464,7 +1466,6 @@ export function useAiAssistant({
       markAdminKeyLocked,
       mutateThreadMessage,
       persistThread,
-      settings.provider,
       selection,
       stopStream,
       terminalOutput,
@@ -1564,13 +1565,6 @@ export function useAiAssistant({
           );
         }
 
-        const serverHasEnvKey = Boolean(
-          capabilities?.aiServerKeysConfigured?.[settings.provider]
-        );
-        const useServerEnvKey = settings.keySource !== 'vault' && serverHasEnvKey;
-        const apiKey = useServerEnvKey
-          ? null
-          : await cryptoVault.getActiveApiKey(settings.provider);
         if (!mountedRef.current || controller.signal.aborted) return;
 
         const repairReq: AgentRepairRequest = {
@@ -1581,10 +1575,9 @@ export function useAiAssistant({
           expectedOutput: options.expectedOutput,
           userGoal: trimmedGoal || undefined,
           maxIterations: options.maxIterations ?? 4,
-          provider: settings.provider,
-          model: settings.model,
-          thinkingLevel: settings.thinkingLevel,
-          customEndpoint: settings.customEndpoint,
+          provider: 'gemini',
+          model: normalizeGeminiModel(settings.model),
+          thinkingLevel: 'auto',
         };
 
         const upsertTraceStep = (
@@ -1601,7 +1594,7 @@ export function useAiAssistant({
 
         for await (const event of apiClient.streamAgentRepair(
           repairReq,
-          apiKey,
+          null,
           controller.signal
         )) {
           if (controller.signal.aborted) break;
@@ -1748,11 +1741,7 @@ export function useAiAssistant({
       markAdminKeyLocked,
       mutateThreadMessage,
       persistThread,
-      settings.customEndpoint,
-      settings.keySource,
       settings.model,
-      settings.provider,
-      settings.thinkingLevel,
       stopStream,
     ]
   );
@@ -1978,7 +1967,6 @@ export function useAiAssistant({
   const serverProviderKeyReady = Boolean(capabilities?.aiServerKeysConfigured?.[settings.provider]);
   const watchdogBackendOnline =
     capabilities !== null && capabilities.hostingMode !== 'browser-only';
-  const watchdogAdminLocked = Boolean(adminKeyLock?.required && !adminKeyLock.unlocked);
   const watchdogFileId = activeFile?.id ?? null;
   const watchdogFileName = activeFile?.name ?? '';
   const watchdogFileContent = activeFile?.content ?? '';
@@ -1999,11 +1987,11 @@ export function useAiAssistant({
 
     if (
       !watchdogBackendOnline ||
+      !serverProviderKeyReady ||
       !settings.watchdogEnabled ||
       !watchdogFileId ||
       isStreaming ||
-      rateLimitRetrySeconds !== null ||
-      (watchdogAdminLocked && settings.keySource !== 'vault')
+      rateLimitRetrySeconds !== null
     ) {
       return;
     }
@@ -2014,7 +2002,7 @@ export function useAiAssistant({
       return;
     }
 
-    const checkKey = `${watchdogFileId}:${watchdogFileLanguage}:${settings.provider}:${settings.model}:${settings.keySource}:${watchdogFileContent}`;
+    const checkKey = `${watchdogFileId}:${watchdogFileLanguage}:gemini:${settings.model}:${watchdogFileContent}`;
     if (lastWatchdogKeyRef.current === checkKey) {
       return;
     }
@@ -2035,10 +2023,6 @@ export function useAiAssistant({
 
       void (async () => {
         try {
-          const useServerEnvKey = settings.keySource !== 'vault' && serverProviderKeyReady;
-          const apiKey = useServerEnvKey
-            ? null
-            : await cryptoVault.getActiveApiKey(settings.provider);
           const response = await apiClient.requestWatchdog(
             {
               fileName: watchdogFileName,
@@ -2046,11 +2030,11 @@ export function useAiAssistant({
               language: watchdogFileLanguage,
               cursorLine: cursorLineRef.current,
               diagnostics: diagnosticsRef.current,
-              provider: settings.provider,
+              provider: 'gemini',
               // Let Gemini background watchdog use the fast lite model from server config
-              model: settings.provider === 'gemini' ? undefined : settings.model,
+              model: undefined,
             },
-            apiKey,
+            null,
             controller.signal
           );
 
@@ -2099,11 +2083,8 @@ export function useAiAssistant({
     markAdminKeyLocked,
     rateLimitRetrySeconds,
     serverProviderKeyReady,
-    settings.keySource,
     settings.model,
-    settings.provider,
     settings.watchdogEnabled,
-    watchdogAdminLocked,
     watchdogBackendOnline,
     watchdogFileContent,
     watchdogFileId,

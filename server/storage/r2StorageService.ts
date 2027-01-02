@@ -92,6 +92,18 @@ export interface R2StorageStatus {
   maxBackupCompressedBytes: number;
 }
 
+export interface R2SharedPoolUsage {
+  configured: boolean;
+  provider: StorageProviderId;
+  usedBytes: number;
+  totalCapacityBytes: number;
+  freeTierSafeCapBytes: number;
+  remainingBytes: number;
+  remainingBeforeCapBytes: number;
+  freeTierProtected: boolean;
+  checkedAt: number;
+}
+
 export interface R2ListObjectItem {
   key: string;
   size: number;
@@ -499,6 +511,8 @@ export interface R2StorageService {
   getUserStatus: (uid: string) => Promise<R2StorageStatus>;
   /** Cached (5 min TTL) total bucket usage vs. the 9.5 GiB free-tier safety cap; null when unconfigured. */
   getBucketUsage: () => Promise<{ usedBytes: number; capBytes: number } | null>;
+  /** Privacy-safe aggregate bucket usage across the shared 10 GB free tier (zero per-user breakdown). */
+  getSharedPoolUsage: (forceRefresh?: boolean) => Promise<R2SharedPoolUsage>;
   listUserBackups: (uid: string) => Promise<{ status: R2StorageStatus; backups: R2BackupSummary[] }>;
   createUserBackup: (
     uid: string,
@@ -1098,11 +1112,47 @@ export function createR2StorageService(
     return { usedBytes, capBytes: config.freeTierSafeCapBytes };
   }
 
+  const POOL_FORCE_REFRESH_COOLDOWN_MS = 30_000;
+
+  async function getSharedPoolUsage(forceRefresh = false): Promise<R2SharedPoolUsage> {
+    const config = getActiveConfig();
+    const nowMs = now().getTime();
+    if (!config) {
+      return {
+        configured: false,
+        provider: 'backblaze-b2',
+        usedBytes: 0,
+        totalCapacityBytes: R2_FREE_TIER_CAPACITY_BYTES,
+        freeTierSafeCapBytes: R2_FREE_TIER_SAFE_CAP_BYTES,
+        remainingBytes: R2_FREE_TIER_CAPACITY_BYTES,
+        remainingBeforeCapBytes: R2_FREE_TIER_SAFE_CAP_BYTES,
+        freeTierProtected: true,
+        checkedAt: nowMs,
+      };
+    }
+    const canForceRefresh =
+      forceRefresh &&
+      (!cachedBucketBytes || nowMs - cachedBucketBytes.checkedAtMs >= POOL_FORCE_REFRESH_COOLDOWN_MS);
+    const usedBytes = await getBucketUsedBytes(config, canForceRefresh);
+    return {
+      configured: true,
+      provider: config.provider ?? 'backblaze-b2',
+      usedBytes,
+      totalCapacityBytes: config.totalCapacityBytes,
+      freeTierSafeCapBytes: config.freeTierSafeCapBytes,
+      remainingBytes: Math.max(0, config.totalCapacityBytes - usedBytes),
+      remainingBeforeCapBytes: Math.max(0, config.freeTierSafeCapBytes - usedBytes),
+      freeTierProtected: true,
+      checkedAt: cachedBucketBytes?.checkedAtMs ?? nowMs,
+    };
+  }
+
   return {
     isConfigured: () => getActiveConfig() !== null,
     getConfig: getActiveConfig,
     getUserStatus,
     getBucketUsage,
+    getSharedPoolUsage,
     listUserBackups,
     createUserBackup,
     getUserBackup,

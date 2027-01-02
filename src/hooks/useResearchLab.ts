@@ -75,6 +75,7 @@ export interface UseResearchLabResult {
 // =============================================================================
 
 export const RESEARCH_LAB_STORAGE_PREFIX = 'cpp_studio_research_folders_v1:';
+export const RESEARCH_LAB_ACTIVE_FOLDER_PREFIX = 'cpp_studio_research_active_folder_v1:';
 export const DEFAULT_GENERAL_FOLDER_ID = 'lab-general';
 export const DEFAULT_ALGORITHMS_FOLDER_ID = 'lab-algorithms';
 
@@ -83,6 +84,22 @@ const VALID_ACCENTS = new Set<FolderAccent>(['slate', 'blue', 'emerald', 'amber'
 export function getResearchLabStorageKey(activeUid?: string | null): string {
   const normalizedUid = activeUid?.trim() || 'guest';
   return `${RESEARCH_LAB_STORAGE_PREFIX}${normalizedUid}`;
+}
+
+function getActiveFolderStorageKey(activeUid?: string | null): string {
+  const normalizedUid = activeUid?.trim() || 'guest';
+  return `${RESEARCH_LAB_ACTIVE_FOLDER_PREFIX}${normalizedUid}`;
+}
+
+function loadSavedActiveFolderId(activeUid: string | null | undefined, available: ResearchFolder[]): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(getActiveFolderStorageKey(activeUid));
+    if (raw && available.some((f) => f.id === raw)) return raw;
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
 }
 
 export function normalizeLabFilePath(rawPath: string): string {
@@ -635,7 +652,9 @@ export function useResearchLab({
   const [folders, setFolders] = useState<ResearchFolder[]>(() =>
     loadResearchFolders(activeUid)
   );
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(() =>
+    loadSavedActiveFolderId(activeUid, loadResearchFolders(activeUid))
+  );
 
   const activeUidRef = useRef<string | null | undefined>(activeUid);
   const documentsRef = useRef<WorkspaceDocumentMeta[]>(documents);
@@ -647,6 +666,21 @@ export function useResearchLab({
   const onUpdateDocumentFolderRef = useRef(onUpdateDocumentFolder);
   onUpdateDocumentFolderRef.current = onUpdateDocumentFolder;
 
+  // Persist active Research Lab folder (null = Home screen) per user across reloads
+  useEffect(() => {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const key = getActiveFolderStorageKey(activeUid);
+      if (activeFolderId) {
+        localStorage.setItem(key, activeFolderId);
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [activeFolderId, activeUid]);
+
   // Reload per-UID folder catalog when activeUid changes without leaking prior UID state
   useEffect(() => {
     const prevKey = getResearchLabStorageKey(activeUidRef.current);
@@ -657,9 +691,7 @@ export function useResearchLab({
     const reloaded = loadResearchFolders(activeUid);
     foldersRef.current = reloaded;
     setFolders(reloaded);
-    setActiveFolderId((curr) =>
-      curr && reloaded.some((folder) => folder.id === curr) ? curr : null
-    );
+    setActiveFolderId(loadSavedActiveFolderId(activeUid, reloaded));
   }, [activeUid]);
 
   const commitFolders = useCallback((next: ResearchFolder[]) => {

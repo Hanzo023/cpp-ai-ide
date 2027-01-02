@@ -1569,7 +1569,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <span>Surface Mode</span>
                   <span className="text-[12px] text-[var(--text-secondary)]">
-                    {solidMode ? 'Solid' : 'Soft Glass'}
+                    {solidMode ? 'Solid' : 'Studio Glass'}
                   </span>
                 </button>
               )}

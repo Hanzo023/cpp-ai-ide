@@ -91,7 +91,7 @@
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.48);
   --shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.48);
   --focus-ring-offset-bg: #0F1216;
-  /* Single-Layer Studio Glass System (Smoked Glass — Dark, replaces legacy v3.0.0 softglass) */
+  /* Single-Layer Studio Glass System (Smoked Glass — Dark, v3.4.0) */
   --glass-blur: 8px;
   --glass-bg-surface: rgba(21, 26, 33, 0.78);
   --glass-bg-chrome: rgba(18, 22, 28, 0.76);
@@ -201,7 +201,7 @@ html:not(.dark) {
   --shadow-lg: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
   --shadow-overlay: 0 2px 6px rgba(20, 24, 31, 0.10), 0 16px 36px rgba(20, 24, 31, 0.12);
   --focus-ring-offset-bg: #FFFFFF;
-  /* Single-Layer Studio Glass System (Milk Glass — Light, replaces legacy v3.0.0 softglass) */
+  /* Single-Layer Studio Glass System (Milk Glass — Light, v3.4.0) */
   --glass-blur: 8px;
   --glass-bg-surface: rgba(252, 252, 253, 0.82);
   --glass-bg-chrome: rgba(252, 252, 253, 0.80);
@@ -481,7 +481,7 @@ pre,
 }
 
 /* =============================================================================
- * Studio Glass Surface System & GPU Micro-Motion (Replaces legacy v3.0.0 softglass)
+ * Studio Glass Surface System & GPU Micro-Motion (v3.4.0)
  * Single-layer blur budget (8px saturate 115%) with crisp 1px top specular rim.
  * Falls back cleanly to opaque surfaces when unsupported or in solid-mode.
  * ============================================================================= */
@@ -1716,7 +1716,7 @@ html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
 }
 
 /* =============================================================================
- * V3 Soft Glass Modal & Floating Side Panel Surfaces (Single-Blur GPU-Safe)
+ * Studio Glass Modal & Floating Side Panel Surfaces (Single-Blur GPU-Safe)
  * Rule: backdrop-filter is applied ONLY ONCE on the outer modal/panel shell.
  * Never nest backdrop-filter on inner headers, rails, groups, or scrims.
  * ============================================================================= */
@@ -1892,7 +1892,7 @@ html.reduced-motion [data-sonner-toaster] [data-sonner-toast] {
   box-shadow: var(--glass-modal-card-sheen);
 }
 
-/* Solid / Performance Mode overrides for Soft Glass Modal Surfaces */
+/* Solid / Performance Mode overrides for Studio Glass Modal Surfaces */
 html.solid-mode {
   --glass-modal-divider: var(--border-subtle);
 }
@@ -2005,7 +2005,7 @@ html.solid-mode .v3-glass-badge {
   border-color: var(--border-subtle) !important;
 }
 
-/* Reduced Motion overrides for Soft Glass Modal Controls */
+/* Reduced Motion overrides for Studio Glass Modal Controls */
 html.reduced-motion .v3-glass-field,
 html.reduced-motion .v3-glass-btn,
 html.reduced-motion .v3-glass-btn:active:not(:disabled),

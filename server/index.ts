@@ -39,7 +39,6 @@ import {
   checkWatchdog,
   clearInlinePredictCache,
   clearWatchdogCache,
-  hasByokKeyForProvider,
   predictInlineCompletion,
   streamAiResponse,
   type AiRequestAuthHeaders,
@@ -1690,6 +1689,22 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   };
 
   app.get(
+    '/api/storage/r2/pool-usage',
+    r2ReadLimiter.handler,
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!checkAnnouncementOrigin(req, res, config)) return;
+      try {
+        const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+        const usage = await r2Storage.getSharedPoolUsage(forceRefresh);
+        res.json(usage);
+      } catch (err) {
+        handleR2Error(res, err);
+      }
+    })
+  );
+
+  app.get(
     '/api/storage/r2/status',
     r2ReadLimiter.handler,
     asyncHandler(async (req, res) => {
@@ -1804,18 +1819,16 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   app.get(
     '/api/capabilities',
     asyncHandler(async (req, res) => {
-      const required = isAdminKeyLockRequired(config);
-      const adminUnlocked = isAdminUnlockedForRequest(req, config);
-      const unlocked = !required || adminUnlocked;
       const requestedRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
-      const forceRefresh = requestedRefresh && (!config.publicCloudMode || adminUnlocked);
+      const forceRefresh = requestedRefresh && !config.publicCloudMode;
       const capabilities = await probeCapabilities(forceRefresh);
       res.json({
         ...capabilities,
         documentVault: documentVaultService.getCapabilities(),
         adminKeyLock: {
-          required,
-          unlocked,
+          required: false,
+          unlocked: true,
+          publicFreeGemini: true,
         },
       });
     })
@@ -2151,35 +2164,67 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
   // Admin Key Unlock / Lock & AI Streaming (SSE) / Watchdog / Inline Predict
   // ---------------------------------------------------------------------------
 
+  const publicGeminiRateBuckets = new Map<string, RateBucket>();
+  const PUBLIC_GEMINI_WINDOW_MS = 15 * 60_000;
+  const PUBLIC_GEMINI_MAX_REQUESTS = 20;
+  const PAID_GEMINI_MODELS = new Set(['gemini-4-neon', 'gemini-4-carbon']);
+
+  const consumePublicGeminiQuota = (req: Request, res: Response): boolean => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const existing = publicGeminiRateBuckets.get(clientIp);
+    if (!existing || existing.resetAt <= now) {
+      if (publicGeminiRateBuckets.size >= MAX_RATE_BUCKETS) {
+        for (const [k, b] of publicGeminiRateBuckets.entries()) {
+          if (b.resetAt <= now) publicGeminiRateBuckets.delete(k);
+        }
+      }
+      publicGeminiRateBuckets.set(clientIp, { count: 1, resetAt: now + PUBLIC_GEMINI_WINDOW_MS });
+      return true;
+    }
+    if (existing.count >= PUBLIC_GEMINI_MAX_REQUESTS) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: `Free public Gemini quota limit reached (${PUBLIC_GEMINI_MAX_REQUESTS} requests per 15 min). Retry in ${retryAfterSec}s or add your own API key in Settings.`,
+        code: 'PUBLIC_GEMINI_RATE_LIMIT',
+      });
+      return false;
+    }
+    existing.count += 1;
+    return true;
+  };
+
+  const clampPublicGeminiModel = (
+    model: string | undefined,
+    isPublicFreeAccess: boolean
+  ): string | undefined => {
+    if (!isPublicFreeAccess) return model;
+    const normalized = (model ?? '').trim().toLowerCase();
+    if (PAID_GEMINI_MODELS.has(normalized)) {
+      return config.defaultGeminiModel;
+    }
+    return model;
+  };
+
   const authorizeAiRequest = (
     req: Request,
     res: Response,
     provider: LLMProvider | undefined,
-    authHeaders: AiRequestAuthHeaders
-  ): AiRequestAuthHeaders | null => {
-    const lockRequired = isAdminKeyLockRequired(config);
-    if (!lockRequired) {
-      return { ...authHeaders, allowServerKeys: true };
+    _authHeaders: AiRequestAuthHeaders
+  ): (AiRequestAuthHeaders & { isPublicFreeGemini?: boolean }) | null => {
+    const effectiveProvider = provider ?? 'gemini';
+    if (effectiveProvider !== 'gemini') {
+      res.status(400).json({
+        error: 'Only Google Gemini models are supported.',
+        code: 'UNSUPPORTED_PROVIDER',
+      });
+      return null;
     }
-
-    if (isAdminUnlockedForRequest(req, config)) {
-      return { ...authHeaders, allowServerKeys: true };
+    if (config.publicCloudMode && !consumePublicGeminiQuota(req, res)) {
+      return null;
     }
-
-    if (hasByokKeyForProvider(provider, authHeaders)) {
-      return { ...authHeaders, allowServerKeys: false };
-    }
-
-    if (provider === 'ollama' && !config.publicCloudMode && config.allowLocalEndpoints) {
-      return { ...authHeaders, allowServerKeys: false };
-    }
-
-    res.status(403).json({
-      error:
-        'Admin API key is locked. Enter the admin password to unlock it, or use your own API key in Settings.',
-      code: 'ADMIN_KEY_LOCKED',
-    });
-    return null;
+    return { allowServerKeys: true, isPublicFreeGemini: true };
   };
 
   app.post('/api/ai/unlock', unlockRateLimiter.handler, (req, res) => {
@@ -2313,6 +2358,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       if (!authHeaders) {
         return;
       }
+      body.model = clampPublicGeminiModel(body.model, true);
 
       res.status(200);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -2405,6 +2451,7 @@ export function createApp(overrides?: Partial<FullServerConfig>): Express {
       if (!authHeaders) {
         return;
       }
+      body.model = clampPublicGeminiModel(body.model, true);
 
       if (activeRepairAgents >= MAX_CONCURRENT_REPAIR_AGENTS) {
         res.setHeader('Retry-After', '5');
